@@ -309,3 +309,118 @@ dialog[open]:where(:not([data-closing])) {
 .deck-inspector-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .deck-inspector-head h2 { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.14em; color: var(--dim); }
 #deck-inspector pre { max-height: 58vh; overflow: auto; background: var(--bg-void); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; color: var(--accent); font: 12px/1.55 var(--font-mono); }
+
+/* ---------- Wave 1-3 HUD, trajectory, streaming & drawers ---------- */
+
+.cockpit-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+}
+.cockpit-hud select {
+  max-width: 210px;
+  height: 26px;
+  background: var(--bg-void);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 6px;
+  font: 11.5px/1 var(--font-mono);
+}
+.cockpit-hud-actions { display: flex; gap: 4px; margin-left: auto; }
+.cockpit-hud-actions button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--dim);
+  font: 500 11px/1 var(--font-sans);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cockpit-hud-actions button:hover { border-color: var(--accent); color: var(--text); }
+}
+
+.code-preview {
+  margin-left: auto;
+  margin-right: 6px;
+  border: 1px solid rgb(77 163 255 / 0.4);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 600 11px/1.2 var(--font-sans);
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.turn-trajectory { margin-top: 8px; font-size: 11.5px; color: var(--dim); }
+.turn-trajectory summary { cursor: pointer; font-family: var(--font-mono); user-select: none; }
+.trajectory-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.traj-chip { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-void); }
+.traj-chip.ok { color: var(--ok); border-color: rgb(60 195 122 / 0.35); }
+.traj-chip.err { color: var(--fail); border-color: rgb(232 85 92 / 0.35); }
+
+.turn-actions { display: flex; justify-content: flex-end; margin-top: 6px; opacity: 0.7; }
+.turn-fork {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: 500 11px/1 var(--font-sans);
+  padding: 3px 7px;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .turn-actions:hover { opacity: 1; }
+  .turn-fork:hover { border-color: var(--accent); color: var(--accent); }
+}
+
+.job-stream {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-void);
+  border: 1px solid var(--border);
+  font: 13px/1.5 var(--font-sans);
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+#artifact-preview { width: min(860px, 94vw); padding: 14px 16px; }
+#artifact-frame { width: 100%; height: min(68vh, 560px); border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
+
+#skills-dialog, #diff-dialog, #goals-kanban { width: min(760px, 94vw); max-height: 84vh; padding: 16px 18px; }
+.drawer-controls { display: flex; gap: 8px; margin-bottom: 10px; }
+.drawer-controls input { flex: 1 1 0; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-void); color: var(--text); font: 12.5px/1 var(--font-sans); }
+.skills-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; max-height: 54vh; overflow-y: auto; }
+.skill-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-void); color: var(--text); text-align: left; cursor: pointer; }
+.skill-name { color: var(--accent); font-size: 12px; font-weight: 600; }
+.skill-desc { font-size: 11.5px; color: var(--dim); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@media (hover: hover) and (pointer: fine) {
+  .skill-card:hover { border-color: var(--accent); background: var(--bg-surface); }
+}
+
+.diff-body { max-height: 50vh; overflow: auto; background: var(--bg-void); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 0; font: 11.5px/1.5 var(--font-mono); margin-bottom: 10px; }
+.diff-line { padding: 0 10px; white-space: pre; }
+.diff-line.add { background: rgb(60 195 122 / 0.14); color: var(--ok); }
+.diff-line.del { background: rgb(232 85 92 / 0.14); color: var(--fail); }
+.diff-line.hunk { color: var(--accent); background: var(--accent-soft); }
+.diff-comment-form { display: flex; gap: 8px; }
+.diff-comment-form input { flex: 1 1 auto; height: 32px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-void); color: var(--text); font: 12.5px/1 var(--font-sans); }
+.diff-comment-form button { height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-ink); font: 600 12px/1 var(--font-sans); cursor: pointer; }
+
+.kanban-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 10px; max-height: 60vh; overflow: auto; }
+.kanban-col { background: var(--bg-void); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.kanban-head { font: 650 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.kanban-card { width: 100%; text-align: left; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text); cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .kanban-card:hover { border-color: var(--accent); }
+}
+@media (max-width: 720px) { .kanban-grid { grid-template-columns: 1fr 1fr; } }

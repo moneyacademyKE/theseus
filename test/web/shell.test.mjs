@@ -127,3 +127,23 @@ test('T3 Code & MonoCode UX/DX parity upgrades (focus mode, code copy, slash men
   const palette = readFileSync(join(here, '../../web/js/command-palette.js'), 'utf8');
   assert.ok(palette.includes('focus-mode'), 'Command palette includes Focus Mode & hotkeys');
 });
+
+test('Waves 1-3 7-harness parity (HUD, artifacts preview, turn fork, trajectory, skills, diff, kanban, streaming)', () => {
+  present('id="cockpit-hud"', 'Model picker + per-session token/cost HUD');
+  present('id="artifact-preview"', 'Sandboxed live HTML/SVG artifact preview dialog');
+  present('id="skills-dialog"', 'Skills & Recipes launcher dialog');
+  present('id="diff-dialog"', 'Session git diff drawer');
+  present('id="goals-kanban"', 'Goals Kanban board modal');
+  const drawers = readFileSync(join(here, '../../web/js/deck-drawers.js'), 'utf8');
+  const transcript = readFileSync(join(here, '../../web/js/transcript.js'), 'utf8');
+  const jobs = readFileSync(join(here, '../../web/js/cockpit-jobs.js'), 'utf8');
+  const md = readFileSync(join(here, '../../web/js/md.js'), 'utf8');
+  assert.ok(drawers.includes('/api/models') && drawers.includes('/api/skills') && drawers.includes('/api/diff'),
+    'deck-drawers wires models, skills, and diff endpoints');
+  assert.ok(transcript.includes('/api/session/fork') && transcript.includes('turn-trajectory'),
+    'transcript supports turn forking and expandable historical tool trajectory');
+  assert.ok(jobs.includes('job.partial') && jobs.includes('job-stream'),
+    'cockpit-jobs renders live streaming partial prose');
+  assert.ok(md.includes('theseus:preview-artifact'),
+    'md.js adds live preview trigger on HTML/SVG code blocks');
+});

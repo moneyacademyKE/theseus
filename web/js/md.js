@@ -72,7 +72,22 @@ function decorateCodeBlocks(container) {
         setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
       }
     });
-    head.append(badge, copy);
+    head.append(badge);
+    if (lang === 'html' || lang === 'svg' || lang === 'xml') {
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'code-preview';
+      preview.textContent = '▶ Preview';
+      preview.setAttribute('aria-label', 'Preview ' + lang + ' artifact');
+      preview.addEventListener('click', () => {
+        const raw = (code || pre).textContent || '';
+        window.dispatchEvent(new CustomEvent('theseus:preview-artifact', {
+          detail: { code: raw, lang },
+        }));
+      });
+      head.append(preview);
+    }
+    head.append(copy);
     pre.parentNode.insertBefore(frame, pre);
     frame.append(head, pre);
   });

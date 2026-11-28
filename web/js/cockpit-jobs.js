@@ -46,6 +46,13 @@ export function renderJobCard(box, job, ctx) {
   for (const ev of (job.events || [])) flow.appendChild(flowLine(ev));
   box.appendChild(flow);
 
+  if (job.partial && (job.status === 'running' || job.status === 'queued')) {
+    const stream = document.createElement('div');
+    stream.className = 'job-stream';
+    stream.textContent = job.partial;
+    box.appendChild(stream);
+  }
+
   if (job.approval) {
     const isNewApproval = state.lastApprovalId !== job.approval.id;
     const isDeciding = state.decidingApprovalId === job.approval.id;

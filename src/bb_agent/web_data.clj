@@ -275,11 +275,17 @@
          page (max 1 (long (or page 1)))
          to (max 0 (- total (* (dec page) size)))
          from (max 0 (- to size))
-         rows (mapv (fn [t]
-                      {:input  (:user/input t)
+         rows (mapv (fn [idx t]
+                      {:turnIndex (+ from idx)
+                       :input  (:user/input t)
                        :final  (:assistant/final t)
                        :source (some-> (:source t) name)
-                       :ok     (boolean (:turn/ok t true))})
+                       :ok     (boolean (:turn/ok t true))
+                       :tools  (mapv (fn [r]
+                                       {:name (str (or (:tool/name r) "tool"))
+                                        :ok   (= :ok (:status r))})
+                                     (or (:tool/results t) []))})
+                    (range (count (subvec turns from to)))
                     (subvec turns from to))]
      {:page page
       :total total

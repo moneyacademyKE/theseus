@@ -96,16 +96,28 @@
                     (if (>= (count (:events j)) max-events) j
                       (update j :events conj entry)))))
 
+(def ^:private max-partial-chars 65536)
+
+(defn- append-partial! [id delta]
+  (when (and (string? delta) (not (str/blank? delta)))
+    (job-update! id (fn [j]
+                      (let [cur (or (:partial j) "")]
+                        (if (>= (count cur) max-partial-chars)
+                          j
+                          (assoc j :partial (str cur delta))))))))
+
 (defn- web-emit
-  "The :status/emit for web jobs: flow entries land in the job map for
-  JSON polling. Never throws — same contract as core's safe-emit."
+  "The :status/emit for web jobs: flow entries and live streaming text deltas
+  land in the job map for SSE push. Never throws — same contract as core's safe-emit."
   [id]
-  (fn [{:keys [status tool args attempt kind reason]}]
+  (fn [{:keys [status tool args attempt kind reason delta]}]
     (try
       (case status
-        :tool/call (append-event! id {:type "call" :tool (str tool)
-                                      :context (flow/tool-context tool args)
-                                      :at (now-ms)})
+        :text/delta (append-partial! id delta)
+        :tool/call (do (job-update! id dissoc :partial)
+                       (append-event! id {:type "call" :tool (str tool)
+                                          :context (flow/tool-context tool args)
+                                          :at (now-ms)}))
         :tool/done (append-event! id {:type "done" :tool (str tool)
                                       :ok (boolean (:ok? args)) :at (now-ms)})
         :retry/attempt (append-event! id {:type "retry"
@@ -207,6 +219,7 @@
                                                :session/id sid
                                                :session/shared? false
                                                :web/job-id id
+                                               :stream/enabled? true
                                                :status/emit (web-emit id)
                                                :user/images (not-empty images)
                                                :approval/ask (web-approver id sid cfg))

@@ -8,6 +8,7 @@
             [bb-agent.web-auth :as auth]
             [bb-agent.web-a2a :as a2a]
             [bb-agent.web-data :as data]
+            [bb-agent.web-extras :as extras]
             [bb-agent.web-http :as http]
             [bb-agent.web-routes :as routes]
             [bb-agent.web-search :as search]
@@ -32,6 +33,7 @@
    "/js/cockpit-jobs.js" ["web/js/cockpit-jobs.js" "text/javascript; charset=utf-8"]
    "/js/cockpit-ux.js" ["web/js/cockpit-ux.js" "text/javascript; charset=utf-8"]
    "/js/command-palette.js" ["web/js/command-palette.js" "text/javascript; charset=utf-8"]
+   "/js/deck-drawers.js" ["web/js/deck-drawers.js" "text/javascript; charset=utf-8"]
    "/js/media.js"   ["web/js/media.js"  "text/javascript; charset=utf-8"]
    "/js/paging.js"  ["web/js/paging.js" "text/javascript; charset=utf-8"]
    "/js/schedules.js" ["web/js/schedules.js" "text/javascript; charset=utf-8"]
@@ -309,6 +311,21 @@
 
         (and (= :post request-method) (= "/api/password" uri))
         (routes/handle-rotate-password req)
+
+        (and (= :get request-method) (= "/api/models" uri))
+        (extras/handle-models req)
+
+        (and (= :post request-method) (= "/api/model" uri))
+        (extras/handle-set-model req)
+
+        (and (= :get request-method) (= "/api/skills" uri))
+        (extras/handle-skills req)
+
+        (and (= :post request-method) (= "/api/session/fork" uri))
+        (extras/handle-fork req)
+
+        (and (= :get request-method) (= "/api/diff" uri))
+        (extras/handle-diff req)
 
         (and (= :post request-method) (= "/api/ro-password" uri))
         (routes/handle-ro-password req false)

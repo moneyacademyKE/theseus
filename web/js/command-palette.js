@@ -85,6 +85,9 @@ function runSlash(cmd) {
 function buildCommands() {
   return [
     { label: 'Toggle Cockpit Focus Mode (⌘⇧F)', meta: 'focus-mode', run: () => toggleFocusMode() },
+    { label: 'Open Skills & Recipes Launcher', meta: 'skills', run: () => window.dispatchEvent(new CustomEvent('theseus:open-skills')) },
+    { label: 'Open Session Git Diff', meta: 'diff', run: () => window.dispatchEvent(new CustomEvent('theseus:open-diff')) },
+    { label: 'Open Goals Kanban Board', meta: 'kanban', run: () => window.dispatchEvent(new CustomEvent('theseus:open-kanban')) },
     { label: 'Focus cockpit composer (⌘/)', meta: 'cockpit', run: () => document.getElementById('cockpit-text')?.focus() },
     { label: 'New session', meta: 'session', run: () => document.getElementById('cockpit-new')?.click() },
     { label: 'Search all transcripts (FTS)', meta: 'search', run: () => document.getElementById('cockpit-search')?.click() },

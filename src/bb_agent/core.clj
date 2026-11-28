@@ -499,7 +499,10 @@
                             :memory/matches memory-matches
                             :provider/config (provider-config-for active-cfg active-provider)
                             :provider/tools round-tools}
-                   request (cond-> request (seq user-images) (assoc :images user-images))
+                   request (cond-> request
+                             (seq user-images) (assoc :images user-images)
+                             (and (:stream/enabled? active-cfg) (:status/emit active-cfg))
+                             (assoc :stream/on-delta #(safe-emit active-cfg {:status :text/delta :delta %})))
                    response (try
                               (complete-chain active-cfg request)
                               (catch Exception e

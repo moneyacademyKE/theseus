@@ -22,10 +22,10 @@
   (fs/path (config/home) "state" "web-lane.edn"))
 
 (defn- persistent-job
-  "Strip the ephemeral fields: flow events and the pending-approval
-  snapshot are process-local liveness."
+  "Strip the ephemeral fields: flow events, live streaming partial text, and
+  the pending-approval snapshot are process-local liveness."
   [job]
-  (dissoc job :events :approval))
+  (dissoc job :events :approval :partial))
 
 (defn persist!
   "Write the registries (minus ephemera). Called at the few state

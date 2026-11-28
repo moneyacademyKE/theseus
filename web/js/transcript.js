@@ -1,8 +1,6 @@
 // transcript column internals — rendering, pagination ("load older"),
-// and the edit-affordance payload. Monotonic request gating ensures
-// rapid session switches never render stale out-of-order transcripts,
-// and loading older pages never overwrites the page-1 edit target.
-import { get } from './api.js';
+// turn forking, expandable historical tool trajectories, and edit payload.
+import { get, post } from './api.js';
 import { mdToNode } from './md.js';
 import { canLoadOlder } from './paging.js';
 import { createMachine, registerMachine, createGate, projectAttr } from './fsm.js';
@@ -34,12 +32,60 @@ export function bubble(text, cls, role) {
   return node;
 }
 
-const page = { num: 1, hasMore: false, lastUserInput: null, session: null };
+const page = { num: 1, hasMore: false, lastUserInput: null, session: null, rows: [] };
 
-// The last user input on page 1 is the edit affordance's payload: edit
-// re-runs THAT turn, not an arbitrary older page.
 export function getLastUserInput() { return page.lastUserInput; }
 export function getLoadedSession() { return page.session; }
+export function getRenderedTurns() { return page.rows.slice(); }
+
+function attachTurnMeta(node, sessionId, turn) {
+  const tools = Array.isArray(turn.tools) ? turn.tools : [];
+  if (tools.length) {
+    const det = document.createElement('details');
+    det.className = 'turn-trajectory';
+    const sum = document.createElement('summary');
+    sum.textContent = '⚙ ' + tools.length + (tools.length === 1 ? ' tool' : ' tools');
+    det.appendChild(sum);
+    const list = document.createElement('div');
+    list.className = 'trajectory-list';
+    for (const tl of tools) {
+      const chip = document.createElement('span');
+      chip.className = 'traj-chip ' + (tl.ok ? 'ok' : 'err');
+      chip.textContent = tl.name;
+      list.appendChild(chip);
+    }
+    det.appendChild(list);
+    node.appendChild(det);
+  }
+  if (typeof turn.turnIndex === 'number') {
+    const actions = document.createElement('div');
+    actions.className = 'turn-actions';
+    const fork = document.createElement('button');
+    fork.type = 'button';
+    fork.className = 'turn-fork';
+    fork.textContent = '⑂ Fork';
+    fork.title = 'Branch a new session from this turn';
+    fork.setAttribute('aria-label', 'Fork session from turn ' + (turn.turnIndex + 1));
+    fork.addEventListener('click', async () => {
+      fork.disabled = true;
+      fork.textContent = 'Forking…';
+      try {
+        const res = await post('/api/session/fork', {
+          session: sessionId,
+          upToIndex: turn.turnIndex,
+        });
+        if (res && res.sessionId) {
+          window.dispatchEvent(new CustomEvent('theseus:open-session', { detail: res.sessionId }));
+        }
+      } catch (_) {
+        fork.disabled = false;
+        fork.textContent = '⑂ Fork';
+      }
+    });
+    actions.appendChild(fork);
+    node.appendChild(actions);
+  }
+}
 
 function olderButton(sessionId, box) {
   const b = document.createElement('button');
@@ -71,16 +117,17 @@ async function renderPage(sessionId, box, url, prepend, token) {
   const frag = document.createDocumentFragment();
   for (const t of rows) {
     if (t.input) frag.appendChild(bubble(t.input, 'in', 'you'));
-    frag.appendChild(bubble(t.final, t.ok ? 'out' : 'out err', 'theseus'));
+    const out = bubble(t.final, t.ok ? 'out' : 'out err', 'theseus');
+    attachTurnMeta(out, sessionId, t);
+    frag.appendChild(out);
   }
   if (prepend) box.prepend(frag);
   else box.appendChild(frag);
   page.num = env.page || 1;
   page.hasMore = canLoadOlder(env);
   page.session = sessionId;
+  page.rows = prepend ? rows.concat(page.rows) : rows.slice();
   if (page.hasMore) box.prepend(olderButton(sessionId, box));
-  // Only page 1 (newest turns) owns lastUserInput; prepending older
-  // pages must never corrupt the "edit last message" target.
   if (!prepend) {
     const lastUser = rows.length ? [...rows].reverse().find((t) => t.input) : null;
     page.lastUserInput = lastUser ? lastUser.input : null;
@@ -107,6 +154,7 @@ export async function loadTranscript(sessionId) {
   page.num = 1;
   page.hasMore = false;
   page.lastUserInput = null;
+  page.rows = [];
   const ok = await renderPage(
     sessionId,
     box,

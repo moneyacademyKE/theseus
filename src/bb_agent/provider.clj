@@ -132,6 +132,63 @@
                        :body (redact/redact-secrets (:body response))})))
     [status body vision-degraded?]))
 
+(defn- accumulate-sse-chunk
+  "Fold one parsed OpenAI SSE chunk into the streaming response accumulator."
+  [acc chunk on-delta]
+  (let [choice (get-in chunk [:choices 0])
+        delta (:delta choice)
+        txt (:content delta)
+        finish (:finish_reason choice)
+        tcs (:tool_calls delta)
+        usage (:usage chunk)]
+    (when (and (string? txt) (not (empty? txt)) (fn? on-delta))
+      (try (on-delta txt) (catch Exception _ nil)))
+    (-> acc
+        (cond-> (string? txt) (update :content str txt)
+                finish (assoc :finish-reason finish)
+                usage (assoc :usage usage))
+        (update :tool-calls
+                (fn [m]
+                  (reduce (fn [tm tc]
+                            (let [idx (long (or (:index tc) 0))
+                                  cur (get tm idx {:id nil :function {:name "" :arguments ""}})
+                                  fn-d (:function tc)]
+                              (assoc tm idx
+                                     {:id (or (:id tc) (:id cur))
+                                      :function {:name (str (get-in cur [:function :name])
+                                                            (or (:name fn-d) ""))
+                                                 :arguments (str (get-in cur [:function :arguments])
+                                                                 (or (:arguments fn-d) ""))}})))
+                          m
+                          (or tcs [])))))))
+
+(defn- read-openai-sse-stream!
+  "Consume an OpenAI SSE InputStream, emitting deltas via `on-delta`, and return
+   the normalized assistant message map."
+  [^java.io.InputStream is status on-delta]
+  (with-open [rdr (java.io.BufferedReader. (java.io.InputStreamReader. is "UTF-8"))]
+    (let [final-acc
+          (loop [acc {:content "" :finish-reason nil :usage nil :tool-calls {}}]
+            (if-let [line (.readLine rdr)]
+              (let [t (str/trim line)]
+                (cond
+                  (or (str/blank? t) (= t "data: [DONE]")) (recur acc)
+                  (str/starts-with? t "data:")
+                  (if-let [chunk (safe-parse-json (str/trim (subs t 5)))]
+                    (recur (accumulate-sse-chunk acc chunk on-delta))
+                    (recur acc))
+                  :else (recur acc)))
+              acc))
+          content (:content final-acc)
+          tool-calls (->> (:tool-calls final-acc) (sort-by key) (mapv val))]
+      (when (and (str/blank? content) (empty? tool-calls))
+        (throw (ex-info "Provider stream did not include assistant content" {:status status})))
+      (cond-> {:role :assistant}
+        (not (str/blank? content)) (assoc :content content)
+        (:finish-reason final-acc) (assoc :finish/reason (:finish-reason final-acc))
+        (:usage final-acc) (assoc :usage (openai-usage {:usage (:usage final-acc)}))
+        (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))))))
+
 (defn- complete-openai-compatible
   [provider {:keys [model messages images provider/config]
              :as request}]
@@ -145,35 +202,78 @@
         ;; the dormant extras (owner directive 2026-11-12: capabilities must
         ;; be optional).
         advertised-tools (or (:provider/tools request) (tools/active-definitions nil))
-        post! (fn [imgs]
-                (http/post (openai-url config)
-                           {:headers (cond-> {"content-type" "application/json"}
-                                       api-key
-                                       (assoc "authorization" (str "Bearer " api-key)))
-                            :throw false
-                            :timeout (or (:timeout-ms config) 60000)
-                            :body (json/generate-string
-                                   (cond-> {:model model
-                                            :messages (openai-wire-messages
-                                                       (vision/attach-to-first-user messages imgs :openai))
-                                            :tools advertised-tools}
-                                            (:reasoning-effort config)
-                                            (assoc :reasoning_effort (:reasoning-effort config))))}))
-        [status body vision-degraded?] (perform-with-vision-fallback post! images)
-        choice (get-in body [:choices 0])
-        message (:message choice)
-        finish-reason (:finish_reason choice)
-        content (:content message)
-        tool-calls (:tool_calls message)]
-    (when (and (str/blank? content) (empty? tool-calls))
-      (throw (ex-info "Provider response did not include assistant content"
-                      {:status status})))
-    (cond-> {:role :assistant}
-      (not (str/blank? content)) (assoc :content content)
-      finish-reason (assoc :finish/reason finish-reason)
-      (:usage body) (assoc :usage (openai-usage body))
-      (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
-      vision-degraded? (assoc :vision/degraded true))))
+        on-delta (:stream/on-delta request)
+        stream? (and (fn? on-delta) (empty? images))]
+    (if stream?
+      (let [resp (http/post (openai-url config)
+                            {:headers (cond-> {"content-type" "application/json"
+                                               "accept" "text/event-stream"}
+                                        api-key
+                                        (assoc "authorization" (str "Bearer " api-key)))
+                             :throw false
+                             :as :stream
+                             :timeout (or (:timeout-ms config) 60000)
+                             :body (json/generate-string
+                                    (cond-> {:model model
+                                             :stream true
+                                             :messages (openai-wire-messages messages)
+                                             :tools advertised-tools}
+                                      (:reasoning-effort config)
+                                      (assoc :reasoning_effort (:reasoning-effort config))))})
+            status (:status resp)
+            ctype (str/lower-case (str (or (get-in resp [:headers "content-type"]) "")))]
+        (when (or (nil? status) (>= status 400))
+          (let [err-body (try (slurp (:body resp)) (catch Exception _ ""))]
+            (throw (ex-info (str "Provider request failed with status " status)
+                            {:status status :body (redact/redact-secrets err-body)}))))
+        (if (str/includes? ctype "text/event-stream")
+          (read-openai-sse-stream! (:body resp) status on-delta)
+          ;; Proxy ignored stream:true and returned plain JSON — decode cleanly
+          (let [raw (slurp (:body resp))
+                body (safe-parse-json raw)
+                choice (get-in body [:choices 0])
+                message (:message choice)
+                finish-reason (:finish_reason choice)
+                content (:content message)
+                tool-calls (:tool_calls message)]
+            (when (and (str/blank? content) (empty? tool-calls))
+              (throw (ex-info "Provider response did not include assistant content" {:status status})))
+            (when (and (string? content) (not (str/blank? content)))
+              (try (on-delta content) (catch Exception _ nil)))
+            (cond-> {:role :assistant}
+              (not (str/blank? content)) (assoc :content content)
+              finish-reason (assoc :finish/reason finish-reason)
+              (:usage body) (assoc :usage (openai-usage body))
+              (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))))))
+      (let [post! (fn [imgs]
+                    (http/post (openai-url config)
+                               {:headers (cond-> {"content-type" "application/json"}
+                                           api-key
+                                           (assoc "authorization" (str "Bearer " api-key)))
+                                :throw false
+                                :timeout (or (:timeout-ms config) 60000)
+                                :body (json/generate-string
+                                       (cond-> {:model model
+                                                :messages (openai-wire-messages
+                                                           (vision/attach-to-first-user messages imgs :openai))
+                                                :tools advertised-tools}
+                                         (:reasoning-effort config)
+                                         (assoc :reasoning_effort (:reasoning-effort config))))}))
+            [status body vision-degraded?] (perform-with-vision-fallback post! images)
+            choice (get-in body [:choices 0])
+            message (:message choice)
+            finish-reason (:finish_reason choice)
+            content (:content message)
+            tool-calls (:tool_calls message)]
+        (when (and (str/blank? content) (empty? tool-calls))
+          (throw (ex-info "Provider response did not include assistant content"
+                          {:status status})))
+        (cond-> {:role :assistant}
+          (not (str/blank? content)) (assoc :content content)
+          finish-reason (assoc :finish/reason finish-reason)
+          (:usage body) (assoc :usage (openai-usage body))
+          (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
+          vision-degraded? (assoc :vision/degraded true))))))
 
 (defmethod complete :openai-compatible [_ request]
   (complete-openai-compatible :openai-compatible request))

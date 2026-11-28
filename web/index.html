@@ -48,6 +48,17 @@
         <button type="button" id="cockpit-rotate" title="rotate the master password" aria-label="rotate the master password" hidden>⚿</button>
       </div>
       <div id="cockpit-tabs" class="cockpit-tabs" role="tablist" aria-label="Recent sessions"></div>
+      <div id="cockpit-hud" class="cockpit-hud">
+        <label class="sr-only" for="cockpit-model">Session model</label>
+        <select id="cockpit-model" title="Switch model for this session"></select>
+        <span id="cockpit-usage-hud" class="mono dim" title="Session tokens / context window · cost">0 / 32k · $0.0000</span>
+        <div class="cockpit-hud-actions">
+          <button type="button" id="cockpit-skills-btn" title="Skill / Recipe Launcher" aria-label="open skills launcher">Skills</button>
+          <button type="button" id="cockpit-diff-btn" title="Session Git Diff" aria-label="open session git diff">Diff</button>
+          <button type="button" id="cockpit-kanban-btn" title="Goals Kanban Board" aria-label="open goals kanban board">Board</button>
+          <button type="button" id="cockpit-md-dl" title="Download transcript as Markdown" aria-label="download transcript markdown">.md</button>
+        </div>
+      </div>
       <div class="cockpit-searchbar" id="cockpit-searchbar" hidden>
         <label class="sr-only" for="cockpit-search-input">search sessions</label>
         <input id="cockpit-search-input" type="search" placeholder="search all sessions — Enter to run" autocomplete="off">
@@ -126,6 +137,35 @@
 <dialog id="deck-inspector" closedby="any" aria-labelledby="deck-inspector-title">
   <div class="deck-inspector-head"><h2 id="deck-inspector-title">telemetry inspector</h2><button type="button" id="deck-inspector-close" aria-label="close inspector">×</button></div>
   <pre></pre>
+</dialog>
+
+<dialog id="artifact-preview" closedby="any" aria-labelledby="artifact-preview-title">
+  <div class="deck-inspector-head"><h2 id="artifact-preview-title">artifact preview</h2><button type="button" id="artifact-preview-close" aria-label="close artifact preview">×</button></div>
+  <iframe id="artifact-frame" title="Sandboxed artifact preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+</dialog>
+
+<dialog id="skills-dialog" closedby="any" aria-labelledby="skills-title">
+  <div class="deck-inspector-head"><h2 id="skills-title">skills &amp; recipes</h2><button type="button" id="skills-close" aria-label="close skills launcher">×</button></div>
+  <div class="drawer-controls">
+    <input id="skills-search" type="search" placeholder="Filter skills…" aria-label="filter skills" autocomplete="off">
+    <input id="skills-input" type="text" placeholder="Optional input argument…" aria-label="optional skill input" autocomplete="off">
+  </div>
+  <div id="skills-list" class="skills-grid"></div>
+</dialog>
+
+<dialog id="diff-dialog" closedby="any" aria-labelledby="diff-title">
+  <div class="deck-inspector-head"><h2 id="diff-title">session git diff</h2><button type="button" id="diff-close" aria-label="close diff drawer">×</button></div>
+  <div id="diff-meta" class="mono dim diff-meta"></div>
+  <div id="diff-body" class="diff-body"></div>
+  <form id="diff-comment-form" class="diff-comment-form">
+    <input id="diff-comment-input" type="text" placeholder="Leave a review comment to send to Cockpit…" aria-label="diff review comment" autocomplete="off">
+    <button type="submit">Send to Cockpit</button>
+  </form>
+</dialog>
+
+<dialog id="goals-kanban" closedby="any" aria-labelledby="kanban-title">
+  <div class="deck-inspector-head"><h2 id="kanban-title">goals kanban board</h2><button type="button" id="kanban-close" aria-label="close goals kanban">×</button></div>
+  <div id="kanban-grid" class="kanban-grid"></div>
 </dialog>
 
 <dialog id="login" aria-labelledby="login-title">

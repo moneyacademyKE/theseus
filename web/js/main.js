@@ -12,6 +12,7 @@ import { bootSchedules } from './schedules.js';
 import { eatClock } from './time.js';
 import { bootLayout, reapplyFilter } from './layout.js';
 import { bootCommandPalette, installDialogEnhancements } from './command-palette.js';
+import { bootDeckDrawers, updateKanbanGoals } from './deck-drawers.js';
 import { installDeckInspector, createMachine, registerMachine, projectAttr } from './fsm.js';
 
 bootLayout();
@@ -187,6 +188,7 @@ if (!getToken()) {
   setConn('connecting…');
   const cockpit = bootCockpit();
   bootSchedules();
+  bootDeckDrawers({ getSession: getActiveSession });
   const lo = document.getElementById('cockpit-logout');
   const ro = document.getElementById('cockpit-rotate');
   if (lo) {
@@ -222,6 +224,7 @@ if (!getToken()) {
       try { renderSystem(st.status); } catch (_) { /* ditto */ }
     }
     if (anyColumnChanged) reapplyFilter();
+    if (Array.isArray(st.goals)) updateKanbanGoals(st.goals);
     if (cockpit) { try { cockpit.onState(st); } catch (_) { /* ditto */ } }
     try { pipPush(st); } catch (_) { /* mini cockpit never blocks the deck */ }
   };
