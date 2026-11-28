@@ -147,3 +147,20 @@ test('Waves 1-3 7-harness parity (HUD, artifacts preview, turn fork, trajectory,
   assert.ok(md.includes('theseus:preview-artifact'),
     'md.js adds live preview trigger on HTML/SVG code blocks');
 });
+
+test('Pinball UI Web Deck electromechanical controls & playfield theme', () => {
+  present('<pinball-toggle id="pb-focus"', 'Focus mode pinball toggle');
+  present('<pinball-toggle id="pb-sound"', 'Sound pinball toggle');
+  present('<pinball-targets id="pb-columns"', 'Column visibility drop targets');
+  present('<pinball-bumper id="pb-new-bumper"', 'Fresh session pop bumper');
+  present('<pinball-drain id="pb-reset-drain"', 'Session reset outhole drain');
+  present('<pinball-plunger id="pb-send-plunger"', 'Message launch spring plunger');
+  present('/vendor/pinball/plunger.js', 'vendored pinball-ui plunger script');
+  present("style-src 'self' 'unsafe-inline'", 'CSP permits Shadow DOM styles for pinball-ui');
+  const pb = readFileSync(join(here, '../../web/js/pinball-deck.js'), 'utf8');
+  const tokens = readFileSync(join(here, '../../web/css/tokens.css'), 'utf8');
+  assert.ok(pb.includes('bootPinballDeck') && pb.includes('PinballKit'),
+    'pinball-deck.js wires PinballKit sound and controls');
+  assert.ok(tokens.includes('--pb-page: #f3efe5'),
+    'tokens.css matches pinball-ui chrome ball environment to cream playfield');
+});

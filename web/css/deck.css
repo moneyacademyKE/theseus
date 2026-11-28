@@ -1,18 +1,16 @@
-/* THESEUS deck — frosted topbar, floating rounded panels, cards, layout controls, PiP */
+/* THESEUS deck — 1960s pinball playfield topbar, mechanical rack, cabinet panels, cards, PiP */
 
-/* ---------- frosted top bar ---------- */
+/* ---------- playfield top bar & pinball switch rack ---------- */
 
 #topbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 48px;
-  padding: 8px 16px;
-  background: var(--bg-glass);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border-bottom: 1px solid var(--border);
-  box-shadow: var(--specular);
+  gap: 12px;
+  min-height: 54px;
+  padding: 6px 16px;
+  background: var(--bg-void);
+  border-bottom: 2px solid var(--teal);
+  box-shadow: 0 2px 0 rgb(217 59 43 / 0.22), 0 6px 18px rgb(28 25 23 / 0.06);
   flex: 0 0 auto;
   z-index: 10;
 }
@@ -22,77 +20,106 @@
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.15em;
-  color: var(--text);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--teal-dark);
   white-space: nowrap;
 }
 
-.brand .glyph { color: var(--accent); font-size: 12px; }
+.brand .glyph { color: var(--accent); font-size: 13px; }
 
 .brand .tag {
-  font-weight: 500;
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: lowercase;
-  color: var(--dim);
-  padding: 2px 7px;
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  padding: 2px 8px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.04);
-  border: 1px solid var(--border);
+  background: var(--teal);
+  border: 1px solid var(--teal-dark);
 }
 
 .cmd-trigger {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 29px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: rgb(255 255 255 / 0.03);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
   color: var(--dim);
-  font: 12px/1 var(--font-sans);
+  font: 500 12px/1 var(--font-sans);
   cursor: pointer;
+  box-shadow: var(--specular);
 }
 
 .cmd-trigger kbd {
   font: 600 10.5px/1 var(--font-mono);
-  color: var(--text);
-  background: rgb(255 255 255 / 0.06);
-  border: 1px solid var(--border);
+  color: var(--teal-dark);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   padding: 2px 5px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .cmd-trigger:hover {
-    border-color: var(--border-strong);
+    border-color: var(--teal);
     color: var(--text);
-    background: rgb(255 255 255 / 0.06);
+    background: #fff;
   }
 }
+
+/* Real pinball-ui topbar switch rack (sits directly on #f3efe5 playfield) */
+.pinball-topbar-rack {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 8px;
+  background: var(--bg-void);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  --pb-size: 24px;
+}
+
+.pb-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pb-label {
+  font: 700 9.5px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--teal-dark);
+}
+
+.pb-targets-slot { --pb-size: 22px; }
 
 .meta {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   margin-left: auto;
   font-size: 12px;
 }
 
-#clock { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+#clock { color: var(--teal-dark); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 
 .led {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   display: inline-block;
   background: var(--faint);
+  border: 1px solid rgb(28 25 23 / 0.25);
   transition: background-color 220ms ease;
 }
 .led.on { background: var(--ok); animation: ledpulse 2.8s ease-in-out infinite; }
-.led.warn { background: var(--warn); }
+.led.warn { background: var(--amber); }
 .led.err { background: var(--fail); }
 
 @keyframes ledpulse {
@@ -109,8 +136,8 @@
   justify-content: center;
   height: 28px;
   width: 28px;
-  background: transparent;
-  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--dim);
   cursor: pointer;
@@ -126,30 +153,30 @@
 
 .layout-filter, .layout-action {
   height: 28px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.03);
+  background: var(--bg-elevated);
   color: var(--text);
   font: 11.5px/1 var(--font-mono);
   padding: 0 10px;
 }
 
-.layout-filter { width: 132px; }
+.layout-filter { width: 124px; }
 .layout-filter::placeholder { color: var(--faint); }
 
 .layout-action {
   color: var(--dim);
-  background: transparent;
+  background: var(--bg-surface);
   cursor: pointer;
   font-family: var(--font-sans);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .layout-action:hover {
-    border-color: var(--border-strong);
-    color: var(--text);
-    background: var(--bg-hover);
+    border-color: var(--teal);
+    color: var(--teal-dark);
+    background: #fff;
   }
 }
 
@@ -181,15 +208,15 @@
   .layout-menu label:hover { color: var(--text); background: var(--bg-hover); }
 }
 
-/* ---------- floating rounded deck panels ---------- */
+/* ---------- playfield panels ---------- */
 
 #deck {
   display: flex;
   flex: 1 1 auto;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 10px;
-  gap: 10px;
+  padding: 12px;
+  gap: 12px;
   background: transparent;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -203,7 +230,7 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-panel);
   overflow: hidden;
@@ -211,13 +238,13 @@
 
 .col[hidden] { display: none; }
 
-/* Compositor-only live telemetry rail */
+/* Compositor-only live telemetry rail (amber incandescent flash) */
 .col::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  height: 3px;
+  background: linear-gradient(90deg, var(--teal), var(--amber), var(--accent));
   opacity: 0;
   pointer-events: none;
   z-index: 2;
@@ -226,9 +253,9 @@
 .col.flash::before { opacity: 1; }
 
 .col > header {
-  padding: 11px 14px 10px;
-  background: rgb(255 255 255 / 0.018);
-  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  background: var(--teal);
+  border-bottom: 2px solid var(--teal-dark);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -240,7 +267,7 @@
 .col > header.drag-handle::after {
   content: "⋮⋮";
   margin-left: 6px;
-  color: var(--faint);
+  color: rgb(243 239 229 / 0.55);
   letter-spacing: -2px;
   font-size: 11px;
 }
@@ -250,33 +277,35 @@
 
 .col h2 {
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 750;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--dim);
+  letter-spacing: 0.16em;
+  color: #f7f3ea;
 }
 
 .count {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--dim);
-  padding: 2px 7px;
+  font-weight: 600;
+  color: #fffaf0;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.045);
+  background: rgb(20 68 74 / 0.72);
+  border: 1px solid rgb(255 255 255 / 0.18);
 }
 
 .stream-remove {
   margin-left: auto;
   border: 0;
   background: transparent;
-  color: var(--dim);
+  color: #f7f3ea;
   cursor: pointer;
   padding: 2px 6px;
   border-radius: var(--radius-sm);
 }
 @media (hover: hover) and (pointer: fine) {
-  .stream-remove:hover { color: var(--fail); background: var(--fail-soft); }
+  .stream-remove:hover { color: #fff; background: var(--accent); }
 }
 
 .col .body {
@@ -317,29 +346,29 @@ body.compact .card { padding: 7px 12px; }
   .card:hover { background: var(--bg-hover); }
   .session-card:hover {
     background: var(--bg-active);
-    box-shadow: inset 2px 0 0 var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 
 .session-card:focus-visible {
   background: var(--bg-active);
-  box-shadow: inset 2px 0 0 var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.pinned-card { cursor: grab; border-left: 2px solid var(--accent); }
+.pinned-card { cursor: grab; border-left: 3px solid var(--accent); }
 .pinned-card:active { cursor: grabbing; }
 .stat-table tr { cursor: grab; }
 .stat-table tr.dragging, .card.dragging { opacity: 0.45; }
 
 .card .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .ts { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--faint); flex: 0 0 auto; }
-.title { font-size: 13px; font-weight: 600; color: var(--text); letter-spacing: -0.015em; }
+.title { font-size: 13px; font-weight: 650; color: var(--text); letter-spacing: -0.01em; }
 .sub { font-size: 12px; color: var(--dim); margin-top: 3px; word-break: break-word; line-height: 1.48; }
 
 .pill {
   font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   padding: 2px 7px;
@@ -349,20 +378,20 @@ body.compact .card { padding: 7px 12px; }
 .pill.ok { color: var(--ok); background: var(--ok-soft); }
 .pill.fail { color: var(--fail); background: var(--fail-soft); }
 .pill.warn { color: var(--warn); background: var(--warn-soft); }
-.pill.idle { color: var(--dim); background: rgb(255 255 255 / 0.05); }
+.pill.idle { color: var(--dim); background: var(--bg-subtle); }
 
 .stat-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
 .stat-table th, .stat-table td { padding: 8px 14px; border-bottom: 1px solid var(--border); text-align: right; color: var(--dim); }
 .stat-table th:first-child, .stat-table td:first-child { text-align: left; color: var(--text); }
-.stat-table thead th { color: var(--faint); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+.stat-table thead th { color: var(--teal-dark); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; background: var(--bg-subtle); }
 .stat-table .tool { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stat-table .n.bad { color: var(--fail); }
-.stat-table .n.warn { color: var(--warn); }
-.stat-table .n.good { color: var(--ok); }
+.stat-table .n.bad { color: var(--fail); font-weight: 600; }
+.stat-table .n.warn { color: var(--warn); font-weight: 600; }
+.stat-table .n.good { color: var(--ok); font-weight: 600; }
 
 .kv { display: flex; justify-content: space-between; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .kv .k { color: var(--dim); }
-.kv .v { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.kv .v { font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; font-weight: 500; }
 .kv .v.good { color: var(--ok); }
 .kv .v.bad { color: var(--fail); }
 .empty { padding: 30px 14px; text-align: center; color: var(--faint); font-size: 12px; }
@@ -375,12 +404,12 @@ body.compact .card { padding: 7px 12px; }
   gap: 6px;
   padding: 10px;
   border-bottom: 1px solid var(--border);
-  background: rgb(255 255 255 / 0.015);
+  background: var(--bg-subtle);
 }
 .sched-form input {
-  background: var(--bg-void);
+  background: var(--bg-elevated);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
   font: 12px/1.4 var(--font-sans);
@@ -391,7 +420,7 @@ body.compact .card { padding: 7px 12px; }
   cursor: pointer;
   background: var(--accent);
   color: var(--accent-ink);
-  font: 600 12px/1 var(--font-sans);
+  font: 650 12px/1 var(--font-sans);
   padding: 6px 10px;
 }
 .sched-note { padding: 6px 12px; font-size: 12px; color: var(--accent); }
@@ -412,6 +441,10 @@ body.compact .card { padding: 7px 12px; }
 
 /* ---------- responsive ---------- */
 
+@media (max-width: 1180px) {
+  .pinball-topbar-rack { gap: 8px; padding: 2px 6px; --pb-size: 20px; }
+  .pb-targets-slot { display: none; }
+}
 @media (max-width: 900px) {
   #topbar { flex-wrap: wrap; row-gap: 8px; }
   #deck { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); overflow-x: hidden; overflow-y: auto; padding: 8px; gap: 8px; }

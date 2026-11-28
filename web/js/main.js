@@ -13,11 +13,13 @@ import { eatClock } from './time.js';
 import { bootLayout, reapplyFilter } from './layout.js';
 import { bootCommandPalette, installDialogEnhancements } from './command-palette.js';
 import { bootDeckDrawers, updateKanbanGoals } from './deck-drawers.js';
+import { bootPinballDeck } from './pinball-deck.js';
 import { installDeckInspector, createMachine, registerMachine, projectAttr } from './fsm.js';
 
 bootLayout();
 installDialogEnhancements();
 bootCommandPalette();
+bootPinballDeck();
 
 const rotateMachine = registerMachine(createMachine({
   name: 'passwordRotate',

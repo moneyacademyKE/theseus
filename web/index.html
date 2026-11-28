@@ -3,25 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>THESEUS · deck</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23e8a24a'/></svg>">
+<title>THESEUS · pinball deck</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23d93b2b' stroke='%231d5c63' stroke-width='1.5'/><circle cx='6' cy='6' r='2' fill='%23f3efe5'/></svg>">
 <link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/deck.css">
 <link rel="stylesheet" href="/css/cockpit.css">
 <link rel="stylesheet" href="/css/content.css">
 <link rel="stylesheet" href="/vendor/uplot.min.css?v=1.6.32">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; base-uri 'self'; form-action 'self'">
 </head>
 <body>
 <noscript>
   <div class="login-error">The deck is a live cockpit — it needs JavaScript. Enable it and reload.</div>
 </noscript>
 <header id="topbar">
-  <div class="brand"><span class="glyph">◉</span>THESEUS<span class="tag">deck</span></div>
+  <div class="brand"><span class="glyph">◉</span>THESEUS<span class="tag">playfield</span></div>
   <button type="button" id="cmd-trigger" class="cmd-trigger" title="Quick commands (⌘K)" aria-label="open command palette">
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <span>Quick jump…</span><kbd>⌘K</kbd>
   </button>
+  <div class="pinball-topbar-rack" aria-label="Playfield switches">
+    <div class="pb-slot">
+      <span class="pb-label">Focus</span>
+      <pinball-toggle id="pb-focus" label="Focus mode"></pinball-toggle>
+    </div>
+    <div class="pb-slot">
+      <span class="pb-label">Sound</span>
+      <pinball-toggle id="pb-sound" label="Pinball sound" checked></pinball-toggle>
+    </div>
+    <div class="pb-slot pb-targets-slot" title="Drop targets: toggle FLOW, TOOLS, RSI, GOALS columns">
+      <pinball-targets id="pb-columns" items="FLOW,TOOLS,RSI,GOALS" checked="0,1,2,3"></pinball-targets>
+    </div>
+  </div>
   <div class="meta">
     <span id="api-state" class="dim" role="status" aria-live="polite">connecting…</span>
     <span id="live" class="led off" role="img" aria-label="push stream offline"></span>
@@ -70,6 +83,16 @@
           <button type="button" id="cockpit-md-dl" title="Download transcript as Markdown" aria-label="download transcript markdown">.md</button>
         </div>
       </div>
+      <div class="cockpit-playfield-bar" aria-label="Electromechanical session controls">
+        <div class="pb-control" title="Pop Bumper: smack to start a fresh session">
+          <pinball-bumper id="pb-new-bumper" cap="+NEW" label="Start fresh session"></pinball-bumper>
+          <span class="pb-caption">Fresh</span>
+        </div>
+        <div class="pb-control pb-drain-control" title="Outhole Drain: pull to reset session with 6s SHOOT AGAIN undo">
+          <pinball-drain id="pb-reset-drain" window="6000" label="Reset session"></pinball-drain>
+          <span class="pb-caption">Drain /new</span>
+        </div>
+      </div>
       <div class="cockpit-searchbar" id="cockpit-searchbar" hidden>
         <label class="sr-only" for="cockpit-search-input">search sessions</label>
         <input id="cockpit-search-input" type="search" placeholder="search all sessions — Enter to run" autocomplete="off">
@@ -100,7 +123,10 @@
           </button>
           <label class="sr-only" for="cockpit-text">message theseus</label>
           <textarea id="cockpit-text" rows="2" aria-describedby="cockpit-error"
-            placeholder="Message Theseus…  (⌘K commands · / for slash menu)"></textarea>
+            placeholder="Message Theseus…  (pull plunger or press Enter · ⌘K commands · / slash)"></textarea>
+          <div class="pb-plunger-wrap" title="Spring Plunger: pull & release to launch message">
+            <pinball-plunger id="pb-send-plunger" label="Launch message"></pinball-plunger>
+          </div>
           <button type="submit" id="cockpit-send" aria-label="send message">Send ↵</button>
         </div>
       </form>
@@ -232,6 +258,11 @@
 <script defer src="/vendor/uplot.min.js?v=1.6.32"></script>
 <script defer src="/vendor/highlight.min.js?v=11.11.1"></script>
 <script defer src="/vendor/highlight-clojure.min.js?v=11.11.1"></script>
+<script defer src="/vendor/pinball/toggle.js"></script>
+<script defer src="/vendor/pinball/targets.js"></script>
+<script defer src="/vendor/pinball/bumper.js"></script>
+<script defer src="/vendor/pinball/drain.js"></script>
+<script defer src="/vendor/pinball/plunger.js"></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>
