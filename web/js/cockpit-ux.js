@@ -29,7 +29,6 @@ export function toggleFocusMode(force) {
   const btn = document.getElementById('cockpit-focus');
   if (btn) {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    btn.textContent = on ? '⤡' : '⤢';
     btn.title = on ? 'Exit Focus Mode (⌘⇧F)' : 'Focus Mode (⌘⇧F)';
   }
   return on;

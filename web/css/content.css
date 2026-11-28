@@ -317,40 +317,40 @@ dialog[open]:where(:not([data-closing])) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 5px 12px 7px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-subtle);
-  font-size: 11.5px;
+  background: rgb(255 255 255 / 0.014);
+  font-size: 11px;
 }
 .cockpit-hud select {
-  max-width: 210px;
-  height: 26px;
-  background: var(--bg-void);
+  max-width: 196px;
+  height: 24px;
+  background: rgb(255 255 255 / 0.035);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 0 6px;
-  font: 11.5px/1 var(--font-mono);
+  font: 11px/1 var(--font-mono);
 }
 .cockpit-hud-actions { display: flex; gap: 4px; margin-left: auto; }
 .cockpit-hud-actions button {
-  height: 24px;
+  height: 23px;
   padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.035);
   color: var(--dim);
   font: 500 11px/1 var(--font-sans);
   cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) {
-  .cockpit-hud-actions button:hover { border-color: var(--accent); color: var(--text); }
+  .cockpit-hud-actions button:hover { border-color: var(--border-strong); color: var(--text); background: var(--bg-hover); }
 }
 
 .code-preview {
   margin-left: auto;
   margin-right: 6px;
-  border: 1px solid rgb(77 163 255 / 0.4);
+  border: 1px solid rgb(232 162 74 / 0.35);
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -363,23 +363,25 @@ dialog[open]:where(:not([data-closing])) {
 .turn-trajectory summary { cursor: pointer; font-family: var(--font-mono); user-select: none; }
 .trajectory-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .traj-chip { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-void); }
-.traj-chip.ok { color: var(--ok); border-color: rgb(60 195 122 / 0.35); }
-.traj-chip.err { color: var(--fail); border-color: rgb(232 85 92 / 0.35); }
+.traj-chip.ok { color: var(--ok); border-color: rgb(61 214 140 / 0.35); }
+.traj-chip.err { color: var(--fail); border-color: rgb(240 100 110 / 0.35); }
 
-.turn-actions { display: flex; justify-content: flex-end; margin-top: 6px; opacity: 0.7; }
+.turn-actions { display: flex; justify-content: flex-end; margin-top: 6px; opacity: 0; transition: opacity 140ms ease; }
+.bubble:hover .turn-actions, .bubble:focus-within .turn-actions { opacity: 1; }
+@media (hover: none) { .turn-actions { opacity: 1; } }
 .turn-fork {
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 999px;
   background: transparent;
   color: var(--dim);
   font: 500 11px/1 var(--font-sans);
-  padding: 3px 7px;
+  padding: 3px 9px;
   cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) {
-  .turn-actions:hover { opacity: 1; }
   .turn-fork:hover { border-color: var(--accent); color: var(--accent); }
 }
+.diff-meta { font-size: 11.5px; margin-bottom: 8px; }
 
 .job-stream {
   margin-top: 8px;
