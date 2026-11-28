@@ -4,12 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>THESEUS · deck</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%2339c5cf'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%234da3ff'/></svg>">
+<link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/deck.css">
-<link rel="stylesheet" href="/css/content.css">
-<link rel="stylesheet" href="/css/login.css">
 <link rel="stylesheet" href="/css/cockpit.css">
-<link rel="stylesheet" href="/css/cyberpunk.css">
+<link rel="stylesheet" href="/css/content.css">
 <link rel="stylesheet" href="/vendor/uplot.min.css?v=1.6.32">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; base-uri 'self'; form-action 'self'">
 </head>
@@ -19,6 +18,9 @@
 </noscript>
 <header id="topbar">
   <div class="brand"><span class="glyph">◉</span>THESEUS<span class="tag">deck</span></div>
+  <button type="button" id="cmd-trigger" class="cmd-trigger" title="Quick commands (⌘K)" aria-label="open command palette">
+    <span>Quick jump…</span><kbd>⌘K</kbd>
+  </button>
   <div class="meta">
     <span id="api-state" class="dim" role="status" aria-live="polite">connecting…</span>
     <span id="live" class="led off" role="img" aria-label="push stream offline"></span>
@@ -60,7 +62,7 @@
           <button type="button" id="cockpit-edit" title="edit last message" aria-label="edit and re-run the last message">✎</button>
           <label class="sr-only" for="cockpit-text">message theseus</label>
           <textarea id="cockpit-text" rows="2" aria-describedby="cockpit-error"
-            placeholder="message theseus…  (commands work: /new /usage /model /goals /skills /goal …)"></textarea>
+            placeholder="Message Theseus…  (⌘K for quick commands, or /usage /goals /skills)"></textarea>
           <button type="submit" id="cockpit-send" aria-label="send message">send</button>
         </div>
       </form>
@@ -104,7 +106,16 @@
   </section>
 </main>
 
-<dialog id="deck-inspector" aria-labelledby="deck-inspector-title">
+<dialog id="cmd-palette" closedby="any" aria-label="Command palette">
+  <div class="cmd-head">
+    <label class="sr-only" for="cmd-input">Filter commands</label>
+    <input id="cmd-input" type="search" placeholder="Jump to column, run /command, toggle density…" autocomplete="off">
+    <kbd class="mono dim">Esc</kbd>
+  </div>
+  <div id="cmd-list" class="cmd-list" role="listbox" aria-label="Commands"></div>
+</dialog>
+
+<dialog id="deck-inspector" closedby="any" aria-labelledby="deck-inspector-title">
   <div class="deck-inspector-head"><h2 id="deck-inspector-title">telemetry inspector</h2><button type="button" id="deck-inspector-close" aria-label="close inspector">×</button></div>
   <pre></pre>
 </dialog>
@@ -121,7 +132,7 @@
   </form>
 </dialog>
 
-<dialog id="goal-detail" aria-labelledby="goal-detail-title">
+<dialog id="goal-detail" closedby="any" aria-labelledby="goal-detail-title">
   <div class="goal-detail-head">
     <div class="login-title" id="goal-detail-title"><span class="glyph">🎯</span>goal</div>
     <button type="button" id="goal-detail-close" title="close" aria-label="close goal detail">×</button>
@@ -132,7 +143,7 @@
   <div id="goal-detail-note" class="goal-detail-note" role="status" hidden></div>
 </dialog>
 
-<dialog id="rotate-dialog" aria-labelledby="rotate-title">
+<dialog id="rotate-dialog" closedby="any" aria-labelledby="rotate-title">
   <form id="rotate-form" method="dialog">
     <div class="login-title" id="rotate-title"><span class="glyph">⚿</span>rotate master password</div>
     <label class="sr-only" for="rotate-current">current master password</label>
@@ -149,15 +160,9 @@
   </form>
 </dialog>
 
-<!-- vendored, no CDN: markdown rendering (marked) + its sanitizer
-     (DOMPurify). UMD builds exposing window.marked / window.DOMPurify;
-     md.js degrades to plain text if either fails to load. -->
 <script defer src="/vendor/marked.min.js?v=15.0.12"></script>
 <script defer src="/vendor/purify.min.js?v=3.4.17"></script>
 <script defer src="/vendor/uplot.min.js?v=1.6.32"></script>
-<!-- highlight.js: syntax coloring for code fences in digests and
-     transcripts. Common bundle + a separate Clojure grammar (clj/edn
-     aliases); the grammar self-registers onto the global hljs. -->
 <script defer src="/vendor/highlight.min.js?v=11.11.1"></script>
 <script defer src="/vendor/highlight-clojure.min.js?v=11.11.1"></script>
 <script type="module" src="/js/main.js"></script>

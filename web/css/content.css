@@ -1,19 +1,18 @@
-/* rsi digest: rendered markdown (marked + DOMPurify via md.js) */
-.digest {
-  font-size: 12px;
-  line-height: 1.5;
-  padding: 10px 14px;
-  color: var(--text);
-}
-
+/* THESEUS deck — markdown content, code highlighting, usage sparkline, top-layer dialogs & ⌘K palette */
 
 /* ---------- markdown content ---------- */
-/* Shared by the rsi digest and the cockpit transcript bubbles — the
-   only two surfaces md.js renders. Everything else stays textContent. */
+
+.digest {
+  font-size: 12.5px;
+  line-height: 1.55;
+  padding: 12px 14px;
+  color: var(--text);
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 360px;
+}
 
 .digest :where(p, ul, ol, dl, blockquote, table),
-.bubble :where(p, ul, ol, dl, blockquote, table) { margin: 0 0 7px; }
-
+.bubble :where(p, ul, ol, dl, blockquote, table) { margin: 0 0 8px; }
 .digest > :last-child, .bubble > :last-child { margin-bottom: 0; }
 
 .digest ul, .bubble ul { padding-left: 18px; list-style: disc; }
@@ -21,44 +20,38 @@
 
 .digest :where(h1, h2, h3, h4, h5, h6),
 .bubble :where(h1, h2, h3, h4, h5, h6) {
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 650;
   text-transform: uppercase;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.08em;
   color: var(--dim);
   margin: 12px 0 6px;
 }
 
 .digest :where(code):not(pre code),
 .bubble :where(code):not(pre code) {
-  font-family: var(--mono);
-  font-size: 0.92em;
-  background: rgba(255 255 255 / 4%);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: rgb(255 255 255 / 0.06);
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .digest pre, .bubble pre {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  background: rgba(255 255 255 / 4%);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
-  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--bg-void);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
   overflow-x: auto;
   white-space: pre;
 }
 
-.digest pre code, .bubble pre code {
-  background: none;
-  padding: 0;
-  font-size: inherit;
-}
+.digest pre code, .bubble pre code { background: none; padding: 0; font-size: inherit; }
 
-/* ---- code fence syntax colors (highlight.js tokens) ---- */
-/* Hand-tuned to the deck palette instead of a vendored theme file:
-   keywords carry the accent, strings stay green, numbers amber,
-   comments dim. One extra hue (violet) for builtins. */
-.hljs-comment, .hljs-quote { color: var(--dim); font-style: italic; }
+.hljs-comment, .hljs-quote { color: var(--faint); font-style: italic; }
 .hljs-keyword, .hljs-meta { color: var(--accent); }
 .hljs-built_in, .hljs-type, .hljs-name { color: #b8a1e3; }
 .hljs-string, .hljs-regexp { color: var(--ok); }
@@ -70,52 +63,212 @@
 .hljs-deletion { color: var(--fail); }
 .hljs-addition { color: var(--ok); }
 
-.digest blockquote, .bubble blockquote {
-  border-left: 2px solid var(--hair);
-  padding-left: 10px;
-  color: var(--dim);
-}
+.digest blockquote, .bubble blockquote { border-left: 2px solid var(--border-strong); padding-left: 10px; color: var(--dim); }
+.digest a, .bubble a { color: var(--accent); text-underline-offset: 2px; }
+.digest hr, .bubble hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
 
-.digest a, .bubble a { color: var(--accent); }
+.md-table-wrap { overflow-x: auto; max-width: 100%; }
+.digest :where(table), .bubble :where(table) { border-collapse: collapse; font-size: 12px; }
+.digest :where(th, td), .bubble :where(th, td) { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
 
-.digest hr, .bubble hr { border: 0; border-top: 1px solid var(--hair); margin: 10px 0; }
+/* ---------- usage sparkline ---------- */
 
-.md-table-wrap {
-  overflow-x: auto;
-  max-width: 100%;
-}
-
-.digest :where(table), .bubble :where(table) { border-collapse: collapse; font-size: 11.5px; }
-
-.digest :where(th, td), .bubble :where(th, td) {
-  border: 1px solid var(--hair);
-  padding: 3px 8px;
-  text-align: left;
-}
-
-/* ---------- render budget ---------- */
-/* Off-screen content skips layout+paint until near the viewport
-   (content-visibility: auto, baseline 2024). contain-intrinsic-size
-   keeps the scrollbar stable: 'auto' remembers each element's
-   last-rendered height, so transcript pinning survives. */
-.bubble { content-visibility: auto; contain-intrinsic-size: auto 56px; }
-.digest { content-visibility: auto; contain-intrinsic-size: auto 400px; }
-
-/* ---- usage sparkline (system column) ---- */
-
-.usage {
-  flex: 0 0 auto;
-  padding: 6px 10px 2px;
-  border-bottom: 1px solid var(--hair);
-}
-
+.usage { flex: 0 0 auto; padding: 8px 12px 4px; border-bottom: 1px solid var(--border); }
 .usage:empty { padding: 0; border-bottom: 0; }
-
 .usage canvas { display: block; }
+.usage-summary { margin: 4px 0 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--dim); }
 
-.usage-summary {
-  margin: 2px 0 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--dim);
+/* ---------- top-layer dialogs (@starting-style + allow-discrete + overlay) ---------- */
+
+dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--dur-modal);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog { transform: scale(0.96); }
+}
+
+dialog::backdrop {
+  background-color: rgb(4 6 10 / 0);
+  backdrop-filter: blur(6px);
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--dur-modal);
+  transition-timing-function: var(--ease-out);
+  transition-behavior: allow-discrete;
+}
+
+dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+  @starting-style { opacity: 0; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1);
+    @starting-style { transform: scale(0.96); }
+  }
+
+  &::backdrop {
+    background-color: rgb(4 6 10 / 0.72);
+    @starting-style { background-color: rgb(4 6 10 / 0); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog, dialog::backdrop { transition-duration: 100ms; }
+}
+
+/* Keyboard-initiated Command Palette: ZERO animation (instant like Raycast) */
+#cmd-palette, #cmd-palette::backdrop {
+  transition: none;
+  transform: none;
+}
+
+#cmd-palette {
+  width: min(520px, 92vw);
+  overflow: hidden;
+  margin-top: min(14vh, 110px);
+}
+
+.cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cmd-head input {
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 14px/1.4 var(--font-sans);
+  outline: none;
+}
+
+.cmd-head input:focus-visible { outline: none; }
+
+.cmd-list {
+  max-height: min(52vh, 360px);
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: 13px/1.3 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cmd-item[aria-selected="true"] { background: var(--accent-soft); color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  .cmd-item:hover { background: var(--bg-hover); }
+  .cmd-item[aria-selected="true"]:hover { background: var(--accent-soft); }
+}
+
+.cmd-item .cmd-meta { font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
+
+/* ---------- login, rotate, goal detail, inspector dialogs ---------- */
+
+#login-form, #rotate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 26px;
+  width: min(360px, 90vw);
+  border-top: 2px solid var(--accent);
+}
+
+.login-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.login-title .glyph { color: var(--accent); }
+
+.login-hint { font-size: 12.5px; color: var(--dim); line-height: 1.5; }
+.login-hint code { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); }
+
+#login-pass, #rotate-form input {
+  background: var(--bg-void);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font: 14px/1.3 var(--font-mono);
+}
+
+#login-form button[type="submit"], #rotate-submit {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  font: 650 13px/1 var(--font-sans);
+  cursor: pointer;
+}
+
+#rotate-cancel {
+  background: transparent;
+  color: var(--dim);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font: 500 13px/1 var(--font-sans);
+  cursor: pointer;
+}
+
+.login-error { font-size: 12px; color: var(--fail); }
+
+#goal-detail { width: min(680px, 92vw); max-height: 82vh; padding: 18px 20px; }
+.goal-detail-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.goal-detail-head button, .deck-inspector-head button {
+  background: transparent; border: 0; color: var(--dim); font-size: 20px; cursor: pointer; padding: 2px 6px;
+}
+.goal-detail-meta { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+.goal-detail-log {
+  overflow: auto; max-height: 42vh; margin-bottom: 12px;
+  font: 12px/1.55 var(--font-mono); white-space: pre-wrap; word-break: break-word;
+  background: var(--bg-void); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px;
+}
+.goal-detail-log .logline { border-bottom: 1px solid rgb(255 255 255 / 0.04); padding: 2px 0; }
+.goal-detail-actions { display: flex; gap: 8px; }
+.goal-verb {
+  padding: 6px 14px; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); font: 600 12.5px/1.3 var(--font-sans);
+}
+.goal-verb.danger { background: transparent; color: var(--fail); border: 1px solid var(--fail); }
+.goal-verb:disabled { opacity: 0.5; cursor: not-allowed; }
+.goal-detail-note { margin-top: 8px; font-size: 12.5px; color: var(--accent); }
+
+#deck-inspector { width: min(660px, 92vw); padding: 16px 18px; }
+.deck-inspector-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.deck-inspector-head h2 { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.14em; color: var(--dim); }
+#deck-inspector pre { max-height: 58vh; overflow: auto; background: var(--bg-void); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; color: var(--accent); font: 12px/1.55 var(--font-mono); }

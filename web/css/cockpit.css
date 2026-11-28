@@ -1,6 +1,6 @@
-/* ---------- cockpit (interactive column) ---------- */
+/* THESEUS deck — interactive cockpit column, transcript, approvals, composer */
 
-.col-wide { width: min(460px, 100%); }
+.col-wide { width: min(500px, 100%); }
 
 .cockpit {
   display: flex;
@@ -9,96 +9,117 @@
   min-height: 0;
 }
 
+/* ---------- session bar ---------- */
+
 .cockpit-sessions {
   display: flex;
+  align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--hair);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
 }
 
 .cockpit-sessions select {
   min-width: 0;
   flex: 1 1 auto;
-  background: var(--bg);
+  height: 30px;
+  background: var(--bg-void);
   color: var(--text);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
-  padding: 5px 8px;
-  font-family: var(--mono);
-  font-size: 13px;
-  outline: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
-.cockpit-sessions select:focus { border-color: var(--accent); }
 
 .cockpit-sessions button {
+  height: 30px;
+  padding: 0 10px;
   background: transparent;
-  color: var(--accent);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
-  padding: 5px 10px;
-  font-size: 13px;
+  color: var(--dim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
-.cockpit-sessions button:hover { border-color: var(--accent); }
 
-/* ---- session search (FTS over every transcript) ---- */
+.cockpit-sessions #cockpit-new { color: var(--accent); border-color: rgb(77 163 255 / 0.35); }
+
+@media (hover: hover) and (pointer: fine) {
+  .cockpit-sessions button:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+    background: var(--bg-elevated);
+  }
+  .cockpit-sessions #cockpit-new:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+}
+
+/* ---------- FTS search bar ---------- */
 
 .cockpit-searchbar {
   display: flex;
   gap: 6px;
-  padding: 8px 10px 0;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
 }
 .cockpit-searchbar[hidden] { display: none; }
 
 .cockpit-searchbar input {
   flex: 1 1 auto;
-  background: var(--bg);
+  height: 30px;
+  background: var(--bg-void);
   color: var(--text);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
-  padding: 5px 8px;
-  font-family: var(--mono);
-  font-size: 13px;
-  outline: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
-.cockpit-searchbar input:focus { border-color: var(--accent); }
 
 .cockpit-searchbar button {
+  height: 30px;
+  padding: 0 10px;
   background: transparent;
   color: var(--dim);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  padding: 4px 10px;
 }
-.cockpit-searchbar button:hover { border-color: var(--accent); color: var(--accent); }
 
 .cockpit-search-results {
   max-height: 220px;
   overflow-y: auto;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--hair);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 6px;
+  background: var(--bg-void);
 }
 .cockpit-search-results[hidden] { display: none; }
 
 .search-result {
-  background: var(--col);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
-  padding: 7px 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
   text-align: left;
   cursor: pointer;
   font: inherit;
   color: var(--text);
 }
-.search-result:hover { border-color: var(--accent); }
-.search-result:focus-visible { border-color: var(--accent); outline: none; }
+@media (hover: hover) and (pointer: fine) {
+  .search-result:hover { border-color: var(--accent); background: var(--bg-elevated); }
+}
 
 .search-result-title {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text);
   margin-bottom: 3px;
@@ -117,211 +138,239 @@
   overflow: hidden;
 }
 
-.search-result-snippet mark, .search-hit {
-  background: rgba(57, 197, 207, 0.22);
+.search-result-snippet mark, .search-hit, ::highlight(deck-search) {
+  background: rgb(77 163 255 / 0.28);
   color: var(--text);
   border-radius: 2px;
-  padding: 0 1px;
+  padding: 0 2px;
 }
 
-.search-empty { font-size: 12px; color: var(--dim); padding: 2px 0; }
+.search-empty { font-size: 12px; color: var(--dim); padding: 4px 2px; }
 
-/* Custom Highlights API: term ranges marked straight onto the
-   transcript's text nodes — no DOM surgery. */
-::highlight(deck-search) {
-  background: rgba(57, 197, 207, 0.22);
-  color: var(--text);
-}
+/* ---------- transcript ---------- */
 
 .cockpit-transcript {
   flex: 1 1 auto;
   overflow-y: auto;
-  padding: 10px;
+  padding: 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   min-height: 120px;
-  /* the transcript pins itself to the bottom explicitly (loadTranscript
-     settle + renderJob pin); browser scroll anchoring fights that under
-     content-visibility, dragging the position off the bottom */
   overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .msg-role {
   display: block;
   font-size: 10px;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--dim);
-  margin-bottom: 2px;
+  letter-spacing: 0.1em;
+  color: var(--faint);
+  margin-bottom: 4px;
 }
 
 .bubble {
-  max-width: 88%;
-  padding: 7px 10px;
-  border-radius: 8px;
-  font-size: 13px;
+  max-width: 90%;
+  padding: 10px 13px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  line-height: 1.56;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 64px;
 }
+
 .bubble.in {
   align-self: flex-start;
-  background: #182231;
-  border: 1px solid var(--hair);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: var(--specular);
 }
+
 .bubble.out {
   align-self: flex-end;
-  background: #0f2830;
-  border: 1px solid #1d4a52;
+  background: #132236;
+  border: 1px solid #233f63;
 }
-.bubble.out.err { border-color: var(--fail); }
-.bubble.dim { align-self: center; color: var(--dim); background: none; }
+
+.bubble.out.err { border-color: var(--fail); background: var(--fail-soft); }
+.bubble.dim { align-self: center; color: var(--dim); background: none; border: 0; font-size: 12px; }
+
+#cockpit-transcript button.older {
+  display: block;
+  margin: 2px auto 10px;
+  padding: 5px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--dim);
+  font: 500 12px/1.3 var(--font-sans);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  #cockpit-transcript button.older:hover { border-color: var(--accent); color: var(--text); }
+}
+
+/* ---------- live job flow & approvals ---------- */
 
 .cockpit-job {
-  border-top: 1px solid var(--hair);
-  padding: 8px 10px;
-  max-height: 200px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  padding: 10px 12px;
+  max-height: 220px;
   overflow-y: auto;
 }
 
-.job-head { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--warn); }
+.job-head {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--warn);
+}
 .job-head.done { color: var(--ok); }
 .job-head.failed { color: var(--fail); }
 
-.job-flow .flow { font-family: var(--mono); font-size: 12px; color: var(--dim); padding: 1px 0; }
+.job-flow { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.job-flow .flow { font-family: var(--font-mono); font-size: 12px; color: var(--dim); }
 .job-flow .flow.done { color: var(--text); }
-
-.job-error { color: var(--fail); font-size: 13px; margin-top: 6px; }
+.job-error { color: var(--fail); font-size: 12.5px; margin-top: 6px; }
 
 .approval {
   margin-top: 8px;
-  padding: 8px;
+  padding: 10px;
   border: 1px solid var(--warn);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
+  background: var(--warn-soft);
   font-size: 13px;
 }
 .approval-bar { display: flex; gap: 6px; margin-top: 8px; }
 .approval-bar button {
   flex: 1 1 0;
   border: 0;
-  border-radius: 4px;
-  padding: 6px 4px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  padding: 7px 6px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
-.approval-bar button.approve { background: var(--ok); color: #06130b; }
-.approval-bar button.deny { background: var(--fail); color: #1a0708; }
-.approval-bar button:disabled { opacity: 0.6; cursor: not-allowed; }
+.approval-bar button.approve { background: var(--ok); color: var(--ok-ink); }
+.approval-bar button.deny { background: var(--fail); color: var(--fail-ink); }
+.approval-bar button:disabled { opacity: 0.55; cursor: not-allowed; }
 
-.cockpit-compose {
-  border-top: 1px solid var(--hair);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cockpit-error {
-  color: var(--fail);
-  font-size: 12px;
-}
-
-.cockpit-row #cockpit-send:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.cockpit-attached { display: flex; flex-wrap: wrap; gap: 4px; }
-.chip {
-  background: #182231;
-  border: 1px solid var(--hair);
-  color: var(--accent);
-  border-radius: 10px;
-  padding: 2px 9px;
-  font-size: 12px;
-  font-family: var(--mono);
+.job-retry, .job-cancel {
+  margin-top: 8px;
+  padding: 5px 12px;
+  border-radius: var(--radius-sm);
+  font: 600 12px/1.3 var(--font-sans);
   cursor: pointer;
 }
-.chip:focus-visible {
-  border-color: var(--accent);
-  outline: none;
+.job-retry { background: var(--accent); color: var(--accent-ink); border: 0; }
+.job-cancel { background: transparent; color: var(--fail); border: 1px solid var(--fail); }
+.job-retry:disabled, .job-cancel:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.job-artifacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.artifact-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 600 12px/1.3 var(--font-sans);
+  text-decoration: none;
+}
+
+/* ---------- composer ---------- */
+
+.cockpit-compose {
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-compose-state="editing"] .cockpit-compose {
+  border-top-color: var(--warn);
+}
+
+.cockpit-error { color: var(--fail); font-size: 12px; }
+.cockpit-attached { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.chip {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  cursor: pointer;
 }
 
 .cockpit-row { display: flex; gap: 6px; align-items: flex-end; }
 
 .cockpit-row button {
-  background: transparent;
-  border: 1px solid var(--hair);
+  height: 34px;
+  padding: 0 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   color: var(--dim);
-  border-radius: 4px;
-  padding: 6px 9px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  font-size: 13px;
 }
-.cockpit-row button:hover { border-color: var(--accent); color: var(--accent); }
+
+@media (hover: hover) and (pointer: fine) {
+  .cockpit-row button:hover { border-color: var(--border-strong); color: var(--text); }
+}
 
 .cockpit-row #cockpit-send {
   background: var(--accent);
   border: 0;
-  color: #06222a;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+  font-weight: 650;
+  padding: 0 14px;
 }
-.cockpit-row #cockpit-send:hover { filter: brightness(1.1); color: #06222a; }
+.cockpit-row #cockpit-send:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .cockpit-row textarea {
   flex: 1 1 auto;
-  background: var(--bg);
+  min-height: 34px;
+  background: var(--bg-void);
   color: var(--text);
-  border: 1px solid var(--hair);
-  border-radius: 4px;
-  padding: 7px 9px;
-  font: 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font: 13.5px/1.45 var(--font-sans);
   resize: none;
-  outline: none;
-}
-.cockpit-row textarea:focus { border-color: var(--accent); }
-
-@media (max-width: 640px) {
-  .col-wide { width: 100%; }
 }
 
-/* job verbs: retry (terminal), cancel (live) — same chip voice as the
-   approval buttons, one line each */
-.job-retry, .job-cancel {
-  margin-top: 8px; padding: 4px 10px; border: 0; border-radius: 6px;
-  font: 600 12px/1.4 var(--font, system-ui, sans-serif); cursor: pointer;
-}
-.job-retry { background: var(--accent, #39c5cf); color: #06130b; }
-.job-cancel { background: transparent; color: var(--fail, #ff6b6b);
-  border: 1px solid var(--fail, #ff6b6b); }
-.job-retry:disabled, .job-cancel:disabled { opacity: 0.5; cursor: default; }
-
-/* artifacts: download chips inside the job card — the web lane's
-   delivery surface (web_send_file) */
-.job-artifacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.artifact-chip {
-  display: inline-block; padding: 4px 10px; border-radius: 6px;
-  background: var(--accent, #39c5cf); color: #06130b;
-  font: 600 12px/1.4 var(--font, system-ui, sans-serif);
-  text-decoration: none;
-}
-
-/* mic / camera / edit affordances (parity rows 14-16). Mic while
-   recording pulses so a forgotten tap is obvious. */
 .cockpit-row button.rec {
-  background: #ff6b6b; color: #fff;
+  background: var(--fail);
+  border-color: var(--fail);
+  color: #fff;
   animation: recpulse 1.2s ease-in-out infinite;
 }
+
 @keyframes recpulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.55; }
 }
-#cockpit-transcript button.older {
-  display: block; margin: 4px auto 10px; padding: 4px 14px;
-  border: 1px solid rgba(255,255,255,0.25); border-radius: 6px;
-  background: transparent; color: inherit;
-  font: 600 12px/1.4 var(--font, system-ui, sans-serif); cursor: pointer;
+
+@media (prefers-reduced-motion: reduce) {
+  .cockpit-row button.rec { animation: none; }
 }
-#cockpit-transcript button.older:hover { border-color: var(--accent, #39c5cf); }
+
+@media (max-width: 640px) {
+  .col-wide { width: 100%; }
+}

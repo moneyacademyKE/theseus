@@ -11,9 +11,12 @@ import { bootUsage, refreshUsage } from './usage.js';
 import { bootSchedules } from './schedules.js';
 import { eatClock } from './time.js';
 import { bootLayout, reapplyFilter } from './layout.js';
+import { bootCommandPalette, installDialogEnhancements } from './command-palette.js';
 import { installDeckInspector, createMachine, registerMachine, projectAttr } from './fsm.js';
 
 bootLayout();
+installDialogEnhancements();
+bootCommandPalette();
 
 const rotateMachine = registerMachine(createMachine({
   name: 'passwordRotate',

@@ -1,0 +1,189 @@
+// command-palette & dialog enhancements:
+// - Instant ⌘K / Ctrl+K command palette (zero animation for keyboard-initiated UI)
+// - Declarative `closedby="any"` Safari light-dismiss fallback
+// - Top-layer exit transition fallback (`data-closing` + getAnimations())
+
+let supportsDisplayTransition;
+
+function canTransitionDisplay() {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit() {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+}
+
+export async function closeTopLayer(dialog) {
+  if (!dialog || !dialog.open) return;
+  if (dialog.id !== 'cmd-palette' && !supportsTopLayerExit()) {
+    dialog.setAttribute('data-closing', '');
+    const anims = dialog.getAnimations({ subtree: true });
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    }
+    if (!dialog.hasAttribute('data-closing')) return;
+    dialog.removeAttribute('data-closing');
+  }
+  dialog.close();
+}
+
+export function installDialogEnhancements() {
+  const dialogs = document.querySelectorAll('dialog[closedby="any"]');
+  const nativeClosedBy = 'closedBy' in HTMLDialogElement.prototype;
+  for (const dialog of dialogs) {
+    if (!nativeClosedBy) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        const inside = r.top <= event.clientY && event.clientY <= r.top + r.height &&
+                       r.left <= event.clientX && event.clientX <= r.left + r.width;
+        if (!inside) closeTopLayer(dialog);
+      });
+    }
+    if (dialog.id !== 'cmd-palette' && !supportsTopLayerExit()) {
+      dialog.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        closeTopLayer(dialog);
+      });
+    }
+  }
+}
+
+function focusColumn(id) {
+  const col = document.getElementById(id);
+  if (!col) return;
+  col.hidden = false;
+  col.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  const focusable = col.querySelector('textarea, input, button, select');
+  if (focusable) focusable.focus();
+}
+
+function runSlash(cmd) {
+  const input = document.getElementById('cockpit-text');
+  const form = document.getElementById('cockpit-form');
+  if (!input || !form) return;
+  input.value = cmd;
+  form.requestSubmit();
+}
+
+function buildCommands() {
+  return [
+    { label: 'Focus cockpit composer', meta: 'cockpit', run: () => document.getElementById('cockpit-text')?.focus() },
+    { label: 'New session', meta: 'session', run: () => document.getElementById('cockpit-new')?.click() },
+    { label: 'Search all transcripts (FTS)', meta: 'search', run: () => document.getElementById('cockpit-search')?.click() },
+    { label: 'Run /usage', meta: 'slash', run: () => runSlash('/usage') },
+    { label: 'Run /goals', meta: 'slash', run: () => runSlash('/goals') },
+    { label: 'Run /skills', meta: 'slash', run: () => runSlash('/skills') },
+    { label: 'Run /autonomy', meta: 'slash', run: () => runSlash('/autonomy') },
+    { label: 'Jump to Flow column', meta: 'column', run: () => focusColumn('col-flow') },
+    { label: 'Jump to Tools column', meta: 'column', run: () => focusColumn('col-tools') },
+    { label: 'Jump to RSI Digest column', meta: 'column', run: () => focusColumn('col-rsi') },
+    { label: 'Jump to Sessions column', meta: 'column', run: () => focusColumn('col-sessions') },
+    { label: 'Jump to Goals column', meta: 'column', run: () => focusColumn('col-goals') },
+    { label: 'Jump to Schedules column', meta: 'column', run: () => focusColumn('col-schedules') },
+    { label: 'Jump to System column', meta: 'column', run: () => focusColumn('col-system') },
+    { label: 'Toggle compact density', meta: 'view', run: () => document.body.classList.toggle('compact') },
+    {
+      label: 'Open Telemetry Inspector',
+      meta: 'debug',
+      run: () => {
+        const dlg = document.getElementById('deck-inspector');
+        const pre = dlg?.querySelector('pre');
+        if (dlg && pre && window.__THESEUS_DECK__) {
+          pre.textContent = JSON.stringify(window.__THESEUS_DECK__.snapshot(), null, 2);
+          if (!dlg.open) dlg.showModal();
+        }
+      },
+    },
+  ];
+}
+
+export function bootCommandPalette() {
+  const dlg = document.getElementById('cmd-palette');
+  const input = document.getElementById('cmd-input');
+  const list = document.getElementById('cmd-list');
+  const trigger = document.getElementById('cmd-trigger');
+  if (!dlg || !input || !list) return;
+
+  const all = buildCommands();
+  let filtered = all;
+  let activeIdx = 0;
+
+  const render = () => {
+    const q = (input.value || '').trim().toLowerCase();
+    filtered = q ? all.filter((c) => (c.label + ' ' + c.meta).toLowerCase().includes(q)) : all;
+    activeIdx = Math.min(activeIdx, Math.max(0, filtered.length - 1));
+    list.replaceChildren();
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'No matching commands';
+      list.appendChild(empty);
+      return;
+    }
+    filtered.forEach((cmd, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cmd-item';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', idx === activeIdx ? 'true' : 'false');
+      const label = document.createElement('span');
+      label.textContent = cmd.label;
+      const meta = document.createElement('span');
+      meta.className = 'cmd-meta';
+      meta.textContent = cmd.meta;
+      btn.append(label, meta);
+      btn.addEventListener('click', () => { dlg.close(); cmd.run(); });
+      list.appendChild(btn);
+    });
+  };
+
+  const open = () => {
+    if (dlg.open) { dlg.close(); return; }
+    input.value = '';
+    activeIdx = 0;
+    render();
+    dlg.showModal();
+    input.focus();
+  };
+
+  if (trigger) trigger.addEventListener('click', open);
+  input.addEventListener('input', () => { activeIdx = 0; render(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      activeIdx = (activeIdx + 1) % Math.max(1, filtered.length);
+      render();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      activeIdx = (activeIdx - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length);
+      render();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
+      const chosen = filtered[activeIdx];
+      if (chosen) { dlg.close(); chosen.run(); }
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      open();
+    }
+  });
+}

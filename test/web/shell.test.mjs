@@ -96,3 +96,17 @@ test('explicit state machines & AX/DX/UX hardening pins', () => {
     'media.js must not reference undeclared r in stop callback');
   assert.ok(state.includes('data-role'), 'role (owner/ro) projected onto html[data-role]');
 });
+
+test('refactored precision observatory design system & modern web invariants', () => {
+  present('/css/tokens.css', 'single-source design token stylesheet');
+  present('id="cmd-palette"', 'instant ⌘K command palette dialog');
+  present('closedby="any"', 'declarative light-dismiss on modal dialogs');
+  assert.ok(!shell.includes('cyberpunk.css'), 'retired legacy cyberpunk skin');
+  const cockpit = readFileSync(join(here, '../../web/js/cockpit.js'), 'utf8');
+  const palette = readFileSync(join(here, '../../web/js/command-palette.js'), 'utf8');
+  assert.ok(cockpit.includes('isComposing') && cockpit.includes('229'),
+    'cockpit composer Enter-submit is IME-safe');
+  assert.ok(palette.includes('closedBy') && palette.includes('data-closing'),
+    'dialog enhancements include Safari closedby + top-layer exit fallbacks');
+  assert.ok(cockpit.split('\n').length < 500, 'cockpit.js stays under 500 LOC');
+});

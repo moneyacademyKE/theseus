@@ -187,7 +187,11 @@ export function bootSearch() {
   });
   if (closeBtn) closeBtn.addEventListener('click', () => closeSearch());
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); runSearch(input, results); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
+      runSearch(input, results);
+    }
     if (e.key === 'Escape') closeSearch();
   });
 }

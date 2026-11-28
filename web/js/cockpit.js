@@ -1,14 +1,13 @@
 // cockpit — the interactive column: compose a message, watch the turn
 // run (live tool flow), answer approvals, read the transcript. The same
-// engine Telegram rides; the session file is the shared history, so a
-// session continued here is a session continued there.
+// engine Telegram rides; the session file is the shared history.
 import { get, post, put, getToken } from './api.js';
-import { mdToNode } from './md.js';
 import { relTime } from './time.js';
 import { reloadTarget } from './paging.js';
 import { bubble, loadTranscript, getLastUserInput } from './transcript.js';
 import { micSupported, micToggle, captureAndSend } from './media.js';
 import { createMachine, registerMachine, projectAttr } from './fsm.js';
+import { renderJobCard } from './cockpit-jobs.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -58,7 +57,7 @@ const state = {
   jobId: localStorage.getItem('theseus-cockpit-job') || null,
   lastApprovalId: null,
   decidingApprovalId: null,
-  busySession: null, // the session our running job writes to
+  busySession: null,
 };
 
 let verifyingGone = false;
@@ -166,20 +165,7 @@ function renderAttachments() {
   }
 }
 
-// ---------- job + live flow ----------
-
-function flowLine(ev) {
-  const div = document.createElement('div');
-  div.className = 'flow ' + ev.type;
-  const icon = ev.type === 'call' ? '⚙️' : (ev.type === 'retry' ? '⏳' : (ev.ok ? '✅' : '❌'));
-  if (ev.type === 'retry') {
-    div.textContent = icon + ' retry ' + (ev.attempt || '?') +
-      (ev.reason ? ' · ' + ev.reason : '');
-    return div;
-  }
-  div.textContent = icon + ' ' + ev.tool + (ev.context ? ' · ' + ev.context : '');
-  return div;
-}
+// ---------- job actions & rendering ----------
 
 async function jobAction(id, verb) {
   try {
@@ -218,14 +204,6 @@ async function decide(id, decision) {
   }
 }
 
-function elapsedLabel(ms) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  if (total < 60) return total + 's';
-  const minutes = Math.floor(total / 60);
-  if (minutes < 60) return minutes + 'm ' + (total % 60) + 's';
-  return Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
-}
-
 function renderJob(job) {
   const box = el('cockpit-job');
   if (!box) return;
@@ -236,101 +214,13 @@ function renderJob(job) {
   box.replaceChildren();
   const effectiveJobState = job.approval ? 'waiting-approval' : (job.status || 'queued');
   jobMachine.force(effectiveJobState, { id: job['job/id'] || state.jobId });
-
-  const head = document.createElement('div');
-  head.className = 'job-head ' + job.status;
-  const started = job['started-at'] || job['submitted-at'];
-  const ended = job['finished-at'] || Date.now();
-  const elapsed = started ? Math.max(0, ended - started) : 0;
-  const steps = (job.events || []).length;
-  head.textContent = job.status + (job['cancel-requested'] ? ' · cancel requested' : '') +
-    ' · ' + elapsedLabel(elapsed) + ' · ' + steps + (steps === 1 ? ' step' : ' steps');
-  box.appendChild(head);
-  const flow = document.createElement('div');
-  flow.className = 'job-flow';
-  for (const ev of (job.events || [])) flow.appendChild(flowLine(ev));
-  box.appendChild(flow);
-  if (job.approval) {
-    const isNewApproval = state.lastApprovalId !== job.approval.id;
-    const isDeciding = state.decidingApprovalId === job.approval.id;
-    if (isNewApproval) {
-      state.lastApprovalId = job.approval.id;
-      if (!isDeciding) approvalMachine.force('pending', { id: job.approval.id });
-    }
-    const ap = document.createElement('div');
-    ap.className = 'approval';
-    const txt = document.createElement('div');
-    txt.textContent = '🔒 ' + job.approval.tool +
-      (job.approval.context ? ' · ' + job.approval.context : '') +
-      (isDeciding ? ' · deciding…' : '');
-    ap.appendChild(txt);
-    const bar = document.createElement('div');
-    bar.className = 'approval-bar';
-    const choices = [['approve', 'approve'], ['approve rest', 'approve-rest'], ['deny', 'deny']];
-    for (const [label, dec] of choices) {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.className = dec === 'deny' ? 'deny' : 'approve';
-      b.disabled = isDeciding;
-      b.setAttribute('aria-label', dec + ' ' + job.approval.tool +
-        (job.approval.context ? ' — ' + job.approval.context : ''));
-      b.onclick = () => {
-        if (state.decidingApprovalId === job.approval.id) return;
-        [...bar.querySelectorAll('button')].forEach((btn) => { btn.disabled = true; });
-        decide(job.approval.id, dec);
-      };
-      bar.appendChild(b);
-    }
-    if (isNewApproval && !isDeciding) {
-      const first = bar.querySelector('button');
-      if (first) first.focus();
-    }
-    ap.appendChild(bar);
-    box.appendChild(ap);
-  } else {
-    state.lastApprovalId = null;
-    state.decidingApprovalId = null;
-    approvalMachine.force('none');
-  }
-  if (job.status === 'failed' || job.status === 'interrupted' || job.status === 'canceled') {
-    if (job.status !== 'canceled') {
-      const err = document.createElement('div');
-      err.className = 'job-error';
-      err.textContent = job.error || 'failed';
-      box.appendChild(err);
-    }
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'job-retry';
-    retry.textContent = '↻ retry';
-    retry.setAttribute('aria-label', 'retry this message as a new turn');
-    retry.onclick = () => { retry.disabled = true; jobAction(job['job/id'], 'retry'); };
-    box.appendChild(retry);
-  }
-  if (job.artifacts && job.artifacts.length) {
-    const chips = document.createElement('div');
-    chips.className = 'job-artifacts';
-    for (const a of job.artifacts) {
-      const link = document.createElement('a');
-      link.className = 'artifact-chip';
-      link.href = '/api/artifact/' + encodeURIComponent(a['artifact/id']) +
-        '?token=' + encodeURIComponent(getToken());
-      link.textContent = '⬇ ' + a.name + ' (' + (a.bytes || 0) + 'B)';
-      if (a.caption) link.title = a.caption;
-      link.setAttribute('download', a.name);
-      chips.appendChild(link);
-    }
-    box.appendChild(chips);
-  }
-  if (job.status === 'queued' || job.status === 'running') {
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'job-cancel';
-    cancel.textContent = '✕ cancel';
-    cancel.setAttribute('aria-label', 'cancel this turn');
-    cancel.onclick = () => { cancel.disabled = true; jobAction(job['job/id'], 'cancel'); };
-    box.appendChild(cancel);
-  }
+  renderJobCard(box, job, {
+    state,
+    approvalMachine,
+    getToken,
+    onDecide: decide,
+    onAction: jobAction,
+  });
   box.scrollTop = pinned ? box.scrollHeight : offset;
 }
 
@@ -358,6 +248,8 @@ function jobFinished(job) {
     jobHideTimer = null;
   }, 5000);
 }
+
+// ---------- compose & send ----------
 
 async function send(opts) {
   const input = el('cockpit-text');
@@ -389,8 +281,7 @@ async function send(opts) {
         line.className = 'job-head done';
         line.textContent = 'approval ' + (job.decision || 'answered');
         note.appendChild(line);
-        const reply = bubble(job.reply || '', 'out', 'theseus');
-        note.appendChild(reply);
+        note.appendChild(bubble(job.reply || '', 'out', 'theseus'));
         jobHideTimer = setTimeout(() => {
           if (!state.jobId) note.hidden = true;
           jobHideTimer = null;
@@ -412,8 +303,6 @@ async function send(opts) {
     }
     input.value = text;
     if (edit) input.dataset.editing = 'last';
-    // Restore attachments that were cleared optimistically so the user
-    // never loses uploaded files on a transient network or 401 failure.
     if (savedAttachments.length) {
       state.attachments = savedAttachments.concat(state.attachments);
       renderAttachments();
@@ -463,7 +352,9 @@ export function bootCockpit() {
   const input = el('cockpit-text');
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
-      submitFromComposer(e);
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
+      submitFromComposer();
     } else if (e.key === 'Escape' && input.dataset.editing === 'last') {
       e.preventDefault();
       cancelEdit();
