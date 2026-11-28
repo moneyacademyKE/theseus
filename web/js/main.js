@@ -13,7 +13,7 @@ import { eatClock } from './time.js';
 import { bootLayout, reapplyFilter } from './layout.js';
 import { bootCommandPalette, installDialogEnhancements } from './command-palette.js';
 import { bootDeckDrawers, updateKanbanGoals } from './deck-drawers.js';
-import { bootPinballDeck } from './pinball-deck.js';
+import { bootPinballDeck, updatePinballScoreboard } from './pinball-deck.js';
 import { installDeckInspector, createMachine, registerMachine, projectAttr } from './fsm.js';
 
 bootLayout();
@@ -227,6 +227,7 @@ if (!getToken()) {
     }
     if (anyColumnChanged) reapplyFilter();
     if (Array.isArray(st.goals)) updateKanbanGoals(st.goals);
+    try { updatePinballScoreboard(st); } catch (_) { /* scoreboard never blocks */ }
     if (cockpit) { try { cockpit.onState(st); } catch (_) { /* ditto */ } }
     try { pipPush(st); } catch (_) { /* mini cockpit never blocks the deck */ }
   };

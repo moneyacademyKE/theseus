@@ -1,0 +1,271 @@
+/* THESEUS pinball playfield — backglass scoreboard, museum-grade pinball-ui stage, coin-door login */
+
+/* ---------- backglass mechanical drum-reel scoreboard ---------- */
+
+.pb-scoreboard {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  border-left: 1.5px solid var(--line);
+  border-right: 1.5px solid var(--line);
+}
+
+.pb-reel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.pb-reel-window {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #1b1713 0%, #2c2620 48%, #1e1a15 100%);
+  border: 1.5px solid var(--ink);
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.55), 0 1px 0 rgb(255 255 255 / 0.6);
+  color: #f3efe5;
+  font: 700 12.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+
+.pb-reel-window.lit {
+  color: #f6c453;
+}
+
+.pb-reel-label {
+  font: 600 9px/1 var(--font-display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* ---------- topbar sound toggle (generous real hardware size) ---------- */
+
+.pb-sound-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  --pb-size: 38px;
+}
+
+.pb-sound-slot .pb-label {
+  font: 600 10px/1 var(--font-display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+/* ---------- dedicated playfield controls stage (#col-playfield) ---------- */
+
+#col-playfield {
+  width: 356px;
+  min-width: 320px;
+  background: var(--bg-void);
+}
+
+.playfield-stage {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  background: var(--bg-void);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.pb-module {
+  display: flex;
+  flex-direction: column;
+  border-top: 1.5px solid var(--ink);
+  padding-top: 6px;
+}
+
+.pb-module:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.pb-module-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.pb-module-head h3 {
+  font: 600 10.5px/1.2 var(--font-display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.pb-module-head span {
+  font: 600 9.5px/1.2 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.pb-hardware-stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 2px 0;
+  background: var(--bg-void);
+}
+
+.pb-hardware-stage.targets-stage { --pb-size: 72px; }
+.pb-hardware-stage.stepper-stage { --pb-size: 64px; }
+.pb-hardware-stage.switch-stage { --pb-size: 36px; justify-content: center; gap: 18px; }
+.pb-hardware-stage.slider-stage { --pb-size: 34px; }
+.pb-hardware-stage.bumpers-stage { --pb-size: 118px; gap: 16px; }
+.pb-hardware-stage.drain-stage { --pb-size: 82px; }
+
+.pb-switch-pair {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.pb-sublabel {
+  font: 600 9px/1.2 var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.pb-readout {
+  margin-top: 3px;
+  min-height: 14px;
+  text-align: center;
+  font: 600 9.5px/1.25 var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.pb-single-bumper {
+  --pb-size: 52px;
+}
+
+/* ---------- shooter lane plunger in composer ---------- */
+
+.pb-plunger-lane {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--line);
+  background: var(--bg-void);
+  --pb-size: 54px;
+}
+
+.pb-plunger-hint {
+  font: 600 10px/1.2 var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.pb-plunger-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+/* ---------- coin-door backglass login plate ---------- */
+
+#login {
+  background: var(--bg-void);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 6px;
+  box-shadow: 0 24px 64px rgb(43 38 32 / 0.34);
+}
+
+#login-form {
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  padding: 26px 28px;
+  width: min(390px, 90vw);
+  background: var(--bg-void);
+  gap: 14px;
+}
+
+#login-form .login-title {
+  justify-content: center;
+  font: 700 15px/1.2 var(--font-display);
+  letter-spacing: 0.26em;
+  color: var(--ink);
+  padding-bottom: 10px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+#login-form .login-subtitle {
+  text-align: center;
+  font: 600 10px/1.3 var(--font-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-top: -6px;
+}
+
+#login-form .login-hint {
+  text-align: center;
+  font: 13.5px/1.55 var(--font-editorial);
+  color: var(--dim);
+}
+
+#login-form #login-pass {
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  text-align: center;
+  letter-spacing: 0.12em;
+}
+
+#login-form button[type="submit"] {
+  background: var(--ink);
+  color: var(--bg-void);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 11px 18px;
+  font: 600 11.5px/1 var(--font-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #login-form button[type="submit"]:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+}
+
+/* ---------- tuck legacy layout-tools cleanly so topbar stays museum-clean ---------- */
+
+#topbar .layout-tools { display: none; }
+
+@media (max-width: 1120px) {
+  .pb-scoreboard { display: none; }
+}
+@media (max-width: 900px) {
+  #col-playfield { width: auto; min-width: 0; }
+}

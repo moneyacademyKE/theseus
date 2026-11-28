@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>THESEUS · pinball deck</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23d93b2b' stroke='%231d5c63' stroke-width='1.5'/><circle cx='6' cy='6' r='2' fill='%23f3efe5'/></svg>">
+<title>THESEUS · pinball playfield</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23b3322b' stroke='%232b2620' stroke-width='1.5'/><circle cx='6' cy='6' r='2' fill='%23f3efe5'/></svg>">
 <link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/deck.css">
 <link rel="stylesheet" href="/css/cockpit.css">
 <link rel="stylesheet" href="/css/content.css">
+<link rel="stylesheet" href="/css/pinball.css">
 <link rel="stylesheet" href="/vendor/uplot.min.css?v=1.6.32">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; base-uri 'self'; form-action 'self'">
 </head>
@@ -20,22 +21,19 @@
   <div class="brand"><span class="glyph">◉</span>THESEUS<span class="tag">playfield</span></div>
   <button type="button" id="cmd-trigger" class="cmd-trigger" title="Quick commands (⌘K)" aria-label="open command palette">
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <span>Quick jump…</span><kbd>⌘K</kbd>
+    <span>Jump</span><kbd>⌘K</kbd>
   </button>
-  <div class="pinball-topbar-rack" aria-label="Playfield switches">
-    <div class="pb-slot">
-      <span class="pb-label">Focus</span>
-      <pinball-toggle id="pb-focus" label="Focus mode"></pinball-toggle>
-    </div>
-    <div class="pb-slot">
+  <div id="pb-scoreboard" class="pb-scoreboard" aria-label="Backglass telemetry score reels">
+    <div class="pb-reel"><span id="pb-turns-val" class="pb-reel-window">0000</span><span class="pb-reel-label">Turns</span></div>
+    <div class="pb-reel"><span id="pb-tools-val" class="pb-reel-window">0000</span><span class="pb-reel-label">Tools</span></div>
+    <div class="pb-reel"><span id="pb-goals-val" class="pb-reel-window">0000</span><span class="pb-reel-label">Goals</span></div>
+    <div class="pb-reel"><span id="pb-score-val" class="pb-reel-window lit">00000</span><span class="pb-reel-label">Score</span></div>
+  </div>
+  <div class="meta">
+    <div class="pb-sound-slot" title="Electromechanical audio">
       <span class="pb-label">Sound</span>
       <pinball-toggle id="pb-sound" label="Pinball sound" checked></pinball-toggle>
     </div>
-    <div class="pb-slot pb-targets-slot" title="Drop targets: toggle FLOW, TOOLS, RSI, GOALS columns">
-      <pinball-targets id="pb-columns" items="FLOW,TOOLS,RSI,GOALS" checked="0,1,2,3"></pinball-targets>
-    </div>
-  </div>
-  <div class="meta">
     <span id="api-state" class="dim" role="status" aria-live="polite">connecting…</span>
     <span id="live" class="led off" role="img" aria-label="push stream offline"></span>
     <button type="button" id="pip-toggle" class="pip-toggle" title="Mini cockpit (Picture-in-Picture)" aria-label="open mini cockpit" hidden>
@@ -83,16 +81,6 @@
           <button type="button" id="cockpit-md-dl" title="Download transcript as Markdown" aria-label="download transcript markdown">.md</button>
         </div>
       </div>
-      <div class="cockpit-playfield-bar" aria-label="Electromechanical session controls">
-        <div class="pb-control" title="Pop Bumper: smack to start a fresh session">
-          <pinball-bumper id="pb-new-bumper" cap="+NEW" label="Start fresh session"></pinball-bumper>
-          <span class="pb-caption">Fresh</span>
-        </div>
-        <div class="pb-control pb-drain-control" title="Outhole Drain: pull to reset session with 6s SHOOT AGAIN undo">
-          <pinball-drain id="pb-reset-drain" window="6000" label="Reset session"></pinball-drain>
-          <span class="pb-caption">Drain /new</span>
-        </div>
-      </div>
       <div class="cockpit-searchbar" id="cockpit-searchbar" hidden>
         <label class="sr-only" for="cockpit-search-input">search sessions</label>
         <input id="cockpit-search-input" type="search" placeholder="search all sessions — Enter to run" autocomplete="off">
@@ -123,15 +111,71 @@
           </button>
           <label class="sr-only" for="cockpit-text">message theseus</label>
           <textarea id="cockpit-text" rows="2" aria-describedby="cockpit-error"
-            placeholder="Message Theseus…  (pull plunger or press Enter · ⌘K commands · / slash)"></textarea>
-          <div class="pb-plunger-wrap" title="Spring Plunger: pull & release to launch message">
+            placeholder="Write to Theseus, then pull the shooter rod or press Enter…"></textarea>
+        </div>
+        <div class="pb-plunger-lane">
+          <span class="pb-plunger-hint">Shooter Lane</span>
+          <div class="pb-plunger-actions">
             <pinball-plunger id="pb-send-plunger" label="Launch message"></pinball-plunger>
+            <button type="submit" id="cockpit-send" aria-label="send message">Send ↵</button>
           </div>
-          <button type="submit" id="cockpit-send" aria-label="send message">Send ↵</button>
         </div>
       </form>
     </div>
   </section>
+
+  <section class="col" id="col-playfield">
+    <header><h2>playfield controls</h2><span class="count">7 parts</span></header>
+    <div class="playfield-stage">
+      <div class="pb-module">
+        <div class="pb-module-head"><h3>Lane Targets</h3><span>Drop Bank</span></div>
+        <div class="pb-hardware-stage targets-stage">
+          <pinball-targets id="pb-columns" items="FLOW,TOOLS,RSI,GOALS" checked="0,1,2,3" label="Telemetry lanes"></pinball-targets>
+        </div>
+        <p id="pb-targets-said" class="pb-readout">FLOW · TOOLS · RSI · GOALS</p>
+      </div>
+
+      <div class="pb-module">
+        <div class="pb-module-head"><h3>Session Reel</h3><span>Flipper Stepper</span></div>
+        <div class="pb-hardware-stage stepper-stage">
+          <pinball-stepper id="pb-session-step" value="1" min="1" max="20" label="Switch session"></pinball-stepper>
+        </div>
+        <p id="pb-stepper-said" class="pb-readout">Session #01</p>
+      </div>
+
+      <div class="pb-module">
+        <div class="pb-module-head"><h3>Focus &amp; Prose Scale</h3><span>Switch · 10-Lamp Lane</span></div>
+        <div class="pb-hardware-stage switch-stage">
+          <div class="pb-switch-pair">
+            <pinball-toggle id="pb-focus" label="Focus mode"></pinball-toggle>
+            <span id="pb-focus-said" class="pb-sublabel">Full Table</span>
+          </div>
+        </div>
+        <div class="pb-hardware-stage slider-stage">
+          <pinball-slider id="pb-scale" min="12" max="18" value="14" label="Transcript font size"></pinball-slider>
+        </div>
+        <p id="pb-scale-said" class="pb-readout">14.5px prose</p>
+      </div>
+
+      <div class="pb-module">
+        <div class="pb-module-head"><h3>Action Bumpers</h3><span>Pop Cluster</span></div>
+        <div class="pb-hardware-stage bumpers-stage">
+          <pinball-bumpers id="pb-action-bumpers" caps="100,500,100" label="Action pop bumpers"></pinball-bumpers>
+          <pinball-bumper id="pb-new-bumper" class="pb-single-bumper" cap="+NEW" points="100" label="Start fresh session"></pinball-bumper>
+        </div>
+        <p id="pb-bumpers-said" class="pb-readout">Smack for Skills · Diff · +New</p>
+      </div>
+
+      <div class="pb-module">
+        <div class="pb-module-head"><h3>Session Outhole</h3><span>Drain &amp; Shoot Again</span></div>
+        <div class="pb-hardware-stage drain-stage">
+          <pinball-drain id="pb-reset-drain" window="6000" label="Reset session"></pinball-drain>
+        </div>
+        <p id="pb-drain-said" class="pb-readout">Pull ball to reset (/new)</p>
+      </div>
+    </div>
+  </section>
+
   <section class="col" id="col-flow">
     <header><h2>flow</h2><span class="count" data-count="flow"></span></header>
     <div class="body" data-body="flow"></div>
@@ -215,12 +259,13 @@
 
 <dialog id="login" aria-labelledby="login-title">
   <form id="login-form" method="dialog">
-    <div class="login-title" id="login-title"><span class="glyph">◉</span>theseus deck</div>
-    <p class="login-hint">Theseus deck, master-password gated.<br>
+    <div class="login-title" id="login-title"><span class="glyph">◉</span>theseus playfield</div>
+    <div class="login-subtitle">Electromechanical Agent Deck</div>
+    <p class="login-hint">Master-password gated coin door.<br>
     One-time on the host: <code>bb scripts/set_web_password.bb</code></p>
     <label class="sr-only" for="login-pass">master password</label>
     <input id="login-pass" type="password" placeholder="master password" autocomplete="current-password" aria-describedby="login-error" autofocus>
-    <button type="submit">unlock</button>
+    <button type="submit">insert coin · unlock</button>
     <div id="login-error" class="login-error" role="alert" aria-live="assertive" hidden>wrong password</div>
   </form>
 </dialog>
@@ -259,10 +304,12 @@
 <script defer src="/vendor/highlight.min.js?v=11.11.1"></script>
 <script defer src="/vendor/highlight-clojure.min.js?v=11.11.1"></script>
 <script defer src="/vendor/pinball/toggle.js"></script>
-<script defer src="/vendor/pinball/targets.js"></script>
-<script defer src="/vendor/pinball/bumper.js"></script>
-<script defer src="/vendor/pinball/drain.js"></script>
+<script defer src="/vendor/pinball/slider.js"></script>
 <script defer src="/vendor/pinball/plunger.js"></script>
+<script defer src="/vendor/pinball/stepper.js"></script>
+<script defer src="/vendor/pinball/targets.js"></script>
+<script defer src="/vendor/pinball/drain.js"></script>
+<script defer src="/vendor/pinball/bumper.js"></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

@@ -1,70 +1,74 @@
 /* THESEUS deck — design tokens & base reset
-   Direction: 1960s Electromechanical Pinball Playfield
-   Cream playfield (#f3efe5), painted cabinet teal (#1d5c63), tomato-red plastic
-   (#d93b2b), incandescent bulb amber (#e59a24), worn nickel steel, deep ink. */
+   Direction: 1960s Electromechanical Pinball Playfield (finktheartist/pinball-ui grammar)
+   Open cream playfield (#f3efe5), deep espresso ink (#2b2620), incandescent amber
+   (#c9700f), silkscreen crimson (#b3322b), Futura tracked headers + Georgia editorial prose. */
 
 :root {
   color-scheme: light;
 
-  /* pinball-ui WebGL chrome ball environment match */
+  /* pinball-ui WebGL chrome ball reflection match */
   --pb-page: #f3efe5;
 
-  /* 1960s Playfield Surfaces */
+  /* Open Cream Playfield Surfaces (seamless with photographed pinball parts) */
   --bg-void: #f3efe5;
-  --bg-surface: #faf7f0;
-  --bg-elevated: #fffdf8;
-  --bg-subtle: #ebe4d5;
-  --bg-glass: rgb(243 239 229 / 0.92);
-  --bg-hover: rgb(29 92 99 / 0.06);
-  --bg-active: rgb(217 59 43 / 0.09);
+  --bg-surface: #f3efe5;
+  --bg-elevated: #faf7f0;
+  --bg-subtle: #e9e2d2;
+  --bg-glass: rgb(243 239 229 / 0.94);
+  --bg-hover: rgb(43 38 32 / 0.055);
+  --bg-active: rgb(179 50 43 / 0.085);
 
-  /* Painted Cabinet Teal & Steel Borders */
+  /* Ink, Hairline Rules & Backglass Accents */
+  --ink: #2b2620;
   --teal: #1d5c63;
   --teal-dark: #14444a;
-  --teal-soft: rgb(29 92 99 / 0.11);
-  --amber: #e59a24;
-  --amber-soft: rgb(229 154 36 / 0.16);
-  --border: #d8d1c2;
-  --border-strong: #b6ad99;
-  --specular: inset 0 1px 0 rgb(255 255 255 / 0.85);
+  --amber: #c9700f;
+  --amber-soft: rgb(201 112 15 / 0.16);
+  --line: #d9d1c1;
+  --border: #d9d1c1;
+  --border-strong: #2b2620;
+  --specular: inset 0 1px 0 rgb(255 255 255 / 0.72);
 
-  /* Deep Playfield Ink (WCAG AAA on #f3efe5 / #faf7f0) */
-  --text: #1c1917;
-  --dim: #5c564e;
-  --faint: #847d72;
+  /* Warm Espresso Ink (WCAG AAA on #f3efe5) */
+  --text: #2b2620;
+  --dim: #7a7064;
+  --faint: #9b9082;
 
-  /* Tomato-Red Plastic Accent & Semantic Telemetry */
-  --accent: #d93b2b;
-  --accent-ink: #fffaf5;
-  --accent-soft: rgb(217 59 43 / 0.12);
-  --accent-ring: rgb(217 59 43 / 0.42);
-  --ok: #1f8a52;
-  --ok-soft: rgb(31 138 82 / 0.12);
+  /* Silkscreen Crimson & Telemetry Semantics */
+  --accent: #b3322b;
+  --accent-ink: #f8f4eb;
+  --accent-soft: rgb(179 50 43 / 0.11);
+  --accent-ring: rgb(201 112 15 / 0.48);
+  --ok: #257a49;
+  --ok-soft: rgb(37 122 73 / 0.12);
   --ok-ink: #f5fff9;
-  --warn: #b86e0c;
-  --warn-soft: rgb(229 154 36 / 0.18);
-  --fail: #c82d2d;
-  --fail-soft: rgb(200 45 45 / 0.12);
-  --fail-ink: #fff7f7;
+  --warn: #b8680a;
+  --warn-soft: rgb(201 112 15 / 0.16);
+  --fail: #b3322b;
+  --fail-soft: rgb(179 50 43 / 0.12);
+  --fail-ink: #fff7f5;
 
-  /* Dark Slate Code Surfaces (high contrast inside cream playfield) */
-  --code-bg: #1b1d21;
-  --code-head: #24272d;
-  --code-border: #32363e;
-  --code-text: #f2efe9;
-  --code-dim: #9d9990;
+  /* Dark Slate Code Surfaces (razor-sharp contrast inside cream playfield) */
+  --code-bg: #1e1b18;
+  --code-head: #292520;
+  --code-border: #3c362f;
+  --code-text: #f3efe5;
+  --code-dim: #a59b8e;
 
-  /* Typography */
-  --font-sans: "SF Pro Display", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* 1960s Playfield Typography */
+  --font-display: "Futura", "Century Gothic", "Avenir Next", "Trebuchet MS", sans-serif;
+  --font-editorial: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --font-sans: "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --transcript-size: 14.5px;
 
   /* Radii & Tactile Playfield Shadows */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --shadow-panel: var(--specular), 0 3px 0 rgb(28 25 23 / 0.06), 0 10px 24px rgb(28 25 23 / 0.08);
-  --shadow-popover: 0 12px 32px rgb(28 25 23 / 0.18), 0 0 0 1px var(--border-strong);
-  --shadow-modal: 0 24px 60px rgb(28 25 23 / 0.28), 0 0 0 1px var(--border-strong);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-panel: none;
+  --shadow-popover: 0 12px 30px rgb(43 38 32 / 0.18), 0 0 0 1.5px var(--ink);
+  --shadow-modal: 0 24px 64px rgb(43 38 32 / 0.30), 0 0 0 1.5px var(--ink);
 
   /* Motion (custom curves; all UI durations < 300ms) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -83,13 +87,10 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-html, body { height: 100%; }
+html, body { height: 100%; background: var(--bg-void); }
 
 body {
-  background:
-    radial-gradient(circle at 14% 0%, rgb(229 154 36 / 0.10), transparent 42%),
-    radial-gradient(circle at 86% 100%, rgb(29 92 99 / 0.08), transparent 45%),
-    var(--bg-void);
+  background: var(--bg-void);
   color: var(--text);
   font: 14px/1.55 var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -106,6 +107,12 @@ body {
 }
 
 .dim { color: var(--dim); }
+
+.pb-display {
+  font: 600 11px/1.25 var(--font-display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
 
 .ico {
   width: 14px;
@@ -145,7 +152,7 @@ body {
 }
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2.5px solid var(--amber);
   outline-offset: 2px;
 }
 
