@@ -10,16 +10,23 @@ export function elapsedLabel(ms) {
 }
 
 export function flowLine(ev) {
-  const div = document.createElement('div');
-  div.className = 'flow ' + ev.type;
-  const icon = ev.type === 'call' ? '⚙️' : (ev.type === 'retry' ? '⏳' : (ev.ok ? '✅' : '❌'));
-  if (ev.type === 'retry') {
-    div.textContent = icon + ' retry ' + (ev.attempt || '?') +
-      (ev.reason ? ' · ' + ev.reason : '');
-    return div;
+  const row = document.createElement('div');
+  const kind = ev.type === 'call' ? 'call' : (ev.type === 'retry' ? 'retry' : (ev.ok ? 'done' : 'err'));
+  row.className = 'flow flow-pill ' + kind;
+  const dot = document.createElement('span');
+  dot.className = 'flow-dot';
+  const name = document.createElement('span');
+  name.className = 'flow-name';
+  name.textContent = ev.type === 'retry' ? ('retry #' + (ev.attempt || '?')) : String(ev.tool || 'step');
+  row.append(dot, name);
+  const ctxText = ev.type === 'retry' ? ev.reason : ev.context;
+  if (ctxText) {
+    const ctx = document.createElement('span');
+    ctx.className = 'flow-ctx';
+    ctx.textContent = String(ctxText);
+    row.appendChild(ctx);
   }
-  div.textContent = icon + ' ' + ev.tool + (ev.context ? ' · ' + ev.context : '');
-  return div;
+  return row;
 }
 
 export function renderJobCard(box, job, ctx) {

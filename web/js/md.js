@@ -1,8 +1,7 @@
 // md — markdown rendering for the deck, the safe way: marked parses,
 // DOMPurify sanitizes, and only the sanitized result ever touches
-// innerHTML. Both libs are vendored UMD globals (see index.html); if
-// either is missing we fall back to plain text — a missing renderer
-// must never mean an unsanitized one.
+// innerHTML. Adds syntax highlighting (highlight.js) and a crisp
+// language header + Copy button on every code block.
 let purifyHookInstalled = false;
 
 function ensurePurifyHook(purify) {
@@ -26,12 +25,56 @@ function wrapTables(container) {
 }
 
 function highlightCode(container) {
-  // highlight.js is a vendored global like marked/DOMPurify; absent
-  // vendor means uncolored code, never a broken render.
   const hljs = globalThis.hljs;
   if (!hljs || typeof hljs.highlightElement !== 'function') return;
   container.querySelectorAll('pre > code').forEach((block) => {
     try { hljs.highlightElement(block); } catch (_) { /* leave plain */ }
+  });
+}
+
+function extractLang(codeEl) {
+  if (!codeEl) return 'code';
+  for (const cls of codeEl.classList) {
+    if (cls.startsWith('language-')) return cls.slice(9) || 'code';
+  }
+  return 'code';
+}
+
+function decorateCodeBlocks(container) {
+  container.querySelectorAll('pre').forEach((pre) => {
+    if (pre.parentElement && pre.parentElement.classList.contains('code-block')) return;
+    const code = pre.querySelector('code');
+    const lang = extractLang(code);
+    const frame = document.createElement('div');
+    frame.className = 'code-block';
+    const head = document.createElement('div');
+    head.className = 'code-head';
+    const badge = document.createElement('span');
+    badge.className = 'code-lang';
+    badge.textContent = lang;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'code-copy';
+    copy.textContent = 'Copy';
+    copy.setAttribute('aria-label', 'Copy ' + lang + ' code');
+    copy.addEventListener('click', async () => {
+      const raw = (code || pre).textContent || '';
+      try {
+        await navigator.clipboard.writeText(raw);
+        copy.textContent = '✓ Copied';
+        copy.dataset.copied = 'true';
+        setTimeout(() => {
+          copy.textContent = 'Copy';
+          delete copy.dataset.copied;
+        }, 1600);
+      } catch (_) {
+        copy.textContent = 'Failed';
+        setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
+      }
+    });
+    head.append(badge, copy);
+    pre.parentNode.insertBefore(frame, pre);
+    frame.append(head, pre);
   });
 }
 
@@ -48,6 +91,7 @@ export function mdToNode(text, cls) {
       wrap.innerHTML = purify.sanitize(marked.parse(src));
       wrapTables(wrap);
       highlightCode(wrap);
+      decorateCodeBlocks(wrap);
       return wrap;
     } catch (_) { /* fall through to text */ }
   }

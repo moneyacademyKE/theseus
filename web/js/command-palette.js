@@ -1,7 +1,9 @@
 // command-palette & dialog enhancements:
 // - Instant ⌘K / Ctrl+K command palette (zero animation for keyboard-initiated UI)
+// - Global hotkeys: ⌘⇧F (Focus Mode), ⌘/ (focus composer), ⌘1–⌘8 (jump columns)
 // - Declarative `closedby="any"` Safari light-dismiss fallback
 // - Top-layer exit transition fallback (`data-closing` + getAnimations())
+import { toggleFocusMode } from './cockpit-ux.js';
 
 let supportsDisplayTransition;
 
@@ -82,20 +84,21 @@ function runSlash(cmd) {
 
 function buildCommands() {
   return [
-    { label: 'Focus cockpit composer', meta: 'cockpit', run: () => document.getElementById('cockpit-text')?.focus() },
+    { label: 'Toggle Cockpit Focus Mode (⌘⇧F)', meta: 'focus-mode', run: () => toggleFocusMode() },
+    { label: 'Focus cockpit composer (⌘/)', meta: 'cockpit', run: () => document.getElementById('cockpit-text')?.focus() },
     { label: 'New session', meta: 'session', run: () => document.getElementById('cockpit-new')?.click() },
     { label: 'Search all transcripts (FTS)', meta: 'search', run: () => document.getElementById('cockpit-search')?.click() },
     { label: 'Run /usage', meta: 'slash', run: () => runSlash('/usage') },
     { label: 'Run /goals', meta: 'slash', run: () => runSlash('/goals') },
     { label: 'Run /skills', meta: 'slash', run: () => runSlash('/skills') },
     { label: 'Run /autonomy', meta: 'slash', run: () => runSlash('/autonomy') },
-    { label: 'Jump to Flow column', meta: 'column', run: () => focusColumn('col-flow') },
-    { label: 'Jump to Tools column', meta: 'column', run: () => focusColumn('col-tools') },
-    { label: 'Jump to RSI Digest column', meta: 'column', run: () => focusColumn('col-rsi') },
-    { label: 'Jump to Sessions column', meta: 'column', run: () => focusColumn('col-sessions') },
-    { label: 'Jump to Goals column', meta: 'column', run: () => focusColumn('col-goals') },
-    { label: 'Jump to Schedules column', meta: 'column', run: () => focusColumn('col-schedules') },
-    { label: 'Jump to System column', meta: 'column', run: () => focusColumn('col-system') },
+    { label: 'Jump to Flow column (⌘2)', meta: 'column', run: () => focusColumn('col-flow') },
+    { label: 'Jump to Tools column (⌘3)', meta: 'column', run: () => focusColumn('col-tools') },
+    { label: 'Jump to RSI Digest column (⌘4)', meta: 'column', run: () => focusColumn('col-rsi') },
+    { label: 'Jump to Sessions column (⌘5)', meta: 'column', run: () => focusColumn('col-sessions') },
+    { label: 'Jump to Goals column (⌘6)', meta: 'column', run: () => focusColumn('col-goals') },
+    { label: 'Jump to Schedules column (⌘7)', meta: 'column', run: () => focusColumn('col-schedules') },
+    { label: 'Jump to System column (⌘8)', meta: 'column', run: () => focusColumn('col-system') },
     { label: 'Toggle compact density', meta: 'view', run: () => document.body.classList.toggle('compact') },
     {
       label: 'Open Telemetry Inspector',
@@ -111,6 +114,11 @@ function buildCommands() {
     },
   ];
 }
+
+const COLUMN_HOTKEYS = [
+  'col-cockpit', 'col-flow', 'col-tools', 'col-rsi',
+  'col-sessions', 'col-goals', 'col-schedules', 'col-system',
+];
 
 export function bootCommandPalette() {
   const dlg = document.getElementById('cmd-palette');
@@ -181,9 +189,27 @@ export function bootCommandPalette() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    const mod = e.metaKey || e.ctrlKey;
+    if (!mod) return;
+    const k = e.key.toLowerCase();
+    if (k === 'k' && !e.shiftKey) {
       e.preventDefault();
       open();
+    } else if (k === 'f' && e.shiftKey) {
+      e.preventDefault();
+      toggleFocusMode();
+    } else if (e.key === '/') {
+      e.preventDefault();
+      document.getElementById('cockpit-text')?.focus();
+    } else if (!e.shiftKey && e.key >= '1' && e.key <= '8') {
+      const targetId = COLUMN_HOTKEYS[Number(e.key) - 1];
+      if (targetId) {
+        e.preventDefault();
+        if (document.body.classList.contains('focus-mode') && targetId !== 'col-cockpit') {
+          toggleFocusMode(false);
+        }
+        focusColumn(targetId);
+      }
     }
   });
 }

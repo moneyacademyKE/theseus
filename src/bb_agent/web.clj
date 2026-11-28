@@ -30,6 +30,7 @@
    "/js/columns.js" ["web/js/columns.js" "text/javascript; charset=utf-8"]
    "/js/cockpit.js" ["web/js/cockpit.js" "text/javascript; charset=utf-8"]
    "/js/cockpit-jobs.js" ["web/js/cockpit-jobs.js" "text/javascript; charset=utf-8"]
+   "/js/cockpit-ux.js" ["web/js/cockpit-ux.js" "text/javascript; charset=utf-8"]
    "/js/command-palette.js" ["web/js/command-palette.js" "text/javascript; charset=utf-8"]
    "/js/media.js"   ["web/js/media.js"  "text/javascript; charset=utf-8"]
    "/js/paging.js"  ["web/js/paging.js" "text/javascript; charset=utf-8"]

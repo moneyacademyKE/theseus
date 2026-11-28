@@ -110,3 +110,20 @@ test('refactored precision observatory design system & modern web invariants', (
     'dialog enhancements include Safari closedby + top-layer exit fallbacks');
   assert.ok(cockpit.split('\n').length < 500, 'cockpit.js stays under 500 LOC');
 });
+
+test('T3 Code & MonoCode UX/DX parity upgrades (focus mode, code copy, slash menu, drag-drop, paste chip, tabs, hotkeys)', () => {
+  present('id="cockpit-focus"', 'Cockpit Focus Mode expand toggle');
+  present('id="cockpit-tabs"', 'Quick session tab strip');
+  present('id="cockpit-slash-menu"', 'Inline / slash-command autocomplete menu');
+  const md = readFileSync(join(here, '../../web/js/md.js'), 'utf8');
+  assert.ok(md.includes('code-copy') && md.includes('clipboard'),
+    'md.js decorates code fences with a Copy button');
+  const ux = readFileSync(join(here, '../../web/js/cockpit-ux.js'), 'utf8');
+  assert.ok(ux.includes('focus-mode'), 'Focus Mode toggle implemented');
+  assert.ok(ux.includes('dragover') && ux.includes('drop'), 'Composer drag-and-drop upload');
+  assert.ok(ux.includes('16384') || ux.includes('LARGE_PASTE_BYTES'), 'Large paste auto-chip conversion');
+  assert.ok(ux.includes('renderSessionTabs'), 'Quick session tabs renderer');
+  assert.ok(ux.includes('isComposing') && ux.includes('229'), 'Slash menu Enter is IME-safe');
+  const palette = readFileSync(join(here, '../../web/js/command-palette.js'), 'utf8');
+  assert.ok(palette.includes('focus-mode'), 'Command palette includes Focus Mode & hotkeys');
+});

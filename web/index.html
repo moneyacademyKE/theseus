@@ -31,7 +31,13 @@
 
 <main id="deck">
   <section class="col col-wide" id="col-cockpit">
-    <header><h2>cockpit</h2><span class="count" id="cockpit-status" role="status" aria-live="polite">idle</span></header>
+    <header>
+      <h2>cockpit</h2>
+      <div class="cockpit-head-right">
+        <span class="count" id="cockpit-status" role="status" aria-live="polite">idle</span>
+        <button type="button" id="cockpit-focus" class="cockpit-focus-btn" title="Focus Mode (⌘⇧F)" aria-pressed="false" aria-label="toggle cockpit focus mode">⤢</button>
+      </div>
+    </header>
     <div class="cockpit">
       <div class="cockpit-sessions">
         <label class="sr-only" for="cockpit-session">session</label>
@@ -41,6 +47,7 @@
         <button type="button" id="cockpit-logout" title="log out (revokes this session)" aria-label="log out" hidden>⏻</button>
         <button type="button" id="cockpit-rotate" title="rotate the master password" aria-label="rotate the master password" hidden>⚿</button>
       </div>
+      <div id="cockpit-tabs" class="cockpit-tabs" role="tablist" aria-label="Recent sessions"></div>
       <div class="cockpit-searchbar" id="cockpit-searchbar" hidden>
         <label class="sr-only" for="cockpit-search-input">search sessions</label>
         <input id="cockpit-search-input" type="search" placeholder="search all sessions — Enter to run" autocomplete="off">
@@ -50,6 +57,7 @@
       <div class="cockpit-transcript" id="cockpit-transcript" role="log" aria-live="polite" aria-label="cockpit transcript"></div>
       <div class="cockpit-job" id="cockpit-job" hidden></div>
       <form class="cockpit-compose" id="cockpit-form">
+        <div id="cockpit-slash-menu" class="slash-menu" role="listbox" aria-label="Slash commands" hidden></div>
         <input type="file" id="cockpit-file" hidden multiple aria-label="attach files">
         <input type="file" id="cockpit-camera-input" hidden accept="image/*"
                capture="environment" aria-label="take a photo">

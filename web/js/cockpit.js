@@ -8,6 +8,7 @@ import { bubble, loadTranscript, getLastUserInput } from './transcript.js';
 import { micSupported, micToggle, captureAndSend } from './media.js';
 import { createMachine, registerMachine, projectAttr } from './fsm.js';
 import { renderJobCard } from './cockpit-jobs.js';
+import { bootFocusMode, renderSessionTabs, bootSlashMenu, bootDropAndPaste } from './cockpit-ux.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -102,6 +103,7 @@ function refreshSessions(rows) {
   const current = list.find((r) => r.id === state.session) || { id: state.session };
   opt(state.session, sessionLabel(current) + (known.has(state.session) ? '' : '  (new)'));
   for (const r of list) if (r.id !== state.session) opt(r.id, sessionLabel(r));
+  renderSessionTabs(list, state.session, pickSession);
 }
 
 function pickSession(id) {
@@ -350,6 +352,9 @@ export function bootCockpit() {
   projectAttr('#col-cockpit', 'data-job-state', jobMachine.state());
   form.addEventListener('submit', submitFromComposer);
   const input = el('cockpit-text');
+  bootFocusMode();
+  bootSlashMenu({ input, form });
+  bootDropAndPaste({ dropZone: el('col-cockpit'), input, onFiles: uploadFiles });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
