@@ -122,10 +122,13 @@
       (assoc :provider/config (:provider/config step))))
 
 (defn- provider-config-for [cfg p]
-  (let [pcfg (get-in cfg [:providers p])]
-    (if (and (:reasoning-effort cfg) (nil? (:reasoning-effort pcfg)))
-      (assoc (or pcfg {}) :reasoning-effort (:reasoning-effort cfg))
-      pcfg)))
+  (let [pcfg (or (get-in cfg [:providers p]) {})
+        timeout-ms (or (:timeout-ms pcfg)
+                       (:timeout-ms cfg)
+                       provider/default-timeout-ms)]
+    (cond-> (assoc pcfg :timeout-ms timeout-ms)
+      (and (:reasoning-effort cfg) (nil? (:reasoning-effort pcfg)))
+      (assoc :reasoning-effort (:reasoning-effort cfg)))))
 
 (defn- fallback-steps [cfg base-request]
   (let [primary {:provider (:provider base-request)
@@ -133,10 +136,14 @@
                  :provider/config (:provider/config base-request)}]
     (into [primary]
           (map (fn [fb]
-                 (let [p (keyword (:provider fb))]
+                 (let [p (keyword (:provider fb))
+                       pcfg (provider-config-for cfg p)
+                       pcfg (if-let [fb-timeout (:timeout-ms fb)]
+                              (assoc pcfg :timeout-ms fb-timeout)
+                              pcfg)]
                    {:provider p
                     :model (:model fb)
-                    :provider/config (provider-config-for cfg p)})))
+                    :provider/config pcfg})))
           (:provider/fallbacks cfg))))
 
 (def ^:private sticky-fallbacks (atom {}))

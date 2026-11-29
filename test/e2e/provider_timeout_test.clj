@@ -1,5 +1,6 @@
 (ns e2e.provider-timeout-test
-  (:require [bb-agent.provider :as provider]
+  (:require [bb-agent.core :as core]
+            [bb-agent.provider :as provider]
             [clojure.test :refer [deftest is testing]]
             [org.httpkit.server :as server]))
 
@@ -46,3 +47,23 @@
    0
    (fn [port]
      (is (= "pong" (:content (call-provider port)))))))
+
+(deftest default-model-and-fallback-timeouts-at-least-120s
+  (testing "provider/default-timeout-ms is at least 120000ms (120s)"
+    (is (>= provider/default-timeout-ms 120000)))
+  (testing "primary and fallback steps each receive >= 120000ms timeout by default"
+    (let [cfg {:provider :openai-compatible
+               :model "primary-m"
+               :providers {:openai-compatible {:base-url "http://127.0.0.1:1" :api-key "k"}
+                           :infered-router {:base-url "http://127.0.0.1:2"}}
+               :provider/fallbacks [{:provider :infered-router :model "fb-m"}
+                                    {:provider :infered-router :model "fb-custom" :timeout-ms 180000}]}
+          primary-cfg (#'core/provider-config-for cfg :openai-compatible)
+          steps (#'core/fallback-steps cfg {:provider :openai-compatible
+                                            :model "primary-m"
+                                            :provider/config primary-cfg})]
+      (is (>= (:timeout-ms primary-cfg) 120000))
+      (is (= 3 (count steps)))
+      (is (>= (get-in (nth steps 0) [:provider/config :timeout-ms]) 120000))
+      (is (>= (get-in (nth steps 1) [:provider/config :timeout-ms]) 120000))
+      (is (= 180000 (get-in (nth steps 2) [:provider/config :timeout-ms]))))))

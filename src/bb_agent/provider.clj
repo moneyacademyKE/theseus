@@ -7,6 +7,13 @@
             [bb-agent.tools :as tools]
             [bb-agent.vision :as vision]))
 
+(def default-timeout-ms
+  "Default HTTP wait per model request (primary or fallback): 120s."
+  120000)
+
+(defn- effective-timeout-ms [config]
+  (or (:timeout-ms config) default-timeout-ms))
+
 (defmulti complete (fn [provider _request] provider))
 
 ;; Test double. Implementation lives in bb-agent.provider-fake, loaded on
@@ -212,7 +219,7 @@
                                         (assoc "authorization" (str "Bearer " api-key)))
                              :throw false
                              :as :stream
-                             :timeout (or (:timeout-ms config) 60000)
+                             :timeout (effective-timeout-ms config)
                              :body (json/generate-string
                                     (cond-> {:model model
                                              :stream true
@@ -251,7 +258,7 @@
                                            api-key
                                            (assoc "authorization" (str "Bearer " api-key)))
                                 :throw false
-                                :timeout (or (:timeout-ms config) 60000)
+                                :timeout (effective-timeout-ms config)
                                 :body (json/generate-string
                                        (cond-> {:model model
                                                 :messages (openai-wire-messages
@@ -435,7 +442,7 @@
                                         "anthropic-version" "2023-06-01"
                                         "content-type" "application/json"}
                               :throw false
-                              :timeout (or (:timeout-ms config) 60000)
+                              :timeout (effective-timeout-ms config)
                               :body (json/generate-string payload)})))
         [status body vision-degraded?] (perform-with-vision-fallback post! images)
         content-blocks (:content body)]
