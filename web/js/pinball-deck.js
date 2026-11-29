@@ -13,21 +13,29 @@ function padReel(n, digits = 4) {
 }
 
 function syncCostReel() {
-  const costEl = document.getElementById('pb-cost-val');
   const hud = document.getElementById('cockpit-usage-hud');
-  if (!costEl || !hud) return;
+  if (!hud) return;
   const m = String(hud.textContent || '').match(/\$[0-9]+(?:\.[0-9]+)?/);
-  if (m) costEl.textContent = m[0];
+  if (!m) return;
+  const costEl = document.getElementById('pb-cost-val');
+  const mCostEl = document.getElementById('pb-m-cost');
+  if (costEl) costEl.textContent = m[0];
+  if (mCostEl) mCostEl.textContent = m[0];
 }
 
 export function updatePinballScoreboard(st) {
   if (!st || typeof st !== 'object') return;
-  const turnsEl = document.getElementById('pb-turns-val');
-  const toolsEl = document.getElementById('pb-tools-val');
-  const goalsEl = document.getElementById('pb-goals-val');
-  if (turnsEl && Array.isArray(st.turns)) turnsEl.textContent = padReel(st.turns.length, 4);
-  if (toolsEl && Array.isArray(st.tools)) toolsEl.textContent = padReel(st.tools.length, 4);
-  if (goalsEl && Array.isArray(st.goals)) goalsEl.textContent = padReel(st.goals.length, 4);
+  const setPair = (a, b, arr) => {
+    if (!Array.isArray(arr)) return;
+    const v = padReel(arr.length, 4);
+    const ea = document.getElementById(a);
+    const eb = document.getElementById(b);
+    if (ea) ea.textContent = v;
+    if (eb) eb.textContent = v;
+  };
+  setPair('pb-turns-val', 'pb-m-turns', st.turns);
+  setPair('pb-tools-val', 'pb-m-tools', st.tools);
+  setPair('pb-goals-val', 'pb-m-goals', st.goals);
   syncCostReel();
 }
 
@@ -198,6 +206,26 @@ function wireMobileNav() {
   });
 }
 
+function wireApronQuick() {
+  const apron = document.getElementById('pb-apron');
+  if (!apron) return;
+  apron.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-apron-action]');
+    if (!btn) return;
+    const act = btn.dataset.apronAction;
+    if (act === 'skills') window.dispatchEvent(new CustomEvent('theseus:open-skills'));
+    else if (act === 'diff') window.dispatchEvent(new CustomEvent('theseus:open-diff'));
+    else if (act === 'kanban') window.dispatchEvent(new CustomEvent('theseus:open-kanban'));
+    else if (act === 'schedules') {
+      const col = document.getElementById('col-schedules');
+      if (col) {
+        col.hidden = false;
+        col.scrollIntoView({ behavior: 'smooth', inline: 'nearest' });
+      }
+    }
+  });
+}
+
 export function bootPinballDeck() {
   wireFocusToggle();
   wireSoundToggle();
@@ -205,5 +233,6 @@ export function bootPinballDeck() {
   wireResetDrain();
   wireSendPlunger();
   wireCostObserver();
+  wireApronQuick();
   wireMobileNav();
 }

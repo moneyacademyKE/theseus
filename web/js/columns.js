@@ -106,30 +106,120 @@ function empty(body, text) {
   body.append(el('div', 'empty', text || 'nothing yet'));
 }
 
-// ---- flow: recent LLM turns ----
-export function renderTurns(turns) {
-  const { body } = clearInto('flow');
-  if (!Array.isArray(turns) || !turns.length) return empty(body, 'no turns yet — the ledger starts with the first LLM call'), done('flow', 0);
-  for (const t of turns.slice(0, 60)) {
-    card(body, {
-      ts: t.ts,
-      pill: t.ok ? ['ok', 'ok'] : ['fail', 'fail'],
-      title: t.model || 'unknown model',
-      sub: `${t.session || ''} · ${t.tokens ?? '–'} tok`,
-    });
-  }
-  done('flow', turns.length, Math.min(turns.length, 60));
+// ---- flow: live turn triage + 1-click session jump ----
+let flowFilter = 'all';
+let lastTurns = [];
+
+function fmtTok(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '–';
+  return v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : String(v);
 }
 
-// ---- tools: the funnel table ----
+function fmtUsd(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v) || v <= 0) return '';
+  return v < 0.01 ? '$' + v.toFixed(4) : '$' + v.toFixed(2);
+}
+
+export function renderTurns(turns) {
+  const { body } = clearInto('flow');
+  if (!body) return;
+  lastTurns = Array.isArray(turns) ? turns : [];
+  if (!lastTurns.length) return empty(body, 'no turns yet — the ledger starts with the first LLM call'), done('flow', 0);
+
+  const okCount = lastTurns.filter((t) => t.ok).length;
+  const failCount = lastTurns.length - okCount;
+  const passPct = Math.round((okCount / lastTurns.length) * 100);
+  const totalCost = lastTurns.reduce((sum, t) => sum + (Number(t.cost) || 0), 0);
+
+  const bar = el('div', 'lane-summary');
+  const kpi = el('span', 'lane-kpi mono', `${passPct}% ok${totalCost > 0 ? ' · ' + fmtUsd(totalCost) : ''}`);
+  const pills = el('div', 'lane-pills');
+  const mkFilter = (key, label) => {
+    const b = el('button', 'lane-pill', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', flowFilter === key ? 'true' : 'false');
+    b.addEventListener('click', () => { flowFilter = key; renderTurns(lastTurns); });
+    return b;
+  };
+  pills.append(mkFilter('all', `All ${lastTurns.length}`), mkFilter('fail', `Fail ${failCount}`));
+  bar.append(kpi, pills);
+  body.append(bar);
+
+  const visible = flowFilter === 'fail' ? lastTurns.filter((t) => !t.ok) : lastTurns;
+  if (!visible.length) {
+    empty(body, 'zero failed turns in recent flow');
+  } else {
+    for (const t of visible.slice(0, 60)) {
+      const btn = el('button', 'card flow-card');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', `open session ${t.session || 'default'} in cockpit`);
+      const r1 = el('div', 'row1');
+      if (t.ts) r1.append(timeNode(t.ts));
+      r1.append(pill(t.ok ? 'ok' : 'fail', t.ok ? 'ok' : 'fail'));
+      btn.append(r1, el('div', 'title', t.model || 'unknown model'));
+      const meta = el('div', 'flow-meta mono');
+      const costStr = fmtUsd(t.cost);
+      meta.append(
+        el('span', 'flow-sess', t.session || 'default'),
+        el('span', 'flow-num', `${fmtTok(t.tokens)} tok${costStr ? ' · ' + costStr : ''}`),
+      );
+      btn.append(meta);
+      btn.addEventListener('click', () => {
+        if (t.session) window.dispatchEvent(new CustomEvent('theseus:open-session', { detail: t.session }));
+        if (window.innerWidth <= 640) {
+          document.documentElement.setAttribute('data-mobile-pane', 'cockpit');
+          document.querySelectorAll('#pb-mobile-nav button[data-pane]').forEach((b) => {
+            b.setAttribute('aria-pressed', b.dataset.pane === 'cockpit' ? 'true' : 'false');
+          });
+        }
+      });
+      body.append(btn);
+    }
+  }
+  done('flow', lastTurns.length, Math.min(visible.length, 60));
+}
+
+// ---- tools: reliability & failure-rate triage ----
+let toolsSort = 'failures';
+let lastToolRows = [];
+
 export function renderTools(rows) {
   const { body } = clearInto('tools');
-  if (!Array.isArray(rows) || !rows.length) return empty(body, 'no tool events yet'), done('tools', 0);
+  if (!body) return;
+  lastToolRows = Array.isArray(rows) ? rows : [];
+  if (!lastToolRows.length) return empty(body, 'no tool events yet'), done('tools', 0);
+
+  const totCalls = lastToolRows.reduce((s, r) => s + (Number(r.calls) || 0), 0);
+  const totOk = lastToolRows.reduce((s, r) => s + (Number(r.ok) || 0), 0);
+  const totFail = lastToolRows.reduce((s, r) => s + (Number(r.fail) || 0), 0);
+  const overallPct = totCalls > 0 ? Math.round((totOk / totCalls) * 100) : 100;
+
+  const bar = el('div', 'lane-summary');
+  bar.append(el('span', 'lane-kpi mono', totFail ? `${overallPct}% ok · ${totFail} fail` : `${overallPct}% ok · ${totCalls} calls`));
+  const pills = el('div', 'lane-pills');
+  const mkSort = (key, label) => {
+    const b = el('button', 'lane-pill', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', toolsSort === key ? 'true' : 'false');
+    b.addEventListener('click', () => { toolsSort = key; renderTools(lastToolRows); });
+    return b;
+  };
+  pills.append(mkSort('failures', 'Fail'), mkSort('volume', 'Vol'));
+  bar.append(pills);
+  body.append(bar);
+
+  const sorted = [...lastToolRows].sort((a, b) => {
+    if (toolsSort === 'volume') return (b.calls || 0) - (a.calls || 0);
+    const diff = ((b.fail || 0) + (b.denied || 0)) - ((a.fail || 0) + (a.denied || 0));
+    return diff !== 0 ? diff : (b.calls || 0) - (a.calls || 0);
+  });
+
   const table = el('table', 'stat-table');
-  const caption = el('caption', 'sr-only', 'tool call outcomes');
-  table.append(caption);
+  table.append(el('caption', 'sr-only', 'tool call reliability'));
   const headRow = el('tr');
-  for (const label of ['tool', 'call', 'ok', 'fail', 'deny']) {
+  for (const label of ['tool', 'ok%', 'call', 'fail']) {
     const th = el('th', label === 'tool' ? 'tool' : 'n', label);
     th.scope = 'col';
     headRow.append(th);
@@ -138,18 +228,41 @@ export function renderTools(rows) {
   thead.append(headRow);
   table.append(thead);
   const tbody = el('tbody');
-  for (const r of rows) {
-    const row = el('tr');
-    row.append(el('td', 'tool', r.tool));
-    row.append(el('td', 'n', String(r.calls)));
-    row.append(el('td', 'n good', String(r.ok)));
-    row.append(el('td', 'n ' + (r.fail > 0 ? 'bad' : ''), String(r.fail)));
-    row.append(el('td', 'n ' + (r.denied > 0 ? 'warn' : ''), String(r.denied)));
+  for (const r of sorted) {
+    const calls = Math.max(0, Number(r.calls) || 0);
+    const ok = Math.max(0, Number(r.ok) || 0);
+    const fail = Math.max(0, Number(r.fail) || 0);
+    const denied = Math.max(0, Number(r.denied) || 0);
+    const pct = calls > 0 ? Math.round((ok / calls) * 100) : 100;
+    const tone = pct >= 95 ? 'good' : pct >= 80 ? 'warn' : 'bad';
+    const row = el('tr', 'tool-row');
+    const nameTd = el('td', 'tool');
+    nameTd.append(el('span', 'tool-name', r.tool));
+    const meter = el('span', 'tool-meter');
+    const fill = el('span', 'tool-meter-fill ' + tone);
+    fill.style.width = pct + '%';
+    meter.append(fill);
+    nameTd.append(meter);
+    row.append(
+      nameTd,
+      el('td', 'n ' + tone, pct + '%'),
+      el('td', 'n', String(calls)),
+      el('td', 'n ' + (fail + denied > 0 ? 'bad' : ''), String(fail + denied)),
+    );
+    row.title = `${r.tool}: ${ok}/${calls} ok, ${fail} fail, ${denied} denied`;
+    row.addEventListener('click', () => {
+      const dlg = document.getElementById('deck-inspector');
+      if (!dlg) return;
+      dlg.querySelector('pre').textContent = JSON.stringify({
+        tool: r.tool, calls, ok, fail, denied, passRatePct: pct,
+      }, null, 2);
+      if (!dlg.open) dlg.showModal();
+    });
     tbody.append(row);
   }
   table.append(tbody);
   body.append(table);
-  done('tools', rows.length);
+  done('tools', lastToolRows.length);
 }
 
 // ---- rsi: the digest, rendered as sanitized markdown ----
