@@ -263,9 +263,71 @@
 
 #topbar .layout-tools { display: none; }
 
+/* ---------- mobile playfield apron bar (<= 640px) ---------- */
+
+.pb-mobile-nav {
+  display: none;
+  align-items: center;
+  justify-content: space-around;
+  gap: 6px;
+  padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+  background: var(--bg-void);
+  border-top: 2px solid var(--ink);
+  flex: 0 0 auto;
+  z-index: 12;
+}
+
+.pb-mobile-nav button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 9.5px/1 var(--font-display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pb-mobile-nav button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg-void);
+}
+
+/* Container-query responsive rules (loaded last so they win over cockpit/content defaults) */
+@container cockpit (max-width: 560px) {
+  .cockpit-hud { flex-wrap: wrap; row-gap: 5px; }
+  .cockpit-hud-actions { margin-left: 0; }
+}
+
+@container cockpit (max-width: 460px) {
+  .pb-plunger-hint { display: none; }
+  .pb-plunger-lane { justify-content: space-between; --pb-size: 36px; padding: 6px 2px 2px; }
+  .pb-plunger-actions { width: 100%; justify-content: space-between; gap: 8px; }
+  .pb-plunger-actions #cockpit-send { padding: 0 13px; font-size: 10.5px; }
+}
+
 @media (max-width: 1120px) {
   .pb-scoreboard { display: none; }
 }
 @media (max-width: 900px) {
-  #col-playfield { width: auto; min-width: 0; }
+  #col-playfield, #col-cockpit, .col-wide { width: auto; min-width: 0; max-width: 100%; flex: 1 1 auto; }
+}
+@media (max-width: 640px) {
+  html, body { max-width: 100vw; overflow-x: hidden; }
+  .pb-sound-slot { gap: 5px; --pb-size: 26px; }
+  .pb-sound-slot .pb-label { display: none; }
+  .pb-mobile-nav { display: flex; }
+  html[data-mobile-pane="cockpit"] #deck > .col:not(#col-cockpit),
+  html[data-mobile-pane="playfield"] #deck > .col:not(#col-playfield),
+  html[data-mobile-pane="flow"] #deck > .col:not(#col-flow) { display: none; }
+  html[data-mobile-pane="all"] #deck > .col { min-height: 70dvh; height: auto; }
+  .pb-hardware-stage.targets-stage { --pb-size: min(74px, 20vw); }
+  .pb-hardware-stage.stepper-stage { --pb-size: min(64px, 18vw); }
+  .pb-hardware-stage.bumpers-stage { --pb-size: min(124px, 34vw); }
+  .pb-hardware-stage.drain-stage { --pb-size: min(86px, 24vw); }
 }

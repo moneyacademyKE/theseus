@@ -159,6 +159,8 @@ test('Pinball UI Web Deck electromechanical controls & playfield theme', () => {
   present('<pinball-drain id="pb-reset-drain"', 'Session reset outhole drain');
   present('<pinball-plunger id="pb-send-plunger"', 'Message launch spring plunger');
   present('id="pb-scoreboard"', 'Backglass mechanical drum-reel scoreboard');
+  present('id="pb-mobile-nav"', 'Mobile playfield apron tab bar');
+  present('viewport-fit=cover', 'iOS safe-area viewport support');
   present('/vendor/pinball/plunger.js', 'vendored pinball-ui plunger script');
   present('/vendor/pinball/slider.js', 'vendored pinball-ui slider script');
   present('/vendor/pinball/stepper.js', 'vendored pinball-ui stepper script');

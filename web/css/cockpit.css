@@ -3,9 +3,12 @@
 .col-wide { width: min(620px, 100%); flex: 1 0 520px; }
 
 .cockpit {
+  container-type: inline-size;
+  container-name: cockpit;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   background: var(--bg-void);
 }
@@ -39,7 +42,7 @@
   justify-content: center;
   gap: 5px;
   height: 30px;
-  padding: 0 11px;
+  padding: 0 10px;
   background: transparent;
   color: var(--ink);
   border: 1.5px solid var(--ink);
@@ -47,6 +50,8 @@
   font: 600 10.5px/1 var(--font-display);
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  white-space: nowrap;
+  flex: 0 0 auto;
   cursor: pointer;
 }
 
@@ -454,5 +459,20 @@ body.focus-mode .cockpit-hud {
 .flow-pill.err .flow-dot { background: var(--fail); }
 .flow-name { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--ink); }
 .flow-ctx { font-family: var(--font-mono); font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@container cockpit (max-width: 520px) {
+  .cockpit-hud { flex-wrap: wrap; row-gap: 5px; }
+  .cockpit-hud-actions { margin-left: 0; }
+}
+
+@container cockpit (max-width: 440px) {
+  .pb-plunger-hint { display: none; }
+  .pb-plunger-lane { justify-content: space-between; --pb-size: 38px; padding: 6px 2px 2px; }
+  .pb-plunger-actions { width: 100%; justify-content: space-between; gap: 8px; }
+  .pb-plunger-actions #cockpit-send { padding: 0 13px; font-size: 10.5px; }
+  .cockpit-sessions { gap: 4px; }
+  .cockpit-sessions button { padding: 0 8px; height: 28px; font-size: 10px; }
+  .cockpit-sessions select { height: 28px; padding: 0 8px; }
+}
 
 @media (max-width: 640px) { .col-wide { width: 100%; flex: 1 1 auto; } }

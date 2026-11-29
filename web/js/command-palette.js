@@ -95,6 +95,8 @@ function buildCommands() {
     { label: 'Run /goals', meta: 'slash', run: () => runSlash('/goals') },
     { label: 'Run /skills', meta: 'slash', run: () => runSlash('/skills') },
     { label: 'Run /autonomy', meta: 'slash', run: () => runSlash('/autonomy') },
+    { label: 'Jump to Playfield Controls', meta: 'pinball', run: () => focusColumn('col-playfield') },
+    { label: 'Toggle Pinball Sound', meta: 'pinball', run: () => { const el = document.getElementById('pb-sound'); if (el) { el.checked = !el.checked; el.dispatchEvent(new CustomEvent('change', { detail: { checked: el.checked } })); } } },
     { label: 'Jump to Flow column (⌘2)', meta: 'column', run: () => focusColumn('col-flow') },
     { label: 'Jump to Tools column (⌘3)', meta: 'column', run: () => focusColumn('col-tools') },
     { label: 'Jump to RSI Digest column (⌘4)', meta: 'column', run: () => focusColumn('col-rsi') },

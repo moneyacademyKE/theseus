@@ -37,9 +37,9 @@ function render(rows) {
     series: [
       {},
       {
-        stroke: '#39c5cf',
-        fill: 'rgba(57,197,207,0.14)',
-        width: 1.5,
+        stroke: '#b3322b',
+        fill: 'rgba(179,50,43,0.14)',
+        width: 1.75,
         spanGaps: true,
         points: { show: false },
       },

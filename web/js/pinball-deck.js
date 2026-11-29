@@ -254,6 +254,22 @@ function wireSendPlunger() {
   });
 }
 
+function wireMobileNav() {
+  const nav = document.getElementById('pb-mobile-nav');
+  if (!nav) return;
+  const setPane = (pane) => {
+    document.documentElement.setAttribute('data-mobile-pane', pane);
+    nav.querySelectorAll('button[data-pane]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', btn.dataset.pane === pane ? 'true' : 'false');
+    });
+  };
+  setPane('cockpit');
+  nav.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-pane]');
+    if (btn) setPane(btn.dataset.pane);
+  });
+}
+
 export function bootPinballDeck() {
   wireFocusToggle();
   wireSoundToggle();
@@ -263,4 +279,5 @@ export function bootPinballDeck() {
   wireBumpers();
   wireResetDrain();
   wireSendPlunger();
+  wireMobileNav();
 }

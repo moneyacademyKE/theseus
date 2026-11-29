@@ -2,7 +2,7 @@
 <html lang="en" data-conn="connecting">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>THESEUS · pinball playfield</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23b3322b' stroke='%232b2620' stroke-width='1.5'/><circle cx='6' cy='6' r='2' fill='%23f3efe5'/></svg>">
 <link rel="stylesheet" href="/css/tokens.css">
@@ -213,6 +213,13 @@
     <div class="body" data-body="system"></div>
   </section>
 </main>
+
+<nav id="pb-mobile-nav" class="pb-mobile-nav" aria-label="Mobile playfield tabs">
+  <button type="button" data-pane="cockpit" aria-pressed="true">Cockpit</button>
+  <button type="button" data-pane="playfield" aria-pressed="false">Controls</button>
+  <button type="button" data-pane="flow" aria-pressed="false">Flow</button>
+  <button type="button" data-pane="all" aria-pressed="false">All</button>
+</nav>
 
 <dialog id="cmd-palette" closedby="any" aria-label="Command palette">
   <div class="cmd-head">
