@@ -63,19 +63,14 @@ test('transcript.js owns paging + untruncated render (row 12)', () => {
   assert.ok(t.includes('getLastUserInput'), 'edit payload source');
 });
 
-test('neuromorphic layout controls stay local and composable', () => {
+test('layout persistence and telemetry inspector stay local and composable', () => {
   const layout = readFileSync(join(here, '../../web/js/layout.js'), 'utf8');
   assert.ok(layout.includes('localStorage'), 'layout persists locally');
-  assert.ok(layout.includes('pinned watchlist'), 'pinned watchlist stream');
   assert.ok(layout.includes('setupColumnDrag'), 'column drag-and-drop');
-  assert.ok(layout.includes('setupCardDrops'), 'card and telemetry row drag-and-drop');
-  assert.ok(layout.includes("add stream"), 'stream deployment control');
-  assert.ok(!layout.includes('.innerHTML'), 'layout.js must construct stream headers with DOM nodes, not innerHTML');
-  assert.ok(layout.includes('STREAM_KEY') && layout.includes('filter('),
-    'removing a custom stream also removes it from persisted STREAM_KEY');
-  assert.ok(layout.includes('export function reapplyFilter'), 'filter survives SSE re-renders');
-  assert.ok(layout.includes('UI_KEY') && layout.includes('[ORDER_KEY, LAYOUT_KEY, PIN_KEY, STREAM_KEY, UI_KEY]'),
-    'reset clears UI_KEY alongside layout keys');
+  assert.ok(layout.includes('setupCardDrops'), 'telemetry double-click inspector');
+  assert.ok(!layout.includes('.innerHTML'), 'layout.js must never use innerHTML');
+  assert.ok(!layout.includes('prompt('), 'layout.js must not use blocking prompt()');
+  assert.ok(layout.includes('export function reapplyFilter'), 'filter hook retained for SSE re-renders');
 });
 
 test('explicit state machines & AX/DX/UX hardening pins', () => {
@@ -112,7 +107,7 @@ test('refactored precision observatory design system & modern web invariants', (
 });
 
 test('T3 Code & MonoCode UX/DX parity upgrades (focus mode, code copy, slash menu, drag-drop, paste chip, tabs, hotkeys)', () => {
-  present('id="cockpit-focus"', 'Cockpit Focus Mode expand toggle');
+  present('id="pb-focus"', 'Cockpit Focus Mode pinball toggle');
   present('id="cockpit-tabs"', 'Quick session tab strip');
   present('id="cockpit-slash-menu"', 'Inline / slash-command autocomplete menu');
   const md = readFileSync(join(here, '../../web/js/md.js'), 'utf8');
@@ -151,25 +146,23 @@ test('Waves 1-3 7-harness parity (HUD, artifacts preview, turn fork, trajectory,
 test('Pinball UI Web Deck electromechanical controls & playfield theme', () => {
   present('<pinball-toggle id="pb-focus"', 'Focus mode pinball toggle');
   present('<pinball-toggle id="pb-sound"', 'Sound pinball toggle');
-  present('<pinball-slider id="pb-scale"', 'Prose scale 10-lamp pinball slider');
-  present('<pinball-stepper id="pb-session-step"', 'Session flipper score reel stepper');
   present('<pinball-targets id="pb-columns"', 'Column visibility drop targets');
-  present('<pinball-bumpers id="pb-action-bumpers"', 'Action pop bumper cluster');
-  present('<pinball-bumper id="pb-new-bumper"', 'Fresh session pop bumper');
   present('<pinball-drain id="pb-reset-drain"', 'Session reset outhole drain');
   present('<pinball-plunger id="pb-send-plunger"', 'Message launch spring plunger');
   present('id="pb-scoreboard"', 'Backglass mechanical drum-reel scoreboard');
+  present('id="pb-cost-val"', 'Live session cost drum reel (no fake score)');
+  present('id="pb-apron"', 'Slim playfield apron strip');
   present('id="pb-mobile-nav"', 'Mobile playfield apron tab bar');
   present('viewport-fit=cover', 'iOS safe-area viewport support');
   present('/vendor/pinball/plunger.js', 'vendored pinball-ui plunger script');
-  present('/vendor/pinball/slider.js', 'vendored pinball-ui slider script');
-  present('/vendor/pinball/stepper.js', 'vendored pinball-ui stepper script');
   present('/css/pinball.css', 'dedicated pinball playfield stylesheet');
   present("style-src 'self' 'unsafe-inline'", 'CSP permits Shadow DOM styles for pinball-ui');
+  assert.ok(!shell.includes('col-playfield') && !shell.includes('col-sessions'),
+    'dissolved redundant gimmick sidebar and duplicate sessions column');
   const pb = readFileSync(join(here, '../../web/js/pinball-deck.js'), 'utf8');
   const tokens = readFileSync(join(here, '../../web/css/tokens.css'), 'utf8');
   assert.ok(pb.includes('bootPinballDeck') && pb.includes('updatePinballScoreboard') && pb.includes('PinballKit'),
-    'pinball-deck.js wires PinballKit sound, scoreboard, and all 7 controls');
+    'pinball-deck.js wires PinballKit sound, scoreboard, and all 4 high-utility controls');
   assert.ok(tokens.includes('--pb-page: #f3efe5'),
     'tokens.css matches pinball-ui chrome ball environment to cream playfield');
 });

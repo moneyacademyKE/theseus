@@ -1,24 +1,23 @@
-// pinball-deck — wires ALL SEVEN real finktheartist/pinball-ui Web Components
-// (<pinball-toggle>, <pinball-slider>, <pinball-plunger>, <pinball-stepper>,
-// <pinball-targets>, <pinball-drain>, <pinball-bumper>, <pinball-bumpers>)
-// plus the live Backglass Mechanical Scoreboard.
+// pinball-deck — wires the 4 high-utility finktheartist/pinball-ui Web Components
+// (<pinball-toggle>, <pinball-targets>, <pinball-drain>, <pinball-plunger>),
+// the live Backglass Telemetry Scoreboard (TURNS, TOOLS, GOALS, COST), and
+// the mobile Playfield Apron tab switcher.
 import { toggleFocusMode } from './cockpit-ux.js';
 
 const LAYOUT_KEY = 'theseus-deck-layout-v2';
 const SOUND_KEY = 'theseus-pinball-sound-v1';
-const SCALE_KEY = 'theseus-pinball-scale-v1';
-const TARGET_COLS = ['col-flow', 'col-tools', 'col-rsi', 'col-goals'];
-
-let bonusScore = 0;
+const TARGET_COLS = ['col-flow', 'col-tools', 'col-rsi', 'col-system'];
 
 function padReel(n, digits = 4) {
   return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(digits, '0');
 }
 
-function bumpScore(pts) {
-  bonusScore += Number(pts) || 0;
-  const el = document.getElementById('pb-score-val');
-  if (el) el.textContent = padReel(bonusScore, 5);
+function syncCostReel() {
+  const costEl = document.getElementById('pb-cost-val');
+  const hud = document.getElementById('cockpit-usage-hud');
+  if (!costEl || !hud) return;
+  const m = String(hud.textContent || '').match(/\$[0-9]+(?:\.[0-9]+)?/);
+  if (m) costEl.textContent = m[0];
 }
 
 export function updatePinballScoreboard(st) {
@@ -29,12 +28,7 @@ export function updatePinballScoreboard(st) {
   if (turnsEl && Array.isArray(st.turns)) turnsEl.textContent = padReel(st.turns.length, 4);
   if (toolsEl && Array.isArray(st.tools)) toolsEl.textContent = padReel(st.tools.length, 4);
   if (goalsEl && Array.isArray(st.goals)) goalsEl.textContent = padReel(st.goals.length, 4);
-  const stepper = document.getElementById('pb-session-step');
-  const sel = document.getElementById('cockpit-session');
-  if (stepper && sel && sel.options.length > 0) {
-    stepper.setAttribute('max', String(Math.min(99, sel.options.length)));
-    if (sel.selectedIndex >= 0) stepper.value = sel.selectedIndex + 1;
-  }
+  syncCostReel();
 }
 
 function readLayout() {
@@ -44,7 +38,6 @@ function readLayout() {
 
 function wireFocusToggle() {
   const el = document.getElementById('pb-focus');
-  const say = document.getElementById('pb-focus-said');
   if (!el) return;
   let syncing = false;
   const syncFromDom = () => {
@@ -54,15 +47,12 @@ function wireFocusToggle() {
       el.checked = on;
       syncing = false;
     }
-    if (say) say.textContent = on ? 'Focus On' : 'Full Table';
   };
   syncFromDom();
   el.addEventListener('change', (ev) => {
     if (syncing) return;
     const on = Boolean(ev.detail ? ev.detail.checked : el.checked);
     toggleFocusMode(on);
-    if (say) say.textContent = on ? 'Focus On' : 'Full Table';
-    bumpScore(50);
   });
   new MutationObserver(syncFromDom).observe(document.body, {
     attributes: true,
@@ -88,44 +78,6 @@ function wireSoundToggle() {
     const on = Boolean(ev.detail ? ev.detail.checked : el.checked);
     applySound(on);
   });
-}
-
-function wireScaleSlider() {
-  const el = document.getElementById('pb-scale');
-  const say = document.getElementById('pb-scale-said');
-  if (!el) return;
-  const apply = (val) => {
-    const px = Math.max(12, Math.min(18, Number(val) || 14.5));
-    document.documentElement.style.setProperty('--transcript-size', px + 'px');
-    if (say) say.textContent = px + 'px prose';
-    try { localStorage.setItem(SCALE_KEY, String(px)); } catch (_) {}
-  };
-  try {
-    const saved = Number(localStorage.getItem(SCALE_KEY));
-    if (saved >= 12 && saved <= 18) { el.value = saved; apply(saved); }
-  } catch (_) { /* default */ }
-  el.addEventListener('input', (ev) => apply(ev.detail ? ev.detail.value : el.value));
-  el.addEventListener('change', (ev) => apply(ev.detail ? ev.detail.value : el.value));
-}
-
-function wireSessionStepper() {
-  const el = document.getElementById('pb-session-step');
-  const say = document.getElementById('pb-stepper-said');
-  if (!el) return;
-  const onStep = (ev) => {
-    const idx = Math.max(1, Number(ev.detail ? ev.detail.value : el.value)) - 1;
-    const sel = document.getElementById('cockpit-session');
-    if (sel && sel.options[idx]) {
-      sel.selectedIndex = idx;
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      if (say) say.textContent = 'Session #' + String(idx + 1).padStart(2, '0');
-      bumpScore(25);
-    } else if (say) {
-      say.textContent = 'Slot #' + String(idx + 1).padStart(2, '0');
-    }
-  };
-  el.addEventListener('change', onStep);
-  el.addEventListener('input', onStep);
 }
 
 function wireColumnTargets() {
@@ -161,43 +113,10 @@ function wireColumnTargets() {
     });
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (_) {}
     updateSaid();
-    bumpScore(100);
   });
   el.addEventListener('bonus', () => {
-    if (say) say.textContent = 'ALL FOUR LANES LIT · +1000';
-    bumpScore(1000);
+    if (say) say.textContent = 'ALL FOUR LANES LIT';
   });
-}
-
-function wireBumpers() {
-  const single = document.getElementById('pb-new-bumper');
-  const cluster = document.getElementById('pb-action-bumpers');
-  const say = document.getElementById('pb-bumpers-said');
-  if (single) {
-    single.addEventListener('hit', () => {
-      bumpScore(100);
-      if (say) say.textContent = '+100 · Fresh Session';
-      document.getElementById('cockpit-new')?.click();
-    });
-  }
-  if (cluster) {
-    const actions = [
-      ['Skills', 'cockpit-skills-btn'],
-      ['Git Diff', 'cockpit-diff-btn'],
-      ['Goals Board', 'cockpit-kanban-btn'],
-    ];
-    let hitCount = 0;
-    cluster.addEventListener('hit', (ev) => {
-      const pts = (ev.detail && ev.detail.points) || 100;
-      bumpScore(pts);
-      const [label, btnId] = actions[hitCount % actions.length];
-      hitCount += 1;
-      if (say) say.textContent = '+' + pts + ' · ' + label;
-      if (ev.detail && ev.detail.combo === 1) {
-        document.getElementById(btnId)?.click();
-      }
-    });
-  }
 }
 
 function wireResetDrain() {
@@ -209,13 +128,13 @@ function wireResetDrain() {
   el.addEventListener('delete', () => {
     if (status) {
       prevStatus = status.textContent || 'idle';
-      status.textContent = 'draining — shoot again to undo';
+      status.textContent = 'draining — shoot again';
     }
-    if (say) say.textContent = 'Draining — press SHOOT AGAIN to undo';
+    if (say) say.textContent = 'Press SHOOT AGAIN to undo';
   });
   el.addEventListener('undo', () => {
     if (status) status.textContent = prevStatus;
-    if (say) say.textContent = 'Saved — ball kicked back';
+    if (say) say.textContent = 'Saved';
   });
   el.addEventListener('commit', () => {
     const input = document.getElementById('cockpit-text');
@@ -228,7 +147,7 @@ function wireResetDrain() {
     if (say) say.textContent = 'Session reset (/new)';
     setTimeout(() => {
       if (typeof el.reset === 'function') el.reset();
-      if (say) say.textContent = 'Ball served';
+      if (say) say.textContent = 'Drain /new';
     }, 1200);
   });
 }
@@ -239,7 +158,6 @@ function wireSendPlunger() {
   if (!el || !form) return;
   let firingFromPlunger = false;
   el.addEventListener('send', () => {
-    bumpScore(500);
     const input = document.getElementById('cockpit-text');
     if (!input || !input.value.trim()) return;
     firingFromPlunger = true;
@@ -247,10 +165,20 @@ function wireSendPlunger() {
     finally { setTimeout(() => { firingFromPlunger = false; }, 120); }
   });
   form.addEventListener('submit', () => {
-    bumpScore(500);
     if (!firingFromPlunger && typeof el.fire === 'function') {
       try { el.fire(); } catch (_) { /* plunger busy */ }
     }
+  });
+}
+
+function wireCostObserver() {
+  const hud = document.getElementById('cockpit-usage-hud');
+  if (!hud) return;
+  syncCostReel();
+  new MutationObserver(syncCostReel).observe(hud, {
+    childList: true,
+    characterData: true,
+    subtree: true,
   });
 }
 
@@ -273,11 +201,9 @@ function wireMobileNav() {
 export function bootPinballDeck() {
   wireFocusToggle();
   wireSoundToggle();
-  wireScaleSlider();
-  wireSessionStepper();
   wireColumnTargets();
-  wireBumpers();
   wireResetDrain();
   wireSendPlunger();
+  wireCostObserver();
   wireMobileNav();
 }

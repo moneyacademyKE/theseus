@@ -182,6 +182,7 @@ function sessionCard(body, s) {
 
 export function renderSessions(rows) {
   const { body } = clearInto('sessions');
+  if (!body) return;
   if (!Array.isArray(rows) || !rows.length) return empty(body, 'no sessions yet — say something in the cockpit'), done('sessions', 0);
   for (const s of rows.slice(0, 30)) sessionCard(body, s);
   done('sessions', rows.length, Math.min(rows.length, 30));
@@ -190,6 +191,7 @@ export function renderSessions(rows) {
 // ---- goals ----
 export function renderGoals(rows) {
   const { body } = clearInto('goals');
+  if (!body) return;
   if (!Array.isArray(rows) || !rows.length) return empty(body, 'no goal workspaces yet'), done('goals', 0);
   for (const g of rows) {
     const c = card(body, {

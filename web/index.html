@@ -27,21 +27,34 @@
     <div class="pb-reel"><span id="pb-turns-val" class="pb-reel-window">0000</span><span class="pb-reel-label">Turns</span></div>
     <div class="pb-reel"><span id="pb-tools-val" class="pb-reel-window">0000</span><span class="pb-reel-label">Tools</span></div>
     <div class="pb-reel"><span id="pb-goals-val" class="pb-reel-window">0000</span><span class="pb-reel-label">Goals</span></div>
-    <div class="pb-reel"><span id="pb-score-val" class="pb-reel-window lit">00000</span><span class="pb-reel-label">Score</span></div>
+    <div class="pb-reel"><span id="pb-cost-val" class="pb-reel-window lit">$0.00</span><span class="pb-reel-label">Cost</span></div>
   </div>
   <div class="meta">
-    <div class="pb-sound-slot" title="Electromechanical audio">
+    <div class="pb-switch-slot" title="Focus Mode (⌘⇧F)">
+      <span class="pb-label">Focus</span>
+      <pinball-toggle id="pb-focus" label="Focus mode"></pinball-toggle>
+    </div>
+    <div class="pb-switch-slot" title="Electromechanical audio">
       <span class="pb-label">Sound</span>
       <pinball-toggle id="pb-sound" label="Pinball sound" checked></pinball-toggle>
     </div>
     <span id="api-state" class="dim" role="status" aria-live="polite">connecting…</span>
     <span id="live" class="led off" role="img" aria-label="push stream offline"></span>
-    <button type="button" id="pip-toggle" class="pip-toggle" title="Mini cockpit (Picture-in-Picture)" aria-label="open mini cockpit" hidden>
-      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1"/></svg>
-    </button>
     <span id="clock" class="mono">--:--:-- EAT</span>
   </div>
 </header>
+
+<section id="pb-apron" class="pb-apron" aria-label="Playfield apron controls">
+  <div class="pb-apron-group">
+    <span class="pb-apron-title">Lanes</span>
+    <pinball-targets id="pb-columns" items="FLOW,TOOLS,RSI,SYS" checked="0,1" label="Telemetry lanes"></pinball-targets>
+    <span id="pb-targets-said" class="pb-apron-readout">FLOW · TOOLS</span>
+  </div>
+  <div class="pb-apron-group pb-apron-drain">
+    <span id="pb-drain-said" class="pb-apron-readout">Drain /new</span>
+    <pinball-drain id="pb-reset-drain" window="6000" label="Reset session"></pinball-drain>
+  </div>
+</section>
 
 <main id="deck">
   <section class="col col-wide" id="col-cockpit">
@@ -49,15 +62,13 @@
       <h2>cockpit</h2>
       <div class="cockpit-head-right">
         <span class="count" id="cockpit-status" role="status" aria-live="polite">idle</span>
-        <button type="button" id="cockpit-focus" class="cockpit-focus-btn" title="Focus Mode (⌘⇧F)" aria-pressed="false" aria-label="toggle cockpit focus mode">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-        </button>
       </div>
     </header>
     <div class="cockpit">
       <div class="cockpit-sessions">
         <label class="sr-only" for="cockpit-session">session</label>
         <select id="cockpit-session" title="session — the same files Telegram turns append to"></select>
+        <div id="cockpit-tabs" class="cockpit-tabs" role="tablist" aria-label="Recent sessions"></div>
         <button type="button" id="cockpit-search" title="Search transcripts (FTS)" aria-label="search sessions">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         </button>
@@ -69,7 +80,6 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg>
         </button>
       </div>
-      <div id="cockpit-tabs" class="cockpit-tabs" role="tablist" aria-label="Recent sessions"></div>
       <div id="cockpit-hud" class="cockpit-hud">
         <label class="sr-only" for="cockpit-model">Session model</label>
         <select id="cockpit-model" title="Switch model for this session"></select>
@@ -124,58 +134,6 @@
     </div>
   </section>
 
-  <section class="col" id="col-playfield">
-    <header><h2>playfield controls</h2><span class="count">7 parts</span></header>
-    <div class="playfield-stage">
-      <div class="pb-module">
-        <div class="pb-module-head"><h3>Lane Targets</h3><span>Drop Bank</span></div>
-        <div class="pb-hardware-stage targets-stage">
-          <pinball-targets id="pb-columns" items="FLOW,TOOLS,RSI,GOALS" checked="0,1,2,3" label="Telemetry lanes"></pinball-targets>
-        </div>
-        <p id="pb-targets-said" class="pb-readout">FLOW · TOOLS · RSI · GOALS</p>
-      </div>
-
-      <div class="pb-module">
-        <div class="pb-module-head"><h3>Session Reel</h3><span>Flipper Stepper</span></div>
-        <div class="pb-hardware-stage stepper-stage">
-          <pinball-stepper id="pb-session-step" value="1" min="1" max="20" label="Switch session"></pinball-stepper>
-        </div>
-        <p id="pb-stepper-said" class="pb-readout">Session #01</p>
-      </div>
-
-      <div class="pb-module">
-        <div class="pb-module-head"><h3>Focus &amp; Prose Scale</h3><span>Switch · 10-Lamp Lane</span></div>
-        <div class="pb-hardware-stage switch-stage">
-          <div class="pb-switch-pair">
-            <pinball-toggle id="pb-focus" label="Focus mode"></pinball-toggle>
-            <span id="pb-focus-said" class="pb-sublabel">Full Table</span>
-          </div>
-        </div>
-        <div class="pb-hardware-stage slider-stage">
-          <pinball-slider id="pb-scale" min="12" max="18" value="14" label="Transcript font size"></pinball-slider>
-        </div>
-        <p id="pb-scale-said" class="pb-readout">14.5px prose</p>
-      </div>
-
-      <div class="pb-module">
-        <div class="pb-module-head"><h3>Action Bumpers</h3><span>Pop Cluster</span></div>
-        <div class="pb-hardware-stage bumpers-stage">
-          <pinball-bumpers id="pb-action-bumpers" caps="100,500,100" label="Action pop bumpers"></pinball-bumpers>
-          <pinball-bumper id="pb-new-bumper" class="pb-single-bumper" cap="+NEW" points="100" label="Start fresh session"></pinball-bumper>
-        </div>
-        <p id="pb-bumpers-said" class="pb-readout">Smack for Skills · Diff · +New</p>
-      </div>
-
-      <div class="pb-module">
-        <div class="pb-module-head"><h3>Session Outhole</h3><span>Drain &amp; Shoot Again</span></div>
-        <div class="pb-hardware-stage drain-stage">
-          <pinball-drain id="pb-reset-drain" window="6000" label="Reset session"></pinball-drain>
-        </div>
-        <p id="pb-drain-said" class="pb-readout">Pull ball to reset (/new)</p>
-      </div>
-    </div>
-  </section>
-
   <section class="col" id="col-flow">
     <header><h2>flow</h2><span class="count" data-count="flow"></span></header>
     <div class="body" data-body="flow"></div>
@@ -184,19 +142,11 @@
     <header><h2>tools</h2><span class="count" data-count="tools"></span></header>
     <div class="body" data-body="tools"></div>
   </section>
-  <section class="col" id="col-rsi">
+  <section class="col" id="col-rsi" hidden>
     <header><h2>rsi digest</h2><span class="count" data-count="rsi"></span></header>
     <div class="body" data-body="rsi"></div>
   </section>
-  <section class="col" id="col-sessions">
-    <header><h2>sessions</h2><span class="count" data-count="sessions"></span></header>
-    <div class="body" data-body="sessions"></div>
-  </section>
-  <section class="col" id="col-goals">
-    <header><h2>goals</h2><span class="count" data-count="goals"></span></header>
-    <div class="body" data-body="goals"></div>
-  </section>
-  <section class="col" id="col-schedules">
+  <section class="col" id="col-schedules" hidden>
     <header><h2>schedules</h2><span class="count" data-count="schedules"></span></header>
     <form id="sched-form" class="sched-form" autocomplete="off">
       <input id="sched-id" placeholder="id (letters)" maxlength="64" aria-label="schedule id" required>
@@ -207,7 +157,7 @@
     <div id="sched-note" class="sched-note" role="status" hidden></div>
     <div class="body" data-body="schedules"></div>
   </section>
-  <section class="col" id="col-system">
+  <section class="col" id="col-system" hidden>
     <header><h2>system</h2><span class="count" data-count="system"></span></header>
     <div class="usage" id="usage" title="tokens per day · last 30 days"></div>
     <div class="body" data-body="system"></div>
@@ -216,15 +166,15 @@
 
 <nav id="pb-mobile-nav" class="pb-mobile-nav" aria-label="Mobile playfield tabs">
   <button type="button" data-pane="cockpit" aria-pressed="true">Cockpit</button>
-  <button type="button" data-pane="playfield" aria-pressed="false">Controls</button>
   <button type="button" data-pane="flow" aria-pressed="false">Flow</button>
-  <button type="button" data-pane="all" aria-pressed="false">All</button>
+  <button type="button" data-pane="tools" aria-pressed="false">Tools</button>
+  <button type="button" data-pane="apron" aria-pressed="false">Apron</button>
 </nav>
 
 <dialog id="cmd-palette" closedby="any" aria-label="Command palette">
   <div class="cmd-head">
     <label class="sr-only" for="cmd-input">Filter commands</label>
-    <input id="cmd-input" type="search" placeholder="Jump to column, run /command, toggle Focus Mode…" autocomplete="off">
+    <input id="cmd-input" type="search" placeholder="Jump to lane, run /command, toggle Focus Mode…" autocomplete="off">
     <kbd class="mono dim">Esc</kbd>
   </div>
   <div id="cmd-list" class="cmd-list" role="listbox" aria-label="Commands"></div>
@@ -311,12 +261,9 @@
 <script defer src="/vendor/highlight.min.js?v=11.11.1"></script>
 <script defer src="/vendor/highlight-clojure.min.js?v=11.11.1"></script>
 <script defer src="/vendor/pinball/toggle.js"></script>
-<script defer src="/vendor/pinball/slider.js"></script>
-<script defer src="/vendor/pinball/plunger.js"></script>
-<script defer src="/vendor/pinball/stepper.js"></script>
 <script defer src="/vendor/pinball/targets.js"></script>
 <script defer src="/vendor/pinball/drain.js"></script>
-<script defer src="/vendor/pinball/bumper.js"></script>
+<script defer src="/vendor/pinball/plunger.js"></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>
