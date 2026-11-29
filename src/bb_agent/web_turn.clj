@@ -125,6 +125,11 @@
                                           :kind (some-> kind name)
                                           :reason (bound-text reason)
                                           :at (now-ms)})
+        :turn/self-heal (append-event! id {:type "retry"
+                                           :attempt (or attempt 1)
+                                           :kind "self-heal"
+                                           :reason (bound-text (or reason "stream-cutoff"))
+                                           :at (now-ms)})
         nil)
       (catch Exception _ nil))))
 
@@ -361,16 +366,17 @@
         (assoc :artifacts (artifacts/artifacts-for id)))))
 
 (defn recover-lane!
-  "Boot (and test) recovery: hydrate the registries from disk. A restart
-  marks still-queued/running jobs :interrupted — honest, never re-run.
-  Returns the recovery report ({:interrupted [ids] ..}) for the caller
-  to surface."
+  "Boot (and test) recovery: hydrate the registries from disk and reconcile
+  orphaned :web approvals left by a prior crash/restart. A restart marks
+  still-queued/running jobs :interrupted — honest, never re-run.
+  Returns the recovery report ({:interrupted [ids] :reconciled-approvals [ids] ..})."
   []
-  (let [report (lane/recover!)]
+  (let [report (lane/recover!)
+        reconciled (try (approval/reconcile-channel! :web) (catch Exception _ []))]
     (reset! jobs (:jobs report))
     (reset! uploads (:uploads report))
     (reset! job-seq (:next-seq report))
-    report))
+    (assoc report :reconciled-approvals reconciled)))
 
 (defn cancel!
   "Cancel a web job. Queued: instant — the executor skips it. Running:

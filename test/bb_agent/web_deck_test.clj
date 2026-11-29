@@ -13,6 +13,7 @@
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
+            [bb-agent.approval :as approval]
             [bb-agent.config :as config]
             [bb-agent.web :as web]
             [bb-agent.web-auth :as auth]
@@ -311,3 +312,15 @@
       (let [ev2 (read-event! rdr)]
         (is (= "unauthorized" (:event ev2)))
         (is (nil? (read-event! rdr)))))))
+
+(deftest reconcile-orphaned-approvals-on-recover
+  (testing "recover-lane! reconciles orphaned :web approvals without touching :telegram"
+    (let [web-p (approval/create-pending! "s-web" :web {:tool/name "shell" :tool/args {:cmd "ls"}})
+          tg-p  (approval/create-pending! "s-tg" :telegram {:tool/name "shell" :tool/args {:cmd "pwd"}})
+          report (turn/recover-lane!)
+          after (:pending (approval/load-state))]
+      (is (contains? (set (:reconciled-approvals report)) (:approval/id web-p)))
+      (is (not (contains? after (:approval/id web-p))) "orphaned :web pending removed")
+      (is (contains? after (:approval/id tg-p)) ":telegram pending untouched")
+      (approval/reconcile-channel! :telegram)
+      (is (not (contains? (:pending (approval/load-state)) (:approval/id tg-p)))))))

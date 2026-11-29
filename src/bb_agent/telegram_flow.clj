@@ -189,11 +189,22 @@
    icon flipped on completion. Telegram I/O is synchronous here — fine at
    Theseus's scale (a handful of calls per turn)."
   [flow telegram-cfg chat-id thread-id]
-  (fn [{:keys [status tool args]}]
+  (fn [{:keys [status tool args attempt max-attempts reason]}]
     (case status
       :tool/call
       (do (swap! flow update :entries conj
                  {:name tool :context (tool-context tool args) :status :running})
+          (upsert! flow telegram-cfg chat-id thread-id))
+
+      :turn/self-heal
+      (do (swap! flow update :entries conj
+                 {:name "self-heal"
+                  :context (middle-truncate
+                            (str "attempt " (or attempt 1)
+                                 (when max-attempts (str "/" max-attempts))
+                                 " · " (or reason "stream-cutoff"))
+                            context-cap)
+                  :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/done

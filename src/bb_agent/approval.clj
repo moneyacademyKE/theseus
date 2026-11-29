@@ -77,6 +77,22 @@
            {:state' state*
             :result (assoc pending :approval/decision decision)}))))))
 
+(defn reconcile-channel!
+  "Startup reconciliation: drop orphaned :pending approvals for `channel`
+   left behind by a previous process crash/restart (nobody is polling their
+   decisions anymore). Returns the vector of pruned approval IDs."
+  [channel]
+  (atomic-mutate-state!
+   (fn [state]
+     (let [stale-ids (->> (:pending state)
+                          vals
+                          (filter #(= channel (:channel %)))
+                          (mapv :approval/id))]
+       (if (empty? stale-ids)
+         {:state' state :result []}
+         {:state' (update state :pending #(apply dissoc % stale-ids))
+          :result stale-ids})))))
+
 (defn- consume-decision! [id]
   (atomic-mutate-state!
    (fn [state]

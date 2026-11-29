@@ -5,6 +5,7 @@
    no behavior change. Update consumption lives in bb-agent.telegram-intake."
   (:require [babashka.fs :as fs]
             [babashka.http-client :as http]
+            [bb-agent.approval :as approval]
             [bb-agent.atomic-io :as aio]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
@@ -366,6 +367,8 @@
     (println (str "theseus " version/v " booting"))
     (when-let [{:keys [notice]} (try (crash-flag/consume-crash-flag!) (catch Exception _ nil))]
       (println (str "boot crash recovery: " notice)))
+    (when-let [reconciled (seq (try (approval/reconcile-channel! :telegram) (catch Exception _ nil)))]
+      (println (str "boot approval recovery: pruned " (count reconciled) " orphaned :telegram approval(s)")))
     (bot-commands/register-safely!)
     ;; bk-1825: doctor-lite at boot. Print every check; on errors, shout —
     ;; log line + owner DM via the durable outbox. Never throws: a health

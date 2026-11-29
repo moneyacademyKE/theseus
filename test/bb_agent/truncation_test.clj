@@ -2,6 +2,7 @@
   (:require [bb-agent.core :as core]
             [bb-agent.provider :as provider]
             [bb-agent.truncation :as trunc]
+            [bb-agent.usage :as usage]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -101,3 +102,22 @@
                (:assistant/final turn)))
         (is (true? (:turn/self-healed? turn)))
         (is (= 2 (:turn/self-heal-attempts turn)))))))
+
+(deftest usage-event-records-self-heal
+  (testing "usage/event preserves self-heal metadata for stats/RSI"
+    (let [ev (usage/event {:session-id "s-heal"
+                           :provider :openai
+                           :model "gpt-4o"
+                           :prompt "hi"
+                           :final "done"
+                           :self-healed true
+                           :self-heal-attempts 2})]
+      (is (true? (:turn/self-healed? ev)))
+      (is (= 2 (:turn/self-heal-attempts ev))))
+    (let [clean (usage/event {:session-id "s-clean"
+                              :provider :openai
+                              :model "gpt-4o"
+                              :prompt "hi"
+                              :final "done"})]
+      (is (nil? (:turn/self-healed? clean)))
+      (is (nil? (:turn/self-heal-attempts clean))))))

@@ -322,6 +322,8 @@
                                            :fallback-tried (not-empty (:fallback/tried turn))
                                            :fallback-served (:fallback/served-by turn)
                                            :fallback-model (:fallback/model turn)
+                                           :self-healed (:turn/self-healed? completed)
+                                           :self-heal-attempts (:turn/self-heal-attempts completed)
                                            :ok (:turn/ok completed true)
                                            :signals signals}))))
     completed))

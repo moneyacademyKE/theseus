@@ -94,3 +94,19 @@
     (is (str/includes? html "/a.clj") "short turns keep every context")
     (is (str/includes? html "/b.clj"))
     (is (not (str/includes? html "×2")) "no compression without pressure")))
+
+(deftest flow-emit-records-self-heal
+  (fake-transport!
+   (fn []
+     (let [f (flow/make-flow)
+           emit (flow/flow-emit f {:bot-token "t"} 123 nil)]
+       (emit {:status :turn/self-heal
+              :attempt 1
+              :max-attempts 3
+              :backoff-ms 2000
+              :reason "stream-cutoff"})
+       (is (= 1 (count @sent)))
+       (let [[kind html] (first @sent)]
+         (is (= :send kind))
+         (is (str/includes? html "self-heal"))
+         (is (str/includes? html "stream-cutoff")))))))
