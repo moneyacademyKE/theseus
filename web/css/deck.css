@@ -329,9 +329,10 @@ body.compact .card { padding: 7px 4px; }
 .pill.warn { color: var(--warn); background: var(--warn-soft); }
 .pill.idle { color: var(--dim); background: var(--bg-subtle); }
 
-.stat-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
+.stat-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
 .stat-table th, .stat-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; color: var(--dim); }
-.stat-table th:first-child, .stat-table td:first-child { text-align: left; color: var(--ink); }
+.stat-table th:first-child, .stat-table td:first-child { text-align: left; color: var(--ink); width: 48%; }
+.stat-table th:not(:first-child), .stat-table td:not(:first-child) { width: 17%; }
 .stat-table thead th { color: var(--ink); font: 600 10px/1.2 var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; }
 .stat-table .tool { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat-table .n.bad { color: var(--fail); font-weight: 600; }
@@ -402,6 +403,6 @@ body.compact .card { padding: 7px 4px; }
   .brand .tag, #clock, .cmd-trigger kbd { display: none; }
   .cmd-trigger { height: 28px; padding: 0 10px; font-size: 10px; }
   .meta { gap: 8px; }
-  #deck { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; gap: 12px; }
+  #deck { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; padding: 8px 10px; gap: 12px; }
   .col { min-height: 0; height: 100%; }
 }

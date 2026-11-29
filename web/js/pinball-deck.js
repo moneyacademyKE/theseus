@@ -190,19 +190,14 @@ function wireCostObserver() {
   });
 }
 
-function wireMobileNav() {
-  const nav = document.getElementById('pb-mobile-nav');
-  if (!nav) return;
-  const setPane = (pane) => {
-    document.documentElement.setAttribute('data-mobile-pane', pane);
-    nav.querySelectorAll('button[data-pane]').forEach((btn) => {
-      btn.setAttribute('aria-pressed', btn.dataset.pane === pane ? 'true' : 'false');
-    });
-  };
-  setPane('cockpit');
-  nav.addEventListener('click', (ev) => {
-    const btn = ev.target.closest('button[data-pane]');
-    if (btn) setPane(btn.dataset.pane);
+function setMobilePane(pane) {
+  document.documentElement.setAttribute('data-mobile-pane', pane);
+  if (pane !== 'apron') {
+    const col = document.getElementById('col-' + pane);
+    if (col) col.hidden = false;
+  }
+  document.querySelectorAll('#pb-mobile-nav button[data-pane]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.pane === pane ? 'true' : 'false');
   });
 }
 
@@ -216,13 +211,24 @@ function wireApronQuick() {
     if (act === 'skills') window.dispatchEvent(new CustomEvent('theseus:open-skills'));
     else if (act === 'diff') window.dispatchEvent(new CustomEvent('theseus:open-diff'));
     else if (act === 'kanban') window.dispatchEvent(new CustomEvent('theseus:open-kanban'));
-    else if (act === 'schedules') {
-      const col = document.getElementById('col-schedules');
+    else if (act === 'rsi' || act === 'schedules' || act === 'system') {
+      const col = document.getElementById('col-' + act);
       if (col) {
         col.hidden = false;
-        col.scrollIntoView({ behavior: 'smooth', inline: 'nearest' });
+        if (window.innerWidth <= 640) setMobilePane(act);
+        else col.scrollIntoView({ behavior: 'smooth', inline: 'nearest' });
       }
     }
+  });
+}
+
+function wireMobileNav() {
+  const nav = document.getElementById('pb-mobile-nav');
+  if (!nav) return;
+  setMobilePane('cockpit');
+  nav.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-pane]');
+    if (btn) setMobilePane(btn.dataset.pane);
   });
 }
 
