@@ -261,7 +261,8 @@
                    "/css/tokens.css" "/css/deck.css" "/css/content.css" "/css/cockpit.css"]]
         (let [own (web/app {:request-method :get :uri uri :headers {}})]
           (is (= 200 (:status own)) uri)
-          (is (= "no-cache" (get-in own [:headers "Cache-Control"])) uri))))))
+          (is (= "no-store, no-cache, must-revalidate, max-age=0"
+                 (get-in own [:headers "Cache-Control"])) uri))))))
 
 (deftest out-of-process-rotation-kills-sessions
   (testing "a password record rewritten by another process revokes this

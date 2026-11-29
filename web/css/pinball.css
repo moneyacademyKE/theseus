@@ -410,7 +410,8 @@ body.focus-mode #pb-apron { display: none; }
   .pb-switch-slot .pb-label { display: none; }
   .pb-mobile-nav { display: flex; }
   html:not([data-mobile-pane="apron"]) #pb-apron { display: none; }
-  html[data-mobile-pane="apron"] #pb-apron {
+  html[data-mobile-pane="apron"] #pb-apron,
+  html[data-mobile-pane="apron"] body.focus-mode #pb-apron {
     display: flex;
     flex-direction: column;
     align-items: center;

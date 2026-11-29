@@ -191,6 +191,9 @@ function wireCostObserver() {
 }
 
 function setMobilePane(pane) {
+  if (pane !== 'cockpit' && document.body.classList.contains('focus-mode')) {
+    toggleFocusMode(false);
+  }
   document.documentElement.setAttribute('data-mobile-pane', pane);
   if (pane !== 'apron') {
     const col = document.getElementById('col-' + pane);

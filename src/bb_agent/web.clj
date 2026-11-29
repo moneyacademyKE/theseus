@@ -63,7 +63,7 @@
   [uri]
   (if (str/starts-with? uri "/vendor/")
     "public, max-age=31536000, immutable"
-    "no-cache"))
+    "no-store, no-cache, must-revalidate, max-age=0"))
 
 (defn- static-res [uri]
   (let [[rel type] (static-files uri)
