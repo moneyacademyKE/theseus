@@ -171,30 +171,47 @@
 
 (defn- read-openai-sse-stream!
   "Consume an OpenAI SSE InputStream, emitting deltas via `on-delta`, and return
-   the normalized assistant message map."
+   the normalized assistant message map. Flags :stream/cut-off? true when the
+   stream drops mid-flight (IOException after partial output, or EOF without
+   [DONE] and without a clean terminal finish_reason) so core can self-heal."
   [^java.io.InputStream is status on-delta]
   (with-open [rdr (java.io.BufferedReader. (java.io.InputStreamReader. is "UTF-8"))]
     (let [final-acc
-          (loop [acc {:content "" :finish-reason nil :usage nil :tool-calls {}}]
-            (if-let [line (.readLine rdr)]
-              (let [t (str/trim line)]
-                (cond
-                  (or (str/blank? t) (= t "data: [DONE]")) (recur acc)
-                  (str/starts-with? t "data:")
-                  (if-let [chunk (safe-parse-json (str/trim (subs t 5)))]
-                    (recur (accumulate-sse-chunk acc chunk on-delta))
-                    (recur acc))
-                  :else (recur acc)))
-              acc))
+          (loop [acc {:content "" :finish-reason nil :usage nil :tool-calls {} :done? false :io-error nil}]
+            (let [read-res (try {:line (.readLine rdr)}
+                                (catch java.io.IOException e
+                                  {:error (or (ex-message e) "stream interrupted")}))]
+              (if-let [err (:error read-res)]
+                (assoc acc :io-error err)
+                (if-let [line (:line read-res)]
+                  (let [t (str/trim line)]
+                    (cond
+                      (str/blank? t) (recur acc)
+                      (= t "data: [DONE]") (recur (assoc acc :done? true))
+                      (str/starts-with? t "data:")
+                      (if-let [chunk (safe-parse-json (str/trim (subs t 5)))]
+                        (recur (accumulate-sse-chunk acc chunk on-delta))
+                        (recur acc))
+                      :else (recur acc)))
+                  acc))))
           content (:content final-acc)
-          tool-calls (->> (:tool-calls final-acc) (sort-by key) (mapv val))]
+          tool-calls (->> (:tool-calls final-acc) (sort-by key) (mapv val))
+          finish-reason (:finish-reason final-acc)
+          clean-finish? (contains? #{"stop" "tool_calls" "end_turn"}
+                                   (some-> finish-reason str str/lower-case))
+          io-error (:io-error final-acc)
+          cut-off? (or (some? io-error)
+                       (and (not (:done? final-acc)) (not clean-finish?)))]
       (when (and (str/blank? content) (empty? tool-calls))
-        (throw (ex-info "Provider stream did not include assistant content" {:status status})))
+        (throw (ex-info (or io-error "Provider stream did not include assistant content")
+                        {:status status})))
       (cond-> {:role :assistant}
         (not (str/blank? content)) (assoc :content content)
-        (:finish-reason final-acc) (assoc :finish/reason (:finish-reason final-acc))
+        finish-reason (assoc :finish/reason finish-reason)
         (:usage final-acc) (assoc :usage (openai-usage {:usage (:usage final-acc)}))
-        (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))))))
+        (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
+        cut-off? (assoc :stream/cut-off? true
+                        :stream/cut-reason (or io-error "stream ended before [DONE]"))))))
 
 (defn- complete-openai-compatible
   [provider {:keys [model messages images provider/config]

@@ -1,11 +1,17 @@
 (ns bb-agent.truncation
-  "Mid-sentence EOS truncation detection, tail-anchored continuation with
+  "Mid-sentence EOS truncation detection, stream-cutoff conversation self-healing
+   with increasing exponential backoff, tail-anchored continuation with
    degenerate-retry guard, usage-gap corroboration, and pre-compaction
    context-pressure nudge band (ported from OpenCrabs truncation.rs + nudge.rs)."
   (:require [clojure.string :as str]))
 
 (def max-continuation-attempts 2)
+(def max-self-heal-attempts 3)
 (def tail-anchor-chars 120)
+
+(def default-self-heal-backoff
+  {:base-ms 1500
+   :max-ms 15000})
 
 (def ^:private clean-end-chars
   #{\. \! \? \" \' \) \] \} \` \… \: \;})
@@ -81,6 +87,70 @@
         (and (pos? (count c))
              (<= (count c) tail-anchor-chars)
              (str/ends-with? p c)))))
+
+;; ---------- Conversation self-healing with increasing backoff ----------
+
+(defn self-heal-backoff-ms
+  "Increasing exponential backoff for conversation self-healing resume prompts:
+   base * 2^(attempt-1), clamped to :max-ms. Override via [:self-heal :base-ms]
+   and [:self-heal :max-ms]."
+  [cfg attempt]
+  (let [sh (merge default-self-heal-backoff (:self-heal cfg))
+        base (max 0 (long (or (:base-ms sh) 1500)))
+        cap (max base (long (or (:max-ms sh) 15000)))
+        exp (min 20 (max 0 (dec (long (or attempt 1)))))]
+    (long (min cap (* base (long (Math/pow 2 exp)))))))
+
+(defn stream-cut-off?
+  "True when a provider response ended prematurely: explicit stream drop
+   (:stream/cut-off?), token-limit finish_reason (length / max_tokens), or
+   missing finish_reason with an unclosed fence, dangling clause/colon, or
+   multi-word mid-sentence cutoff (>= 40 chars without terminal punctuation).
+   Short standalone replies like \"pong\" or \"ok\" with nil finish_reason
+   never false-trigger."
+  [response]
+  (let [reason (some-> (:finish/reason response) str str/lower-case)
+        content (str/trimr (str (or (:content response) "")))]
+    (boolean
+     (or (:stream/cut-off? response)
+         (contains? #{"length" "max_tokens"} reason)
+         (and (nil? reason)
+              (not (str/blank? content))
+              (or (unclosed-fence? content)
+                  (= \: (.charAt ^String content (dec (count content))))
+                  (boolean (re-find dangling-conjunction-re content))
+                  (and (>= (count content) 40)
+                       (looks-truncated-mid-sentence content))))))))
+
+(defn stitch-continuation
+  "Concatenate a resumed continuation onto `accumulated`, trimming up to 64
+   chars of overlapping suffix/prefix when the model echoes the tail anchor."
+  [accumulated next-part]
+  (let [a (str (or accumulated ""))
+        b (str (or next-part ""))]
+    (cond
+      (str/blank? a) b
+      (str/blank? b) a
+      :else
+      (let [max-ov (min 64 (count a) (count b))
+            overlap (loop [k max-ov]
+                      (cond
+                        (<= k 0) 0
+                        (str/ends-with? a (subs b 0 k)) k
+                        :else (recur (dec k))))]
+        (str a (subs b overlap))))))
+
+(defn self-heal-resume-prompt
+  "Tail-anchored resume prompt for a prematurely cut-off stream or reply."
+  [accumulated attempt max-attempts reason]
+  (let [tail (tail-slice accumulated tail-anchor-chars)]
+    (str "[System: Self-heal resume (" attempt "/" max-attempts ", reason: " (or reason "premature-stop") "). "
+         "Your previous response stream was cut off prematurely. "
+         "Your reply so far ends with these exact characters:\n---\n"
+         tail
+         "\n---\n"
+         "Resume from that exact point onward with NEW content only. "
+         "Do NOT repeat earlier text, do NOT restart or apologize, and finish the response cleanly.]")))
 
 ;; ---------- Pre-compaction context-pressure nudge band (55-64%) ----------
 

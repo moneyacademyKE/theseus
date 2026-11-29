@@ -1,5 +1,7 @@
 (ns bb-agent.truncation-test
-  (:require [bb-agent.truncation :as trunc]
+  (:require [bb-agent.core :as core]
+            [bb-agent.provider :as provider]
+            [bb-agent.truncation :as trunc]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -35,3 +37,67 @@
     (is (true? (trunc/degenerate-continuation? "ended in ```clojure\n(foo" "```")))
     (is (true? (trunc/degenerate-continuation? "some text ending here" "ending here")))
     (is (false? (trunc/degenerate-continuation? "the handler crashed because" " the socket closed cleanly.")))))
+
+(deftest self-heal-backoff-and-cutoff-detection-test
+  (testing "self-heal-backoff-ms strictly increases across attempts and clamps to max-ms"
+    (let [cfg {:self-heal {:base-ms 1000 :max-ms 5000}}]
+      (is (= 1000 (trunc/self-heal-backoff-ms cfg 1)))
+      (is (= 2000 (trunc/self-heal-backoff-ms cfg 2)))
+      (is (= 4000 (trunc/self-heal-backoff-ms cfg 3)))
+      (is (= 5000 (trunc/self-heal-backoff-ms cfg 4)))))
+
+  (testing "stream-cut-off? detects stream cutoff, length limit, and mid-sentence nil finish"
+    (is (true? (trunc/stream-cut-off? {:content "Part 1" :stream/cut-off? true})))
+    (is (true? (trunc/stream-cut-off? {:content "Part 1" :finish/reason "length"})))
+    (is (true? (trunc/stream-cut-off? {:content "Part 1" :finish/reason "max_tokens"})))
+    (is (true? (trunc/stream-cut-off? {:content "The handler stopped because"})))
+    (is (false? (trunc/stream-cut-off? {:content "pong"})))
+    (is (false? (trunc/stream-cut-off? {:content "All done." :finish/reason "stop"}))))
+
+  (testing "stitch-continuation joins seamlessly and deduplicates overlapping tail"
+    (is (= "Hello world!" (trunc/stitch-continuation "Hello " "world!")))
+    (is (= "Hello world!" (trunc/stitch-continuation "Hello wor" "world!")))))
+
+(deftest sse-stream-premature-eof-and-io-error-flagged-test
+  (testing "SSE stream ending without [DONE] or finish_reason is flagged :stream/cut-off? true"
+    (let [payload "data: {\"choices\":[{\"delta\":{\"content\":\"Halfway through\"}}]}\n\n"
+          is-stream (java.io.ByteArrayInputStream. (.getBytes payload "UTF-8"))
+          res (#'provider/read-openai-sse-stream! is-stream 200 nil)]
+      (is (= "Halfway through" (:content res)))
+      (is (true? (:stream/cut-off? res)))))
+
+  (testing "SSE stream ending cleanly with finish_reason=stop and [DONE] is not flagged"
+    (let [payload (str "data: {\"choices\":[{\"delta\":{\"content\":\"Complete.\"},\"finish_reason\":\"stop\"}]}\n\n"
+                       "data: [DONE]\n\n")
+          is-stream (java.io.ByteArrayInputStream. (.getBytes payload "UTF-8"))
+          res (#'provider/read-openai-sse-stream! is-stream 200 nil)]
+      (is (= "Complete." (:content res)))
+      (is (not (:stream/cut-off? res))))))
+
+(deftest core-conversation-self-healing-with-increasing-backoff-test
+  (let [calls (atom 0)
+        sleeps (atom [])
+        events (atom [])
+        replies [{:role :assistant :content "Step one: prepare the table " :stream/cut-off? true :stream/cut-reason "eof"}
+                 {:role :assistant :content "and wire the plunger, " :finish/reason "length"}
+                 {:role :assistant :content "then pull to fire." :finish/reason "stop"}]]
+    (with-redefs [provider/complete
+                  (fn [_ _req]
+                    (let [idx (dec (swap! calls inc))]
+                      (nth replies idx)))]
+      (let [turn (core/run-turn!
+                  {:provider :fake
+                   :model "fake-self-heal"
+                   :session/id "test-self-heal"
+                   :self-heal {:base-ms 100 :max-ms 1000 :max-attempts 3
+                               :sleep #(swap! sleeps conj %)}
+                   :status/emit #(swap! events conj %)}
+                  "Explain how to fire the plunger.")]
+        (is (= 3 @calls) "resumed twice after premature cutoffs until clean stop")
+        (is (= [100 200] @sleeps) "backoff strictly increased across self-heal attempts")
+        (is (= 2 (count (filter #(= :turn/self-heal (:status %)) @events)))
+            "emitted :turn/self-heal liveness events")
+        (is (= "Step one: prepare the table and wire the plunger, then pull to fire."
+               (:assistant/final turn)))
+        (is (true? (:turn/self-healed? turn)))
+        (is (= 2 (:turn/self-heal-attempts turn)))))))

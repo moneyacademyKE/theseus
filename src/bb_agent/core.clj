@@ -735,74 +735,122 @@
                        (let [phantom (phantom-tool-text content)
                              pthreshold (or (:phantom-nudge-threshold active-cfg)
                                             default-phantom-nudge-threshold)
-                             pstreak (inc phantom-streak)]
+                             pstreak (inc phantom-streak)
+                             max-heal (max 1 (long (or (get-in active-cfg [:self-heal :max-attempts])
+                                                       trunc/max-self-heal-attempts)))
+                             cut-off? (trunc/stream-cut-off? response)]
                          (cond
-                           (and truncated? (zero? truncation-nudges))
-                           (recur (-> messages
-                                      (conj {:role :assistant :content content})
-                                      (conj {:role :user :content (ti/truncation-recovery-prompt nil)}))
-                                  turn*
-                                  (dec rounds-left)
-                                  seen-calls*
-                                  read-cache*
-                                  exposure*
-                                  discovered-tools*
-                                  final-nudge-used?
-                                  0
-                                  phantom-streak
-                                  (inc truncation-nudges)
-                                  execute-nudges
-                                  active-cfg
-                                  loop-tried-providers
-                                  eos-attempts
-                                  nil)
+                           ;; Self-healing resume with increasing backoff when stream was cut off or stopped prematurely
+                           (and cut-off? (< eos-attempts max-heal))
+                           (let [accumulated (if eos-partial
+                                               (trunc/stitch-continuation eos-partial content)
+                                               content)
+                                 next-attempt (inc eos-attempts)
+                                 delay-ms (trunc/self-heal-backoff-ms active-cfg next-attempt)
+                                 cut-reason (or (:stream/cut-reason response)
+                                                (:finish/reason response)
+                                                "premature-stop")
+                                 sleep-fn (or (get-in active-cfg [:self-heal :sleep])
+                                              (fn [ms] (Thread/sleep (long ms))))]
+                             (safe-emit active-cfg {:status :turn/self-heal
+                                                    :attempt next-attempt
+                                                    :max-attempts max-heal
+                                                    :backoff-ms delay-ms
+                                                    :reason cut-reason})
+                             (when (pos? delay-ms)
+                               (sleep-fn delay-ms))
+                             (reset! heartbeat (System/currentTimeMillis))
+                             (recur (-> messages
+                                        (conj {:role :assistant :content content})
+                                        (conj {:role :user
+                                               :content (trunc/self-heal-resume-prompt
+                                                         accumulated next-attempt max-heal cut-reason)}))
+                                    turn*
+                                    (dec rounds-left)
+                                    seen-calls*
+                                    read-cache*
+                                    exposure*
+                                    discovered-tools*
+                                    final-nudge-used?
+                                    0
+                                    phantom-streak
+                                    (inc truncation-nudges)
+                                    execute-nudges
+                                    active-cfg
+                                    loop-tried-providers
+                                    next-attempt
+                                    accumulated))
 
                            ;; Mid-sentence EOS continuation retry when prior continuation was degenerate
                            (and eos-partial
                                 (trunc/degenerate-continuation? eos-partial content)
-                                (< eos-attempts trunc/max-continuation-attempts))
-                           (recur (conj messages
-                                        {:role :user
-                                         :content (trunc/continuation-nudge eos-partial content)})
-                                  turn*
-                                  (dec rounds-left)
-                                  seen-calls*
-                                  read-cache*
-                                  exposure*
-                                  discovered-tools*
-                                  final-nudge-used?
-                                  0
-                                  phantom-streak
-                                  truncation-nudges
-                                  execute-nudges
-                                  active-cfg
-                                  loop-tried-providers
-                                  (inc eos-attempts)
-                                  eos-partial)
+                                (< eos-attempts max-heal))
+                           (let [next-attempt (inc eos-attempts)
+                                 delay-ms (trunc/self-heal-backoff-ms active-cfg next-attempt)
+                                 sleep-fn (or (get-in active-cfg [:self-heal :sleep])
+                                              (fn [ms] (Thread/sleep (long ms))))]
+                             (safe-emit active-cfg {:status :turn/self-heal
+                                                    :attempt next-attempt
+                                                    :max-attempts max-heal
+                                                    :backoff-ms delay-ms
+                                                    :reason "degenerate-continuation"})
+                             (when (pos? delay-ms)
+                               (sleep-fn delay-ms))
+                             (reset! heartbeat (System/currentTimeMillis))
+                             (recur (conj messages
+                                          {:role :user
+                                           :content (trunc/continuation-nudge eos-partial content)})
+                                    turn*
+                                    (dec rounds-left)
+                                    seen-calls*
+                                    read-cache*
+                                    exposure*
+                                    discovered-tools*
+                                    final-nudge-used?
+                                    0
+                                    phantom-streak
+                                    truncation-nudges
+                                    execute-nudges
+                                    active-cfg
+                                    loop-tried-providers
+                                    next-attempt
+                                    eos-partial))
 
                            ;; First mid-sentence EOS detection on finish_reason=stop
-                           (and (not truncated?)
+                           (and (not cut-off?)
                                 (nil? eos-partial)
-                                (< eos-attempts trunc/max-continuation-attempts)
+                                (< eos-attempts max-heal)
                                 (mid-sentence-eos-cut? content (:usage response)))
-                           (recur (-> messages
-                                      (conj {:role :assistant :content content})
-                                      (conj {:role :user :content (trunc/continuation-nudge content nil)}))
-                                  turn*
-                                  (dec rounds-left)
-                                  seen-calls*
-                                  read-cache*
-                                  exposure*
-                                  discovered-tools*
-                                  final-nudge-used?
-                                  0
-                                  phantom-streak
-                                  truncation-nudges
-                                  execute-nudges
-                                  active-cfg
-                                  loop-tried-providers
-                                  (inc eos-attempts)
-                                  content)
+                           (let [next-attempt (inc eos-attempts)
+                                 delay-ms (trunc/self-heal-backoff-ms active-cfg next-attempt)
+                                 sleep-fn (or (get-in active-cfg [:self-heal :sleep])
+                                              (fn [ms] (Thread/sleep (long ms))))]
+                             (safe-emit active-cfg {:status :turn/self-heal
+                                                    :attempt next-attempt
+                                                    :max-attempts max-heal
+                                                    :backoff-ms delay-ms
+                                                    :reason "mid-sentence-eos"})
+                             (when (pos? delay-ms)
+                               (sleep-fn delay-ms))
+                             (reset! heartbeat (System/currentTimeMillis))
+                             (recur (-> messages
+                                        (conj {:role :assistant :content content})
+                                        (conj {:role :user :content (trunc/continuation-nudge content nil)}))
+                                    turn*
+                                    (dec rounds-left)
+                                    seen-calls*
+                                    read-cache*
+                                    exposure*
+                                    discovered-tools*
+                                    final-nudge-used?
+                                    0
+                                    phantom-streak
+                                    truncation-nudges
+                                    execute-nudges
+                                    active-cfg
+                                    loop-tried-providers
+                                    next-attempt
+                                    content))
 
                            (and phantom (< pstreak pthreshold))
                            (recur (conj messages {:role :user
@@ -870,7 +918,7 @@
                            :else
                            (let [stitched (if (and eos-partial
                                                    (not (trunc/degenerate-continuation? eos-partial content)))
-                                            (str eos-partial content)
+                                            (trunc/stitch-continuation eos-partial content)
                                             content)
                                  any-tool-ok? (some #(= :ok (:status %)) (:tool/results turn*))
                                  final-content (if any-tool-ok?
@@ -903,7 +951,10 @@
                                (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                             (cond-> turn*
                                               (pos? phantom-streak)
-                                              (assoc :turn/phantom-nudged phantom-streak))
+                                              (assoc :turn/phantom-nudged phantom-streak)
+                                              (pos? eos-attempts)
+                                              (assoc :turn/self-healed? true
+                                                     :turn/self-heal-attempts eos-attempts))
                                             final-content (:usage response))))))
                        (let [streak (inc reasoning-streak)
                              rthreshold (or (:reasoning-nudge-threshold active-cfg)
