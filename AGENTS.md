@@ -90,3 +90,12 @@ Every rule below is indexed to a real incident; the full ledger lives in
 20. **Gap analysis benchmark bar (owner directive, 2026-11-22):** Exclude
     `AlcaponeCoder` and `hermes-beam` from all gap analyses going forward.
     **The bar is OpenCrabs.**
+21. **Web Deck cache & orthogonal visibility invariants (2026-11-29):**
+    - Non-vendor static assets (`/css/*`, `/js/*`, `/`) MUST serve
+      `Cache-Control: no-store, no-cache, must-revalidate, max-age=0` (Cloudflare
+      turns plain `no-cache` into a 4-hour `max-age=14400` edge cache) AND
+      `web.clj` stamps per-boot `?v=<epoch>` onto `/css/*.css` and `/js/main.js`
+      in `index.html`. Verify live with `curl -sI` → `cf-cache-status: BYPASS`.
+    - Any UI tab/pane switcher (e.g. mobile `setMobilePane`) MUST clear
+      orthogonal hiding states (`body.focus-mode` and `col.hidden`) so tabs
+      cannot render blank under persisted `localStorage` flags.

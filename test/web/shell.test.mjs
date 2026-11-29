@@ -163,6 +163,11 @@ test('Pinball UI Web Deck electromechanical controls & playfield theme', () => {
   const tokens = readFileSync(join(here, '../../web/css/tokens.css'), 'utf8');
   assert.ok(pb.includes('bootPinballDeck') && pb.includes('updatePinballScoreboard') && pb.includes('PinballKit'),
     'pinball-deck.js wires PinballKit sound, scoreboard, and all 4 high-utility controls');
+  assert.ok(pb.includes('toggleFocusMode(false)') && pb.includes('col.hidden = false'),
+    'setMobilePane clears focus-mode and hidden state so mobile Flow/Tools/Apron never render blank');
+  const pbCss = readFileSync(join(here, '../../web/css/pinball.css'), 'utf8');
+  assert.ok(pbCss.includes('html[data-mobile-pane="apron"] body.focus-mode #pb-apron'),
+    'mobile Apron explicitly overrides body.focus-mode hiding');
   assert.ok(tokens.includes('--pb-page: #f3efe5'),
     'tokens.css matches pinball-ui chrome ball environment to cream playfield');
 });

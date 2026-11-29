@@ -59,6 +59,18 @@
    "/vendor/uplot.min.js"  ["web/vendor/uplot.min.js" "text/javascript; charset=utf-8"]
    "/vendor/uplot.min.css" ["web/vendor/uplot.min.css" "text/css; charset=utf-8"]})
 
+(def ^:private asset-rev
+  "Per-boot cache-busting revision stamped onto /css/* and /js/main.js in index.html."
+  (str (quot (System/currentTimeMillis) 1000)))
+
+(defn- stamp-shell-assets
+  "Rewrite /css/*.css and /js/main.js URLs in index.html with ?v=<asset-rev>
+   so every daemon restart busts browser & CDN caches automatically."
+  [html]
+  (str/replace html
+               #"((?:href|src)=\"/(?:css/[A-Za-z0-9._-]+\.css|js/main\.js))(?:\?v=[^\"]*)?\""
+               (str "$1?v=" asset-rev "\"")))
+
 (defn- static-cache-control
   [uri]
   (if (str/starts-with? uri "/vendor/")
@@ -69,8 +81,10 @@
   (let [[rel type] (static-files uri)
         path (fs/path (System/getProperty "user.dir") rel)]
     (if (fs/regular-file? path)
-      (-> (http/respond 200 (slurp (str path)) type)
-          (assoc-in [:headers "Cache-Control"] (static-cache-control uri)))
+      (let [raw (slurp (str path))
+            body (if (= rel "web/index.html") (stamp-shell-assets raw) raw)]
+        (-> (http/respond 200 body type)
+            (assoc-in [:headers "Cache-Control"] (static-cache-control uri))))
       (http/respond 404 "not found" "text/plain; charset=utf-8"))))
 
 (defn- handle-login

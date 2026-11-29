@@ -237,7 +237,11 @@
 (deftest static-shell-serves
   (let [res (web/app {:request-method :get :uri "/" :headers {}})]
     (is (= 200 (:status res)))
-    (is (str/includes? (:body res) "THESEUS"))))
+    (is (str/includes? (:body res) "THESEUS"))
+    (is (re-find #"/css/pinball\.css\?v=\d+" (:body res))
+        "index.html stamps dynamic per-boot ?v= onto stylesheets to prevent CDN/browser cache drift")
+    (is (re-find #"/js/main\.js\?v=\d+" (:body res))
+        "index.html stamps dynamic per-boot ?v= onto main.js")))
 
 (deftest vendor-assets-serve
   (testing "vendored markdown libs serve through the whitelist, banners intact"
