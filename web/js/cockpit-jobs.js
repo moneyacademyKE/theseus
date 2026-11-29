@@ -17,7 +17,9 @@ export function flowLine(ev) {
   dot.className = 'flow-dot';
   const name = document.createElement('span');
   name.className = 'flow-name';
-  name.textContent = ev.type === 'retry' ? ('retry #' + (ev.attempt || '?')) : String(ev.tool || 'step');
+  name.textContent = ev.type === 'retry'
+    ? ((ev.kind || 'retry') + ' #' + (ev.attempt || '?'))
+    : String(ev.tool || 'step');
   row.append(dot, name);
   const ctxText = ev.type === 'retry' ? ev.reason : ev.context;
   if (ctxText) {

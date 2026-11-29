@@ -186,3 +186,24 @@ test('Akeru Bot high-ROI steals (settled-turn badges, silence watchdog, durable 
   assert.ok(usage.includes('--accent') && !usage.includes('#b3322b'),
     'usage.js reads palette from CSS tokens instead of raw hex strings');
 });
+
+test('Deep utility paper-cut fixes (live silence ticker, persistent errors/artifacts, safe draft clear, copy reply, kind label, unread boot seed)', () => {
+  const cockpit = readFileSync(join(here, '../../web/js/cockpit.js'), 'utf8');
+  const jobs = readFileSync(join(here, '../../web/js/cockpit-jobs.js'), 'utf8');
+  const ux = readFileSync(join(here, '../../web/js/cockpit-ux.js'), 'utf8');
+  const transcript = readFileSync(join(here, '../../web/js/transcript.js'), 'utf8');
+  assert.ok(cockpit.includes('jobTicker') && cockpit.includes('setInterval'),
+    'cockpit.js runs a 1s ticker while a job is active so elapsed time and 45s silence watchdog update live');
+  assert.ok(cockpit.includes("job.status === 'done'") && cockpit.includes('job.artifacts'),
+    'cockpit.js keeps failed/interrupted/canceled/artifact jobs visible instead of auto-hiding in 5s');
+  assert.ok(cockpit.includes("job['session/id'] === state.session"),
+    'cockpit.js only reloads transcript when the finished job belongs to the active session');
+  assert.ok(!cockpit.match(/function submitFromComposer[\s\S]{0,220}clearDraft/),
+    'cockpit.js clears draft only after POST /api/turn succeeds, not before');
+  assert.ok(jobs.includes("(ev.kind || 'retry')"),
+    'cockpit-jobs.js displays ev.kind (e.g. self-heal #1) in flowLine');
+  assert.ok(ux.includes('bootedAt'),
+    'cockpit-ux.js seeds bootedAt so brand-new background sessions light up unread');
+  assert.ok(transcript.includes('turn-copy') && transcript.includes('navigator.clipboard.writeText'),
+    'transcript.js provides a one-click Copy button on assistant replies');
+});

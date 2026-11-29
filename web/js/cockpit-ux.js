@@ -8,6 +8,7 @@ const FOCUS_KEY = 'theseus-focus-mode';
 const DRAFTS_KEY = 'theseus-drafts-v1';
 const SEEN_KEY = 'theseus-seen-v1';
 const LARGE_PASTE_BYTES = 16384;
+const bootedAt = new Date().toISOString();
 
 function readMap(key) {
   try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; }
@@ -115,7 +116,7 @@ export function renderSessionTabs(rows, activeId, onPick) {
     const row = list.find((r) => r.id === item.id);
     const selected = item.id === activeId;
     const isUnread = Boolean(
-      !selected && row && row.updated && seenMap[item.id] && String(row.updated) > String(seenMap[item.id]),
+      !selected && row && row.updated && String(row.updated) > String(seenMap[item.id] || bootedAt),
     );
     btn.className = 'session-tab' + (isUnread ? ' unread' : '');
     btn.setAttribute('role', 'tab');

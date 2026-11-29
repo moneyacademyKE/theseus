@@ -1,6 +1,7 @@
 (ns bb-agent.truncation-test
   (:require [bb-agent.core :as core]
             [bb-agent.provider :as provider]
+            [bb-agent.rsi :as rsi]
             [bb-agent.truncation :as trunc]
             [bb-agent.usage :as usage]
             [clojure.string :as str]
@@ -121,3 +122,11 @@
                               :final "done"})]
       (is (nil? (:turn/self-healed? clean)))
       (is (nil? (:turn/self-heal-attempts clean))))))
+
+(deftest rsi-digest-counts-self-heals
+  (testing "rsi/digest surfaces top-level :self-heals count without mutating provider map shape"
+    (let [d (rsi/digest [{:usage/event :turn :provider :openai :ok true :turn/self-healed? true :turn/self-heal-attempts 2}
+                         {:usage/event :turn :provider :openai :ok true}])]
+      (is (= 1 (:self-heals d)))
+      (is (= {:turns 2 :ok 2 :fail 0 :fallback-hits 0}
+             (get-in d [:providers :openai]))))))

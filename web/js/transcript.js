@@ -82,6 +82,22 @@ function attachTurnMeta(node, sessionId, turn) {
   if (typeof turn.turnIndex === 'number') {
     const actions = document.createElement('div');
     actions.className = 'turn-actions';
+    if (turn.final) {
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'turn-fork turn-copy';
+      copy.textContent = '⧉ Copy';
+      copy.title = 'Copy reply markdown';
+      copy.setAttribute('aria-label', 'Copy assistant reply');
+      copy.addEventListener('click', () => {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+        navigator.clipboard.writeText(String(turn.final)).then(() => {
+          copy.textContent = '✓ Copied';
+          setTimeout(() => { copy.textContent = '⧉ Copy'; }, 1400);
+        }).catch(() => {});
+      });
+      actions.appendChild(copy);
+    }
     const fork = document.createElement('button');
     fork.type = 'button';
     fork.className = 'turn-fork';

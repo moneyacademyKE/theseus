@@ -72,13 +72,11 @@ const state = {
 
 let verifyingGone = false;
 let jobHideTimer = null;
+let jobTicker = null;
+let lastJob = null;
 
-function clearJobHideTimer() {
-  if (jobHideTimer) {
-    clearTimeout(jobHideTimer);
-    jobHideTimer = null;
-  }
-}
+function stopJobTicker() { if (jobTicker) { clearInterval(jobTicker); jobTicker = null; } }
+function clearJobHideTimer() { if (jobHideTimer) { clearTimeout(jobHideTimer); jobHideTimer = null; } }
 
 export function getActiveSession() { return state.session; }
 export function getActiveJobId() { return state.jobId; }
@@ -227,6 +225,7 @@ async function decide(id, decision) {
 function renderJob(job) {
   const box = el('cockpit-job');
   if (!box) return;
+  lastJob = job;
   clearJobHideTimer();
   const pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   const offset = box.scrollTop;
@@ -242,12 +241,26 @@ function renderJob(job) {
     onAction: jobAction,
   });
   box.scrollTop = pinned ? box.scrollHeight : offset;
+  if (job.status === 'queued' || job.status === 'running') {
+    if (!jobTicker) {
+      jobTicker = setInterval(() => {
+        if (!state.jobId || !lastJob) { stopJobTicker(); return; }
+        if (lastJob.status === 'queued' || lastJob.status === 'running') renderJob(lastJob);
+        else stopJobTicker();
+      }, 1000);
+    }
+  } else {
+    stopJobTicker();
+  }
 }
 
 function watchJob(id) {
   state.jobId = id;
   if (id) localStorage.setItem('theseus-cockpit-job', id);
-  else localStorage.removeItem('theseus-cockpit-job');
+  else {
+    localStorage.removeItem('theseus-cockpit-job');
+    stopJobTicker();
+  }
 }
 
 function jobFinished(job) {
@@ -257,16 +270,21 @@ function jobFinished(job) {
   jobMachine.force(job ? job.status : 'idle');
   el('cockpit-status').textContent = job ? job.status : 'gone';
   state.busySession = null;
-  loadTranscript(state.session);
+  if (!job || !job['session/id'] || job['session/id'] === state.session) {
+    loadTranscript(state.session);
+  }
   clearJobHideTimer();
-  jobHideTimer = setTimeout(() => {
-    const box = el('cockpit-job');
-    if (box && !state.jobId) {
-      box.hidden = true;
-      jobMachine.force('idle');
-    }
-    jobHideTimer = null;
-  }, 5000);
+  const hasArtifacts = Boolean(job && job.artifacts && job.artifacts.length);
+  if (!job || (job.status === 'done' && !hasArtifacts)) {
+    jobHideTimer = setTimeout(() => {
+      const box = el('cockpit-job');
+      if (box && !state.jobId) {
+        box.hidden = true;
+        jobMachine.force('idle');
+      }
+      jobHideTimer = null;
+    }, 5000);
+  }
 }
 
 // ---------- compose & send ----------
@@ -289,6 +307,7 @@ async function send(opts) {
   renderAttachments();
   try {
     const job = await post('/api/turn', { session: state.session, text, attachments, edit });
+    clearDraft(state.session);
     composerMachine.force('idle');
     if (job.bypassed) {
       el('cockpit-status').textContent = 'approval ' + (job.decision || 'answered');
@@ -358,7 +377,6 @@ function submitFromComposer(e) {
   const input = el('cockpit-text');
   const edit = Boolean(input && input.dataset.editing === 'last');
   if (input) delete input.dataset.editing;
-  clearDraft(state.session);
   send({ edit });
 }
 
@@ -373,7 +391,11 @@ export function bootCockpit() {
   const input = el('cockpit-text');
   if (input) {
     const saved = loadDraft(state.session);
-    if (saved) input.value = saved;
+    if (saved) {
+      input.value = saved;
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+    }
   }
   bootFocusMode();
   bootSlashMenu({ input, form });

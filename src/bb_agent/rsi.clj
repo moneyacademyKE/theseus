@@ -106,6 +106,7 @@
                         (into {})
                         provider-signal)]
      {:events (count turns)
+      :self-heals (count (filter :turn/self-healed? turns))
       :tools (tools-aggregate events)
       :knowledge-usage (try (ku/aggregate) (catch Exception _ {}))
       :unverified-fallback-tags (- (count (filter :fallback/served events))
@@ -118,13 +119,15 @@
 (defn write-digest!
   "Write the digest as readable markdown; returns the path."
   ([] (write-digest! (digest)))
-  ([{:keys [events providers tools unverified-fallback-tags]}]
+  ([{:keys [events self-heals providers tools unverified-fallback-tags]}]
   (let [unverified (or unverified-fallback-tags 0)
+        heals (or self-heals 0)
         path (fs/path (digest-dir) "digest.md")]
     (fs/create-dirs (fs/parent path))
     (spit (str path)
           (str "# RSI digest — " (java.time.Instant/now) "\n\n"
                "events: " events "\n\n"
+               "self-heals: " heals "\n\n"
                "unverified fallback tags excluded: " unverified "\n\n"
                "| provider | turns | ok | fail | fallback-hits |\n"
                "|---|---|---|---|---|\n"

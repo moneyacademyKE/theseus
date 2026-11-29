@@ -981,7 +981,10 @@
                                   nil)
                            (if-let [receipt (ti/synthesize-silent-receipt turn*)]
                              (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                                          (assoc turn* :turn/ok true :turn/synthesized-receipt? true)
+                                          (cond-> (assoc turn* :turn/ok true :turn/synthesized-receipt? true)
+                                            (pos? eos-attempts)
+                                            (assoc :turn/self-healed? true
+                                                   :turn/self-heal-attempts eos-attempts))
                                           receipt (:usage response))
                              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false)
