@@ -171,3 +171,18 @@ test('Pinball UI Web Deck electromechanical controls & playfield theme', () => {
   assert.ok(tokens.includes('--pb-page: #f3efe5'),
     'tokens.css matches pinball-ui chrome ball environment to cream playfield');
 });
+
+test('Akeru Bot high-ROI steals (settled-turn badges, silence watchdog, durable drafts, unread dots, anti-slop gate)', () => {
+  const transcript = readFileSync(join(here, '../../web/js/transcript.js'), 'utf8');
+  const jobs = readFileSync(join(here, '../../web/js/cockpit-jobs.js'), 'utf8');
+  const ux = readFileSync(join(here, '../../web/js/cockpit-ux.js'), 'utf8');
+  const usage = readFileSync(join(here, '../../web/js/usage.js'), 'utf8');
+  assert.ok(transcript.includes('turn-footer') && transcript.includes('selfHealed') && transcript.includes('fallbackModel'),
+    'transcript.js renders settled-turn model, fallback, and self-heal footer');
+  assert.ok(jobs.includes('silenceTrack') && jobs.includes('job-silence') && jobs.includes('!job.approval'),
+    'cockpit-jobs.js runs approval-aware silence watchdog');
+  assert.ok(ux.includes('saveDraft') && ux.includes('loadDraft') && ux.includes('markSessionSeen') && ux.includes('unread'),
+    'cockpit-ux.js persists per-session drafts and client-local unread dots');
+  assert.ok(usage.includes('--accent') && !usage.includes('#b3322b'),
+    'usage.js reads palette from CSS tokens instead of raw hex strings');
+});

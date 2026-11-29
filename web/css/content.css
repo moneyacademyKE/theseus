@@ -379,6 +379,10 @@ dialog[open]:where(:not([data-closing])) {
 .traj-chip.err { color: var(--fail); border-color: rgb(200 45 45 / 0.35); }
 
 .turn-actions { display: flex; justify-content: flex-end; margin-top: 6px; opacity: 0; transition: opacity 140ms ease; }
+.turn-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 10.5px; color: var(--dim); }
+.turn-badge { padding: 1px 6px; border-radius: 999px; font-weight: 600; }
+.turn-badge.warn { color: var(--warn); background: var(--warn-soft); }
+.turn-badge.ok { color: var(--ok); background: var(--ok-soft); }
 .bubble:hover .turn-actions, .bubble:focus-within .turn-actions { opacity: 1; }
 @media (hover: none) { .turn-actions { opacity: 1; } }
 .turn-fork {

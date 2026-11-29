@@ -64,9 +64,30 @@
         (when-not (contains? (get table target) w)
           (swap! problems conj (str f " imports '" w "' — not exported by " from)))))))
 
+(def slop (atom []))
+
+;; Anti-slop & palette hygiene gate (stolen from akeru-bot oxlint-plugin-anti-slop + oxlint-plugin-akeru):
+;; - Ban .innerHTML =, prompt(, alert(, eval(, and raw hex palette strings in web/js/*.js
+;; - Ban transition: all in web/css/*.css
+(doseq [f files
+        :let [src (strip-comments (slurp f))]]
+  (when (and (not (str/ends-with? f "/md.js")) (re-find #"\.innerHTML\s*=" src))
+    (swap! slop conj (str f ": forbidden .innerHTML assignment (use DOM nodes or md.js)")))
+  (when (re-find #"\b(?:prompt|alert|eval)\s*\(" src)
+    (swap! slop conj (str f ": forbidden blocking/unsafe call (prompt/alert/eval)")))
+  (when (re-find #"['\"]#[0-9a-fA-F]{3,8}['\"]" src)
+    (swap! slop conj (str f ": raw hex color in JS (read CSS token from tokens.css instead)"))))
+
+(doseq [cf (sort (map str (fs/glob (fs/path root "css") "*.css")))
+        :let [src (strip-comments (slurp cf))]]
+  (when (re-find #"transition\s*:\s*all\b" src)
+    (swap! slop conj (str cf ": forbidden 'transition: all' (animate explicit properties only)"))))
+
 (doseq [u @unparsed]   (println "UNPARSED:" u))
 (doseq [p @problems]   (println "MISSING:" p))
+(doseq [s @slop]       (println "ANTI-SLOP:" s))
 (println "web module graph:" (count files) "files,"
          (count @problems) "missing exports,"
-         (count @unparsed) "unparsed forms")
-(System/exit (if (or (seq @problems) (seq @unparsed)) 1 0))
+         (count @unparsed) "unparsed forms,"
+         (count @slop) "anti-slop violations")
+(System/exit (if (or (seq @problems) (seq @unparsed) (seq @slop)) 1 0))

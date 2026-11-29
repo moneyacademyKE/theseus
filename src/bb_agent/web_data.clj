@@ -276,15 +276,20 @@
          to (max 0 (- total (* (dec page) size)))
          from (max 0 (- to size))
          rows (mapv (fn [idx t]
-                      {:turnIndex (+ from idx)
-                       :input  (:user/input t)
-                       :final  (:assistant/final t)
-                       :source (some-> (:source t) name)
-                       :ok     (boolean (:turn/ok t true))
-                       :tools  (mapv (fn [r]
-                                       {:name (str (or (:tool/name r) "tool"))
-                                        :ok   (= :ok (:status r))})
-                                     (or (:tool/results t) []))})
+                      (cond-> {:turnIndex (+ from idx)
+                               :input  (:user/input t)
+                               :final  (:assistant/final t)
+                               :source (some-> (:source t) name)
+                               :ok     (boolean (:turn/ok t true))
+                               :tools  (mapv (fn [r]
+                                               {:name (str (or (:tool/name r) "tool"))
+                                                :ok   (= :ok (:status r))})
+                                             (or (:tool/results t) []))}
+                        (:model t) (assoc :model (:model t))
+                        (:fallback/model t) (assoc :fallbackModel (:fallback/model t))
+                        (:fallback/served-by t) (assoc :fallbackServedBy (name (:fallback/served-by t)))
+                        (:turn/self-healed? t) (assoc :selfHealed true
+                                                      :selfHealAttempts (or (:turn/self-heal-attempts t) 1))))
                     (range (count (subvec turns from to)))
                     (subvec turns from to))]
      {:page page

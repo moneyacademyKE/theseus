@@ -27,6 +27,11 @@ function render(rows) {
     rows.map((row) => Date.parse(row.date + 'T00:00:00Z') / 1000),
     rows.map((row) => row.tokens),
   ];
+  const css = typeof getComputedStyle === 'function'
+    ? getComputedStyle(document.documentElement)
+    : null;
+  const accent = (css && css.getPropertyValue('--accent').trim()) || 'currentColor';
+  const accentFill = (css && css.getPropertyValue('--accent-soft').trim()) || 'transparent';
   const opts = {
     width: root.clientWidth || 260,
     height: 56,
@@ -37,8 +42,8 @@ function render(rows) {
     series: [
       {},
       {
-        stroke: '#b3322b',
-        fill: 'rgba(179,50,43,0.14)',
+        stroke: accent,
+        fill: accentFill,
         width: 1.75,
         spanGaps: true,
         points: { show: false },

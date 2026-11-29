@@ -53,6 +53,26 @@ export function renderJobCard(box, job, ctx) {
     box.appendChild(stream);
   }
 
+  // Approval-aware silence watchdog (pauses while waiting for user approval)
+  if (job.status === 'running' || job.status === 'queued') {
+    const jid = job['job/id'] || 'active';
+    const sig = String((job.partial || '').length) + ':' + String((job.events || []).length) + ':' + String(job.status);
+    const now = Date.now();
+    if (!state.silenceTrack || state.silenceTrack.id !== jid || state.silenceTrack.sig !== sig || job.approval) {
+      state.silenceTrack = { id: jid, sig, at: now };
+    }
+    const silentMs = now - state.silenceTrack.at;
+    if (!job.approval && silentMs >= 45000) {
+      const warn = document.createElement('div');
+      warn.className = 'job-silence mono';
+      warn.setAttribute('role', 'status');
+      warn.textContent = '⏳ No response from provider · ' + elapsedLabel(silentMs) + ' — still listening';
+      box.appendChild(warn);
+    }
+  } else {
+    state.silenceTrack = null;
+  }
+
   if (job.approval) {
     const isNewApproval = state.lastApprovalId !== job.approval.id;
     const isDeciding = state.decidingApprovalId === job.approval.id;

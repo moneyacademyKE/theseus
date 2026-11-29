@@ -8,7 +8,16 @@ import { bubble, loadTranscript, getLastUserInput } from './transcript.js';
 import { micSupported, micToggle, captureAndSend } from './media.js';
 import { createMachine, registerMachine, projectAttr } from './fsm.js';
 import { renderJobCard } from './cockpit-jobs.js';
-import { bootFocusMode, renderSessionTabs, bootSlashMenu, bootDropAndPaste } from './cockpit-ux.js';
+import {
+  bootFocusMode,
+  renderSessionTabs,
+  bootSlashMenu,
+  bootDropAndPaste,
+  saveDraft,
+  loadDraft,
+  clearDraft,
+  markSessionSeen,
+} from './cockpit-ux.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -107,12 +116,21 @@ function refreshSessions(rows) {
 }
 
 function pickSession(id) {
+  const input = el('cockpit-text');
+  if (input && state.session && state.session !== id) {
+    saveDraft(state.session, input.value);
+  }
   state.session = id;
   localStorage.setItem('theseus-cockpit-session', id);
-  const input = el('cockpit-text');
-  if (input && input.dataset.editing) {
-    delete input.dataset.editing;
-    composerMachine.force('idle');
+  markSessionSeen(id);
+  if (input) {
+    if (input.dataset.editing) {
+      delete input.dataset.editing;
+      composerMachine.force('idle');
+    }
+    input.value = loadDraft(id);
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 160) + 'px';
   }
   refreshSessions();
   loadTranscript(state.session);
@@ -340,6 +358,7 @@ function submitFromComposer(e) {
   const input = el('cockpit-text');
   const edit = Boolean(input && input.dataset.editing === 'last');
   if (input) delete input.dataset.editing;
+  clearDraft(state.session);
   send({ edit });
 }
 
@@ -352,6 +371,10 @@ export function bootCockpit() {
   projectAttr('#col-cockpit', 'data-job-state', jobMachine.state());
   form.addEventListener('submit', submitFromComposer);
   const input = el('cockpit-text');
+  if (input) {
+    const saved = loadDraft(state.session);
+    if (saved) input.value = saved;
+  }
   bootFocusMode();
   bootSlashMenu({ input, form });
   bootDropAndPaste({ dropZone: el('col-cockpit'), input, onFiles: uploadFiles });
@@ -368,6 +391,7 @@ export function bootCockpit() {
   input.addEventListener('input', () => {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+    saveDraft(state.session, input.value);
   });
   el('cockpit-new').addEventListener('click', newSession);
   el('cockpit-session').addEventListener('change', (e) => pickSession(e.target.value));

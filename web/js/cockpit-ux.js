@@ -5,7 +5,54 @@
 // 4. Drag-and-drop file upload onto composer + large-paste (≥16KB) auto-chip
 
 const FOCUS_KEY = 'theseus-focus-mode';
+const DRAFTS_KEY = 'theseus-drafts-v1';
+const SEEN_KEY = 'theseus-seen-v1';
 const LARGE_PASTE_BYTES = 16384;
+
+function readMap(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; }
+  catch (_) { return {}; }
+}
+
+function writeMap(key, obj) {
+  try {
+    const keys = Object.keys(obj);
+    if (keys.length > 40) {
+      for (const k of keys.slice(0, keys.length - 40)) delete obj[k];
+    }
+    localStorage.setItem(key, JSON.stringify(obj));
+  } catch (_) { /* ignore quota */ }
+}
+
+export function saveDraft(sessionId, text) {
+  if (!sessionId) return;
+  const map = readMap(DRAFTS_KEY);
+  const v = String(text || '');
+  if (!v.trim()) delete map[sessionId];
+  else map[sessionId] = v.slice(0, 120000);
+  writeMap(DRAFTS_KEY, map);
+}
+
+export function loadDraft(sessionId) {
+  if (!sessionId) return '';
+  return String(readMap(DRAFTS_KEY)[sessionId] || '');
+}
+
+export function clearDraft(sessionId) {
+  if (!sessionId) return;
+  const map = readMap(DRAFTS_KEY);
+  if (Object.prototype.hasOwnProperty.call(map, sessionId)) {
+    delete map[sessionId];
+    writeMap(DRAFTS_KEY, map);
+  }
+}
+
+export function markSessionSeen(sessionId, updated) {
+  if (!sessionId) return;
+  const map = readMap(SEEN_KEY);
+  map[sessionId] = updated || new Date().toISOString();
+  writeMap(SEEN_KEY, map);
+}
 
 const SLASH_COMMANDS = [
   { cmd: '/usage', desc: 'Token & cost usage summary', autoSubmit: true },
@@ -53,7 +100,9 @@ export function renderSessionTabs(rows, activeId, onPick) {
     seen.add(id);
     top.push({ id, label: title || id });
   };
+  const seenMap = readMap(SEEN_KEY);
   const activeRow = list.find((r) => r.id === activeId);
+  if (activeId) markSessionSeen(activeId, activeRow && activeRow.updated);
   add(activeId, activeRow && activeRow.title);
   for (const r of list) {
     if (top.length >= 6) break;
@@ -63,12 +112,16 @@ export function renderSessionTabs(rows, activeId, onPick) {
   for (const item of top) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'session-tab';
-    btn.setAttribute('role', 'tab');
+    const row = list.find((r) => r.id === item.id);
     const selected = item.id === activeId;
+    const isUnread = Boolean(
+      !selected && row && row.updated && seenMap[item.id] && String(row.updated) > String(seenMap[item.id]),
+    );
+    btn.className = 'session-tab' + (isUnread ? ' unread' : '');
+    btn.setAttribute('role', 'tab');
     btn.setAttribute('aria-selected', selected ? 'true' : 'false');
     btn.textContent = item.label.length > 22 ? item.label.slice(0, 20) + '…' : item.label;
-    btn.title = item.id;
+    btn.title = isUnread ? item.id + ' (new activity)' : item.id;
     btn.addEventListener('click', () => {
       if (item.id !== activeId) onPick(item.id);
     });

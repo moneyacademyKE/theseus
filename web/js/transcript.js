@@ -57,6 +57,28 @@ function attachTurnMeta(node, sessionId, turn) {
     det.appendChild(list);
     node.appendChild(det);
   }
+  if (turn.model || turn.fallbackModel || turn.selfHealed) {
+    const foot = document.createElement('div');
+    foot.className = 'turn-footer mono';
+    if (turn.model) {
+      const m = document.createElement('span');
+      m.textContent = turn.model;
+      foot.appendChild(m);
+    }
+    if (turn.fallbackModel || turn.fallbackServedBy) {
+      const fb = document.createElement('span');
+      fb.className = 'turn-badge warn';
+      fb.textContent = '↪ fallback: ' + (turn.fallbackModel || turn.fallbackServedBy);
+      foot.appendChild(fb);
+    }
+    if (turn.selfHealed) {
+      const sh = document.createElement('span');
+      sh.className = 'turn-badge ok';
+      sh.textContent = '↻ self-healed' + (turn.selfHealAttempts > 1 ? ' ×' + turn.selfHealAttempts : '');
+      foot.appendChild(sh);
+    }
+    node.appendChild(foot);
+  }
   if (typeof turn.turnIndex === 'number') {
     const actions = document.createElement('div');
     actions.className = 'turn-actions';
