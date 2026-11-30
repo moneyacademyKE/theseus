@@ -66,6 +66,16 @@
                ^Runnable (fn [] (drain-session! lanes k))))
     p))
 
+(defn active-sessions
+  "Set of session keys currently executing or queued on `lanes`."
+  [{:keys [state]}]
+  (set (keys @state)))
+
+(defn active-count
+  "Number of session lanes currently active."
+  [{:keys [state]}]
+  (count @state))
+
 (defn shutdown!
   "Interrupt and shut down the underlying worker pool."
   [{:keys [pool]}]

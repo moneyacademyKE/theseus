@@ -195,21 +195,29 @@
                          @live-cfg bot first-msg
                          #(get-chat-member telegram-cfg %1 %2))
                    lane-key [(get-in first-msg [:chat :id]) (group/topic-id first-msg)]
-                   batch-ids (mapv :update_id (:updates batch))]
+                   batch-ids (mapv :update_id (:updates batch))
+                   approval-reply? (and (not (:album? batch))
+                                        (some? (approval/telegram-approval-reply (:text first-msg))))]
                (reset! live-cfg cfg*)
-               (swap! in-flight-updates into batch-ids)
-               (let [p (session-lane/submit!
-                        telegram-lanes
-                        lane-key
-                        (fn []
-                          (try
-                            (if (:album? batch)
-                              (intake/process-album! cfg* bot batch)
-                              (intake/process-message! cfg* bot first-msg))
-                            (mark-done! seen processed (:updates batch))
-                            (finally
-                              (swap! in-flight-updates #(apply disj % batch-ids))))))]
-                 (swap! pending conj p))))
+               (if approval-reply?
+                 ;; Typed approval replies resolve AHEAD of the per-session lane
+                 ;; (exact parity with web_turn/approval-bypass!) so typing
+                 ;; 'approve' never deadlocks behind a turn waiting on approval.
+                 (do (intake/process-message! cfg* bot first-msg)
+                     (mark-done! seen processed (:updates batch)))
+                 (do (swap! in-flight-updates into batch-ids)
+                     (let [p (session-lane/submit!
+                              telegram-lanes
+                              lane-key
+                              (fn []
+                                (try
+                                  (if (:album? batch)
+                                    (intake/process-album! cfg* bot batch)
+                                    (intake/process-message! cfg* bot first-msg))
+                                  (mark-done! seen processed (:updates batch))
+                                  (finally
+                                    (swap! in-flight-updates #(apply disj % batch-ids))))))]
+                       (swap! pending conj p))))))
            (doseq [u chunk]
              (case (media/update-kind u)
                :edited (intake/handle-edited! @live-cfg bot (media/edited-message u))
@@ -270,16 +278,19 @@
     (fn []
       (swap! lifecycle assoc :running? false)
       (let [deadline (+ (System/currentTimeMillis) grace-ms)]
-        (while (and (:in-cycle? @lifecycle)
+        (while (and (or (:in-cycle? @lifecycle)
+                        (seq @in-flight-updates))
                     (< (System/currentTimeMillis) deadline))
           (Thread/sleep 50)))
-      (when (:in-cycle? @lifecycle)
+      (when (or (:in-cycle? @lifecycle) (seq @in-flight-updates))
         (try (crash-flag/write-crash-flag! {:reason "sigterm-in-cycle"
                                             :task "telegram-poll"})
              (catch Exception _ nil)))
+      (session-lane/shutdown! telegram-lanes)
       (release-instance-lock!)
       (println (str "poller: graceful shutdown (in-flight-cycle="
-                    (boolean (:in-cycle? @lifecycle)) ") @ "
+                    (boolean (:in-cycle? @lifecycle))
+                    ", in-flight-lanes=" (count @in-flight-updates) ") @ "
                     (java.time.Instant/now)))
       (flush))))
   lifecycle)

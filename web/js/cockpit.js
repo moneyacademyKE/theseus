@@ -86,6 +86,7 @@ export function getActiveJobId() { return state.jobId; }
 let lastSessionRows = [];
 let lastJobsMap = {};
 let runningSessions = new Set();
+let approvalSessions = new Set();
 
 function activeJobForSession(jobsMap, sessionId) {
   const list = Object.values(jobsMap || {}).filter((j) => j && j['session/id'] === sessionId);
@@ -117,7 +118,7 @@ function refreshSessions(rows) {
   const current = list.find((r) => r.id === state.session) || { id: state.session };
   opt(state.session, sessionLabel(current) + (known.has(state.session) ? '' : '  (new)'));
   for (const r of list) if (r.id !== state.session) opt(r.id, sessionLabel(r));
-  renderSessionTabs(list, state.session, pickSession, runningSessions);
+  renderSessionTabs(list, state.session, pickSession, runningSessions, approvalSessions);
 }
 
 function pickSession(id) {
@@ -457,11 +458,9 @@ export function bootCockpit() {
     onState: (st) => {
       if (st.jobs && typeof st.jobs === 'object') {
         lastJobsMap = st.jobs;
-        runningSessions = new Set(
-          Object.values(st.jobs)
-            .filter((j) => j && (j.status === 'running' || j.status === 'queued'))
-            .map((j) => j['session/id']),
-        );
+        const vals = Object.values(st.jobs);
+        runningSessions = new Set(vals.filter((j) => j && (j.status === 'running' || j.status === 'queued')).map((j) => j['session/id']));
+        approvalSessions = new Set(vals.filter((j) => j && j.approval).map((j) => j['session/id']));
       }
       if (Array.isArray(st['session-list'])) {
         const moved = reloadTarget(seenSessions, st['session-list'], state.busySession);

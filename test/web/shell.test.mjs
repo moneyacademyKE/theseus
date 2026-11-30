@@ -218,4 +218,6 @@ test('Parallel per-session job tracking & background running tab indicator', () 
     'cockpit-ux.js marks background sessions with active jobs as .running');
   assert.ok(css.includes('.session-tab.running'),
     'cockpit.css styles live running indicator on background session tabs');
+  assert.ok(cockpit.includes('approvalSessions') && ux.includes('needs-approval') && css.includes('.session-tab.needs-approval'),
+    'background sessions awaiting tool approval show a distinct .needs-approval indicator');
 });

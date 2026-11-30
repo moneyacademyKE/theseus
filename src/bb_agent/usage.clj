@@ -108,10 +108,13 @@
       (some? ok) (assoc :ok ok)
       (seq signals) (assoc :turn/signals signals))))
 
+(def ^:private usage-lock (Object.))
+
 (defn append-event! [entry]
-  (let [events (conj (load-events) entry)]
-    (aio/write-private-file! (usage-file) (pr-str events))
-    events))
+  (locking usage-lock
+    (let [events (conj (load-events) entry)]
+      (aio/write-private-file! (usage-file) (pr-str events))
+      events)))
 
 (defn- turn-events
   "Usage events that are LLM turns. The ledger also carries :tool funnel

@@ -67,3 +67,25 @@
               (is (= (set (range 8)) (set (map :idx turns)))))))
         (finally
           (fs/delete-tree tmp))))))
+
+(deftest active-count-tracks-running-lanes
+  (testing "active-count reports live busy sessions and returns to 0 after drain"
+    (let [lanes (lane/make-lanes {:max-workers 4 :name-prefix "test-cnt"})
+          hold (CountDownLatch. 1)
+          entered (CountDownLatch. 1)]
+      (try
+        (is (= 0 (lane/active-count lanes)))
+        (let [f (lane/submit! lanes "s-busy"
+                              (fn []
+                                (.countDown entered)
+                                (.await hold 2 TimeUnit/SECONDS)
+                                :done))]
+          (is (true? (.await entered 2 TimeUnit/SECONDS)))
+          (is (= 1 (lane/active-count lanes)))
+          (.countDown hold)
+          (is (= :done (deref f 2000 :timeout)))
+          ;; wait briefly for lane eviction
+          (Thread/sleep 20)
+          (is (= 0 (lane/active-count lanes))))
+        (finally
+          (lane/shutdown! lanes))))))

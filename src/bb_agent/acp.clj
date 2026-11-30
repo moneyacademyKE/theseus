@@ -17,6 +17,7 @@
             [bb-agent.plan :as plan]
             [bb-agent.rich :as rich]
             [bb-agent.session :as session]
+            [bb-agent.session-lane :as session-lane]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.version :as version]
             [cheshire.core :as json]
@@ -214,7 +215,9 @@
     (when-let [sess (get @(:sessions state) sid)]
       (reset! (:cancelled? sess) true)
       (when-let [fut @(:active-future sess)]
-        (future-cancel fut)))
+        (cond
+          (instance? java.util.concurrent.Future fut) (future-cancel fut)
+          (instance? Thread fut) (.interrupt ^Thread fut))))
     (when id (ok-resp id {}))))
 
 (defn- handle-close-or-delete [state id params delete?]
@@ -446,42 +449,52 @@
   ([^BufferedReader reader ^Writer out-writer ^Writer err-writer opts]
    (let [state (new-state opts)
          write-lock (Object.)
-         emit! #(write-json-line! out-writer write-lock %)]
-     (binding [*out* err-writer]
-       (loop []
-         (when-let [line (.readLine reader)]
-           (when-not (str/blank? line)
-             (let [parsed (try {:ok (json/parse-string line true)}
-                               (catch Exception e {:err (ex-message e)}))]
-               (if-let [err (:err parsed)]
-                 (emit! (err-resp nil -32700 (str "Parse error: " err)))
-                 (let [msg (:ok parsed)]
-                   (cond
-                     (and (some? (:id msg)) (nil? (:method msg)))
-                     (when-let [p (get @(:pending-client-reqs state) (:id msg))]
-                       (deliver p msg))
+         emit! #(write-json-line! out-writer write-lock %)
+         acp-lanes (session-lane/make-lanes {:max-workers 8 :name-prefix "theseus-acp"})]
+     (try
+       (binding [*out* err-writer]
+         (loop []
+           (when-let [line (.readLine reader)]
+             (when-not (str/blank? line)
+               (let [parsed (try {:ok (json/parse-string line true)}
+                                 (catch Exception e {:err (ex-message e)}))]
+                 (if-let [err (:err parsed)]
+                   (emit! (err-resp nil -32700 (str "Parse error: " err)))
+                   (let [msg (:ok parsed)]
+                     (cond
+                       (and (some? (:id msg)) (nil? (:method msg)))
+                       (when-let [p (get @(:pending-client-reqs state) (:id msg))]
+                         (deliver p msg))
 
-                     (= "session/prompt" (:method msg))
-                     (let [sid (get-in msg [:params :sessionId])
-                           fut (future
-                                 (binding [*out* err-writer]
-                                   (try
-                                     (when-let [resp (handle-message! state msg emit!)]
-                                       (emit! resp))
-                                     (catch Exception e
-                                       (when (some? (:id msg))
-                                         (emit! (err-resp (:id msg) -32603
-                                                          (or (ex-message e) "Internal error"))))))))]
-                       (when-let [sess (get @(:sessions state) sid)]
-                         (reset! (:active-future sess) fut))
-                       (swap! (:in-flight state) conj fut))
+                       (= "session/prompt" (:method msg))
+                       (let [sid (get-in msg [:params :sessionId])
+                             sess (get @(:sessions state) sid)
+                             p (session-lane/submit!
+                                acp-lanes
+                                sid
+                                (fn []
+                                  (when sess (reset! (:active-future sess) (Thread/currentThread)))
+                                  (try
+                                    (binding [*out* err-writer]
+                                      (try
+                                        (when-let [resp (handle-message! state msg emit!)]
+                                          (emit! resp))
+                                        (catch Exception e
+                                          (when (some? (:id msg))
+                                            (emit! (err-resp (:id msg) -32603
+                                                             (or (ex-message e) "Internal error")))))))
+                                    (finally
+                                      (when sess (reset! (:active-future sess) nil))))))]
+                         (swap! (:in-flight state) conj p))
 
-                     :else
-                     (when-let [resp (handle-message! state msg emit!)]
-                       (emit! resp)))))))
-           (recur)))
-       (doseq [fut @(:in-flight state)]
-         (try @fut (catch Exception _ nil)))))))
+                       :else
+                       (when-let [resp (handle-message! state msg emit!)]
+                         (emit! resp)))))))
+             (recur)))
+         (doseq [p @(:in-flight state)]
+           (try @p (catch Exception _ nil))))
+       (finally
+         (session-lane/shutdown! acp-lanes))))))
 
 (defn -main [& _args]
   (let [reader (BufferedReader. (InputStreamReader. System/in "UTF-8"))
