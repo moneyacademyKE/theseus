@@ -21,6 +21,7 @@
             [bb-agent.core :as core]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.session :as session]
+            [bb-agent.session-lane :as session-lane]
             [bb-agent.telegram-flow :as flow]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.web-artifacts :as artifacts]
@@ -43,16 +44,11 @@
 (def ^:private max-upload-bytes (* 20 1024 1024))
 (def ^:private max-events 200)
 
-(def ^:private executor
-  "One lane, one turn at a time: the deck mirrors the poller's sequential
-  model instead of racing two turn engines inside one process. The
-  thread is a daemon — a test process must be able to exit without
-  draining the pool."
-  (java.util.concurrent.Executors/newSingleThreadExecutor
-   (reify java.util.concurrent.ThreadFactory
-     (newThread [_ runnable]
-       (doto (Thread. runnable "theseus-web-lane")
-         (.setDaemon true))))))
+(def ^:private web-lanes
+  "Per-session FIFO lanes over a bounded daemon pool: different sessions run
+  in parallel (no head-of-line blocking on slow turns or approval waits), while
+  turns in the same session stay strictly serialized."
+  (session-lane/make-lanes {:max-workers 8 :name-prefix "theseus-web"}))
 
 ;; ---------- internals ----------
 
@@ -350,7 +346,7 @@
              :submitted-at (now-ms)}]
     (swap! jobs assoc id job)
     (persist-lane!)
-    (.execute executor (fn [] (run-job! id)))
+    (session-lane/submit! web-lanes sid #(run-job! id))
     (prune-jobs!)
     job))
 

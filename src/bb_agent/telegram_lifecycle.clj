@@ -18,6 +18,7 @@
             [bb-agent.log-cap :as log-cap]
             [bb-agent.outbox :as outbox]
             [bb-agent.session :as session]
+            [bb-agent.session-lane :as session-lane]
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-auto-register :as auto-reg]
             [bb-agent.telegram-delivery :as delivery]
@@ -103,20 +104,33 @@
            :conflict? (str/includes? (str/lower-case (str (:description body)))
                                      "conflict")}))))
 
+(def ^:private telegram-lanes
+  "Per-(chat, topic) FIFO lanes over a bounded daemon pool so slow turns or
+   approval waits in one chat/topic never block other chats/topics or callbacks."
+  (session-lane/make-lanes {:max-workers 8 :name-prefix "theseus-tg"}))
+
+(def ^:private in-flight-updates
+  "Update IDs currently executing on async telegram-lanes so the next getUpdates
+   cycle does not redeliver them before mark-done! commits their offset."
+  (atom #{}))
+
+(def ^:private ledger-lock (Object.))
+
 (defn- mark-done!
   "Per-unit durability ledger, written AFTER the unit dispatches (audit H1).
-   seen is the dedupe set, offset is the getUpdates confirmation. Turn
-   handlers own their errors (intake/notify-turn-failure!), so done here
-   means the handler ran — a crash before this line costs a redelivered
-   update, never a silently lost one."
+   Serialized under ledger-lock with monotonic offset advance so parallel
+   chat/topic lanes finishing out of order never roll back getUpdates offset."
   [seen processed updates]
   (when (seq updates)
-    (let [last-id (-> updates last :update_id)]
-      (doseq [u updates]
-        (swap! seen conj (:update_id u))
-        (swap! processed inc))
-      (state/save-seen! @seen)
-      (state/save-offset! (inc last-id)))))
+    (locking ledger-lock
+      (let [last-id (apply max (map :update_id updates))
+            prev-offset (or (state/load-offset) 0)
+            next-offset (max prev-offset (inc last-id))]
+        (doseq [u updates]
+          (swap! seen conj (:update_id u))
+          (swap! processed inc))
+        (state/save-seen! (into (state/load-seen) @seen))
+        (state/save-offset! next-offset)))))
 
 (defn- drain-outbox!
   "Re-attempt every persisted-but-unconfirmed outbound message through the
@@ -133,85 +147,108 @@
                         (:routing record)
                         delivery/default-runtime))))
 
-(defn poll-once! []
-  (let [cfg (config/load-config)
-        telegram-cfg (:telegram cfg)
-        _ (let [problems (config/validate-telegram telegram-cfg)]
-            (when (seq problems)
-              (throw (ex-info "Telegram config invalid" {:errors problems}))))
-        live-cfg (atom (assoc cfg :telegram telegram-cfg))
-        bot (get-bot telegram-cfg)
-        {:keys [updates conflict?]} (get-updates telegram-cfg)
-        seen (atom (state/load-seen))
-        processed (atom 0)]
-    ;; Ledger writes happen per-unit AFTER dispatch (audit H1) — never as a
-    ;; pre-pass. Advancing the offset before the turns run meant a crash
-    ;; mid-dispatch silently lost every unprocessed update.
-    (let [fresh (remove #(contains? @seen (:update_id %)) updates)]
-      ;; Dispatch in update order: reactions and edits land as notes for the
-      ;; NEXT turn, not one that already ran. Consecutive message runs still
-      ;; batch as albums.
-      (doseq [chunk (partition-by #(let [k (media/update-kind %)]
-                                     (if (= :message k) :messages k))
-                                  fresh)]
-        (if (= :message (media/update-kind (first chunk)))
-          (doseq [batch (media/batches chunk)]
-            ;; Record every observed group message so future turns have
-            ;; conversational context — independent of whether we respond.
-            (when (:group-context telegram-cfg true)
-              (doseq [u (:updates batch)]
-                (let [m (media/message u)
-                      cid (get-in m [:chat :id])]
-                  (when (and cid (neg? (long cid)))
-                    (gctx/record! cid {:message-id (:message_id m)
-                                       :from (or (get-in m [:from :first_name])
-                                                 (get-in m [:from :username]))
-                                       :text (or (:text m) (:caption m))}
-                                  :size (or (:group-context-size telegram-cfg) 30)
-                                  :thread-id (group/topic-id m))))))
-            (let [first-msg (media/message (first (:updates batch)))
-                  cfg* (auto-reg/maybe-register-on-message!
-                        @live-cfg bot first-msg
-                        #(get-chat-member telegram-cfg %1 %2))]
-              (reset! live-cfg cfg*)
-              (if (:album? batch)
-                (intake/process-album! cfg* bot batch)
-                (intake/process-message! cfg* bot first-msg)))
-            (mark-done! seen processed (:updates batch)))
-          (doseq [u chunk]
-            (case (media/update-kind u)
-              :edited (intake/handle-edited! @live-cfg bot (media/edited-message u))
-              :reaction (intake/handle-reaction! @live-cfg (:message_reaction u))
-              :my_chat_member
-              (let [res (auto-reg/handle-my-chat-member! @live-cfg (:my_chat_member u))]
-                (when (:registered? res)
-                  (reset! live-cfg (:cfg res))
-                  (println (str "telegram: auto-registered admin chat " (:chat-id res)))
-                  (flush)
-                  (try
-                    (delivery/send-message! telegram-cfg (:chat-id res)
-                                            "✅ Registered this group/channel — ready to respond.")
-                    (catch Exception _ nil))))
-              (when (:callback_query u)
-                (approval-ui/handle-callback! @live-cfg u)))
-            (mark-done! seen processed [u])))))
-    ;; 2026-09-08: watcher/recovery verdicts land in goals/<name>/outcome.edn
-    ;; — drain them into session turns every cycle so finished work becomes
-    ;; memory instead of a message that evaporates. A drain failure must
-    ;; never kill polling.
-    (try (goal-outcomes/drain-outcomes!) (catch Exception _ nil))
-    ;; 2026-09-08 durable outbox: any send that died mid-flight (process
-    ;; kill, provider blackout) is retried from disk every cycle. Same rule
-    ;; as above — a drain failure must never kill polling.
-    (try (drain-outbox! telegram-cfg) (catch Exception _ nil))
-    ;; V7: daily owner digest — the poller cycle is the clock (drift OK,
-    ;; silence isn't). A digest failure must never kill polling either.
-    (try (digest/maybe-digest!
-          telegram-cfg
-          {:today (str (java.time.LocalDate/now))
-           :hour (.getHour (java.time.LocalTime/now))})
-         (catch Exception _ nil))
-    {:updates @processed :conflict? conflict?}))
+(defn poll-once!
+  ([] (poll-once! {}))
+  ([{:keys [async?]}]
+   (let [cfg (config/load-config)
+         telegram-cfg (:telegram cfg)
+         _ (let [problems (config/validate-telegram telegram-cfg)]
+             (when (seq problems)
+               (throw (ex-info "Telegram config invalid" {:errors problems}))))
+         live-cfg (atom (assoc cfg :telegram telegram-cfg))
+         bot (get-bot telegram-cfg)
+         {:keys [updates conflict?]} (get-updates telegram-cfg)
+         seen (atom (state/load-seen))
+         processed (atom 0)
+         pending (atom [])]
+     ;; Ledger writes happen per-unit AFTER dispatch (audit H1) — never as a
+     ;; pre-pass. Advancing the offset before the turns run meant a crash
+     ;; mid-dispatch silently lost every unprocessed update.
+     (let [in-flight @in-flight-updates
+           fresh (remove #(or (contains? @seen (:update_id %))
+                              (contains? in-flight (:update_id %)))
+                         updates)]
+       ;; Dispatch in update order: reactions and edits land as notes for the
+       ;; NEXT turn, not one that already ran. Consecutive message runs still
+       ;; batch as albums. Message batches run on per-(chat, topic) FIFO lanes
+       ;; so distinct chats/topics run in parallel without head-of-line blocking.
+       (doseq [chunk (partition-by #(let [k (media/update-kind %)]
+                                      (if (= :message k) :messages k))
+                                   fresh)]
+         (if (= :message (media/update-kind (first chunk)))
+           (doseq [batch (media/batches chunk)]
+             ;; Record every observed group message so future turns have
+             ;; conversational context — independent of whether we respond.
+             (when (:group-context telegram-cfg true)
+               (doseq [u (:updates batch)]
+                 (let [m (media/message u)
+                       cid (get-in m [:chat :id])]
+                   (when (and cid (neg? (long cid)))
+                     (gctx/record! cid {:message-id (:message_id m)
+                                        :from (or (get-in m [:from :first_name])
+                                                  (get-in m [:from :username]))
+                                        :text (or (:text m) (:caption m))}
+                                   :size (or (:group-context-size telegram-cfg) 30)
+                                   :thread-id (group/topic-id m))))))
+             (let [first-msg (media/message (first (:updates batch)))
+                   cfg* (auto-reg/maybe-register-on-message!
+                         @live-cfg bot first-msg
+                         #(get-chat-member telegram-cfg %1 %2))
+                   lane-key [(get-in first-msg [:chat :id]) (group/topic-id first-msg)]
+                   batch-ids (mapv :update_id (:updates batch))]
+               (reset! live-cfg cfg*)
+               (swap! in-flight-updates into batch-ids)
+               (let [p (session-lane/submit!
+                        telegram-lanes
+                        lane-key
+                        (fn []
+                          (try
+                            (if (:album? batch)
+                              (intake/process-album! cfg* bot batch)
+                              (intake/process-message! cfg* bot first-msg))
+                            (mark-done! seen processed (:updates batch))
+                            (finally
+                              (swap! in-flight-updates #(apply disj % batch-ids))))))]
+                 (swap! pending conj p))))
+           (doseq [u chunk]
+             (case (media/update-kind u)
+               :edited (intake/handle-edited! @live-cfg bot (media/edited-message u))
+               :reaction (intake/handle-reaction! @live-cfg (:message_reaction u))
+               :my_chat_member
+               (let [res (auto-reg/handle-my-chat-member! @live-cfg (:my_chat_member u))]
+                 (when (:registered? res)
+                   (reset! live-cfg (:cfg res))
+                   (println (str "telegram: auto-registered admin chat " (:chat-id res)))
+                   (flush)
+                   (try
+                     (delivery/send-message! telegram-cfg (:chat-id res)
+                                             "✅ Registered this group/channel — ready to respond.")
+                     (catch Exception _ nil))))
+               (when (:callback_query u)
+                 (approval-ui/handle-callback! @live-cfg u)))
+             (mark-done! seen processed [u])))))
+     (when-not async?
+       (doseq [p @pending]
+         (let [res @p]
+           (when (instance? Throwable res)
+             (throw res)))))
+     ;; 2026-09-08: watcher/recovery verdicts land in goals/<name>/outcome.edn
+     ;; — drain them into session turns every cycle so finished work becomes
+     ;; memory instead of a message that evaporates. A drain failure must
+     ;; never kill polling.
+     (try (goal-outcomes/drain-outcomes!) (catch Exception _ nil))
+     ;; 2026-09-08 durable outbox: any send that died mid-flight (process
+     ;; kill, provider blackout) is retried from disk every cycle. Same rule
+     ;; as above — a drain failure must never kill polling.
+     (try (drain-outbox! telegram-cfg) (catch Exception _ nil))
+     ;; V7: daily owner digest — the poller cycle is the clock (drift OK,
+     ;; silence isn't). A digest failure must never kill polling either.
+     (try (digest/maybe-digest!
+           telegram-cfg
+           {:today (str (java.time.LocalDate/now))
+            :hour (.getHour (java.time.LocalTime/now))})
+          (catch Exception _ nil))
+     {:updates @processed :conflict? conflict?})))
 
 (declare release-instance-lock!)
 
@@ -403,4 +440,4 @@
   (let [lifecycle (install-shutdown-hook!
                    (atom {:running? true :in-cycle? false}) 10000)]
     (run-poll-cycles! lifecycle interval-ms
-                      (fn [] (poll-once!)))))
+                      (fn [] (poll-once! {:async? true})))))

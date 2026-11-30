@@ -13,6 +13,7 @@
   either fired or never fired, and only the runner knows which. Retry is
   an explicit operator action."
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
             [clojure.edn :as edn]
             [bb-agent.config :as config]))
 
@@ -33,11 +34,11 @@
   changes — never per flow event."
   [jobs uploads]
   (let [path (state-file)]
-    (fs/create-dirs (fs/parent path))
-    (spit (str path)
-          (pr-str {:jobs (into {} (map (fn [[id j]] [id (persistent-job j)]) jobs))
-                   :uploads uploads
-                   :saved/at (str (java.time.Instant/now))}))))
+    (aio/write-private-file!
+     path
+     (pr-str {:jobs (into {} (map (fn [[id j]] [id (persistent-job j)]) jobs))
+              :uploads uploads
+              :saved/at (str (java.time.Instant/now))}))))
 
 (defn- job-number [id]
   (some->> (re-matches #"job-(\d+)" (str id)) second (Long/parseLong)))

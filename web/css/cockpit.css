@@ -495,3 +495,4 @@ body.focus-mode .cockpit-hud {
   .cockpit-sessions select { height: 28px; padding: 0 8px; }
 }
 @media (max-width: 640px) { .col-wide { width: 100%; flex: 1 1 auto; } }
+.session-tab.running::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--amber); vertical-align: middle; }

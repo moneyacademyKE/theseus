@@ -207,3 +207,15 @@ test('Deep utility paper-cut fixes (live silence ticker, persistent errors/artif
   assert.ok(transcript.includes('turn-copy') && transcript.includes('navigator.clipboard.writeText'),
     'transcript.js provides a one-click Copy button on assistant replies');
 });
+
+test('Parallel per-session job tracking & background running tab indicator', () => {
+  const cockpit = readFileSync(join(here, '../../web/js/cockpit.js'), 'utf8');
+  const ux = readFileSync(join(here, '../../web/js/cockpit-ux.js'), 'utf8');
+  const css = readFileSync(join(here, '../../web/css/cockpit.css'), 'utf8');
+  assert.ok(cockpit.includes('activeJobForSession') && cockpit.includes('runningSessions'),
+    'cockpit.js resolves active job per session from SSE jobs map and tracks running sessions');
+  assert.ok(ux.includes('runningSet') && ux.includes('running'),
+    'cockpit-ux.js marks background sessions with active jobs as .running');
+  assert.ok(css.includes('.session-tab.running'),
+    'cockpit.css styles live running indicator on background session tabs');
+});

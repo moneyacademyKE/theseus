@@ -65,9 +65,19 @@
     (.truncate ch (alength bs))
     (.force ch true)))
 
+(def ^:private ^java.util.concurrent.ConcurrentHashMap session-jvm-locks
+  (java.util.concurrent.ConcurrentHashMap.))
+
+(defn- session-jvm-lock ^java.util.concurrent.locks.ReentrantLock [path]
+  (let [k (str path)]
+    (or (.get session-jvm-locks k)
+        (let [fresh (java.util.concurrent.locks.ReentrantLock.)]
+          (or (.putIfAbsent session-jvm-locks k fresh) fresh)))))
+
 (defn- atomic-mutate-session!
-  "Applies (f current-turns) under an exclusive FileChannel lock on the session
-   file, using the SAME open channel for read, truncate, and rewrite.
+  "Applies (f current-turns) under both a per-path JVM ReentrantLock and an
+   exclusive FileChannel lock on the session file, using the SAME open channel
+   for read, truncate, and rewrite.
 
    CRITICAL (2026-09-08): POSIX fcntl locks are dropped by the kernel the
    instant ANY file descriptor to the same file is closed by the process.
@@ -76,32 +86,37 @@
    the file to concurrent writers mid-turn. All I/O must ride this channel."
   [session-id f]
   (let [path (session-file session-id)
-        parent (fs/parent path)]
+        parent (fs/parent path)
+        jlock (session-jvm-lock path)]
     (fs/create-dirs parent)
     (ensure-private-file! path)
-    (let [opts (into-array java.nio.file.StandardOpenOption
-                           [java.nio.file.StandardOpenOption/CREATE
-                            java.nio.file.StandardOpenOption/READ
-                            java.nio.file.StandardOpenOption/WRITE])]
-      (with-open [ch (java.nio.channels.FileChannel/open path opts)]
-        (.lock ch)
-        (let [raw (channel-read-all ch)
-              turns (if (str/blank? raw)
-                      []
-                      (try (or (edn/read-string raw) [])
-                           (catch Exception _
-                             ;; Corrupt file under lock — archive with 0600 and start clean
-                             (try
-                               (let [corrupt (str path ".corrupt-" (System/currentTimeMillis))]
-                                 (write-private-file! corrupt (redact-secrets raw)))
-                               (catch Exception _ nil))
-                             [])))
-              updated (vec (f (vec turns)))
-              payload (redact-secrets (pr-str updated))]
-          (channel-overwrite-all ch payload)
-          (try (fs/set-posix-file-permissions path "rw-------")
-               (catch Exception _ nil))
-          updated)))))
+    (.lock jlock)
+    (try
+      (let [opts (into-array java.nio.file.StandardOpenOption
+                             [java.nio.file.StandardOpenOption/CREATE
+                              java.nio.file.StandardOpenOption/READ
+                              java.nio.file.StandardOpenOption/WRITE])]
+        (with-open [ch (java.nio.channels.FileChannel/open path opts)]
+          (.lock ch)
+          (let [raw (channel-read-all ch)
+                turns (if (str/blank? raw)
+                        []
+                        (try (or (edn/read-string raw) [])
+                             (catch Exception _
+                               ;; Corrupt file under lock — archive with 0600 and start clean
+                               (try
+                                 (let [corrupt (str path ".corrupt-" (System/currentTimeMillis))]
+                                   (write-private-file! corrupt (redact-secrets raw)))
+                                 (catch Exception _ nil))
+                               [])))
+                updated (vec (f (vec turns)))
+                payload (redact-secrets (pr-str updated))]
+            (channel-overwrite-all ch payload)
+            (try (fs/set-posix-file-permissions path "rw-------")
+                 (catch Exception _ nil))
+            updated)))
+      (finally
+        (.unlock jlock)))))
 
 (def ^:private tool-result-field-cap 8192)
 ;; Tool stdout can run to hundreds of KB; a session file is re-parsed on

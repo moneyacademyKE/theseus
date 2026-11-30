@@ -90,7 +90,7 @@ export function bootFocusMode() {
   if (btn) btn.addEventListener('click', () => toggleFocusMode());
 }
 
-export function renderSessionTabs(rows, activeId, onPick) {
+export function renderSessionTabs(rows, activeId, onPick, runningSet) {
   const bar = document.getElementById('cockpit-tabs');
   if (!bar) return;
   const list = Array.isArray(rows) ? rows : [];
@@ -115,14 +115,15 @@ export function renderSessionTabs(rows, activeId, onPick) {
     btn.type = 'button';
     const row = list.find((r) => r.id === item.id);
     const selected = item.id === activeId;
+    const isRunning = Boolean(runningSet && runningSet.has(item.id));
     const isUnread = Boolean(
-      !selected && row && row.updated && String(row.updated) > String(seenMap[item.id] || bootedAt),
+      !selected && !isRunning && row && row.updated && String(row.updated) > String(seenMap[item.id] || bootedAt),
     );
-    btn.className = 'session-tab' + (isUnread ? ' unread' : '');
+    btn.className = 'session-tab' + (isRunning ? ' running' : (isUnread ? ' unread' : ''));
     btn.setAttribute('role', 'tab');
     btn.setAttribute('aria-selected', selected ? 'true' : 'false');
     btn.textContent = item.label.length > 22 ? item.label.slice(0, 20) + '…' : item.label;
-    btn.title = isUnread ? item.id + ' (new activity)' : item.id;
+    btn.title = isRunning ? item.id + ' (running)' : (isUnread ? item.id + ' (new activity)' : item.id);
     btn.addEventListener('click', () => {
       if (item.id !== activeId) onPick(item.id);
     });

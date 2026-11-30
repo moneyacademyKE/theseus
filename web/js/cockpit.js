@@ -84,6 +84,13 @@ export function getActiveJobId() { return state.jobId; }
 // ---------- sessions ----------
 
 let lastSessionRows = [];
+let lastJobsMap = {};
+let runningSessions = new Set();
+
+function activeJobForSession(jobsMap, sessionId) {
+  const list = Object.values(jobsMap || {}).filter((j) => j && j['session/id'] === sessionId);
+  return list.find((j) => j.status === 'running' || j.status === 'queued') || null;
+}
 
 function refreshSessions(rows) {
   const sel = el('cockpit-session');
@@ -110,26 +117,26 @@ function refreshSessions(rows) {
   const current = list.find((r) => r.id === state.session) || { id: state.session };
   opt(state.session, sessionLabel(current) + (known.has(state.session) ? '' : '  (new)'));
   for (const r of list) if (r.id !== state.session) opt(r.id, sessionLabel(r));
-  renderSessionTabs(list, state.session, pickSession);
+  renderSessionTabs(list, state.session, pickSession, runningSessions);
 }
 
 function pickSession(id) {
   const input = el('cockpit-text');
-  if (input && state.session && state.session !== id) {
-    saveDraft(state.session, input.value);
-  }
+  if (input && state.session && state.session !== id) saveDraft(state.session, input.value);
   state.session = id;
   localStorage.setItem('theseus-cockpit-session', id);
   markSessionSeen(id);
   if (input) {
-    if (input.dataset.editing) {
-      delete input.dataset.editing;
-      composerMachine.force('idle');
-    }
+    if (input.dataset.editing) { delete input.dataset.editing; composerMachine.force('idle'); }
     input.value = loadDraft(id);
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 160) + 'px';
   }
+  const active = activeJobForSession(lastJobsMap, id);
+  watchJob(active ? active['job/id'] : null);
+  const box = el('cockpit-job');
+  if (active) renderJob(active);
+  else if (box) { box.hidden = true; jobMachine.force('idle'); }
   refreshSessions();
   loadTranscript(state.session);
 }
@@ -422,33 +429,21 @@ export function bootCockpit() {
     if (e.target.files && e.target.files.length) uploadFiles([...e.target.files]);
     e.target.value = '';
   });
+  const onMediaJob = (job) => {
+    el('cockpit-status').textContent = 'running';
+    state.busySession = state.session;
+    renderJob({ status: 'queued', events: [] });
+    watchJob(job['job/id']);
+  };
   const micBtn = el('cockpit-mic');
   if (micBtn) {
-    if (micSupported()) {
-      micBtn.hidden = false;
-      micBtn.addEventListener('click', () => {
-        micToggle(state.session, (job) => {
-          el('cockpit-status').textContent = 'running';
-          state.busySession = state.session;
-          renderJob({ status: 'queued', events: [] });
-          watchJob(job['job/id']);
-        });
-      });
-    } else {
-      micBtn.hidden = true;
-    }
+    micBtn.hidden = !micSupported();
+    if (!micBtn.hidden) micBtn.addEventListener('click', () => micToggle(state.session, onMediaJob));
   }
   const camBtn = el('cockpit-camera');
   if (camBtn) {
     camBtn.hidden = false;
-    camBtn.addEventListener('click', () => {
-      captureAndSend(state.session, (job) => {
-        el('cockpit-status').textContent = 'running';
-        state.busySession = state.session;
-        renderJob({ status: 'queued', events: [] });
-        watchJob(job['job/id']);
-      });
-    });
+    camBtn.addEventListener('click', () => captureAndSend(state.session, onMediaJob));
   }
   const editBtn = el('cockpit-edit');
   if (editBtn) editBtn.addEventListener('click', editLast);
@@ -460,11 +455,23 @@ export function bootCockpit() {
   let seenSessions = null;
   return {
     onState: (st) => {
+      if (st.jobs && typeof st.jobs === 'object') {
+        lastJobsMap = st.jobs;
+        runningSessions = new Set(
+          Object.values(st.jobs)
+            .filter((j) => j && (j.status === 'running' || j.status === 'queued'))
+            .map((j) => j['session/id']),
+        );
+      }
       if (Array.isArray(st['session-list'])) {
         const moved = reloadTarget(seenSessions, st['session-list'], state.busySession);
         seenSessions = st['session-list'];
         if (moved === state.session && !state.jobId) loadTranscript(state.session);
         refreshSessions(st['session-list']);
+      } else if (st.jobs) refreshSessions();
+      if (!state.jobId) {
+        const active = activeJobForSession(lastJobsMap, state.session);
+        if (active) watchJob(active['job/id']);
       }
       if (!state.jobId) return;
       const job = st.jobs && st.jobs[state.jobId];
@@ -482,9 +489,7 @@ export function bootCockpit() {
             if (j.status === 'done' || j.status === 'failed' ||
                 j.status === 'interrupted' || j.status === 'canceled') jobFinished(j);
           })
-          .catch((e) => {
-            if (state.jobId === id && e && e.status === 404) jobFinished(null);
-          })
+          .catch((e) => { if (state.jobId === id && e && e.status === 404) jobFinished(null); })
           .finally(() => { verifyingGone = false; });
       }
     },
