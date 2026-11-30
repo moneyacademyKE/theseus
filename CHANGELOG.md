@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added / Changed — parallel per-session FIFO lanes & unified transport wiring
+
+- **Per-session parallel lanes (`27b82d5`, `af90ae3`):** added shared `bb-agent.session-lane` (bounded 8-worker daemon pool with per-session FIFO queues, automatic idle eviction, and `active-count`/`active-sessions`), guarded `session/atomic-mutate-session!` with a per-path JVM `ReentrantLock`, switched `web-lane/persist!` to atomic `aio/write-private-file!`, serialized `usage/append-event!` under `usage-lock`, and unified Web Deck (`web_turn.clj`), Telegram (`telegram_lifecycle.clj` with `:async? true`, `in-flight-updates` dedupe, monotonic offset, text-approval bypass ahead of lanes, and graceful SIGTERM drain), and ACP v1 (`acp.clj`) onto the same primitive. Updated Web Deck UI (`cockpit.js`, `cockpit-ux.js`, `cockpit.css`) with per-session job resolution and `.running` / `🔒 .needs-approval` background tab indicators. Verified: `bb test:fast` (`clj-kondo` `0 errors, 0 warnings`, `96` goal tests / `482` assertions, `23/23` web tests, `0` anti-slop violations), `bb test-roster` (`164/164`), `bb-agent.session-lane-test` + `bb-agent.acp-test` + `e2e.telegram-test` (`22` tests / `120` assertions, `0 failures, 0 errors`).
+
 ## v1.6.0 - 2026-11-30
 
 ### Added — REPL-driven development, OpenCrabs & LoopForge runtime waves, ACP v1, self-healing & Pinball Web Deck

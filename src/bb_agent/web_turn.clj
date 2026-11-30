@@ -2,7 +2,8 @@
   "The deck's interactive turn lane — Telegram parity over HTTP.
 
   One engine, two transports. A compose box queues a job on a
-  single-threaded executor; the job runs the same core/run-turn! the
+  per-session FIFO lane (parallel across sessions, serialized within
+  one session); the job runs the same core/run-turn! the
   Telegram poller runs, with two web-local seams: :status/emit appends
   flow entries to the job (the web's live tool ticker), and
   :approval/ask is the shared waiting-approver whose notify surface is
@@ -169,7 +170,7 @@
   [id]
   (when-let [job (get @jobs id)]
     (if (= :canceled (:status job))
-      (persist-lane!) ; canceled before the executor picked it up
+      (persist-lane!) ; canceled before the lane worker picked it up
       (let [sid (:session/id job)]
         (job-update! id assoc :status :running :started-at (now-ms))
         (persist-lane!)
@@ -375,7 +376,7 @@
     (assoc report :reconciled-approvals reconciled)))
 
 (defn cancel!
-  "Cancel a web job. Queued: instant — the executor skips it. Running:
+  "Cancel a web job. Queued: instant — the lane worker skips it. Running:
   an intent flag plus denial of any pending approval (that usually ends
   the wait); an in-flight provider call itself runs to completion — the
   honest limit, documented in the parity matrix. Idempotent on already
