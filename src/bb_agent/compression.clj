@@ -139,23 +139,58 @@
   (and (nil? (:tool/results msg))
        (str/starts-with? (str (or (:content msg) "")) "[tool pruned")))
 
+(def ^:private pruned-arg-cap 400)
+
+(defn- prune-tool-request-args
+  "Compact oversized string values inside :tool/requests arguments (such as old
+   15KB write_file contents) for pruned rounds while preserving small keys like
+   :path so long-horizon write-heavy tasks do not blow the context window."
+  [msg]
+  (if (seq (:tool/requests msg))
+    (update msg :tool/requests
+            (fn [reqs]
+              (mapv (fn [req]
+                      (if (map? (:tool/args req))
+                        (update req :tool/args
+                                (fn [args]
+                                  (into {}
+                                        (map (fn [[k v]]
+                                               (if (and (string? v) (> (count v) pruned-arg-cap))
+                                                 [k (str (subs v 0 80) "… [arg pruned: " (count v) " chars]")]
+                                                 [k v])))
+                                        args)))
+                        req))
+                    reqs)))
+    msg))
+
 (defn prune-old-tool-results
   "Condense all but the `keep-recent` most recent tool messages into
-   deterministic 1-line breadcrumbs and drop heavy :tool/results payloads.
+   deterministic 1-line breadcrumbs, drop heavy :tool/results payloads, and
+   compact oversized string arguments in their paired assistant :tool/requests.
    Idempotent: already-pruned breadcrumbs are left untouched."
   [messages keep-recent]
   (let [tool-indices (keep-indexed (fn [idx msg] (when (= (:role msg) :tool) idx))
                                    messages)
         prune-set (set (if (> (count tool-indices) keep-recent)
                          (drop-last keep-recent tool-indices)
-                         []))]
+                         []))
+        req-prune-set (set (keep (fn [idx]
+                                   (when (and (pos? idx)
+                                              (seq (:tool/requests (nth messages (dec idx) nil))))
+                                     (dec idx)))
+                                 prune-set))]
     (mapv (fn [idx msg]
-            (if (and (contains? prune-set idx)
-                     (not (already-pruned? msg)))
+            (cond
+              (and (contains? prune-set idx)
+                   (not (already-pruned? msg)))
               (-> msg
                   (dissoc :tool/results)
                   (assoc :content (tool-breadcrumb msg)))
-              msg))
+
+              (contains? req-prune-set idx)
+              (prune-tool-request-args msg)
+
+              :else msg))
           (range (count messages))
           messages)))
 

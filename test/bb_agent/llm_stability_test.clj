@@ -1,10 +1,12 @@
 (ns bb-agent.llm-stability-test
   (:require [bb-agent.circuit-breaker :as cb]
+            [bb-agent.compression :as compression]
             [bb-agent.core :as core]
             [bb-agent.error-classifier :as ec]
             [bb-agent.fallback :as fallback]
             [bb-agent.provider :as provider]
             [bb-agent.retry :as retry]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
   (:import (java.io ByteArrayInputStream InputStream)))
 
@@ -123,3 +125,34 @@
       (is (= [:p1 "m1"] (:from (first @switches))))
       (is (= [:p2 "m2"] (:to (first @switches))))
       (is (= :infra (:kind (first @switches)))))))
+
+(deftest pruned-tool-rounds-preserve-wire-ids-and-trim-fat-args
+  (let [fat (apply str (repeat 2000 "x"))
+        msgs [{:role :user :content "build app"}
+              {:role :assistant :tool/requests [{:tool/name "write_file" :tool/args {:path "a.clj" :content fat}}
+                                                {:tool/name "read_file" :tool/args {:path "b.clj"}}]}
+              {:role :tool :tool/results [{:tool/name "write_file" :status :ok :output "wrote"}
+                                          {:tool/name "read_file" :status :ok :output fat}]}
+              {:role :assistant :tool/requests [{:tool/name "read_file" :tool/args {:path "c.clj"}}]}
+              {:role :tool :tool/results [{:tool/name "read_file" :status :ok :output "fresh"}]}]
+        pruned (compression/prune-old-tool-results msgs 1)]
+    (testing "OpenAI wire format preserves every tool_call_id after pruning (no 400!)"
+      (let [wire (provider/openai-wire-messages pruned)
+            call-ids (->> wire (mapcat #(get % "tool_calls")) (map #(get % "id")))
+            tool-ids (->> wire (filter #(= "tool" (get % "role"))) (map #(get % "tool_call_id")))]
+        (is (= ["call-0" "call-1" "call-2"] call-ids))
+        (is (= call-ids tool-ids) "every tool_call_id must have a matching role=tool message")))
+    (testing "Anthropic wire format preserves every tool_use_id after pruning (no 400!)"
+      (let [payload (provider/anthropic-wire-payload pruned)
+            amsgs (:messages payload)
+            use-ids (->> amsgs (filter #(= "assistant" (:role %)))
+                         (mapcat :content) (filter #(= "tool_use" (:type %))) (map :id))
+            res-ids (->> amsgs (filter #(= "user" (:role %)))
+                         (mapcat #(if (vector? (:content %)) (:content %) []))
+                         (filter #(= "tool_result" (:type %))) (map :tool_use_id))]
+        (is (= use-ids res-ids) "every tool_use_id must have a matching tool_result block")
+        (is (not-any? #(= "tool" (:role %)) amsgs) "Anthropic payload must never contain role=tool")))
+    (testing "old oversized tool_request args (e.g. write_file content) are compacted"
+      (let [old-content (get-in pruned [1 :tool/requests 0 :tool/args :content])]
+        (is (< (count (str old-content)) 200))
+        (is (str/includes? (str old-content) "pruned"))))))

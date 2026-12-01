@@ -96,6 +96,15 @@
                                 (:tool/results m) pending-ids)]
             (recur (next in) (into out tool-msgs) [] next-id))
 
+          (and (contains? #{:tool "tool"} (:role m)) (seq pending-ids))
+          (let [stub (str (or (:content m) "[tool pruned]"))
+                tool-msgs (mapv (fn [id]
+                                  {"role" "tool"
+                                   "tool_call_id" id
+                                   "content" stub})
+                                pending-ids)]
+            (recur (next in) (into out tool-msgs) [] next-id))
+
           :else
           (recur (next in)
                  (conj out {"role" (name (:role m)) "content" (:content m)})
@@ -313,6 +322,8 @@
                                                  (assoc "authorization" (str "Bearer " api-key)))
                                       :throw false
                                       :as :stream
+                                      :connect-timeout (min (effective-timeout-ms config)
+                                                            (long (or (:connect-timeout-ms config) 15000)))
                                       :timeout (effective-timeout-ms config)
                                       :body (json/generate-string
                                              (cond-> {:model model
@@ -365,7 +376,9 @@
                                            api-key
                                            (assoc "authorization" (str "Bearer " api-key)))
                                 :throw false
-                                :timeout (effective-timeout-ms config)
+                                :connect-timeout (min (effective-timeout-ms config)
+                                                            (long (or (:connect-timeout-ms config) 15000)))
+                                      :timeout (effective-timeout-ms config)
                                 :body (json/generate-string
                                        (cond-> {:model model
                                                 :messages (openai-wire-messages
@@ -492,6 +505,17 @@
                    (conj out {:role "user" :content blocks})
                    [] next-id))
 
+          (and (contains? #{:tool "tool"} (:role m)) (seq pending-ids))
+          (let [stub (str (or (:content m) "[tool pruned]"))
+                blocks (mapv (fn [id]
+                               {:type "tool_result"
+                                :tool_use_id id
+                                :content stub})
+                             pending-ids)]
+            (recur (next in) sys-parts
+                   (conj out {:role "user" :content blocks})
+                   [] next-id))
+
           :else
           (recur (next in) sys-parts
                  (conj out {:role (some-> (:role m) name) :content (:content m)})
@@ -549,7 +573,9 @@
                                         "anthropic-version" "2023-06-01"
                                         "content-type" "application/json"}
                               :throw false
-                              :timeout (effective-timeout-ms config)
+                              :connect-timeout (min (effective-timeout-ms config)
+                                                            (long (or (:connect-timeout-ms config) 15000)))
+                                      :timeout (effective-timeout-ms config)
                               :body (json/generate-string payload)})))
         [status body vision-degraded?] (perform-with-vision-fallback post! images)
         content-blocks (:content body)]
