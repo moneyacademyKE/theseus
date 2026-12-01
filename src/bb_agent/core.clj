@@ -2,6 +2,7 @@
   (:require [bb-agent.brain :as brain]
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.compression :as compression]
+            [bb-agent.error-classifier :as ec]
             [bb-agent.fallback :as fallback]
             [bb-agent.gaslighting :as gas]
             [bb-agent.loop-break :as loop-break]
@@ -101,18 +102,19 @@
   (goal authoring's idle clock) must see the difference. The emit
   guard lives in retry/with-retries, which owns never-throws."
   [cfg provider request]
-  (let [opts (cond-> (-> (retry/defaults)
+  (let [bkey (if-let [m (:model request)] [provider m] provider)
+        opts (cond-> (-> (retry/defaults)
                          (merge (:retry cfg))
                          (assoc :breaker @provider-breaker
-                                :breaker-key provider))
+                                :breaker-key bkey))
                (:status/emit cfg) (assoc :emit (:status/emit cfg)))
         result (retry/with-retries opts #(provider/complete provider request))]
-    (when-let [status (get-in (:breaker result) [:statuses provider])]
-      (swap! provider-breaker assoc-in [:statuses provider] status))
+    (when-let [status (get-in (:breaker result) [:statuses bkey])]
+      (swap! provider-breaker assoc-in [:statuses bkey] status))
     (case (:outcome result)
       :success (:value result)
-      :breaker-open (throw (ex-info (str "Provider circuit breaker open for " provider)
-                                    {:provider provider :outcome :breaker-open}))
+      :breaker-open (throw (ex-info (str "Provider circuit breaker open for " bkey)
+                                    {:provider provider :breaker-key bkey :outcome :breaker-open}))
       (throw (:error result)))))
 
 (defn- request-for [base step]
@@ -159,9 +161,15 @@
         steps (fallback/reorder-with-sticky sticky-fallbacks (:session/id cfg) guarded)]
     (if (= 1 (count steps))
       (complete-retrying cfg (:provider base-request) base-request)
-      (let [res (fallback/try-chain steps
+      (let [on-switch (when-let [emit (:status/emit cfg)]
+                        (fn [ev]
+                          (try (emit (assoc ev :status :fallback/switch))
+                               (catch Exception _ nil))))
+            res (fallback/try-chain steps
                                     #(complete-retrying cfg (:provider %)
-                                                        (request-for base-request %)))]
+                                                        (request-for base-request %))
+                                    []
+                                    (when on-switch {:on-switch on-switch}))]
         (when (and (map? res) (seq (:fallback/tried res)) (:fallback/served-by res))
           (fallback/record-rescue! sticky-fallbacks (:session/id cfg)
                                    {:provider (:fallback/served-by res)
@@ -515,13 +523,22 @@
                    response (try
                               (complete-chain active-cfg request)
                               (catch Exception e
-                                (if (tool-repeat/repetitive-tool-error? (ex-message e))
-                                  (let [{pruned :messages removed :removed}
-                                        (tool-repeat/prune-repetitive-tool-calls messages)]
-                                    (if (pos? removed)
-                                      (complete-chain active-cfg (assoc request :messages pruned))
-                                      (throw e)))
-                                  (throw e))))
+                                (let [err-text (str (ex-message e) " " (some-> (ex-data e) :body))]
+                                  (cond
+                                    (tool-repeat/repetitive-tool-error? (ex-message e))
+                                    (let [{pruned :messages removed :removed}
+                                          (tool-repeat/prune-repetitive-tool-calls messages)]
+                                      (if (pos? removed)
+                                        (complete-chain active-cfg (assoc request :messages pruned))
+                                        (throw e)))
+
+                                    (ec/context-overflow? err-text)
+                                    (let [pruned (compression/prune-old-tool-results messages 2)]
+                                      (if (not= pruned messages)
+                                        (complete-chain active-cfg (assoc request :messages pruned))
+                                        (throw e)))
+
+                                    :else (throw e)))))
                    _ (reset! heartbeat (System/currentTimeMillis))
                    known-names (set (map #(get-in % [:function :name]) round-tools))
                    rescued-call (when (empty? (:tool/requests response))

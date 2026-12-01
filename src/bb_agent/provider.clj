@@ -139,79 +139,137 @@
                        :body (redact/redact-secrets (:body response))})))
     [status body vision-degraded?]))
 
+(def ^:private default-stream-idle-timeout-ms 60000)
+
+(defn- parse-retry-after-ms [headers]
+  (when (map? headers)
+    (let [raw (or (get headers "retry-after")
+                  (get headers "Retry-After"))]
+      (when (string? raw)
+        (try
+          (let [secs (Double/parseDouble (str/trim raw))]
+            (when (pos? secs)
+              (long (min 30000 (* 1000.0 secs)))))
+          (catch Exception _ nil))))))
+
 (defn- accumulate-sse-chunk
   "Fold one parsed OpenAI SSE chunk into the streaming response accumulator."
   [acc chunk on-delta]
-  (let [choice (get-in chunk [:choices 0])
-        delta (:delta choice)
-        txt (:content delta)
-        finish (:finish_reason choice)
-        tcs (:tool_calls delta)
-        usage (:usage chunk)]
-    (when (and (string? txt) (not (empty? txt)) (fn? on-delta))
-      (try (on-delta txt) (catch Exception _ nil)))
-    (-> acc
-        (cond-> (string? txt) (update :content str txt)
-                finish (assoc :finish-reason finish)
-                usage (assoc :usage usage))
-        (update :tool-calls
-                (fn [m]
-                  (reduce (fn [tm tc]
-                            (let [idx (long (or (:index tc) 0))
-                                  cur (get tm idx {:id nil :function {:name "" :arguments ""}})
-                                  fn-d (:function tc)]
-                              (assoc tm idx
-                                     {:id (or (:id tc) (:id cur))
-                                      :function {:name (str (get-in cur [:function :name])
-                                                            (or (:name fn-d) ""))
-                                                 :arguments (str (get-in cur [:function :arguments])
-                                                                 (or (:arguments fn-d) ""))}})))
-                          m
-                          (or tcs [])))))))
+  (if-let [err (:error chunk)]
+    (assoc acc :stream-error err)
+    (let [choice (get-in chunk [:choices 0])
+          delta (:delta choice)
+          txt (:content delta)
+          reasoning (or (:reasoning_content delta) (:reasoning delta))
+          finish (:finish_reason choice)
+          tcs (:tool_calls delta)
+          usage (:usage chunk)]
+      (when (and (string? txt) (not (empty? txt)) (fn? on-delta))
+        (try (on-delta txt) (catch Exception _ nil)))
+      (-> acc
+          (cond-> (string? txt) (update :content str txt)
+                  (string? reasoning) (update :reasoning str reasoning)
+                  finish (assoc :finish-reason finish)
+                  usage (assoc :usage usage))
+          (update :tool-calls
+                  (fn [m]
+                    (reduce (fn [tm tc]
+                              (let [idx (long (or (:index tc) 0))
+                                    cur (get tm idx {:id nil :function {:name "" :arguments ""}})
+                                    fn-d (:function tc)]
+                                (assoc tm idx
+                                       {:id (or (:id tc) (:id cur))
+                                        :function {:name (str (get-in cur [:function :name])
+                                                              (or (:name fn-d) ""))
+                                                   :arguments (str (get-in cur [:function :arguments])
+                                                                   (or (:arguments fn-d) ""))}})))
+                            m
+                            (or tcs []))))))))
 
 (defn- read-openai-sse-stream!
   "Consume an OpenAI SSE InputStream, emitting deltas via `on-delta`, and return
-   the normalized assistant message map. Flags :stream/cut-off? true when the
-   stream drops mid-flight (IOException after partial output, or EOF without
-   [DONE] and without a clean terminal finish_reason) so core can self-heal."
-  [^java.io.InputStream is status on-delta]
-  (with-open [rdr (java.io.BufferedReader. (java.io.InputStreamReader. is "UTF-8"))]
-    (let [final-acc
-          (loop [acc {:content "" :finish-reason nil :usage nil :tool-calls {} :done? false :io-error nil}]
-            (let [read-res (try {:line (.readLine rdr)}
-                                (catch java.io.IOException e
-                                  {:error (or (ex-message e) "stream interrupted")}))]
-              (if-let [err (:error read-res)]
-                (assoc acc :io-error err)
-                (if-let [line (:line read-res)]
-                  (let [t (str/trim line)]
-                    (cond
-                      (str/blank? t) (recur acc)
-                      (= t "data: [DONE]") (recur (assoc acc :done? true))
-                      (str/starts-with? t "data:")
-                      (if-let [chunk (safe-parse-json (str/trim (subs t 5)))]
-                        (recur (accumulate-sse-chunk acc chunk on-delta))
-                        (recur acc))
-                      :else (recur acc)))
-                  acc))))
-          content (:content final-acc)
-          tool-calls (->> (:tool-calls final-acc) (sort-by key) (mapv val))
-          finish-reason (:finish-reason final-acc)
-          clean-finish? (contains? #{"stop" "tool_calls" "end_turn"}
-                                   (some-> finish-reason str str/lower-case))
-          io-error (:io-error final-acc)
-          cut-off? (or (some? io-error)
-                       (and (not (:done? final-acc)) (not clean-finish?)))]
-      (when (and (str/blank? content) (empty? tool-calls))
-        (throw (ex-info (or io-error "Provider stream did not include assistant content")
-                        {:status status})))
-      (cond-> {:role :assistant}
-        (not (str/blank? content)) (assoc :content content)
-        finish-reason (assoc :finish/reason finish-reason)
-        (:usage final-acc) (assoc :usage (openai-usage {:usage (:usage final-acc)}))
-        (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
-        cut-off? (assoc :stream/cut-off? true
-                        :stream/cut-reason (or io-error "stream ended before [DONE]"))))))
+   the normalized assistant message map. Guards against silent TCP stalls with a
+   bounded per-chunk idle timeout, surfaces in-stream {\"error\": ...} frames as
+   typed exceptions, preserves reasoning-only deltas, and flags :stream/cut-off?
+   true on mid-flight drops so core can self-heal."
+  ([^java.io.InputStream is status on-delta]
+   (read-openai-sse-stream! is status on-delta default-stream-idle-timeout-ms))
+  ([^java.io.InputStream is status on-delta idle-timeout-ms]
+   (let [idle-ms (max 50 (long (or idle-timeout-ms default-stream-idle-timeout-ms)))
+         last-activity (atom (System/currentTimeMillis))
+         finished? (atom false)
+         idle-timed-out? (atom false)
+         poll-ms (max 20 (min 500 (quot idle-ms 4)))
+         watchdog (doto (Thread.
+                         (fn []
+                           (while (not @finished?)
+                             (try (Thread/sleep (long poll-ms))
+                                  (catch InterruptedException _ nil))
+                             (when (and (not @finished?)
+                                        (>= (- (System/currentTimeMillis) @last-activity) idle-ms))
+                               (reset! idle-timed-out? true)
+                               (reset! finished? true)
+                               (try (.close is) (catch Exception _ nil)))))
+                         "theseus-sse-watchdog")
+                    (.setDaemon true)
+                    (.start))]
+     (try
+       (with-open [rdr (java.io.BufferedReader. (java.io.InputStreamReader. is "UTF-8"))]
+         (let [final-acc
+               (loop [acc {:content "" :reasoning "" :finish-reason nil :usage nil
+                           :tool-calls {} :done? false :io-error nil :stream-error nil}]
+                 (let [read-res (try {:line (.readLine rdr)}
+                                     (catch java.io.IOException e
+                                       {:error (if @idle-timed-out?
+                                                 (str "Provider stream idle timeout after " idle-ms "ms")
+                                                 (or (ex-message e) "stream interrupted"))}))]
+                   (reset! last-activity (System/currentTimeMillis))
+                   (if-let [err (:error read-res)]
+                     (assoc acc :io-error err)
+                     (if-let [line (:line read-res)]
+                       (let [t (str/trim line)]
+                         (cond
+                           (str/blank? t) (recur acc)
+                           (= t "data: [DONE]") (recur (assoc acc :done? true))
+                           (str/starts-with? t "data:")
+                           (if-let [chunk (safe-parse-json (str/trim (subs t 5)))]
+                             (let [acc* (accumulate-sse-chunk acc chunk on-delta)]
+                               (if (:stream-error acc*)
+                                 acc*
+                                 (recur acc*)))
+                             (recur acc))
+                           :else (recur acc)))
+                       acc))))
+               _ (when-let [serr (:stream-error final-acc)]
+                   (let [code (or (:code serr) (:status serr) 502)
+                         msg (or (:message serr) (pr-str serr))]
+                     (throw (ex-info (str "Provider stream returned error (" code "): " msg)
+                                     {:status (if (number? code) (long code) 502)
+                                      :error serr}))))
+               content (:content final-acc)
+               reasoning (:reasoning final-acc)
+               tool-calls (->> (:tool-calls final-acc) (sort-by key) (mapv val))
+               finish-reason (:finish-reason final-acc)
+               clean-finish? (contains? #{"stop" "tool_calls" "end_turn"}
+                                        (some-> finish-reason str str/lower-case))
+               io-error (:io-error final-acc)
+               cut-off? (or (some? io-error)
+                            @idle-timed-out?
+                            (and (not (:done? final-acc)) (not clean-finish?)))]
+           (when (and (str/blank? content) (str/blank? reasoning) (empty? tool-calls))
+             (throw (ex-info (or io-error "Provider stream did not include assistant content")
+                             {:status (if @idle-timed-out? 504 status)})))
+           (cond-> {:role :assistant}
+             (not (str/blank? content)) (assoc :content content)
+             (not (str/blank? reasoning)) (assoc :reasoning reasoning)
+             finish-reason (assoc :finish/reason finish-reason)
+             (:usage final-acc) (assoc :usage (openai-usage {:usage (:usage final-acc)}))
+             (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
+             cut-off? (assoc :stream/cut-off? true
+                             :stream/cut-reason (or io-error "stream ended before [DONE]")))))
+       (finally
+         (reset! finished? true)
+         (.interrupt watchdog))))))
 
 (defn- complete-openai-compatible
   [provider {:keys [model messages images provider/config]
@@ -229,29 +287,43 @@
         on-delta (:stream/on-delta request)
         stream? (and (fn? on-delta) (empty? images))]
     (if stream?
-      (let [resp (http/post (openai-url config)
-                            {:headers (cond-> {"content-type" "application/json"
-                                               "accept" "text/event-stream"}
-                                        api-key
-                                        (assoc "authorization" (str "Bearer " api-key)))
-                             :throw false
-                             :as :stream
-                             :timeout (effective-timeout-ms config)
-                             :body (json/generate-string
-                                    (cond-> {:model model
-                                             :stream true
-                                             :messages (openai-wire-messages messages)
-                                             :tools advertised-tools}
-                                      (:reasoning-effort config)
-                                      (assoc :reasoning_effort (:reasoning-effort config))))})
+      (let [post-stream (fn [include-usage?]
+                          (http/post (openai-url config)
+                                     {:headers (cond-> {"content-type" "application/json"
+                                                        "accept" "text/event-stream"}
+                                                 api-key
+                                                 (assoc "authorization" (str "Bearer " api-key)))
+                                      :throw false
+                                      :as :stream
+                                      :timeout (effective-timeout-ms config)
+                                      :body (json/generate-string
+                                             (cond-> {:model model
+                                                      :stream true
+                                                      :messages (openai-wire-messages messages)
+                                                      :tools advertised-tools}
+                                               include-usage?
+                                               (assoc :stream_options {:include_usage true})
+                                               (:reasoning-effort config)
+                                               (assoc :reasoning_effort (:reasoning-effort config))))}))
+            resp0 (post-stream (not= false (:stream-include-usage? config)))
+            resp (if (and (= 400 (:status resp0))
+                          (not= false (:stream-include-usage? config)))
+                   (let [err-body (try (slurp (:body resp0)) (catch Exception _ ""))]
+                     (if (str/includes? (str/lower-case err-body) "stream_options")
+                       (post-stream false)
+                       (assoc resp0 :cached-err-body err-body)))
+                   resp0)
             status (:status resp)
             ctype (str/lower-case (str (or (get-in resp [:headers "content-type"]) "")))]
         (when (or (nil? status) (>= status 400))
-          (let [err-body (try (slurp (:body resp)) (catch Exception _ ""))]
+          (let [err-body (or (:cached-err-body resp)
+                             (try (slurp (:body resp)) (catch Exception _ "")))
+                retry-after (parse-retry-after-ms (:headers resp))]
             (throw (ex-info (str "Provider request failed with status " status)
-                            {:status status :body (redact/redact-secrets err-body)}))))
+                            (cond-> {:status status :body (redact/redact-secrets err-body)}
+                              retry-after (assoc :retry-after-ms retry-after))))))
         (if (str/includes? ctype "text/event-stream")
-          (read-openai-sse-stream! (:body resp) status on-delta)
+          (read-openai-sse-stream! (:body resp) status on-delta (:stream-idle-timeout-ms config))
           ;; Proxy ignored stream:true and returned plain JSON — decode cleanly
           (let [raw (slurp (:body resp))
                 body (safe-parse-json raw)

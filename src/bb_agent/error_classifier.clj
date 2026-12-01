@@ -21,11 +21,24 @@
    ;; "timed out" beside "timeout": that is the wording the JVM and
    ;; http-client actually emit, and missing it filed real provider
    ;; timeouts as :unknown — unretryable, and invisible to rsi as infra.
-   [:infra ["500" "502" "503" "504" "520" "522" "524"
+   [:infra ["500" "502" "503" "504" "520" "522" "524" "529"
             "timeout" "timed out" "connection refused" "econnrefused"
-            "reset by peer" "broken pipe" "eof"
-            "stream failed" "provider returned error" "model is unavailable"]]
+            "connection reset" "reset by peer" "broken pipe" "eof"
+            "sslhandshakeexception" "remote host terminated" "goaway"
+            "stream failed" "stream interrupted" "stream idle"
+            "overloaded" "provider returned error" "model is unavailable"]]
    [:logic ["400" "invalid model" "not a valid model" "not found"]]])
+
+(def ^:private context-overflow-patterns
+  ["context_length_exceeded" "maximum context length" "prompt is too long"
+   "too many tokens" "context window" "input is too long" "tokens exceed"])
+
+(defn context-overflow?
+  "True when a provider error indicates the prompt exceeded the model's
+  context window — recoverable by pruning old tool results and retrying."
+  [raw]
+  (let [lower (str/lower-case (str (or raw "")))]
+    (boolean (some #(str/includes? lower %) context-overflow-patterns))))
 
 (defn classify
   "Classify a raw error string into {:kind k :reason raw}."

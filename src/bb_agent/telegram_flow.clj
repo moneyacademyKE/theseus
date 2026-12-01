@@ -207,6 +207,13 @@
                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
+      :fallback/switch
+      (do (swap! flow update :entries conj
+                 {:name "fallback"
+                  :context (middle-truncate (str (or reason "switching provider")) context-cap)
+                  :status :ok})
+          (upsert! flow telegram-cfg chat-id thread-id))
+
       :tool/done
       (do (swap! flow
                  (fn [s]

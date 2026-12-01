@@ -1,0 +1,118 @@
+(ns bb-agent.llm-stability-test
+  (:require [bb-agent.circuit-breaker :as cb]
+            [bb-agent.core :as core]
+            [bb-agent.error-classifier :as ec]
+            [bb-agent.fallback :as fallback]
+            [bb-agent.provider :as provider]
+            [bb-agent.retry :as retry]
+            [clojure.test :refer [deftest is testing]])
+  (:import (java.io ByteArrayInputStream InputStream)))
+
+(deftest error-classifier-covers-real-llm-failures
+  (testing "JVM/HTTP2/Anthropic-529/SSE transport errors classify as retryable :infra"
+    (doseq [msg ["Provider request failed with status 529 — overloaded"
+                 "java.io.IOException: Connection reset"
+                 "javax.net.ssl.SSLHandshakeException: Remote host terminated the handshake"
+                 "stream interrupted"
+                 "HTTP/2 GOAWAY received"
+                 "Premature EOF while reading body"]]
+      (let [c (ec/classify msg)]
+        (is (= :infra (:kind c)) (str "expected :infra for: " msg))
+        (is (true? (ec/retryable? c)) (str "expected retryable for: " msg)))))
+  (testing "context-overflow? detects token/context ceiling 400s"
+    (is (true? (ec/context-overflow? "This model's maximum context length is 128000 tokens")))
+    (is (true? (ec/context-overflow? "Error: context_length_exceeded")))
+    (is (true? (ec/context-overflow? "prompt is too long: 210000 tokens")))
+    (is (false? (ec/context-overflow? "invalid model id")))))
+
+(deftest retry-honors-retry-after-and-sane-defaults
+  (testing "production defaults use sane LLM backoff instead of sub-second burn"
+    (let [d (retry/defaults)]
+      (is (>= (:base-ms d) 500))
+      (is (>= (:max-ms d) 10000))))
+  (testing "with-retries honors :retry-after-ms from ex-data (clamped to 30s)"
+    (let [slept (atom [])
+          calls (atom 0)
+          res (retry/with-retries
+                {:max-attempts 3
+                 :base-ms 50
+                 :max-ms 500
+                 :jitter 0.0
+                 :sleep #(swap! slept conj %)}
+                (fn []
+                  (let [n (swap! calls inc)]
+                    (case n
+                      1 (throw (ex-info "429 Too Many Requests" {:status 429 :retry-after-ms 3000}))
+                      2 (throw (ex-info "429 Too Many Requests" {:status 429 :retry-after-ms 90000}))
+                      :ok))))]
+      (is (= :success (:outcome res)))
+      (is (= [3000 30000] @slept)))))
+
+(deftest sse-stream-hardening
+  (testing "in-stream SSE {\"error\": ...} throws ex-info with upstream code (retryable)"
+    (let [payload "data: {\"error\":{\"message\":\"upstream gateway timeout\",\"code\":504}}\n\n"
+          stream (ByteArrayInputStream. (.getBytes payload "UTF-8"))]
+      (try
+        (#'provider/read-openai-sse-stream! stream 200 (fn [_] nil) 5000)
+        (is false "expected exception on SSE error frame")
+        (catch clojure.lang.ExceptionInfo e
+          (is (= 504 (:status (ex-data e))))
+          (is (= :infra (:kind (ec/classify (ex-message e)))))))))
+  (testing "reasoning-only SSE stream returns :reasoning without crashing"
+    (let [payload (str "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking...\"},\"finish_reason\":null}]}\n\n"
+                       "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+                       "data: [DONE]\n\n")
+          stream (ByteArrayInputStream. (.getBytes payload "UTF-8"))
+          res (#'provider/read-openai-sse-stream! stream 200 (fn [_] nil) 5000)]
+      (is (= "thinking..." (:reasoning res)))))
+  (testing "stalled SSE InputStream is aborted by per-chunk idle timeout"
+    (let [closed (atom false)
+          stalled-stream (proxy [InputStream] []
+                           (read
+                             ([] (while (not @closed) (Thread/sleep 15))
+                                 (throw (java.io.IOException. "Stream closed")))
+                             ([^bytes _b _off _len]
+                              (while (not @closed) (Thread/sleep 15))
+                              (throw (java.io.IOException. "Stream closed"))))
+                           (close [] (reset! closed true)))
+          t0 (System/currentTimeMillis)]
+      (is (thrown-with-msg?
+           clojure.lang.ExceptionInfo
+           #"idle|closed|interrupted"
+           (#'provider/read-openai-sse-stream! stalled-stream 200 (fn [_] nil) 120)))
+      (is (< (- (System/currentTimeMillis) t0) 2000)
+          "idle watchdog must abort stalled stream promptly"))))
+
+(deftest breaker-isolated-per-provider-model
+  (testing "tripping [:infered-router auto] does not block [:infered-router auto-budget]"
+    (let [br-atom @#'core/provider-breaker
+          saved @br-atom]
+      (try
+        (reset! br-atom (-> (cb/breaker 2 60)
+                            (cb/record-failure [:infered-router "infered/auto"] 1000)
+                            (cb/record-failure [:infered-router "infered/auto"] 1000)))
+        (with-redefs [provider/complete (fn [_p req] {:role :assistant :content (str "ok:" (:model req))})]
+          (let [res (#'core/complete-retrying
+                     {:retry {:max-attempts 1}}
+                     :infered-router
+                     {:model "infered/auto-budget" :messages []})]
+            (is (= "ok:infered/auto-budget" (:content res)))))
+        (finally
+          (reset! br-atom saved))))))
+
+(deftest fallback-emits-switch-event
+  (testing "try-chain invokes :on-switch callback when failing over to next step"
+    (let [switches (atom [])
+          res (fallback/try-chain
+               [{:provider :p1 :model "m1"} {:provider :p2 :model "m2"}]
+               (fn [step]
+                 (if (= :p1 (:provider step))
+                   (throw (ex-info "503 upstream overloaded" {:status 503}))
+                   {:role :assistant :content "rescued"}))
+               []
+               {:on-switch #(swap! switches conj %)})]
+      (is (= "rescued" (:content res)))
+      (is (= 1 (count @switches)))
+      (is (= [:p1 "m1"] (:from (first @switches))))
+      (is (= [:p2 "m2"] (:to (first @switches))))
+      (is (= :infra (:kind (first @switches)))))))

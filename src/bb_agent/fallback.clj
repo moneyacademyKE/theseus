@@ -94,9 +94,11 @@
   :fallback/reason} entries plus :fallback/served-by and
   :fallback/model naming what answered. A first-step success is
   returned untouched. Exhausting the chain throws an ex-info whose
-  ex-data carries the full tried ledger."
-  ([steps call] (try-chain steps call []))
-  ([steps call tried]
+  ex-data carries the full tried ledger. Optional `opts` supports
+  `:on-switch` invoked when failing over to a subsequent step."
+  ([steps call] (try-chain steps call [] nil))
+  ([steps call tried] (try-chain steps call tried nil))
+  ([steps call tried {:keys [on-switch]}]
    (loop [steps (filter map? steps) tried tried]
      (if-not (seq steps)
        (throw (ex-info "All providers in fallback chain failed"
@@ -114,16 +116,23 @@
                       :fallback/served-by (:provider step)
                       :fallback/model (:model step))
                value))
-           (recur (next steps)
-                  (let [err (:error result)
-                        body (some-> (ex-data err) :body str str/trim)
-                        body-snip (when (seq body)
-                                    (if (> (count body) 180)
-                                      (str (subs body 0 180) "…")
-                                      body))
-                        base-msg (or (ex-message err) (.getName (class err)))]
+           (let [err (:error result)
+                 body (some-> (ex-data err) :body str str/trim)
+                 body-snip (when (seq body)
+                             (if (> (count body) 180)
+                               (str (subs body 0 180) "…")
+                               body))
+                 base-msg (or (ex-message err) (.getName (class err)))
+                 reason (if body-snip (str base-msg " — " body-snip) base-msg)
+                 nxt (second steps)]
+             (when (and on-switch nxt)
+               (try
+                 (on-switch {:from [(:provider step) (:model step)]
+                             :to [(:provider nxt) (:model nxt)]
+                             :kind (:kind result)
+                             :reason reason})
+                 (catch Exception _ nil)))
+             (recur (next steps)
                     (conj tried {:fallback/provider (:provider step)
                                  :fallback/kind (:kind result)
-                                 :fallback/reason (if body-snip
-                                                    (str base-msg " — " body-snip)
-                                                    base-msg)})))))))))
+                                 :fallback/reason reason})))))))))

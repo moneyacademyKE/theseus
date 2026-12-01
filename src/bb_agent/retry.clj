@@ -29,8 +29,8 @@
   merge over this via a `:retry` map."
   []
   {:max-attempts 3
-   :base-ms 100
-   :max-ms 5000
+   :base-ms 750
+   :max-ms 15000
    :jitter 0.5
    :breaker nil
    :breaker-key :provider
@@ -38,6 +38,11 @@
    :clock (fn [] (System/currentTimeMillis))
    :sleep (fn [ms] (Thread/sleep (long ms)))
    :rand rand})
+
+(defn- retry-after-delay-ms [err]
+  (when-let [ra (some-> err ex-data :retry-after-ms)]
+    (when (and (number? ra) (pos? ra))
+      (long (min 30000 (max 0 ra))))))
 
 (defn backoff-ms
   "Delay to sleep after failure on `attempt` (1-based), before the next:
@@ -115,5 +120,6 @@
                      :attempts attempt
                      :breaker br''}
                     (do (announce-retry! opts attempt result)
-                        (sleep-fn (backoff-ms opts attempt))
+                        (sleep-fn (or (retry-after-delay-ms (:error result))
+                                      (backoff-ms opts attempt)))
                         (recur (inc attempt) br'')))))))))))))

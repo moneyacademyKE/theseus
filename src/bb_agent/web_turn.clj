@@ -127,6 +127,11 @@
                                            :kind "self-heal"
                                            :reason (bound-text (or reason "stream-cutoff"))
                                            :at (now-ms)})
+        :fallback/switch (append-event! id {:type "retry"
+                                            :attempt 1
+                                            :kind "fallback"
+                                            :reason (bound-text (or reason "switching provider"))
+                                            :at (now-ms)})
         nil)
       (catch Exception _ nil))))
 
