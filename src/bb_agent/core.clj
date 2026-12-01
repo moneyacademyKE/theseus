@@ -543,9 +543,12 @@
                                         (throw e)))
 
                                     (ec/context-overflow? err-text)
-                                    (let [pruned (compression/prune-old-tool-results messages 2)]
-                                      (if (not= pruned messages)
-                                        (complete-chain active-cfg (assoc request :messages pruned))
+                                    (let [pruned (compression/prune-old-tool-results messages 2)
+                                          trimmed (if (not= pruned messages)
+                                                    pruned
+                                                    (compression/emergency-trim-history messages))]
+                                      (if (not= trimmed messages)
+                                        (complete-chain active-cfg (assoc request :messages trimmed))
                                         (throw e)))
 
                                     :else (throw e)))))

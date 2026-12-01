@@ -167,6 +167,12 @@
                             (swap! (:repl/evals cfg) inc))
                           res))
          raw-result (cond
+                      (:tool/args-malformed? request)
+                      {:tool/name (:tool/name request)
+                       :status :error
+                       :executed? false
+                       :error/message "Malformed JSON in tool arguments — retry this tool call with valid JSON."}
+
                       (= "discover_tools" (:tool/name request))
                       (case approval-decision*
                         :approved (run-discover-tools (:tool/args request) cfg)

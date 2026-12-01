@@ -6,6 +6,7 @@
             [bb-agent.fallback :as fallback]
             [bb-agent.provider :as provider]
             [bb-agent.retry :as retry]
+            [bb-agent.tool :as tool]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
   (:import (java.io ByteArrayInputStream InputStream)))
@@ -156,3 +157,37 @@
       (let [old-content (get-in pruned [1 :tool/requests 0 :tool/args :content])]
         (is (< (count (str old-content)) 200))
         (is (str/includes? (str old-content) "pruned"))))))
+
+(deftest chaos-stress-fixes-test
+  (testing "truncated SSE stream mid-tool_calls throws retryable :infra instead of executing half-baked tool call"
+    (let [payload "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"path\\\":\\\"/tmp/x\\\"\"}}]},\"finish_reason\":null}]}\n\n"
+          stream (ByteArrayInputStream. (.getBytes payload "UTF-8"))]
+      (try
+        (#'provider/read-openai-sse-stream! stream 200 (fn [_] nil) 5000)
+        (is false "must throw on cut-off tool_calls stream")
+        (catch clojure.lang.ExceptionInfo e
+          (is (= :infra (:kind (ec/classify (ex-message e)))))))))
+  (testing "empty-200 content errors classify as retryable :infra"
+    (doseq [msg ["Provider stream did not include assistant content"
+                 "Provider response did not include assistant content"
+                 "Provider response did not include content"
+                 "Provider stream cut off during tool_calls"]]
+      (is (= :infra (:kind (ec/classify msg))) msg)
+      (is (true? (ec/retryable? (ec/classify msg))) msg)))
+  (testing "emergency-trim-history drops oldest non-system turns while keeping system & newest messages"
+    (let [msgs [{:role :system :content "sys"}
+                {:role :user :content "old-1"}
+                {:role :assistant :content "ans-1"}
+                {:role :user :content "old-2"}
+                {:role :assistant :content "ans-2"}
+                {:role :user :content "latest"}]
+          trimmed (compression/emergency-trim-history msgs)]
+      (is (< (count trimmed) (count msgs)))
+      (is (= "sys" (:content (first trimmed))))
+      (is (= "latest" (:content (last trimmed))))))
+  (testing "malformed JSON tool args flag :tool/args-malformed? and refuse execution"
+    (let [req (#'provider/openai-tool-request {:id "c1" :function {:name "read_file" :arguments "{bad json"}})
+          res (tool/handle-tool-request req {})]
+      (is (true? (:tool/args-malformed? req)))
+      (is (= :error (:status res)))
+      (is (false? (:executed? res))))))

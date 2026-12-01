@@ -50,9 +50,16 @@
          (catch Exception _ nil))))
 
 (defn- openai-tool-request [tool-call]
-  (let [function (:function tool-call)]
-    {:tool/name (:name function)
-     :tool/args (parse-json-args (:arguments function))}))
+  (let [function (:function tool-call)
+        raw-args (:arguments function)
+        parsed (parse-json-args raw-args)
+        malformed? (and (string? raw-args)
+                        (not (str/blank? raw-args))
+                        (try (json/parse-string raw-args keyword) false
+                             (catch Exception _ true)))]
+    (cond-> {:tool/name (:name function)
+             :tool/args parsed}
+      malformed? (assoc :tool/args-malformed? true))))
 
 (defn- openai-usage [body]
   (when-let [usage (:usage body)]
@@ -283,6 +290,10 @@
                cut-off? (or (some? io-error)
                             @idle-timed-out?
                             (and (not (:done? final-acc)) (not clean-finish?)))]
+           (when (and cut-off? (seq tool-calls))
+             (throw (ex-info (str "Provider stream cut off during tool_calls"
+                                  (when io-error (str ": " io-error)))
+                             {:status 502})))
            (when (and (str/blank? content) (str/blank? reasoning) (empty? tool-calls))
              (throw (ex-info (or io-error "Provider stream did not include assistant content")
                              {:status (if @idle-timed-out? 504 status)})))

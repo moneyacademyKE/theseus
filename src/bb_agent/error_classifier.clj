@@ -26,6 +26,8 @@
             "connection reset" "reset by peer" "broken pipe" "eof"
             "sslhandshakeexception" "remote host terminated" "goaway"
             "stream failed" "stream interrupted" "stream idle"
+            "cut off during tool_calls"
+            "did not include assistant content" "did not include content"
             "overloaded" "provider returned error" "model is unavailable"]]
    [:logic ["400" "invalid model" "not a valid model" "not found"]]])
 
