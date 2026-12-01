@@ -333,7 +333,7 @@
                       :tool-results (:tool/results completed)})]
         (usage/append-event! (usage/event {:session-id id
                                            :provider (or (:provider turn) (:provider cfg))
-                                           :model (:model cfg)
+                                           :model (or (:fallback/model turn) (:model cfg))
                                            :prompt prompt
                                            :final final-content
                                            :usage usage
@@ -543,13 +543,24 @@
                                         (throw e)))
 
                                     (ec/context-overflow? err-text)
-                                    (let [pruned (compression/prune-old-tool-results messages 2)
-                                          trimmed (if (not= pruned messages)
-                                                    pruned
-                                                    (compression/emergency-trim-history messages))]
-                                      (if (not= trimmed messages)
-                                        (complete-chain active-cfg (assoc request :messages trimmed))
-                                        (throw e)))
+                                    (loop [cur messages tries 0 last-err e]
+                                      (if (>= tries 3)
+                                        (throw last-err)
+                                        (let [pruned (compression/prune-old-tool-results cur 2)
+                                              trimmed (if (not= pruned cur)
+                                                        pruned
+                                                        (compression/emergency-trim-history cur))]
+                                          (if (= trimmed cur)
+                                            (throw last-err)
+                                            (let [res (try {:ok (complete-chain active-cfg (assoc request :messages trimmed))}
+                                                           (catch Exception e2 {:err e2}))]
+                                              (if (contains? res :ok)
+                                                (:ok res)
+                                                (let [e2 (:err res)
+                                                      t2 (str (ex-message e2) " " (some-> (ex-data e2) :body))]
+                                                  (if (ec/context-overflow? t2)
+                                                    (recur trimmed (inc tries) e2)
+                                                    (throw e2)))))))))
 
                                     :else (throw e)))))
                    _ (reset! heartbeat (System/currentTimeMillis))

@@ -228,12 +228,14 @@
                                                :web/job-id id
                                                :stream/enabled? true
                                                :status/emit (web-emit id)
+                                               :turn/cancelled? (fn [] (boolean (:cancel-requested (get @jobs id))))
                                                :user/images (not-empty images)
                                                :approval/ask (web-approver id sid cfg))
                                         (str composed contexts))]
                               (:assistant/final turn)))]
-                (terminal! id :status :done :final (str final)
-                                 :finished-at (now-ms)))))
+                (terminal! id :status (if (:cancel-requested (get @jobs id)) :canceled :done)
+                           :final (str final)
+                           :finished-at (now-ms)))))
           (catch Exception e
             (job-update! id assoc :status :failed :error (bound-error e)
                          :finished-at (now-ms))
@@ -246,8 +248,12 @@
   (swap! jobs (fn [m]
                 (let [excess (- (count m) max-jobs)]
                   (if (pos? excess)
-                    (apply dissoc m (map :job/id (take excess
-                                                      (sort-by :submitted-at (vals m)))))
+                    (let [evict (->> (vals m)
+                                     (remove #(contains? #{:queued :running} (:status %)))
+                                     (sort-by :submitted-at)
+                                     (take excess)
+                                     (map :job/id))]
+                      (if (seq evict) (apply dissoc m evict) m))
                     m)))))
 
 (defn- prune-uploads! []

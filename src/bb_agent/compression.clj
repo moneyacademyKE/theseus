@@ -197,19 +197,34 @@
 (defn emergency-trim-history
   "Last-resort context-overflow recovery: keep every :system message and drop
    the oldest half of non-system messages (preserving at least the newest 2
-   non-system messages and never leaving a leading orphaned :tool message)."
+   non-system messages and never leaving a leading orphaned :tool message).
+   When <= 2 non-system messages remain, truncate any oversized (> 8000 char)
+   string :content in half so even a single giant message can fit."
   [messages]
   (let [sys-msgs (filterv #(= :system (:role %)) messages)
         non-sys (filterv #(not= :system (:role %)) messages)
         n (count non-sys)]
-    (if (<= n 2)
-      messages
+    (if (> n 2)
       (let [drop-n (max 1 (quot n 2))
             kept (loop [rem (subvec non-sys drop-n)]
                    (if (and (> (count rem) 1) (= :tool (:role (first rem))))
                      (recur (subvec rem 1))
                      rem))]
-        (into sys-msgs kept)))))
+        (into sys-msgs kept))
+      (let [trimmed-non-sys
+            (mapv (fn [m]
+                    (let [c (:content m)]
+                      (if (and (string? c) (> (count c) 8000))
+                        (let [keep-n (max 2000 (quot (count c) 2))
+                              head-n (quot keep-n 2)
+                              tail-n (- keep-n head-n)]
+                          (assoc m :content
+                                 (str (subs c 0 head-n)
+                                      "\n… [truncated " (- (count c) keep-n) " chars for context overflow] …\n"
+                                      (subs c (- (count c) tail-n)))))
+                        m)))
+                  non-sys)]
+        (into sys-msgs trimmed-non-sys)))))
 
 (defn find-boundaries
   "Returns [head-end tail-start]. The first `protect-first` messages

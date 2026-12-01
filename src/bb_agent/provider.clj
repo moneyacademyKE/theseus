@@ -53,28 +53,33 @@
   (let [function (:function tool-call)
         raw-args (:arguments function)
         parsed (parse-json-args raw-args)
-        malformed? (and (string? raw-args)
-                        (not (str/blank? raw-args))
-                        (try (json/parse-string raw-args keyword) false
-                             (catch Exception _ true)))]
+        non-map? (and (some? parsed) (not (map? parsed)))
+        malformed? (or non-map? (boolean (:_parse_error parsed)))
+        args (if non-map?
+               {:_parse_error "Tool arguments must be a JSON object"}
+               (or parsed {}))]
     (cond-> {:tool/name (:name function)
-             :tool/args parsed}
+             :tool/args args}
       malformed? (assoc :tool/args-malformed? true))))
 
 (defn- openai-usage [body]
   (when-let [usage (:usage body)]
-    {:tokens/input (or (:prompt_tokens usage) (:input_tokens usage) 0)
-     :tokens/output (or (:completion_tokens usage) (:output_tokens usage) 0)
-     :tokens/cache-read (or (:cached_tokens usage)
-                            (get-in usage [:prompt_tokens_details :cached_tokens])
-                            0)}))
+    (let [reasoning (or (get-in usage [:completion_tokens_details :reasoning_tokens])
+                        (:reasoning_tokens usage))]
+      (cond-> {:tokens/input (or (:prompt_tokens usage) (:input_tokens usage) 0)
+               :tokens/output (or (:completion_tokens usage) (:output_tokens usage) 0)
+               :tokens/cache-read (or (:cached_tokens usage)
+                                      (get-in usage [:prompt_tokens_details :cached_tokens])
+                                      0)}
+        (number? reasoning) (assoc :tokens/reasoning reasoning)))))
 
 (defn openai-wire-messages
   "Translate internal message maps into OpenAI chat-completions wire format.
    Plain messages pass through; an assistant tool round becomes tool_calls
    with synthetic positional ids (call-0, call-1, ...) and its paired
    tool-result message splits into one role=tool message per id, keeping
-   tool_call_id linked by position."
+   tool_call_id linked by position. Missing or dangling tool_call_ids are
+   padded with stubs so the wire payload never triggers HTTP 400."
   [messages]
   (letfn [(wire-tool-calls [m ids]
             (cond-> {"role" "assistant"
@@ -85,38 +90,42 @@
                               "function" {"name" (name (:tool/name req))
                                           "arguments" (json/generate-string (:tool/args req))}})
                            (:tool/requests m) ids)}
-              (:content m) (assoc "content" (:content m))))]
+              (:content m) (assoc "content" (:content m))))
+          (stub-tools [ids msg]
+            (mapv (fn [id] {"role" "tool" "tool_call_id" id "content" msg}) ids))]
     (loop [in (seq messages) out [] pending-ids [] next-id 0]
       (if-let [m (first in)]
         (cond
           (:tool/requests m)
-          (let [ids (mapv #(str "call-" %)
+          (let [out* (if (seq pending-ids) (into out (stub-tools pending-ids "[tool call interrupted]")) out)
+                ids (mapv #(str "call-" %)
                           (range next-id (+ next-id (count (:tool/requests m)))))]
-            (recur (next in) (conj out (wire-tool-calls m ids))
+            (recur (next in) (conj out* (wire-tool-calls m ids))
                    ids (+ next-id (count ids))))
 
           (:tool/results m)
-          (let [tool-msgs (mapv (fn [result id]
-                                  {"role" "tool"
-                                   "tool_call_id" id
-                                   "content" (pr-str result)})
-                                (:tool/results m) pending-ids)]
-            (recur (next in) (into out tool-msgs) [] next-id))
+          (let [results (:tool/results m)
+                matched (mapv (fn [result id]
+                                {"role" "tool"
+                                 "tool_call_id" id
+                                 "content" (pr-str result)})
+                              results pending-ids)
+                missing (drop (count matched) pending-ids)
+                padded (into matched (stub-tools missing "[tool result missing]"))]
+            (recur (next in) (into out padded) [] next-id))
 
           (and (contains? #{:tool "tool"} (:role m)) (seq pending-ids))
-          (let [stub (str (or (:content m) "[tool pruned]"))
-                tool-msgs (mapv (fn [id]
-                                  {"role" "tool"
-                                   "tool_call_id" id
-                                   "content" stub})
-                                pending-ids)]
-            (recur (next in) (into out tool-msgs) [] next-id))
+          (let [stub (str (or (:content m) "[tool pruned]"))]
+            (recur (next in) (into out (stub-tools pending-ids stub)) [] next-id))
 
           :else
-          (recur (next in)
-                 (conj out {"role" (name (:role m)) "content" (:content m)})
-                 [] next-id))
-        out))))
+          (let [out* (if (seq pending-ids) (into out (stub-tools pending-ids "[tool call interrupted]")) out)]
+            (recur (next in)
+                   (conj out* {"role" (name (:role m)) "content" (or (:content m) "")})
+                   [] next-id)))
+        (if (seq pending-ids)
+          (into out (stub-tools pending-ids "[tool call interrupted]"))
+          out)))))
 
 (defn- vision-rejection?
   "True only when a request that carried images is 400'd AND the error body
@@ -186,6 +195,20 @@
 
 (def ^:private default-stream-idle-timeout-ms 60000)
 
+(defn- safe-tool-index [raw]
+  (cond
+    (number? raw) (long raw)
+    (string? raw) (try (Long/parseLong (str/trim raw)) (catch Exception _ 0))
+    :else 0))
+
+(defn- throw-if-body-error! [body]
+  (when-let [err (and (map? body) (:error body))]
+    (let [code (if (map? err) (or (:code err) (:status err) 502) 502)
+          msg (if (map? err) (or (:message err) (pr-str err)) (str err))]
+      (throw (ex-info (str "Provider returned error (" code "): " msg)
+                      {:status (if (number? code) (long code) 502)
+                       :error err})))))
+
 (defn- accumulate-sse-chunk
   "Fold one parsed OpenAI SSE chunk into the streaming response accumulator."
   [acc chunk on-delta]
@@ -208,7 +231,7 @@
           (update :tool-calls
                   (fn [m]
                     (reduce (fn [tm tc]
-                              (let [idx (long (or (:index tc) 0))
+                              (let [idx (safe-tool-index (:index tc))
                                     cur (get tm idx {:id nil :function {:name "" :arguments ""}})
                                     fn-d (:function tc)]
                                 (assoc tm idx
@@ -367,6 +390,7 @@
           ;; Proxy ignored stream:true and returned plain JSON — decode cleanly
           (let [raw (slurp (:body resp))
                 body (safe-parse-json raw)
+                _ (throw-if-body-error! body)
                 choice (get-in body [:choices 0])
                 message (:message choice)
                 finish-reason (:finish_reason choice)
@@ -398,6 +422,7 @@
                                          (:reasoning-effort config)
                                          (assoc :reasoning_effort (:reasoning-effort config))))}))
             [status body vision-degraded?] (perform-with-vision-fallback post! images)
+            _ (throw-if-body-error! body)
             choice (get-in body [:choices 0])
             message (:message choice)
             finish-reason (:finish_reason choice)
@@ -462,13 +487,36 @@
              :input_schema (:parameters f)}))
         defs))
 
+(defn- merge-anthropic-messages
+  "Merge consecutive Anthropic messages that share the same :role so the
+   Messages API never rejects adjacent user/user or assistant/assistant turns."
+  [msgs]
+  (let [to-blocks (fn [c]
+                    (cond
+                      (vector? c) c
+                      (string? c) [{:type "text" :text c}]
+                      :else []))]
+    (reduce (fn [acc m]
+              (let [prev (peek acc)]
+                (if (and prev (= (:role prev) (:role m)))
+                  (let [c1 (:content prev)
+                        c2 (:content m)
+                        merged (if (and (string? c1) (string? c2))
+                                 (str c1 "\n\n" c2)
+                                 (into (to-blocks c1) (to-blocks c2)))]
+                    (conj (pop acc) (assoc prev :content merged)))
+                  (conj acc m))))
+            []
+            msgs)))
+
 (defn anthropic-wire-payload
   "Translate internal messages into `{:system str-or-nil :messages [...]}`
    for the Anthropic Messages API: extracts `:system` messages into the
    top-level `:system` string, converts `:tool/requests` into assistant
    `tool_use` blocks preserving `:tool/id` (or synthesizing `toolu-N`),
-   and converts `:tool/results` into user `tool_result` blocks matching each
-   `tool_use_id`."
+   converts `:tool/results` into user `tool_result` blocks matching each
+   `tool_use_id`, pads missing/dangling tool results, drops empty text turns,
+   and merges consecutive same-role messages."
   [messages]
   (let [assign-ids (fn [reqs next-id]
                      (reduce (fn [[ids nid] req]
@@ -476,7 +524,14 @@
                                  [(conj ids (str explicit)) nid]
                                  [(conj ids (str "toolu-" nid)) (inc nid)]))
                              [[] next-id]
-                             reqs))]
+                             reqs))
+        stub-results (fn [ids msg]
+                       {:role "user"
+                        :content (mapv (fn [id]
+                                         {:type "tool_result"
+                                          :tool_use_id id
+                                          :content msg})
+                                       ids)})]
     (loop [in (seq messages) sys-parts [] out [] pending-ids [] next-id 0]
       (if-let [m (first in)]
         (cond
@@ -489,7 +544,8 @@
                  next-id)
 
           (:tool/requests m)
-          (let [[ids next-id*] (assign-ids (:tool/requests m) next-id)
+          (let [out* (if (seq pending-ids) (conj out (stub-results pending-ids "[tool call interrupted]")) out)
+                [ids next-id*] (assign-ids (:tool/requests m) next-id)
                 blocks (cond-> []
                          (not (str/blank? (str (:content m))))
                          (conj {:type "text" :text (:content m)})
@@ -501,38 +557,48 @@
                                        :input (or (:tool/args req) {})})
                                     (:tool/requests m) ids)))]
             (recur (next in) sys-parts
-                   (conj out {:role "assistant" :content blocks})
+                   (conj out* {:role "assistant" :content blocks})
                    ids next-id*))
 
           (:tool/results m)
-          (let [blocks (vec (map-indexed
-                             (fn [idx result]
-                               {:type "tool_result"
-                                :tool_use_id (or (nth pending-ids idx nil)
-                                                 (str "toolu-orphan-" idx))
-                                :content (pr-str result)})
-                             (:tool/results m)))]
+          (let [results (:tool/results m)
+                matched (vec (map-indexed
+                              (fn [idx result]
+                                {:type "tool_result"
+                                 :tool_use_id (or (nth pending-ids idx nil)
+                                                  (str "toolu-orphan-" idx))
+                                 :content (pr-str result)})
+                              results))
+                missing (drop (count matched) pending-ids)
+                blocks (into matched (map (fn [id] {:type "tool_result"
+                                                    :tool_use_id id
+                                                    :content "[tool result missing]"})
+                                          missing))]
             (recur (next in) sys-parts
                    (conj out {:role "user" :content blocks})
                    [] next-id))
 
           (and (contains? #{:tool "tool"} (:role m)) (seq pending-ids))
-          (let [stub (str (or (:content m) "[tool pruned]"))
-                blocks (mapv (fn [id]
-                               {:type "tool_result"
-                                :tool_use_id id
-                                :content stub})
-                             pending-ids)]
+          (let [stub (str (or (:content m) "[tool pruned]"))]
             (recur (next in) sys-parts
-                   (conj out {:role "user" :content blocks})
+                   (conj out (stub-results pending-ids stub))
                    [] next-id))
 
           :else
-          (recur (next in) sys-parts
-                 (conj out {:role (some-> (:role m) name) :content (:content m)})
-                 [] next-id))
-        (cond-> {:messages out}
-          (seq sys-parts) (assoc :system (str/join "\n\n" sys-parts)))))))
+          (let [out* (if (seq pending-ids) (conj out (stub-results pending-ids "[tool call interrupted]")) out)
+                c (:content m)
+                valid-content? (or (and (vector? c) (seq c))
+                                   (and (string? c) (not (str/blank? c))))]
+            (recur (next in) sys-parts
+                   (if valid-content?
+                     (conj out* {:role (some-> (:role m) name) :content c})
+                     out*)
+                   [] next-id)))
+        (let [final-out (if (seq pending-ids)
+                          (conj out (stub-results pending-ids "[tool call interrupted]"))
+                          out)]
+          (cond-> {:messages (merge-anthropic-messages final-out)}
+            (seq sys-parts) (assoc :system (str/join "\n\n" sys-parts))))))))
 
 (defn- with-cache-marker [msg]
   (let [c (:content msg)]
@@ -593,10 +659,14 @@
     (when (empty? content-blocks)
       (throw (ex-info "Provider response did not include content"
                       {:status status})))
-    (cond-> (anthropic-extract content-blocks)
-      (:stop_reason body) (assoc :finish/reason (:stop_reason body))
-      (:usage body) (assoc :usage (anthropic-usage body))
-      vision-degraded? (assoc :vision/degraded true))))
+    (let [extracted (anthropic-extract content-blocks)
+          on-delta (:stream/on-delta request)]
+      (when (and (fn? on-delta) (string? (:content extracted)) (not (str/blank? (:content extracted))))
+        (try (on-delta (:content extracted)) (catch Exception _ nil)))
+      (cond-> extracted
+        (:stop_reason body) (assoc :finish/reason (:stop_reason body))
+        (:usage body) (assoc :usage (anthropic-usage body))
+        vision-degraded? (assoc :vision/degraded true)))))
 
 (defmethod complete :default [provider _]
   (throw (ex-info (str "Unsupported provider: " provider)

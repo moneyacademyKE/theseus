@@ -21,9 +21,10 @@
    ;; "timed out" beside "timeout": that is the wording the JVM and
    ;; http-client actually emit, and missing it filed real provider
    ;; timeouts as :unknown — unretryable, and invisible to rsi as infra.
-   [:infra ["500" "502" "503" "504" "520" "522" "524" "529"
+   [:infra ["408" "499" "500" "502" "503" "504" "520" "522" "524" "525" "526" "529"
             "timeout" "timed out" "connection refused" "econnrefused"
-            "connection reset" "reset by peer" "broken pipe" "eof"
+            "econnreset" "connection reset" "reset by peer" "broken pipe" "eof"
+            "socket closed" "unexpected end of file"
             "sslhandshakeexception" "remote host terminated" "goaway"
             "stream failed" "stream interrupted" "stream idle"
             "cut off during tool_calls"

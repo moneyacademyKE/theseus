@@ -124,6 +124,7 @@
                                [bb-agent.truncation-test]
                                [bb-agent.session-lane-test]
                                [bb-agent.llm-stability-test]
+                               [bb-agent.stress-17-test]
                                [bb-agent.gaslighting-test]
                                [bb-agent.pressure-nudge-test]
                                [bb-agent.loop-break-test]
@@ -202,6 +203,7 @@
                                              'bb-agent.truncation-test
                                              'bb-agent.session-lane-test
                                              'bb-agent.llm-stability-test
+                                             'bb-agent.stress-17-test
                                              'bb-agent.gaslighting-test
                                              'bb-agent.pressure-nudge-test
                                              'bb-agent.loop-break-test
