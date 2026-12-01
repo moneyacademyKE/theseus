@@ -109,8 +109,18 @@
                                 :breaker-key bkey))
                (:status/emit cfg) (assoc :emit (:status/emit cfg)))
         result (retry/with-retries opts #(provider/complete provider request))]
-    (when-let [status (get-in (:breaker result) [:statuses bkey])]
-      (swap! provider-breaker assoc-in [:statuses bkey] status))
+    (let [now-secs (quot (System/currentTimeMillis) 1000)]
+      (case (:outcome result)
+        :success
+        (swap! provider-breaker cb/record-success bkey)
+        :exhausted
+        (swap! provider-breaker
+               (fn [br]
+                 (reduce (fn [b _] (cb/record-failure b bkey now-secs))
+                         br
+                         (range (max 1 (long (or (:attempts result) 1)))))))
+        (when-let [status (get-in (:breaker result) [:statuses bkey])]
+          (swap! provider-breaker assoc-in [:statuses bkey] status))))
     (case (:outcome result)
       :success (:value result)
       :breaker-open (throw (ex-info (str "Provider circuit breaker open for " bkey)

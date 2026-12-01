@@ -113,6 +113,33 @@
         (re-find #"(?i)image|vision|multimodal"
                  (if (string? body) body (pr-str body))))))
 
+(defn- parse-retry-after-ms [headers]
+  (when (map? headers)
+    (let [ms-hdr (or (get headers "retry-after-ms")
+                     (get headers "Retry-After-Ms")
+                     (get headers "x-retry-after-ms"))
+          sec-hdr (or (get headers "retry-after")
+                      (get headers "Retry-After")
+                      (get headers "x-retry-after"))]
+      (or (when (string? ms-hdr)
+            (try
+              (let [v (Double/parseDouble (str/trim ms-hdr))]
+                (when (pos? v) (long (min 30000 v))))
+              (catch Exception _ nil)))
+          (when (string? sec-hdr)
+            (let [s (str/trim sec-hdr)]
+              (or (try
+                    (let [secs (Double/parseDouble s)]
+                      (when (pos? secs) (long (min 30000 (* 1000.0 secs)))))
+                    (catch Exception _ nil))
+                  (try
+                    (let [inst (.toInstant
+                                (java.time.ZonedDateTime/parse
+                                 s java.time.format.DateTimeFormatter/RFC_1123_DATE_TIME))
+                          diff (- (.toEpochMilli inst) (System/currentTimeMillis))]
+                      (when (pos? diff) (long (min 30000 diff))))
+                    (catch Exception _ nil)))))))))
+
 (defn- perform-with-vision-fallback
   "Execute `post!` with images, falling back once to text-only if the model
    returns a vision-specific 400. Throws structured status errors BEFORE
@@ -130,9 +157,11 @@
           [first-resp first-body false])
         status (:status response)]
     (when (or (nil? status) (>= status 400))
-      (throw (ex-info (str "Provider request failed with status " status)
-                      {:status status
-                       :body (redact/redact-secrets (:body response))})))
+      (let [ra (parse-retry-after-ms (:headers response))]
+        (throw (ex-info (str "Provider request failed with status " status)
+                        (cond-> {:status status
+                                 :body (redact/redact-secrets (:body response))}
+                          ra (assoc :retry-after-ms ra))))))
     (when (nil? body)
       (throw (ex-info (str "Provider returned non-JSON response (status " status ")")
                       {:status status
@@ -140,17 +169,6 @@
     [status body vision-degraded?]))
 
 (def ^:private default-stream-idle-timeout-ms 60000)
-
-(defn- parse-retry-after-ms [headers]
-  (when (map? headers)
-    (let [raw (or (get headers "retry-after")
-                  (get headers "Retry-After"))]
-      (when (string? raw)
-        (try
-          (let [secs (Double/parseDouble (str/trim raw))]
-            (when (pos? secs)
-              (long (min 30000 (* 1000.0 secs)))))
-          (catch Exception _ nil))))))
 
 (defn- accumulate-sse-chunk
   "Fold one parsed OpenAI SSE chunk into the streaming response accumulator."

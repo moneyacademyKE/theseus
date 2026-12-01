@@ -46,7 +46,14 @@
                       2 (throw (ex-info "429 Too Many Requests" {:status 429 :retry-after-ms 90000}))
                       :ok))))]
       (is (= :success (:outcome res)))
-      (is (= [3000 30000] @slept)))))
+      (is (= [3000 30000] @slept))))
+  (testing "parse-retry-after-ms handles retry-after-ms, seconds, and RFC 1123 HTTP-date"
+    (is (= 1500 (#'provider/parse-retry-after-ms {"retry-after-ms" "1500"})))
+    (is (= 4000 (#'provider/parse-retry-after-ms {"Retry-After" "4"})))
+    (let [future-date (.format java.time.format.DateTimeFormatter/RFC_1123_DATE_TIME
+                               (.plusSeconds (java.time.ZonedDateTime/now java.time.ZoneOffset/UTC) 12))
+          ms (#'provider/parse-retry-after-ms {"retry-after" future-date})]
+      (is (and (number? ms) (<= 5000 ms 15000))))))
 
 (deftest sse-stream-hardening
   (testing "in-stream SSE {\"error\": ...} throws ex-info with upstream code (retryable)"
