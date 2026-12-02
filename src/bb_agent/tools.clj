@@ -182,7 +182,7 @@
    {:type "function"
     :function
     {:name "run_workflow"
-     :description "Execute a sandboxed Babashka/Clojure Code Mode workflow script with injected primitives: (call-tool name args), (agent prompt opts), (parallel items f), (pipeline items f), (phase name), (log & xs), and args. Use for fan-out/fan-in over many files, multi-step tool chaining without flooding context, or staged multi-agent pipelines."
+     :description "Execute a sandboxed Babashka/Clojure Code Mode workflow script with injected primitives: (call-tool name args), (agent prompt opts), (make-agent sys-prompt opts), (parallel items f), (pipeline items f), (trajectory opts), (phase name), (log & xs), and args. Use for fan-out/fan-in over many files, multi-step tool chaining without flooding context, or staged multi-agent pipelines."
      :parameters
      {:type "object"
       :properties {"script" {:type "string" :description "Clojure/Babashka workflow script body"}

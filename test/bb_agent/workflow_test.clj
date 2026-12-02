@@ -1,5 +1,8 @@
 (ns bb-agent.workflow-test
-  (:require [bb-agent.tool :as tool]
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.session :as session]
+            [bb-agent.tool :as tool]
             [bb-agent.workflow :as wf]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
@@ -96,3 +99,65 @@
                {})]
       (is (= :ok (:status res)))
       (is (= 42 (:result res))))))
+
+(deftest v2-bounded-result-no-unbounded-leak
+  (testing "oversized return values omit raw :result and bound :output to 16KB"
+    (let [res (wf/run-workflow! {:script "(apply str (repeat 25000 \"z\"))"} {})]
+      (is (= :ok (:status res)))
+      (is (nil? (:result res)) "unbounded :result must not leak into tool result")
+      (is (<= (count (:output res)) 17000))
+      (is (str/includes? (:output res) "truncated")))))
+
+(deftest v2-parent-cancellation-aborts-workflow
+  (testing "parent :turn/cancelled? stops call-tool immediately"
+    (let [cancelled (atom true)
+          res (wf/run-workflow! {:script "(call-tool \"read_file\" {:path \"a\"})"}
+                                {:turn/cancelled? #(deref cancelled)
+                                 :workflow/call-tool (fn [_ _] {:status :ok})})]
+      (is (= :error (:status res)))
+      (is (str/includes? (str/lower-case (str (:error/message res))) "cancel")))))
+
+(deftest v2-stateful-make-agent-keeps-session-id
+  (testing "make-agent reuses the same child session-id across multiple calls"
+    (let [seen-sids (atom [])
+          res (wf/run-workflow!
+               {:script "(let [rev (make-agent \"You review code.\" {:role \"Reviewer\"})
+                               r1 (rev \"first pass\")
+                               r2 (rev \"second pass\")]
+                           [r1 r2])"}
+               {:workflow/run-agent (fn [prompt opts]
+                                      (swap! seen-sids conj (:session-id opts))
+                                      (str "ok:" prompt))})]
+      (is (= :ok (:status res)))
+      (is (= 2 (count @seen-sids)))
+      (is (some? (first @seen-sids)))
+      (is (= (first @seen-sids) (second @seen-sids))
+          "stateful agent must reuse one child session across turns"))))
+
+(deftest v2-trajectory-reads-and-filters-parent-session
+  (testing "trajectory returns filtered prior turns/tool outputs from parent session"
+    (let [tmp (str (fs/create-temp-dir {:prefix "theseus-wf-traj-"}))]
+      (try
+        (with-redefs [config/home (constantly tmp)]
+          (session/append-turn! "parent-s1"
+                                {:user/input "run tests"
+                                 :assistant/final "tests failed"
+                                 :tool/results [{:tool/name "shell" :status :error :output "FAIL 1"}
+                                                {:tool/name "read_file" :status :ok :output "code"}]})
+          (let [res (wf/run-workflow!
+                     {:script "(let [steps (trajectory {:tool \"shell\" :last 5})]
+                                 (mapv :output steps))"}
+                     {:session/id "parent-s1"})]
+            (is (= :ok (:status res)))
+            (is (= ["FAIL 1"] (:result res)))))
+        (finally
+          (fs/delete-tree tmp))))))
+
+(deftest v2-denied-call-tool-returns-denied-flag
+  (testing "denied tool calls inside workflow return :denied? true without blocking"
+    (let [res (wf/run-workflow!
+               {:script "(let [r (call-tool \"shell\" {:cmd \"echo hi\"})]
+                           [(:status r) (:denied? r)])"}
+               {:workflow/call-tool (fn [_ _] {:status :denied :error/message "denied"})})]
+      (is (= :ok (:status res)))
+      (is (= [:denied true] (:result res))))))
