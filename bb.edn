@@ -77,6 +77,7 @@
                                [bb-agent.release-test]
                                [bb-agent.digest-test]
                                [bb-agent.schedule-test]
+                               [bb-agent.stress-test]
                                [bb-agent.session-test]
                                [bb-agent.telegram-lifecycle-test]
                                [bb-agent.goal.author-progress-test]
@@ -125,6 +126,7 @@
                                [bb-agent.session-lane-test]
                                [bb-agent.llm-stability-test]
                                [bb-agent.stress-17-test]
+                               [bb-agent.workflow-test]
                                [bb-agent.gaslighting-test]
                                [bb-agent.pressure-nudge-test]
                                [bb-agent.loop-break-test]
@@ -155,6 +157,7 @@
                                              'bb-agent.release-test
                                              'bb-agent.digest-test
                                              'bb-agent.schedule-test
+                                             'bb-agent.stress-test
                                              'bb-agent.session-test
                                              'bb-agent.telegram-lifecycle-test
                                              'bb-agent.boot-health-test
@@ -204,6 +207,7 @@
                                              'bb-agent.session-lane-test
                                              'bb-agent.llm-stability-test
                                              'bb-agent.stress-17-test
+                                             'bb-agent.workflow-test
                                              'bb-agent.gaslighting-test
                                              'bb-agent.pressure-nudge-test
                                              'bb-agent.loop-break-test
@@ -232,6 +236,9 @@
      brief {:doc "Hourly AI-stock brief as Sly (topic 239). Usage: bb brief [--dry-run]"
             :requires ([bb-agent.brief :as brief])
             :task (apply brief/-main *command-line-args*)}
+     stress {:doc "Morning macro stress check: HY OAS, VIX/VIX3M, S&P drawdown. Silent unless a tripwire fires. Usage: bb stress [--dry-run]"
+             :requires ([bb-agent.stress :as stress])
+             :task (apply stress/-main *command-line-args*)}
      rsi {:doc "RSI commands. Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run]"
           :requires ([bb-agent.cli :as cli])
           :task (apply cli/-main "rsi" *command-line-args*)}

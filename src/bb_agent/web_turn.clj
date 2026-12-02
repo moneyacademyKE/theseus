@@ -132,6 +132,10 @@
                                             :kind "fallback"
                                             :reason (bound-text (or reason "switching provider"))
                                             :at (now-ms)})
+        :workflow/phase (append-event! id {:type "call"
+                                           :tool "workflow"
+                                           :context (bound-text (or reason "phase"))
+                                           :at (now-ms)})
         nil)
       (catch Exception _ nil))))
 

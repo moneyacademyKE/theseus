@@ -181,6 +181,17 @@
       :required ["prompt"]}}}
    {:type "function"
     :function
+    {:name "run_workflow"
+     :description "Execute a sandboxed Babashka/Clojure Code Mode workflow script with injected primitives: (call-tool name args), (agent prompt opts), (parallel items f), (pipeline items f), (phase name), (log & xs), and args. Use for fan-out/fan-in over many files, multi-step tool chaining without flooding context, or staged multi-agent pipelines."
+     :parameters
+     {:type "object"
+      :properties {"script" {:type "string" :description "Clojure/Babashka workflow script body"}
+                   "args" {:type "object" :description "Optional map exposed as `args` inside the script"}
+                   "description" {:type "string" :description "Short one-line goal for the workflow"}
+                   "timeout_ms" {:type "integer" :description "Wall-clock timeout in ms (default 120000, max 600000)"}}
+      :required ["script"]}}}
+   {:type "function"
+    :function
     {:name "launch_goal"
      :description "Launch a supervised goal runner for a complex build. It loops — acts, measures observers, rolls back on integrity violations — until the goal is met or halts, and posts progress plus the outcome to this chat. Use it when a build needs more than a few tool rounds (multi-file projects, tests that must pass); do not use it for simple one-shot answers."
       :parameters

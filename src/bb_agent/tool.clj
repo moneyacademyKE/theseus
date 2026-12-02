@@ -23,6 +23,7 @@
             [bb-agent.tool.telegram :as telegram]
             [bb-agent.tool.web :as web]
             [bb-agent.usage :as usage]
+            [bb-agent.workflow :as workflow]
             [clojure.string]))
 
 (def normalize-request common/normalize-request)
@@ -160,6 +161,7 @@
                         (let [res (case (:tool/name req)
                                     "plan" (plan/run-plan-tool (:tool/args req) cfg)
                                     "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
+                                    "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)
                                     (execute-tool-request req))]
                           (when (and (= "repl_eval" (:tool/name req))
                                      (= :ok (:status res))

@@ -214,6 +214,13 @@
                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
+      :workflow/phase
+      (do (swap! flow update :entries conj
+                 {:name "workflow"
+                  :context (middle-truncate (str (or reason "phase")) context-cap)
+                  :status :ok})
+          (upsert! flow telegram-cfg chat-id thread-id))
+
       :tool/done
       (do (swap! flow
                  (fn [s]
