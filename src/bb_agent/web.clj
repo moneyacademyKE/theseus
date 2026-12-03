@@ -452,6 +452,12 @@
         (and (= :get request-method) (= "/api/eval" uri))
         (routes/handle-eval-status req)
 
+        (and (= :get request-method) (= "/api/reviews" uri))
+        (routes/handle-reviews-list req)
+
+        (and (= :post request-method) (= "/api/reviews" uri))
+        (routes/handle-reviews-action req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

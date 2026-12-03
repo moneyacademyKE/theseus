@@ -23,6 +23,7 @@
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
+            [bb-agent.review-queue :as review-queue]
             [bb-agent.rules :as rules]
             [bb-agent.schedule :as schedule]
             [bb-agent.time-travel :as time-travel]
@@ -478,3 +479,28 @@
                       (let [runs (eval-harness/list-eval-runs)]
                         {:runs runs
                          :count (count runs)}))))
+
+(defn handle-reviews-list
+  "GET /api/reviews?status=... — list async multi-lens review packets & queue stats."
+  [req]
+  (http/guarded req (fn []
+                      (let [st (not-empty (str (get (http/query-params req) :status "")))]
+                        {:stats (review-queue/queue-stats)
+                         :reviews (review-queue/list-queue st)}))))
+
+(defn handle-reviews-action
+  "POST /api/reviews {action: enqueue|approve|reject|comment, ...} — owner-only."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)
+           reviewer (or (not-empty (str (:reviewer p))) "owner")]
+       (case (str (or (:action p) "enqueue"))
+         "enqueue" (review-queue/enqueue! {:title (or (:title p) "Patch")
+                                           :author (or (:author p) "web")
+                                           :diff (str (:diff p))})
+         "approve" (review-queue/approve! (:id p) reviewer)
+         "reject" (review-queue/reject! (:id p) reviewer (or (:reason p) "Changes requested"))
+         "comment" (review-queue/comment! (:id p) reviewer (str (:note p)))
+         (throw (ex-info "invalid review action" {:status 400})))))))

@@ -48,6 +48,9 @@
      eval {:doc "Run offline deterministic trajectory replay & eval harness smoke suite. Usage: bb eval"
            :requires ([bb-agent.eval-harness :as eh])
            :task (apply eh/-main *command-line-args*)}
+     review {:doc "Show async multi-lens review queue summary. Usage: bb review"
+             :requires ([bb-agent.review-queue :as rq])
+             :task (apply rq/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -199,7 +202,8 @@
                                [bb-agent.policy-test]
                                [bb-agent.rules-test]
                                [bb-agent.context-budget-test]
-                               [bb-agent.eval-harness-test])
+                               [bb-agent.eval-harness-test]
+                               [bb-agent.review-queue-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -297,7 +301,8 @@
                                              'bb-agent.policy-test
                                              'bb-agent.rules-test
                                              'bb-agent.context-budget-test
-                                             'bb-agent.eval-harness-test)]
+                                             'bb-agent.eval-harness-test
+                                             'bb-agent.review-queue-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
