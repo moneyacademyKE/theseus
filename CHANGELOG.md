@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.25.0 - 2026-12-03
+
+### Added — Multi-Lens Code Review Packet & Async Review Queue (34 features/optimizations)
+
+- **`bb-agent.review-queue` (`bb review`, ADR `0041`):**
+  - Unified diff parser (`parse-unified-diff`) and 5-lens automated evaluator (`:anti-slop`, `:security`, `:complexity`, `:test-coverage`, `:correctness`) computing `0–100` risk score and `:approve`/`:review-carefully`/`:request-changes` verdict.
+  - Atomic file-locked async review queue (`state/review-queue.edn`: `enqueue!`, `list-queue`, `get-packet`, `approve!`, `reject!`, `comment!`, `queue-stats`).
+  - Wired `bb review` CLI (`bb.edn`), `/review` chat command (`telegram_intake.clj`), and `GET/POST /api/reviews` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`186/186`, `0 never-run`), `bb anti-slop src/bb_agent/review_queue.clj test/bb_agent/review_queue_test.clj` (`PASS 0/100`), `bb-agent.review-queue-test` (`2` tests / `16` assertions, `0 failures, 0 errors`), and `bb test:fast` (exit `0`).
+
 ## v1.24.0 - 2026-12-03
 
 ### Added — Deterministic Trajectory Recorder, Offline Replay & Eval Harness (34 features/optimizations)
