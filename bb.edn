@@ -9,6 +9,9 @@
      goal {:doc "Goal runner. Usage: bb goal <config.edn> [--max-iters N] [--once] | bb goal status|pause|resume|stop <config.edn>"
            :requires ([bb-agent.goal.main :as goal-main])
            :task (apply goal-main/-main *command-line-args*)}
+     orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> TDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
+                  :requires ([bb-agent.orchestrator :as orch])
+                  :task (apply orch/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -143,7 +146,9 @@
                                [bb-agent.rsi-canary-test]
                                [bb-agent.loopforge-wave3-test]
                                [bb-agent.loopforge-wave4-test]
-                               [bb-agent.acp-test])
+                               [bb-agent.acp-test]
+                               [bb-agent.autoresume-async-test]
+                               [bb-agent.orchestrator-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -224,7 +229,9 @@
                                              'bb-agent.rsi-canary-test
                                              'bb-agent.loopforge-wave3-test
                                              'bb-agent.loopforge-wave4-test
-                                             'bb-agent.acp-test)]
+                                             'bb-agent.acp-test
+                                             'bb-agent.autoresume-async-test
+                                             'bb-agent.orchestrator-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
