@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.30.0 - 2026-12-03
+
+### Added — Full Autonomy Nervous System Wiring & Workflow Sandbox Fix (ADR `0046`)
+
+- **`bb-agent.autonomy-wiring` (`src/bb_agent/autonomy_wiring.clj`, `test/bb_agent/full_autonomy_wiring_test.clj`, ADR `0046`):**
+  - Cohesive mediator connecting all `v1.10.0`–`v1.29.0` autonomy, safety, and coordination subsystems directly into the live unattended execution loop without circular dependencies:
+    - **Tool gate & post-pipeline (`tool.clj`, `tool/common.clj`, `tools.clj`):** Enforces active mode fence (`modes/tool-allowed?`), secret firewall (`policy/scan-secrets`), permission profiles (`policy/evaluate-profile`), `:pre-tool-use` / `:post-tool-use` hooks (`hooks/run-hooks!`), direction forbid rules (`rules/check-directions`), pre-write shadow-git checkpoints (`time-travel/record-checkpoint!`), ACI compression (`aci/compress-tool-output`), and write-path anti-slop scanning (`anti-slop/scan-paths`). Exposes 4 new agent tools under `safe-auto-tools`: `beads_task`, `blackboard_ops`, `run_recipe`, and `episodic_memory`.
+    - **Turn lifecycle (`core.clj`):** Enriches `run-turn!` system prompt with active mode addendum, glob-scoped rules, episodic recall (`episodic/pack-context`), and 7-slot `context-budget` / rot telemetry; persists scrubbed `.traj.edn` trajectories (`eval-harness/save-trajectory!`), distills durable episodic facts (`episodic/distill-turn`), and fires `:stop` hooks on `finish-turn`.
+    - **Orchestrator & Swarm (`orchestrator.clj`, `subagent.clj`):** Enables `:anti-slop? true` default in orchestrator phases, records pre-phase shadow-git checkpoints, enqueues async multi-lens review packets on completion (`review-queue/enqueue!`), runs release certification gating via `requiring-resolve` on `--release`, and coordinates subagent runs with Blackboard TTL leases and peer handoff mail (`blackboard/acquire-lease!`, `blackboard/post-mail!`, `blackboard/release-lease!`).
+    - **Daemons & Transport (`telegram_lifecycle.clj`, `telegram_delivery.clj`, `telegram_intake.clj`, `daemon.clj`):** Runs boot self-heal (`boot-self-heal!`), resumes interrupted orchestrator runs asynchronously at Telegram boot (`recover-orchestrators-async!`), applies `self-heal/heal! {:apply? true}` in daemon ticks, and switches Telegram delivery & edit-rerun chunking to HTML-safe tag-balanced splitting (`tr/split-message-html-safe`).
+    - **State Hygiene (`state_hygiene.clj`, `certification.clj`):** Extended `durable-entries` for all `v1.10`–`v1.30` runtime stores/dirs and added `autonomy_wiring.clj` to `certification/core-new-modules`.
+- **Fixed — `workflow.clj` SCI Sandbox `*ns*` Isolation:**
+  - Bound `*ns*` to `user` around `sci/eval-string*` in `bb-agent.workflow/run-workflow!` so calling workflows from non-`user` namespaces (`bb` tasks, REPL helpers, full `test:bb-agent` runner) reliably resolves `call-tool`, `agent`, `make-agent`, `parallel`, `pipeline`, `trajectory`, `phase`, and `log`. Added regression test `non-user-ns-binding-preserves-sandbox-primitives` in `test/bb_agent/workflow_test.clj`.
+  - Synced stale test assertions in `test/bb_agent/stress_17_test.clj` (`:turn/cancel?`) and `test/bb_agent/turn_integrity_test.clj` (`Self-heal resume` continuation stitching).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`190/190`, `0` never-run), `bb anti-slop` on new/modified wiring modules (`PASS 0/100`), `bb chaos` (`30/30 probes passed`), `bb test:bb-agent` (`667` tests / `3333` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (exit `0`, `25/25` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.29.0 - 2026-12-03
 
 ### Added — Self-Healing Auto-Repair, 30-Probe Chaos Suite & Certification v2 (36 features/optimizations)
