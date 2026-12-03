@@ -17,8 +17,10 @@
             [bb-agent.goal.registry :as goal-registry]
             [bb-agent.log-cap :as log-cap]
             [bb-agent.outbox :as outbox]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.session :as session]
             [bb-agent.session-lane :as session-lane]
+            [bb-agent.stop-intent :as stop-intent]
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-auto-register :as auto-reg]
             [bb-agent.telegram-delivery :as delivery]
@@ -134,18 +136,21 @@
 
 (defn- drain-outbox!
   "Re-attempt every persisted-but-unconfirmed outbound message through the
-   same result-aware delivery ladder as a live send. Runs at boot and every
-   poll cycle: a kill between enqueue and confirmed send replays from disk
-   instead of vanishing (the 2026-09-08 409 casualty)."
+   same result-aware delivery ladder as a live send, with exponential backoff
+   so brief network/Telegram blips never burn all attempts in 10 seconds."
   [telegram-cfg]
-  (outbox/drain!
-   telegram-cfg
-   (fn [record]
-     (delivery/post-api telegram-cfg (:method record)
-                        {:headers {"content-type" "application/json"}
-                         :body (json/generate-string (:params record))}
-                        (:routing record)
-                        delivery/default-runtime))))
+  (let [outbox-cfg (assoc telegram-cfg
+                          :outbox-backoff-ms
+                          (or (:outbox-backoff-ms telegram-cfg)
+                              outbox/default-backoff-ms))]
+    (outbox/drain!
+     outbox-cfg
+     (fn [record]
+       (delivery/post-api telegram-cfg (:method record)
+                          {:headers {"content-type" "application/json"}
+                           :body (json/generate-string (:params record))}
+                          (:routing record)
+                          delivery/default-runtime)))))
 
 (defn poll-once!
   ([] (poll-once! {}))
@@ -196,13 +201,17 @@
                          #(get-chat-member telegram-cfg %1 %2))
                    lane-key [(get-in first-msg [:chat :id]) (group/topic-id first-msg)]
                    batch-ids (mapv :update_id (:updates batch))
-                   approval-reply? (and (not (:album? batch))
-                                        (some? (approval/telegram-approval-reply (:text first-msg))))]
+                   first-text (group/normalize-command
+                               (or (:text first-msg) (:caption first-msg)) bot)
+                   lane-bypass? (and (not (:album? batch))
+                                     (or (some? (approval/telegram-approval-reply first-text))
+                                         (stop-intent/stop-intent? first-text)))]
                (reset! live-cfg cfg*)
-               (if approval-reply?
-                 ;; Typed approval replies resolve AHEAD of the per-session lane
-                 ;; (exact parity with web_turn/approval-bypass!) so typing
-                 ;; 'approve' never deadlocks behind a turn waiting on approval.
+               (if lane-bypass?
+                 ;; Typed approval replies and /stop signals resolve AHEAD of
+                 ;; the per-session lane (exact parity with web_turn) so
+                 ;; typing 'approve' or '/stop' never deadlocks behind an
+                 ;; active turn.
                  (do (intake/process-message! cfg* bot first-msg)
                      (mark-done! seen processed (:updates batch)))
                  (do (swap! in-flight-updates into batch-ids)
@@ -219,22 +228,38 @@
                                     (swap! in-flight-updates #(apply disj % batch-ids))))))]
                        (swap! pending conj p))))))
            (doseq [u chunk]
-             (case (media/update-kind u)
-               :edited (intake/handle-edited! @live-cfg bot (media/edited-message u))
-               :reaction (intake/handle-reaction! @live-cfg (:message_reaction u))
-               :my_chat_member
-               (let [res (auto-reg/handle-my-chat-member! @live-cfg (:my_chat_member u))]
-                 (when (:registered? res)
-                   (reset! live-cfg (:cfg res))
-                   (println (str "telegram: auto-registered admin chat " (:chat-id res)))
-                   (flush)
-                   (try
-                     (delivery/send-message! telegram-cfg (:chat-id res)
-                                             "✅ Registered this group/channel — ready to respond.")
-                     (catch Exception _ nil))))
-               (when (:callback_query u)
-                 (approval-ui/handle-callback! @live-cfg u)))
-             (mark-done! seen processed [u])))))
+             (if (= :edited (media/update-kind u))
+               (let [edited (media/edited-message u)
+                     lane-key [(get-in edited [:chat :id]) (group/topic-id edited)]
+                     uid (:update_id u)
+                     cfg* @live-cfg]
+                 (swap! in-flight-updates conj uid)
+                 (let [p (session-lane/submit!
+                          telegram-lanes
+                          lane-key
+                          (fn []
+                            (try
+                              (intake/handle-edited! cfg* bot edited)
+                              (mark-done! seen processed [u])
+                              (finally
+                                (swap! in-flight-updates disj uid)))))]
+                   (swap! pending conj p)))
+               (do
+                 (case (media/update-kind u)
+                   :reaction (intake/handle-reaction! @live-cfg (:message_reaction u))
+                   :my_chat_member
+                   (let [res (auto-reg/handle-my-chat-member! @live-cfg (:my_chat_member u))]
+                     (when (:registered? res)
+                       (reset! live-cfg (:cfg res))
+                       (println (str "telegram: auto-registered admin chat " (:chat-id res)))
+                       (flush)
+                       (try
+                         (delivery/send-message! telegram-cfg (:chat-id res)
+                                                 "✅ Registered this group/channel — ready to respond.")
+                         (catch Exception _ nil))))
+                   (when (:callback_query u)
+                     (approval-ui/handle-callback! @live-cfg u)))
+                 (mark-done! seen processed [u])))))))
      (when-not async?
        (doseq [p @pending]
          (let [res @p]
@@ -447,6 +472,22 @@
                (println (str "recovery announce failed: " (.getMessage e)))))))
     (catch Exception e
       (println (str "goal recovery at boot failed: " (.getMessage e)))))
+  ;; Durable pending-turn auto-resume: any Telegram chat turn interrupted by
+  ;; a process crash/restart resumes asynchronously on its (chat, topic) lane
+  ;; with a continuation prompt and its completed tool breadcrumbs.
+  (try
+    (when-let [interrupted (seq (pending-turns/recoverable :telegram))]
+      (let [cfg (config/load-config)
+            bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))]
+        (println (str "boot turn auto-resume: queuing " (count interrupted) " interrupted Telegram turn(s)"))
+        (doseq [entry interrupted]
+          (let [lane-key [(:chat-id entry) (:thread-id entry)]]
+            (session-lane/submit!
+             telegram-lanes
+             lane-key
+             (fn [] (intake/resume-pending-turn! cfg bot entry)))))))
+    (catch Exception e
+      (println (str "turn auto-resume at boot failed (non-fatal): " (.getMessage e)))))
   (flush)
   (let [lifecycle (install-shutdown-hook!
                    (atom {:running? true :in-cycle? false}) 10000)]

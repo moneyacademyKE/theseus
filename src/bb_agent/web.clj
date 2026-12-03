@@ -447,10 +447,13 @@
 (defn -main
   [& _]
   (let [port (parse-port (System/getenv "THESEUS_WEB_PORT") 8787)
-        recovery (turn/recover-lane!)]
+        recovery (turn/recover-lane! {:auto-resume? true})]
+    (when (seq (:resumed recovery))
+      (println (str "web lane auto-resume: queued " (count (:resumed recovery))
+                    " interrupted job(s) for continuation")))
     (when (seq (:interrupted recovery))
       (println (str "web lane recovery: " (count (:interrupted recovery))
-                    " interrupted job(s) marked — see the cockpit")))
+                    " interrupted job(s) seen — resumed=" (count (:resumed recovery)))))
     (start-deck! port)
     (println "theseus web deck on http://127.0.0.1:" port)
     (println "auth:" (if (auth/password-set?)

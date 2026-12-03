@@ -108,14 +108,29 @@
                   dead-dir " @ " (java.time.Instant/now)))
     (flush)))
 
+(def default-backoff-ms
+  "Default exponential backoff schedule (ms) for live outbox drains:
+   5s → 15s → 45s → 135s → 300s (~8.3 minutes before dead-lettering)."
+  [5000 15000 45000 135000 300000])
+
+(defn- backoff-delay-ms [cfg attempts]
+  (when-let [schedule (:outbox-backoff-ms cfg)]
+    (when (seq schedule)
+      (long (nth schedule (min (dec (max 1 attempts)) (dec (count schedule))))))))
+
 (defn- mark-file-attempt!
   "Bump the attempt counter on a listed file, using the record already in
-   hand — no re-read, so the ack/delete race below cannot lose the count."
-  [file record]
-  (let [attempts (inc (long (or (:attempts record) 0)))]
-    (aio/write-private-file! (str file)
-                             (pr-str (assoc record :attempts attempts
-                                            :last-attempt/at (str (java.time.Instant/now)))))
+   hand — no re-read, so the ack/delete race below cannot lose the count.
+   When :outbox-backoff-ms is configured, stamps :next-attempt/at so brief
+   outages do not burn all attempts in 10 seconds."
+  [cfg file record now-ms]
+  (let [attempts (inc (long (or (:attempts record) 0)))
+        delay-ms (backoff-delay-ms cfg attempts)
+        updated (cond-> (assoc record
+                               :attempts attempts
+                               :last-attempt/at (str (java.time.Instant/now)))
+                  delay-ms (assoc :next-attempt/at (+ now-ms delay-ms)))]
+    (aio/write-private-file! (str file) (pr-str updated))
     attempts))
 
 (defn drain!
@@ -123,40 +138,49 @@
    injected `attempt-fn` — a fn of one record that returns on success and
    throws on failure. Success acks; failure bumps the attempt counter, and
    the record that exhausts max-attempts becomes a dead letter. Poison files
-   are logged and skipped. Returns {:sent n :deferred n :dead n :poison n}.
-
-   A drain is safe to run from any number of cycles: acks only ever delete
-   the file that earned the success, and enqueue writes unique names."
+   are logged and skipped. When :outbox-backoff-ms is present in cfg,
+   records whose :next-attempt/at is in the future are skipped (:skipped n).
+   Returns {:sent n :deferred n :dead n :poison n} (plus :skipped when > 0)."
   [cfg attempt-fn]
-  (let [batch (take drain-batch-size (pending cfg))]
-    (reduce
-     (fn [acc {:keys [file record]}]
-       (if (= ::poison record)
-         ;; Poison can never succeed — it cannot even be read. Dead-letter
-         ;; on first sight instead of logging every poll cycle forever.
-         (do (dead! cfg file {:id (-> file fs/file-name (str/replace #"\.edn$" ""))
-                              :method :unreadable
-                              :routing {}}
-                    "unreadable bytes (poison)")
-             (update acc :poison inc))
-         (try
-           (attempt-fn record)
-           ;; Delete the FILE that earned the success — never a recomputed
-           ;; path. A mismatched :id cannot strand the file into endless
-           ;; redelivery this way.
-           (fs/delete-if-exists file)
-           (update acc :sent inc)
-           (catch Exception e
-             (let [attempts (mark-file-attempt! file record)]
-               (if (>= attempts max-attempts)
-                 (do (dead! cfg file record
-                            (str "gave up after " max-attempts " attempts"))
-                     (update acc :dead inc))
-                 (do (println (str "outbox: deferred " (:method record)
-                                   " (attempt " attempts "/" max-attempts
-                                   "): " (.getMessage e)
-                                   " @ " (java.time.Instant/now)))
-                     (flush)
-                     (update acc :deferred inc))))))))
-     {:sent 0 :deferred 0 :dead 0 :poison 0}
-     batch)))
+  (let [now-ms ((or (:outbox-now-fn cfg) #(System/currentTimeMillis)))
+        batch (take drain-batch-size (pending cfg))
+        res (reduce
+             (fn [acc {:keys [file record]}]
+               (cond
+                 (= ::poison record)
+                 ;; Poison can never succeed — it cannot even be read. Dead-letter
+                 ;; on first sight instead of logging every poll cycle forever.
+                 (do (dead! cfg file {:id (-> file fs/file-name (str/replace #"\.edn$" ""))
+                                      :method :unreadable
+                                      :routing {}}
+                            "unreadable bytes (poison)")
+                     (update acc :poison inc))
+
+                 (and (:outbox-backoff-ms cfg)
+                      (:next-attempt/at record)
+                      (< now-ms (long (:next-attempt/at record))))
+                 (update acc :skipped (fnil inc 0))
+
+                 :else
+                 (try
+                   (attempt-fn record)
+                   ;; Delete the FILE that earned the success — never a recomputed
+                   ;; path. A mismatched :id cannot strand the file into endless
+                   ;; redelivery this way.
+                   (fs/delete-if-exists file)
+                   (update acc :sent inc)
+                   (catch Exception e
+                     (let [attempts (mark-file-attempt! cfg file record now-ms)]
+                       (if (>= attempts max-attempts)
+                         (do (dead! cfg file record
+                                    (str "gave up after " max-attempts " attempts"))
+                             (update acc :dead inc))
+                         (do (println (str "outbox: deferred " (:method record)
+                                           " (attempt " attempts "/" max-attempts
+                                           "): " (.getMessage e)
+                                           " @ " (java.time.Instant/now)))
+                             (flush)
+                             (update acc :deferred inc))))))))
+             {:sent 0 :deferred 0 :dead 0 :poison 0}
+             batch)]
+    res))

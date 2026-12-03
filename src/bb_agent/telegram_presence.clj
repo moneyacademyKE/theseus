@@ -29,14 +29,16 @@
            (select-keys parsed [:description]))))
 
 (defn send-signal!
-  "POST one presence signal to the Bot API. Returns response data and
-   never throws: network failures collapse into {:ok false :error msg}."
+  "POST one presence signal to the Bot API with a bounded timeout (default 5s).
+   Returns response data and never throws: network failures collapse into
+   {:ok false :error msg}."
   ([cfg method body] (send-signal! cfg method body {}))
   ([cfg method body {:keys [transport]}]
    (try
-     (let [post (or transport
+     (let [timeout-ms (long (or (:presence-timeout-ms cfg) 5000))
+           post (or transport
                     (fn [url request]
-                      (http/post url (assoc request :throw false))))
+                      (http/post url (assoc request :throw false :timeout timeout-ms))))
            {:keys [status body]} (post (api-url cfg method)
                                        {:headers {"content-type" "application/json"}
                                         :body (json/generate-string body)})]
@@ -57,25 +59,34 @@
   "Run f while refreshing the typing indicator every :typing-heartbeat-ms
    (default 4000). Telegram's typing TTL is ~5s, so a one-shot indicator
    dies on any real turn. Fire-and-forget like every presence signal: a
-   failing beat never touches the turn, and the loop stops within ~100ms
-   of f returning."
+   failing beat backs off geometrically (5s..30s) so an outage isn't spammed,
+   and teardown never blocks the turn's final reply."
   [cfg chat-id opts f]
   (if-not (:typing-indicator cfg true)
     (f)
     (let [stop (atom false)
           interval (long (or (:typing-heartbeat-ms cfg) 4000))
+          backoff-base (long (or (:typing-backoff-base-ms cfg) 5000))
           beat (future
-                 (while (not @stop)
-                   (typing! cfg chat-id opts)
-                   (let [deadline (+ (System/currentTimeMillis) interval)]
-                     (while (and (not @stop)
-                                 (< (System/currentTimeMillis) deadline))
-                       (Thread/sleep 100)))))]
+                 (loop [failures 0]
+                   (when-not @stop
+                     (let [res (typing! cfg chat-id opts)
+                           ok? (true? (:ok res))
+                           next-failures (if ok? 0 (inc failures))
+                           wait-ms (if ok?
+                                     interval
+                                     (min 30000 (* backoff-base
+                                                   (bit-shift-left 1 (min 3 failures)))))
+                           deadline (+ (System/currentTimeMillis) wait-ms)]
+                       (while (and (not @stop)
+                                   (< (System/currentTimeMillis) deadline))
+                         (Thread/sleep 25))
+                       (recur next-failures)))))]
       (try
         (f)
         (finally
           (reset! stop true)
-          (deref beat 2000 nil))))))
+          (deref beat 50 nil))))))
 
 (defn reaction!
   "Ack a received message with the ack emoji (or opts emoji)."
@@ -86,3 +97,12 @@
                   :message_id message-id
                   :reaction [{:type "emoji" :emoji (or emoji default-ack-emoji)}]}
                  opts)))
+
+(defn reaction-async!
+  "Fire-and-forget async reaction ack so turn startup never blocks on Telegram."
+  ([cfg chat-id message-id] (reaction-async! cfg chat-id message-id {}))
+  ([cfg chat-id message-id opts]
+   (future
+     (try
+       (reaction! cfg chat-id message-id opts)
+       (catch Throwable _ {:ok false :error "reaction-async-failed"})))))

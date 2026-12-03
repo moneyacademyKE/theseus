@@ -396,7 +396,7 @@
        " — after that, text like this is accepted as the final answer."))
 
 (defn- turn-cancelled? [cfg]
-  (when-let [c (:turn/cancel? cfg)]
+  (when-let [c (or (:turn/cancel? cfg) (:turn/cancelled? cfg))]
     (boolean (if (fn? c) (c) @c))))
 
 (defn- mid-sentence-eos-cut?

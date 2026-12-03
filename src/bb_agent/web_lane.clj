@@ -55,6 +55,8 @@
                (catch Exception _ nil))
         jobs (or (:jobs data) {})
         uploads (or (:uploads data) {})
+        queued-ids (vec (keep (fn [[id j]] (when (= :queued (:status j)) (str id))) jobs))
+        running-ids (vec (keep (fn [[id j]] (when (= :running (:status j)) (str id))) jobs))
         interrupted (keep (fn [[id j]]
                             (when (contains? #{:queued :running} (:status j)) (str id)))
                           jobs)
@@ -70,4 +72,6 @@
     {:jobs recovered
      :uploads uploads
      :next-seq (or (some->> (vals jobs) (keep job-number) seq (apply max)) 0)
+     :queued-ids queued-ids
+     :running-ids running-ids
      :interrupted interrupted}))

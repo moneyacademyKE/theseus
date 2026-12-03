@@ -12,6 +12,7 @@
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
             [bb-agent.model-commands :as model-commands]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
@@ -244,7 +245,7 @@
                     (str " data=" (pr-str d))))))
   (try
     (when (:react-ack telegram-cfg true)
-      (presence/reaction! telegram-cfg chat-id message-id {:emoji "🤯"}))
+      (presence/reaction-async! telegram-cfg chat-id message-id {:emoji "🤯"}))
     (let [summary (format-turn-failure e)]
       (delivery/send-message! telegram-cfg chat-id
                               (str "⚠️ Turn failed: " summary)
@@ -326,6 +327,21 @@
         (rerun-edited-reply! cfg bot edited prior-reply)
         (notes/add! (config/home) (group/session-id edited) edited)))))
 
+(defn- wrap-turn-emit
+  "Compose Telegram flow emit with pending-turns tool breadcrumb recording
+   so a crash/restart mid-turn preserves which tools already completed."
+  [session-id flow-emit-fn]
+  (fn [{:keys [status tool args] :as ev}]
+    (when (= :tool/done status)
+      (try
+        (pending-turns/record-tool!
+         session-id
+         {:tool tool
+          :context (flow/tool-context tool args)
+          :ok? (boolean (:ok? args))})
+        (catch Exception _ nil)))
+    (flow-emit-fn ev)))
+
 (defn- run-telegram-turn!
   "Shared spine of message and album turns: typing heartbeat → run-turn! →
    settle(true) → HTML delivery → reply recording. Input text and :user/images
@@ -334,19 +350,40 @@
   (let [chat-id (get-in input-message [:chat :id])
         thread-id (group/topic-id input-message)
         session-id (group/session-id input-message)
-        turn (presence/with-typing-heartbeat
-              telegram-cfg chat-id {:thread-id thread-id}
-              (fn []
-                (core/run-turn!
-                 (assoc cfg
-                        :session/id session-id
-                        :session/shared? (group/group-chat? input-message)
-                        :status/emit (flow/flow-emit turn-flow telegram-cfg chat-id thread-id)
-                        :telegram/send-context {:chat-id chat-id
-                                                :thread-id thread-id}
-                        :user/images (:user/images input-message)
-                        :approval/ask (approver-for-turn cfg telegram-cfg session-id chat-id thread-id))
-                 (group/agent-input bot input-message))))]
+        prompt-str (group/agent-input bot input-message)
+        cancel-atom (register-turn-cancel! session-id (atom false))
+        existing-resumes (or (:resume-count (pending-turns/get-entry session-id)) 0)
+        _ (try
+            (pending-turns/record-start!
+             {:session/id session-id
+              :channel :telegram
+              :chat-id chat-id
+              :thread-id thread-id
+              :message-id reply-to-id
+              :group? (group/group-chat? input-message)
+              :resume-count existing-resumes
+              :prompt prompt-str})
+            (catch Exception _ nil))
+        turn (try
+               (presence/with-typing-heartbeat
+                telegram-cfg chat-id {:thread-id thread-id}
+                (fn []
+                  (core/run-turn!
+                   (assoc cfg
+                          :session/id session-id
+                          :session/shared? (group/group-chat? input-message)
+                          :turn/cancel? cancel-atom
+                          :status/emit (wrap-turn-emit
+                                        session-id
+                                        (flow/flow-emit turn-flow telegram-cfg chat-id thread-id))
+                          :telegram/send-context {:chat-id chat-id
+                                                  :thread-id thread-id}
+                          :user/images (:user/images input-message)
+                          :approval/ask (approver-for-turn cfg telegram-cfg session-id chat-id thread-id))
+                   prompt-str)))
+               (finally
+                 (unregister-turn-cancel! session-id)
+                 (try (pending-turns/complete! session-id) (catch Exception _ nil))))]
     (flow/settle! turn-flow telegram-cfg chat-id true)
     (let [delivered (delivery/send-html!
                      telegram-cfg chat-id
@@ -367,6 +404,36 @@
                        :text (:assistant/final turn)}
                       :thread-id thread-id))
       delivered)))
+
+(defn resume-pending-turn!
+  "Auto-resume an interrupted Telegram turn recovered from pending-turns.edn
+   after a daemon restart. Caps retries via pending-turns/bump-resume! so a
+   crash-looping turn reports failure instead of looping forever."
+  [cfg bot entry]
+  (let [telegram-cfg (:telegram cfg)
+        sid (:session/id entry)
+        chat-id (:chat-id entry)
+        thread-id (:thread-id entry)
+        reply-to-id (:message-id entry)
+        bumped (pending-turns/bump-resume! sid)]
+    (if-not bumped
+      (try
+        (delivery/send-message!
+         telegram-cfg chat-id
+         "⚠️ Stopped auto-resuming an interrupted turn after repeated restarts."
+         {:thread-id thread-id :reply-to-message-id reply-to-id})
+        (catch Exception _ nil))
+      (let [turn-flow (flow/make-flow {:async? true})
+            synthetic-msg (cond-> {:chat {:id chat-id
+                                          :type (if (:group? bumped) "supergroup" "private")}
+                                   :message_id (or reply-to-id 0)
+                                   :text (pending-turns/continuation-prompt bumped)}
+                            thread-id (assoc :message_thread_id thread-id))]
+        (try
+          (run-telegram-turn! cfg bot telegram-cfg turn-flow synthetic-msg reply-to-id)
+          (catch Exception e
+            (flow/settle! turn-flow telegram-cfg chat-id false)
+            (notify-turn-failure! telegram-cfg chat-id thread-id reply-to-id e)))))))
 
 (defn process-message!
   [cfg bot message]
@@ -389,7 +456,7 @@
                    (group/should-respond?
                     cfg bot (assoc message :text (or (not-empty text) "[media]")))))
       (when (:react-ack telegram-cfg true)
-          (presence/reaction! telegram-cfg chat-id (:message_id message)))
+          (presence/reaction-async! telegram-cfg chat-id (:message_id message)))
         (if-let [decision (approval/telegram-approval-reply text)]
           (delivery/send-message!
            telegram-cfg chat-id
@@ -491,7 +558,7 @@
                                   "")
                               "")
             _ (when (:react-ack telegram-cfg true)
-                (presence/reaction! telegram-cfg chat-id (:message_id primary)))
+                (presence/reaction-async! telegram-cfg chat-id (:message_id primary)))
             {:keys [persisted skipped]} (attachment/persist-batch! (config/home) telegram-cfg messages)
             contexts (str (apply str (map #(attachment-context telegram-cfg %) persisted))
                           (when (pos? skipped)

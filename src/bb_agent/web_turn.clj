@@ -21,6 +21,7 @@
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.goal-bridge :as goal-bridge]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.session :as session]
             [bb-agent.session-lane :as session-lane]
             [bb-agent.telegram-flow :as flow]
@@ -105,39 +106,48 @@
 
 (defn- web-emit
   "The :status/emit for web jobs: flow entries and live streaming text deltas
-  land in the job map for SSE push. Never throws — same contract as core's safe-emit."
-  [id]
-  (fn [{:keys [status tool args attempt kind reason delta]}]
-    (try
-      (case status
-        :text/delta (append-partial! id delta)
-        :tool/call (do (job-update! id dissoc :partial)
-                       (append-event! id {:type "call" :tool (str tool)
-                                          :context (flow/tool-context tool args)
-                                          :at (now-ms)}))
-        :tool/done (append-event! id {:type "done" :tool (str tool)
-                                      :ok (boolean (:ok? args)) :at (now-ms)})
-        :retry/attempt (append-event! id {:type "retry"
-                                          :attempt (or attempt 1)
-                                          :kind (some-> kind name)
-                                          :reason (bound-text reason)
-                                          :at (now-ms)})
-        :turn/self-heal (append-event! id {:type "retry"
+  land in the job map for SSE push, and completed tools journal breadcrumbs
+  to pending-turns for crash recovery. Never throws."
+  ([id] (web-emit id nil))
+  ([id sid]
+   (fn [{:keys [status tool args attempt kind reason delta]}]
+     (try
+       (case status
+         :text/delta (append-partial! id delta)
+         :tool/call (do (job-update! id dissoc :partial)
+                        (append-event! id {:type "call" :tool (str tool)
+                                           :context (flow/tool-context tool args)
+                                           :at (now-ms)}))
+         :tool/done (do (when sid
+                          (try
+                            (pending-turns/record-tool!
+                             sid {:tool tool
+                                  :context (flow/tool-context tool args)
+                                  :ok? (boolean (:ok? args))})
+                            (catch Exception _ nil)))
+                        (append-event! id {:type "done" :tool (str tool)
+                                           :ok (boolean (:ok? args)) :at (now-ms)}))
+         :retry/attempt (append-event! id {:type "retry"
                                            :attempt (or attempt 1)
-                                           :kind "self-heal"
-                                           :reason (bound-text (or reason "stream-cutoff"))
+                                           :kind (some-> kind name)
+                                           :reason (bound-text reason)
                                            :at (now-ms)})
-        :fallback/switch (append-event! id {:type "retry"
-                                            :attempt 1
-                                            :kind "fallback"
-                                            :reason (bound-text (or reason "switching provider"))
+         :turn/self-heal (append-event! id {:type "retry"
+                                            :attempt (or attempt 1)
+                                            :kind "self-heal"
+                                            :reason (bound-text (or reason "stream-cutoff"))
                                             :at (now-ms)})
-        :workflow/phase (append-event! id {:type "call"
-                                           :tool "workflow"
-                                           :context (bound-text (or reason "phase"))
-                                           :at (now-ms)})
-        nil)
-      (catch Exception _ nil))))
+         :fallback/switch (append-event! id {:type "retry"
+                                             :attempt 1
+                                             :kind "fallback"
+                                             :reason (bound-text (or reason "switching provider"))
+                                             :at (now-ms)})
+         :workflow/phase (append-event! id {:type "call"
+                                            :tool "workflow"
+                                            :context (bound-text (or reason "phase"))
+                                            :at (now-ms)})
+         nil)
+       (catch Exception _ nil)))))
 
 (defn- web-approver
   "The :approval/ask for web jobs: the shared waiting-approver with the
@@ -225,17 +235,27 @@
                                                         (or (:mime-type %) "") "image/"))
                                               (mapv (fn [a] {:path (:path a)
                                                              :mime-type (:mime-type a)})))
+                                  full-prompt (str composed contexts)
+                                  existing-resumes (or (:resume-count (pending-turns/get-entry sid)) 0)
+                                  _ (try
+                                      (pending-turns/record-start!
+                                       {:session/id sid
+                                        :channel :web
+                                        :job-id id
+                                        :resume-count existing-resumes
+                                        :prompt full-prompt})
+                                      (catch Exception _ nil))
                                   turn (core/run-turn!
                                         (assoc cfg
                                                :session/id sid
                                                :session/shared? false
                                                :web/job-id id
                                                :stream/enabled? true
-                                               :status/emit (web-emit id)
-                                               :turn/cancelled? (fn [] (boolean (:cancel-requested (get @jobs id))))
+                                               :status/emit (web-emit id sid)
+                                               :turn/cancel? (fn [] (boolean (:cancel-requested (get @jobs id))))
                                                :user/images (not-empty images)
                                                :approval/ask (web-approver id sid cfg))
-                                        (str composed contexts))]
+                                        full-prompt)]
                               (:assistant/final turn)))]
                 (terminal! id :status (if (:cancel-requested (get @jobs id)) :canceled :done)
                            :final (str final)
@@ -245,6 +265,7 @@
                          :finished-at (now-ms))
             (persist-lane!))
           (finally
+            (try (pending-turns/complete! sid) (catch Exception _ nil))
             (job-update! id dissoc :approval)
             (persist-lane!)))))))
 
@@ -379,16 +400,46 @@
 
 (defn recover-lane!
   "Boot (and test) recovery: hydrate the registries from disk and reconcile
-  orphaned :web approvals left by a prior crash/restart. A restart marks
-  still-queued/running jobs :interrupted — honest, never re-run.
-  Returns the recovery report ({:interrupted [ids] :reconciled-approvals [ids] ..})."
-  []
-  (let [report (lane/recover!)
-        reconciled (try (approval/reconcile-channel! :web) (catch Exception _ []))]
-    (reset! jobs (:jobs report))
-    (reset! uploads (:uploads report))
-    (reset! job-seq (:next-seq report))
-    (assoc report :reconciled-approvals reconciled)))
+  orphaned :web approvals left by a prior crash/restart.
+  - Default (0-arg or {:auto-resume? false}): marks queued/running jobs
+    :interrupted (conservative, never silently re-run).
+  - {:auto-resume? true} (live daemon boot): auto-requeues never-started
+    :queued jobs and auto-resumes checkpointed :running jobs with a
+    continuation prompt (capped by pending-turns/max-resumes).
+  Returns {:interrupted [ids] :reconciled-approvals [ids] :resumed [ids] ..}."
+  ([] (recover-lane! {:auto-resume? false}))
+  ([{:keys [auto-resume?]}]
+   (let [report (lane/recover!)
+         reconciled (try (approval/reconcile-channel! :web) (catch Exception _ []))
+         _ (reset! jobs (:jobs report))
+         _ (reset! uploads (:uploads report))
+         _ (reset! job-seq (:next-seq report))
+         resumed (if-not auto-resume?
+                   []
+                   (let [queued-resumed
+                         (vec
+                          (keep (fn [id]
+                                  (when-let [j (get @jobs id)]
+                                    (job-update! id #(-> % (assoc :status :queued)
+                                                         (dissoc :error :finished-at)))
+                                    (session-lane/submit! web-lanes (:session/id j) #(run-job! id))
+                                    id))
+                                (:queued-ids report)))
+                         running-resumed
+                         (vec
+                          (keep (fn [id]
+                                  (when-let [j (get @jobs id)]
+                                    (when-let [bumped (pending-turns/bump-resume! (:session/id j))]
+                                      (job-update! id #(-> % (assoc :status :queued
+                                                                    :text (pending-turns/continuation-prompt bumped))
+                                                           (dissoc :error :finished-at)))
+                                      (session-lane/submit! web-lanes (:session/id j) #(run-job! id))
+                                      id)))
+                                (:running-ids report)))]
+                     (when (or (seq queued-resumed) (seq running-resumed))
+                       (persist-lane!))
+                     (into queued-resumed running-resumed)))]
+     (assoc report :reconciled-approvals reconciled :resumed resumed))))
 
 (defn cancel!
   "Cancel a web job. Queued: instant — the lane worker skips it. Running:
