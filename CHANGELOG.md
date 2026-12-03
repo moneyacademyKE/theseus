@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.8.0 - 2026-12-03
+
+### Added / Fixed — autonomous 6-phase operator orchestrator & live channel control plane
+
+- **Moe's 6-phase autonomous orchestrator (`c659777`, `ed17e43`, ADRs `0023`–`0024`):** added `bb-agent.orchestrator` (`bb orchestrate run|resume|status|script`) modeling the full closed-loop cadence (`:gap-analysis → :implement → :dogfood-stress → :polish → :cleanup → :release`), atomic phase checkpoints in `state/orchestrator/<run-id>.edn`, bounded `stress-scout` → `stress-fixer` convergence loop, mechanical `bb lint` verification gate with 1-shot `gate-healer`, opt-in `--release`, and `generate-workflow-script` for native `run_workflow` Code Mode.
+- **Live Telegram & Web Deck control plane (`ed17e43`):** added `list-runs` (poison-tolerant), `recoverable-runs`, cooperative `request-stop!` / `cancel-requested?` (checked before every phase & stress round), `valid-run-id?` path-traversal guard, `launch-async!` with fault-isolated `:on-phase` / `:on-complete` callbacks, shared `/orchestrate` chat command in `telegram_intake.clj` (with Telegram completion notifications via durable outbox), and `GET /api/orchestrator` + `POST /api/orchestrator/{run,resume,stop}` in `web_routes.clj` / `web.clj`.
+- **Web Deck Pinball login dialog fix (`ed17e43`):** restored explicit `color: var(--text);` on `#login` in `web/css/pinball.css` and aligned `test/e2e/web_test.clj` with `/css/pinball.css`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`170/170`, `0 never-run`), `bb-agent.orchestrator-test` (`10` tests / `40` assertions, `0 failures, 0 errors`), and `e2e.web-test` (`36` tests / `364` assertions, `0 failures, 0 errors`).
+
 ## v1.7.0 - 2026-12-03
 
 ### Added / Changed / Fixed — parallel lanes, long-horizon LLM stability, native `run_workflow` Code Mode, durable boot auto-resume & asynchrony
