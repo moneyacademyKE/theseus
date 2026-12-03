@@ -243,7 +243,7 @@
      (send-html! cfg chat-id html delivery-opts runtime)))
   ([cfg chat-id html
     {:keys [reply-to-message-id] :as opts}
-    {:keys [split-fn] :or {split-fn tr/split-message} :as runtime}]
+    {:keys [split-fn] :or {split-fn tr/split-message-html-safe} :as runtime}]
    (let [runtime (dissoc (merge default-runtime runtime) :split-fn)]
      (loop [[chunk & more] (split-fn html)
             index 0

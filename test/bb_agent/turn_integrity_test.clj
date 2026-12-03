@@ -37,8 +37,10 @@
                           {:role :assistant :content "completed cleanly" :finish/reason "stop"}))]
           (let [turn (core/run-turn! {:provider :fake :model "m" :session/id "tr-1"} "write report")]
             (is (= 2 @calls))
-            (is (= "completed cleanly" (:assistant/final turn)))
-            (is (some #(str/includes? (str (:content %)) "truncated by the token limit") (second @seen)))))
+            (is (= "halfway...completed cleanly" (:assistant/final turn)))
+            (is (some #(and (str/includes? (str (:content %)) "Self-heal resume")
+                            (str/includes? (str (:content %)) "reason: length"))
+                      (second @seen)))))
         (finally
           (fs/delete-tree home))))))
 

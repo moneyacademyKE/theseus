@@ -215,7 +215,8 @@
                                [bb-agent.review-queue-test]
                                [bb-agent.recipes-test]
                                [bb-agent.blackboard-test]
-                               [bb-agent.self-heal-test])
+                               [bb-agent.self-heal-test]
+                               [bb-agent.full-autonomy-wiring-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -317,7 +318,8 @@
                                              'bb-agent.review-queue-test
                                              'bb-agent.recipes-test
                                              'bb-agent.blackboard-test
-                                             'bb-agent.self-heal-test)]
+                                             'bb-agent.self-heal-test
+                                             'bb-agent.full-autonomy-wiring-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

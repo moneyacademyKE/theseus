@@ -46,7 +46,15 @@
     ;; proposals, and subagent ledger.
     "approvals.edn" "approvals.edn.lock" "memory.sqlite" "search.db"
     "skill-research" "subagents.edn" "subagents.edn.lock"
-    "session-compaction" "plans" "receipts" "checklists" "checkpoints"})
+    "session-compaction" "plans" "receipts" "checklists" "checkpoints"
+    ;; v1.10-v1.30 autonomy & guard durable stores/dirs.
+    "timelines" "evals" "recipe-runs"
+    "review-queue.edn" "review-queue.edn.lock"
+    "blackboard.edn" "blackboard.edn.lock"
+    "episodic.edn" "episodic.edn.lock"
+    "policy-profiles.edn" "policy-profiles.edn.lock"
+    "policy-audit.edn" "policy-audit.edn.lock"
+    "session-modes.edn" "pending-turns.edn" "orchestrator"})
 
 (defn violations
   "Top-level entries under state-dir that are not allowlisted durable

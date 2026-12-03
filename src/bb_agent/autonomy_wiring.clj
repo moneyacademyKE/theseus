@@ -1,0 +1,347 @@
+(ns bb-agent.autonomy-wiring
+  "Cohesive mediator wiring all v1.10-v1.29 autonomy & guard subsystems into the live execution loop (v1.30.0).
+
+   Keeps tool.clj, core.clj, orchestrator.clj, subagent.clj, and daemon/lifecycle
+   loosely coupled by composing modes, policy, hooks, rules, time-travel, ACI,
+   anti-slop, episodic memory, context-budget, eval-harness, beads, blackboard,
+   recipes, review-queue, self-heal, and certification at one clean seam."
+  (:require [babashka.fs :as fs]
+            [bb-agent.aci :as aci]
+            [bb-agent.anti-slop :as anti-slop]
+            [bb-agent.beads :as beads]
+            [bb-agent.blackboard :as blackboard]
+            [bb-agent.config :as config]
+            [bb-agent.context-budget :as cb]
+            [bb-agent.episodic :as episodic]
+            [bb-agent.eval-harness :as eval-harness]
+            [bb-agent.hooks :as hooks]
+            [bb-agent.modes :as modes]
+            [bb-agent.orchestrator :as orchestrator]
+            [bb-agent.policy :as policy]
+            [bb-agent.recipes :as recipes]
+            [bb-agent.rules :as rules]
+            [bb-agent.self-heal :as self-heal]
+            [bb-agent.time-travel :as time-travel]
+            [bb-agent.tool.common :as common]
+            [clojure.string :as str]))
+
+(defn- log-err [ctx ^Throwable t]
+  (binding [*out* *err*]
+    (println (str "[autonomy:" ctx "] " (.getMessage t)))))
+
+(def ^:private write-tools #{"write_file" "edit_file"})
+(def ^:private firewall-tools #{"shell" "web_search" "browser_read" "a2a_task" "telegram_send_file" "web_send_file"})
+
+;; ── Pre-Tool Execution Gate ──────────────────────────────────────────────────
+
+(defn- normalize-hook-input [args]
+  (cond-> (or args {})
+    (and (:cmd args) (nil? (:command args))) (assoc :command (:cmd args))))
+
+(defn- project-hooks [cwd cfg]
+  (let [loaded (hooks/load-hooks {:project-dir (or cwd (System/getProperty "user.dir"))
+                                  :home-dir (str (config/home))
+                                  :include-presets? (boolean (:hooks/enforce-presets? cfg))})]
+    (vec (concat (:hooks/list cfg) loaded))))
+
+(defn- live-provider? [cfg completed]
+  (let [p (or (:provider completed) (:provider cfg))]
+    (and (some? p) (not= :fake p))))
+
+(defn- maybe-auto-checkpoint! [request cfg]
+  (let [sid (:session/id cfg)
+        cwd (:cwd cfg)
+        cp-atom (:time-travel/checkpointed? cfg)]
+    (when (and sid cwd (fs/directory? cwd)
+               (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
+               (not (false? (:time-travel/auto? cfg)))
+               (if cp-atom (compare-and-set! cp-atom false true) true))
+      (try
+        (time-travel/record-checkpoint! sid cwd (str "pre-" (:tool/name request)))
+        (catch Throwable t (log-err "checkpoint" t))))))
+
+(defn pre-tool-gate
+  "Enforce mode fence, secret firewall, explicit policy profile, :pre-tool-use hooks,
+   direction forbid rules, and automatic pre-write shadow-git checkpoint.
+   Returns {:blocked? bool :source kw :reason str :request updated-req}."
+  [request cfg]
+  (let [tname (str (:tool/name request))
+        args (:tool/args request)
+        sid (:session/id cfg)
+        cwd (:cwd cfg)
+        mode (or (:mode cfg) (when sid (modes/get-session-mode sid)) :code)]
+    (cond
+      (and (not= :code mode) (not (modes/tool-allowed? mode tname)))
+      {:blocked? true :source :mode-fence :request request
+       :reason (str "Mode `" (name mode) "` does not permit tool `" tname "`. Switch to `:code` or read-only tools.")}
+
+      (and (not (false? (:policy/secret-firewall? cfg)))
+           (contains? firewall-tools tname)
+           (:blocked? (policy/scan-secrets (pr-str args))))
+      (do
+        (try (policy/record-audit! {:session sid :tool tname :decision :deny :reason "secret-firewall"})
+             (catch Throwable t (log-err "policy-audit" t)))
+        {:blocked? true :source :secret-firewall :request request
+         :reason (str "Secret Firewall blocked `" tname "` — remove raw API keys/credentials from tool arguments.")})
+
+      (and (or (:policy/profile cfg) (:policy/enforce? cfg))
+           (= :deny (:decision (policy/evaluate-profile
+                                (or (:policy/profile cfg) (policy/get-profile (or sid "default")))
+                                {:workspace cwd :tool tname
+                                 :path (or (:path args) (:file args))
+                                 :command (or (:cmd args) (:command args))}))))
+      {:blocked? true :source :policy-deny :request request
+       :reason (str "Permission policy profile denied tool `" tname "`.")}
+
+      :else
+      (let [hook-res (when-not (false? (:hooks/enabled? cfg))
+                       (let [hs (project-hooks cwd cfg)]
+                         (when (seq hs)
+                           (hooks/run-hooks! hs {:event :pre-tool-use
+                                                 :tool tname
+                                                 :mode mode
+                                                 :session-id sid
+                                                 :cwd (or cwd (System/getProperty "user.dir"))
+                                                 :input (normalize-hook-input args)}))))]
+        (if (and hook-res (false? (:allowed? hook-res)))
+          {:blocked? true :source :hook-block :request request
+           :reason (or (:reason hook-res) (str "Blocked by hook `" (:blocked-by hook-res) "`"))}
+          (let [updated-args (if-let [upd (:input hook-res)]
+                               (merge args upd (when (and (:command upd) (:cmd args)) {:cmd (:command upd)}))
+                               args)
+                req* (assoc request :tool/args updated-args)
+                dir-bad (when (and (contains? write-tools tname)
+                                   cwd (fs/directory? cwd)
+                                   (not (false? (:rules/enforce? cfg)))
+                                   (or (:path updated-args) (:file updated-args)))
+                          (let [fp (str (or (:path updated-args) (:file updated-args)))
+                                body (str (or (:content updated-args) (:new_text updated-args) ""))
+                                chk (rules/check-direction-compliance cwd fp body)]
+                            (when-not (:compliant? chk) chk)))]
+            (if dir-bad
+              {:blocked? true :source :direction-forbid :request req*
+               :reason (str "Rule `" (get-in dir-bad [:violations 0 :rule-id]) "` forbids `"
+                            (get-in dir-bad [:violations 0 :pattern]) "` in " (:file dir-bad))}
+              (do
+                (when (contains? write-tools tname)
+                  (maybe-auto-checkpoint! req* cfg))
+                {:blocked? false :request req*}))))))))
+
+;; ── Post-Tool Compression, Anti-Slop Advisory & Hooks ────────────────────────
+
+(defn post-tool-pipeline
+  "Apply ACI semantic compression on verbose outputs, post-write anti-slop advisories,
+   and :post-tool-use hooks cleanly."
+  [request result cfg]
+  (let [tname (str (:tool/name request))
+        args (:tool/args request)
+        thresh (long (or (:aci/threshold cfg) 4000))
+        res* (if (and (= :ok (:status result))
+                      (contains? #{"shell" "search" "repo_map"} tname))
+               (let [k (cond (string? (:stdout result)) :stdout
+                             (string? (:output result)) :output
+                             :else nil)
+                     raw (when k (get result k))]
+                 (if (and raw (> (count raw) thresh))
+                   (let [comp (aci/compress-tool-output raw {:max-chars (long (or (:aci/max-chars cfg) 3200))})]
+                     (assoc result k (:output comp)
+                            :aci/compressed? true
+                            :aci/ratio (:ratio comp)))
+                   result))
+               result)
+        res** (if (and (= :ok (:status res*))
+                       (contains? write-tools tname)
+                       (or (:path args) (:file args)))
+                (let [fp (str (or (:path args) (:file args)))
+                      body (str (or (:content args) (:new_text args) ""))
+                      hits (when-not (str/blank? body) (anti-slop/detect-file-slop fp body))]
+                  (if (seq hits)
+                    (assoc res* :anti-slop/warnings (vec (take 5 hits)))
+                    res*))
+                res*)]
+    (when-not (false? (:hooks/enabled? cfg))
+      (try
+        (let [hs (project-hooks (:cwd cfg) cfg)]
+          (when (seq hs)
+            (hooks/run-hooks! hs {:event :post-tool-use :tool tname
+                                  :session-id (:session/id cfg)
+                                  :cwd (or (:cwd cfg) (System/getProperty "user.dir"))
+                                  :input {:status (name (or (:status res**) :unknown))}})))
+        (catch Throwable t (log-err "post-hook" t))))
+    res**))
+
+;; ── Native Autonomy Tools for LLM Dispatch ───────────────────────────────────
+
+(defn- handle-beads-tool [args]
+  (let [ws (or (:workspace args) (:cwd args) (System/getProperty "user.dir"))
+        act (str (or (:action args) "ready"))]
+    (case act
+      "add" (let [b (beads/add-bead! ws {:title (or (:title args) "Untitled")
+                                         :priority (keyword (or (:priority args) "p2"))})]
+              (common/ok-result "beads_task" {:bead b :output (str "Added bead " (:id b))}))
+      "done" (let [b (beads/close-bead! ws (:id args) (or (:witness args) "agent"))]
+               (common/ok-result "beads_task" {:bead b :output (str "Closed bead " (:id args))}))
+      "ready" (let [q (beads/ready-queue ws)]
+                (common/ok-result "beads_task" {:ready q :output (str (count q) " ready bead(s)")}))
+      "list" (let [all (beads/list-beads ws)]
+               (common/ok-result "beads_task" {:beads all :output (str (count all) " total bead(s)")}))
+      (common/error-result "beads_task" (str "Unknown beads action: " act) {}))))
+
+(defn- handle-blackboard-tool [args]
+  (let [act (str (or (:action args) "status"))
+        owner (str (or (:owner args) "agent"))]
+    (case act
+      "put" (let [r (blackboard/cas-put! (:key args) (:value args) (long (or (:expected_version args) 0)) owner)]
+              (if (:ok? r)
+                (common/ok-result "blackboard_ops" {:entry r :output (str "CAS v" (:version r))})
+                (common/error-result "blackboard_ops" (str "CAS conflict: " (:error r)) r)))
+      "lease" (let [r (blackboard/acquire-lease! (:resource args) owner {:mode (keyword (or (:mode args) "exclusive"))})]
+                (if (:ok? r)
+                  (common/ok-result "blackboard_ops" {:lease r :output (str "Leased " (:resource args))})
+                  (common/error-result "blackboard_ops" "Lease conflict" r)))
+      "release" (let [r (blackboard/release-lease! (:resource args) owner)]
+                  (common/ok-result "blackboard_ops" {:released r :output "Released"}))
+      "status" (common/ok-result "blackboard_ops" {:output (blackboard/format-blackboard-status)})
+      (common/error-result "blackboard_ops" (str "Unknown blackboard action: " act) {}))))
+
+(defn- handle-recipe-tool [args]
+  (let [ws (or (:cwd args) (System/getProperty "user.dir"))
+        all (recipes/discover-recipes ws (str (config/home)))
+        act (str (or (:action args) "list"))]
+    (if (= "list" act)
+      (common/ok-result "run_recipe" {:recipes (mapv :id all) :output (recipes/format-recipes-report ws (str (config/home)))})
+      (if-let [rec (first (filter #(= (str (:id args)) (str (:id %))) all))]
+        (let [res (if (= "run" act)
+                    (recipes/run-recipe! rec (or (:params args) {}) {:cwd ws :save? true})
+                    (recipes/plan-recipe rec (or (:params args) {})))]
+          (if (:ok? res)
+            (common/ok-result "run_recipe" {:recipe res :output (str act " ok (" (count (:steps res)) " steps)")})
+            (common/error-result "run_recipe" (str "Recipe " act " failed") res)))
+        (common/error-result "run_recipe" (str "Unknown recipe: " (:id args)) {})))))
+
+(defn- handle-episodic-tool [args]
+  (let [act (str (or (:action args) "recall"))]
+    (case act
+      "remember" (let [m (episodic/remember! (str (:text args)) {:tier (keyword (or (:tier args) "working"))
+                                                                 :pinned? (boolean (:pinned args))})]
+                   (common/ok-result "episodic_memory" {:memory m :output (str "Remembered " (:id m))}))
+      "recall" (let [hits (episodic/recall (str (or (:query args) "")) {:limit (long (or (:limit args) 6))})]
+                 (common/ok-result "episodic_memory" {:memories hits :output (str (count hits) " memory hit(s)")}))
+      "forget" (let [r (episodic/forget! (str (:id args)) {})]
+                 (common/ok-result "episodic_memory" {:result r :output (str "Deleted=" (:deleted? r))}))
+      (common/error-result "episodic_memory" (str "Unknown episodic action: " act) {}))))
+
+(defn tool-handlers
+  "Return handler map for native autonomy tools."
+  []
+  {"beads_task" handle-beads-tool
+   "blackboard_ops" handle-blackboard-tool
+   "run_recipe" handle-recipe-tool
+   "episodic_memory" handle-episodic-tool})
+
+;; ── Turn Context Enrichment, Completion & Daemon Boot Helpers ────────────────
+
+(defn enrich-turn-context
+  "Apply session mode tool filtering, compile matching rules + episodic context,
+   compute 7-slot Context Budget telemetry, and run :session-start hooks."
+  [cfg prompt active-tools]
+  (let [sid (:session/id cfg)
+        cwd (:cwd cfg)
+        mode (or (:mode cfg) (when sid (modes/get-session-mode sid)) :code)
+        mode-addendum (:overlay (modes/resolve-mode mode))
+        filtered-tools (modes/filter-tools-for-mode mode active-tools)
+        rules-bundle (when (and cwd (fs/directory? cwd))
+                       (rules/compile-rules-for-files cwd [] {:max-tokens 1200}))
+        ep-packed (when-not (:session/shared? cfg)
+                    (try (episodic/pack-context prompt {:max-tokens 600})
+                         (catch Throwable t (log-err "episodic-pack" t) nil)))
+        parts (cond-> []
+                (not= :code mode) (conj mode-addendum)
+                (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
+                (and ep-packed (not (str/blank? (:text ep-packed)))) (conj (str "## Episodic Recall\n" (:text ep-packed))))
+        extra-system (when (seq parts) (str/join "\n\n" parts))
+        slots {:system (str (or extra-system ""))
+               :rules (str (or (:text rules-bundle) ""))
+               :tools (count filtered-tools)
+               :repo-map ""
+               :memory (str (or (:text ep-packed) ""))
+               :history ""
+               :scratchpad ""}
+        acct (cb/account-slots slots {})
+        cache-chk (cb/detect-cache-busters slots)
+        rot (cb/rot-health-score {:total-tokens (:total-tokens acct)
+                                  :window-tokens (:window-tokens acct)})]
+    (when-not (false? (:hooks/enabled? cfg))
+      (try
+        (let [hs (project-hooks cwd cfg)]
+          (when (seq hs)
+            (hooks/run-hooks! hs {:event :session-start :session-id sid :mode mode
+                                  :cwd (or cwd (System/getProperty "user.dir"))
+                                  :input {:prompt prompt}})))
+        (catch Throwable t (log-err "session-start-hook" t))))
+    {:mode mode
+     :tools filtered-tools
+     :extra-system extra-system
+     :checkpointed-atom (atom false)
+     :telemetry {:account acct :cache cache-chk :rot rot}}))
+
+(defn on-turn-finished!
+  "Persist scrubbed .traj.edn trajectory, distill durable episodic memories, and fire :stop hooks."
+  [cfg _prompt completed]
+  (let [sid (:session/id cfg)
+        cwd (:cwd cfg)
+        record? (or (live-provider? cfg completed)
+                    (:autonomy/record-in-tests? cfg))]
+    (when-not (false? (:hooks/enabled? cfg))
+      (try
+        (let [hs (project-hooks cwd cfg)]
+          (when (seq hs)
+            (hooks/run-hooks! hs {:event :stop :session-id sid
+                                  :cwd (or cwd (System/getProperty "user.dir"))
+                                  :input {:ok? (boolean (:turn/ok completed true))}})))
+        (catch Throwable t (log-err "stop-hook" t))))
+    (when record?
+      (try
+        (let [t0 (eval-harness/new-trajectory (str (or sid "turn") "-" (System/currentTimeMillis))
+                                              {:model (:model cfg) :mode (:mode cfg)})
+              t1 (reduce (fn [tr res]
+                           (eval-harness/record-step!
+                            tr {:tool (:tool/name res) :output (or (:stdout res) (:output res) (:error/message res) "")
+                                :error? (not= :ok (:status res))}))
+                         t0
+                         (:tool/results completed))
+              fin (eval-harness/finalize-trajectory! t1 {:status (if (:turn/ok completed true) :ok :failed)
+                                                         :summary (:assistant/final completed)})]
+          (eval-harness/save-trajectory! fin))
+        (catch Throwable t (log-err "eval-traj" t)))
+      (try
+        (when-not (:session/shared? cfg)
+          (doseq [fact (episodic/distill-turn completed)]
+            (episodic/remember! fact {:session-id sid :source :distill})))
+        (catch Throwable t (log-err "episodic-distill" t))))))
+
+(defn boot-self-heal!
+  "Safe startup auto-repair for corrupt EDN schemas, expired leases, and stale locks."
+  []
+  (try
+    (let [res (self-heal/heal! {:apply? true})]
+      (println (str "boot self-heal: " (self-heal/format-heal-report res)))
+      res)
+    (catch Throwable t
+      (log-err "boot-self-heal" t)
+      nil)))
+
+(defn recover-orchestrators-async!
+  "Resume interrupted orchestrator runs asynchronously on daemon boot."
+  [on-complete]
+  (try
+    (when-let [interrupted (seq (orchestrator/recoverable-runs))]
+      (println (str "boot orchestrator auto-resume: queuing " (count interrupted) " run(s)"))
+      (doseq [r interrupted]
+        (future
+          (try
+            (let [res (orchestrator/resume! (:run-id r) {})]
+              (when (fn? on-complete) (on-complete res)))
+            (catch Throwable t (log-err "orch-boot-resume" t))))))
+    (catch Throwable t
+      (log-err "orch-recover" t))))

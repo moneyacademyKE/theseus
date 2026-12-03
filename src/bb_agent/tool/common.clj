@@ -53,7 +53,7 @@
 (def max-write-bytes 1000000)
 (def max-search-results 50)
 (def max-doc-chars 20000)
-(def safe-auto-tools #{"read_file" "search" "document_read" "git_status" "web_search" "read_session_turns" "query_graph" "repo_map" "discover_tools" "plan" "run_workflow"})
+(def safe-auto-tools #{"read_file" "search" "document_read" "git_status" "web_search" "read_session_turns" "query_graph" "repo_map" "discover_tools" "plan" "run_workflow" "beads_task" "blackboard_ops" "episodic_memory"})
 
 (defn arg-schema
   "tool name -> {arg keyword -> declared :type}, derived from the definitions the
@@ -260,6 +260,11 @@
                     ". Recourse: ask the user to approve before continuing.")
         :repl-gate (or reason
                        (str "REPL-driven gate: evaluate and verify your hypothesis with repl_eval before calling " name "."))
+        :mode-fence (or reason (str "Active mode blocks tool " name "."))
+        :secret-firewall (or reason (str "Secret firewall blocked outbound credential in " name "."))
+        :policy-deny (or reason (str "Permission policy profile denied " name "."))
+        :hook-block (or reason (str "Lifecycle hook exited 2 blocking " name "."))
+        :direction-forbid (or reason (str "Repository direction rule forbids content written by " name "."))
         (str "Tool " name " requires explicit approval" detail))}
        (some? rule) (assoc :denial/rule rule)
        (some? category) (assoc :denial/category category)

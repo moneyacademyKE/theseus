@@ -161,3 +161,12 @@
                {:workflow/call-tool (fn [_ _] {:status :denied :error/message "denied"})})]
       (is (= :ok (:status res)))
       (is (= [:denied true] (:result res))))))
+
+(deftest non-user-ns-binding-preserves-sandbox-primitives
+  (testing "calling run-workflow! with ambient *ns* outside user still resolves call-tool"
+    (let [res (binding [*ns* (the-ns 'bb-agent.workflow-test)]
+                (wf/run-workflow!
+                 {:script "(:output (call-tool \"ping\" {}))"}
+                 {:workflow/call-tool (fn [_ _] {:status :ok :output "pong"})}))]
+      (is (= :ok (:status res)))
+      (is (= "pong" (:result res))))))

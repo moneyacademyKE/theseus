@@ -1,5 +1,6 @@
 (ns bb-agent.core
-  (:require [bb-agent.brain :as brain]
+  (:require [bb-agent.autonomy-wiring :as aw]
+            [bb-agent.brain :as brain]
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.compression :as compression]
             [bb-agent.error-classifier :as ec]
@@ -306,15 +307,16 @@
     (seq tool-results) (conj (tool-result-message tool-results))))
 
 (defn- finish-turn [id cfg prompt memory-matches semantic-ctx turn final-content usage]
-  (let [completed (assoc turn
-                         :session/id id
-                         :user/input prompt
-                         :provider (or (:provider turn) (:provider cfg))
-                         :model (:model cfg)
-                         :memory/backend (memory/backend)
-                         :memory/matches memory-matches
-                         :semantic/context semantic-ctx
-                         :assistant/final final-content)]
+  (let [completed (cond-> (assoc turn
+                                 :session/id id
+                                 :user/input prompt
+                                 :provider (or (:provider turn) (:provider cfg))
+                                 :model (:model cfg)
+                                 :memory/backend (memory/backend)
+                                 :memory/matches memory-matches
+                                 :semantic/context semantic-ctx
+                                 :assistant/final final-content)
+                    (:context/telemetry cfg) (assoc :context/telemetry (:context/telemetry cfg)))]
     (session/touch-metadata! id cfg)
     (session/append-turn! id completed)
     (when (and (semantic-memory/enabled? cfg)
@@ -344,6 +346,7 @@
                                            :self-heal-attempts (:turn/self-heal-attempts completed)
                                            :ok (:turn/ok completed true)
                                            :signals signals}))))
+    (aw/on-turn-finished! cfg prompt completed)
     completed))
 
 (defn- vision-chain-cfg
@@ -450,10 +453,17 @@
         ;; One registry decision per turn, from config: optional capabilities
         ;; (web_search, browser_read, a2a_task) stay dormant unless
         ;; :tools/enable-optional opts them in (owner directive 2026-11-12).
-        active-tools (tools/active-definitions cfg)
+        raw-active-tools (tools/active-definitions cfg)
+        enriched (aw/enrich-turn-context cfg prompt raw-active-tools)
+        active-tools (:tools enriched)
+        cfg (assoc cfg
+                   :mode (:mode enriched)
+                   :time-travel/checkpointed? (:checkpointed-atom enriched)
+                   :context/telemetry (:telemetry enriched))
         overhead-chars (+ (count (str (or brain-ctx "")))
                           (count (str (or semantic-ctx "")))
                           (count (str (or skills-ctx "")))
+                          (count (str (or (:extra-system enriched) "")))
                           (reduce + 0 (map #(count (str (:memory/text % "")))
                                            memory-matches)))
         live-budget (compression/history-budget-chars cfg overhead-chars)
@@ -461,6 +471,7 @@
         base-messages (initial-messages prompt memory-matches semantic-ctx brain-ctx skills-ctx
                                         (history-messages cfg id overhead-chars))
         init-messages (cond-> base-messages
+                        (:extra-system enriched) (into [{:role :system :content (:extra-system enriched)}])
                         plan-ctx (into [{:role :system :content plan-ctx}])
                         (:saver/active? cfg) (into [{:role :system :content saver/system-hint}]))
         heartbeat (atom (System/currentTimeMillis))

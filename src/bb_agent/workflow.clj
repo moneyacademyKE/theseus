@@ -251,7 +251,8 @@
                              'pipeline pipeline-fn}})
             fut (future
                   (try
-                    {:ok true :val (sci/eval-string* ctx (str script))}
+                    {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))]
+                                     (sci/eval-string* ctx (str script)))}
                     (catch Throwable t
                       {:ok false :err (or (.getMessage t) (str (class t)))})))
             outcome (deref fut t-ms ::timeout)]

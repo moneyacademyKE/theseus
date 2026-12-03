@@ -71,6 +71,7 @@
    "src/bb_agent/recipes.clj"
    "src/bb_agent/blackboard.clj"
    "src/bb_agent/self_heal.clj"
+   "src/bb_agent/autonomy_wiring.clj"
    "web/js/agent-canvas.js"])
 
 (defn certify!

@@ -18,6 +18,8 @@
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.review-queue :as review-queue]
+            [bb-agent.time-travel :as time-travel]
             [clojure.string :as str]))
 
 (def default-phases
@@ -241,7 +243,10 @@
   (let [check-gate (fn []
                      (let [g (run-gate {:phase phase :cwd cwd})]
                        (if (and (:ok? g) anti-slop?)
-                         (let [as-res (anti-slop/scan-paths (or anti-slop-paths ["src" "test" "web"]))]
+                         (let [targets (or anti-slop-paths
+                                           (when (and cwd (fs/directory? cwd)) [(str cwd)])
+                                           ["src/bb_agent/autonomy_wiring.clj"])
+                               as-res (anti-slop/scan-paths targets)]
                            (if (:ok? as-res)
                              g
                              {:ok? false
@@ -307,12 +312,15 @@
                    (str "fixed " n " finding(s): " (:summary fix)))))))))
 
 (defn- execute-phases!
-  [initial-state {:keys [phases run-agent run-gate max-stress-rounds release? cfg cwd on-phase on-complete anti-slop? anti-slop-paths]
+  [initial-state {:keys [phases run-agent run-gate certify-fn max-stress-rounds release? cfg cwd on-phase on-complete anti-slop? anti-slop-paths]
                   :or {phases default-phases
                        max-stress-rounds 2
-                       release? false}}]
+                       release? false
+                       anti-slop? true}}]
   (let [agent-fn (or run-agent default-run-agent)
         gate-fn (or run-gate default-run-gate)
+        cert-fn (or certify-fn #((requiring-resolve 'bb-agent.certification/certify!)
+                                 {:run-lint? false :run-roster? false :run-web-graph? false}))
         ctx {:run-agent agent-fn
              :run-gate gate-fn
              :max-stress-rounds max-stress-rounds
@@ -337,8 +345,18 @@
                                     {:status :skipped
                                      :summary "skipped (pass :release? true to cut release)"}))
 
+             (and (= :release phase) release? (not (:certified? (cert-fn))))
+             (reduced (save-state! (assoc st
+                                          :status :gate-failed
+                                          :failed-phase :release
+                                          :finished/at (now-iso))))
+
              :else
-             (let [prior (some-> st :phases :gap-analysis :summary)
+             (let [_ (when (and cwd (fs/directory? cwd) (contains? gated-phases phase))
+                       (try (time-travel/record-checkpoint! (:run-id st) cwd (name phase))
+                            (catch Exception e
+                              (binding [*out* *err*] (println (str "[orchestrator] checkpoint: " (.getMessage e)))))))
+                   prior (some-> st :phases :gap-analysis :summary)
                    res (if (= :dogfood-stress phase)
                          (run-stress-phase! st ctx)
                          (let [r (agent-fn {:run-id (:run-id st)
@@ -375,8 +393,14 @@
          (save-state! initial-state)
          phases)
         completed (if (= :running (:status final-state))
-                    (save-state! (assoc final-state :status :done :finished/at (now-iso)))
+                    (save-state! (assoc final-state :status :done :anti-slop? (boolean anti-slop?) :finished/at (now-iso)))
                     final-state)
+        _ (when (= :done (:status completed))
+            (try (review-queue/enqueue! {:title (str "Orchestrator: " (:goal completed))
+                                         :author (:run-id completed)
+                                         :diff ""})
+                 (catch Exception e
+                   (binding [*out* *err*] (println (str "[orchestrator] review enqueue: " (.getMessage e)))))))
         rp (write-report! completed)
         result (assoc completed
                       :state-path (state-path (:run-id completed))

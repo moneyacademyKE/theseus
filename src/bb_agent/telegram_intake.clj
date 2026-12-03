@@ -539,7 +539,7 @@
                             :approval/ask (approver-for-turn cfg telegram-cfg session-id chat-id thread-id))
                      (group/agent-input bot (assoc edited :text text)))))]
         (flow/settle! turn-flow telegram-cfg chat-id true)
-        (let [chunks (tr/split-message (tr/to-html (:assistant/final turn)))]
+        (let [chunks (tr/split-message-html-safe (tr/to-html (:assistant/final turn)))]
           (delivery/edit-message-text! telegram-cfg chat-id prior-reply-id
                                        (first chunks) {:parse-mode "HTML"})))
       (catch Exception e

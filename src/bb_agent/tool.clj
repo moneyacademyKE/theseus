@@ -24,6 +24,7 @@
             [bb-agent.tool.telegram :as telegram]
             [bb-agent.tool.web :as web]
             [bb-agent.usage :as usage]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.workflow :as workflow]
             [clojure.string]))
 
@@ -35,7 +36,7 @@
   (merge file/handlers process/handlers telegram/handlers goal/handlers
          web/handlers net-search/handlers browser-tool/handlers
          a2a-tool/handlers datalog/handlers repl/handlers
-         (repo-map/handlers-map)))
+         (repo-map/handlers-map) (aw/tool-handlers)))
 
 (def ^:private known-tool-names
   (vec (distinct (concat (keys handlers)
@@ -170,6 +171,9 @@
                                      (:repl/evals cfg))
                             (swap! (:repl/evals cfg) inc))
                           res))
+         gate (when-not (:tool/args-malformed? request)
+                (aw/pre-tool-gate request cfg))
+         request (or (:request gate) request)
          raw-result (cond
                       (:tool/args-malformed? request)
                       {:tool/name (:tool/name request)
@@ -190,6 +194,9 @@
                       ;; BEFORE execution. A tool absent from the prompt must not
                       ;; run just because a model hallucinated its name.
                       (deny-result request :dormant)
+
+                      (:blocked? gate)
+                      (deny-result request (:source gate) {:reason (:reason gate)})
 
                       plan-gate-hit?
                       (deny-result request :plan-gate
@@ -257,4 +264,6 @@
                              :denial-category (:denial/category result)
                              :denial-reason (:denial/reason result)}))
        (catch Exception _ nil))
-     (hints/attach-next-step request (rtk/apply request result cfg)))))
+     (aw/post-tool-pipeline request
+                            (hints/attach-next-step request (rtk/apply request result cfg))
+                            cfg))))

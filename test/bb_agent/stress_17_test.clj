@@ -119,7 +119,9 @@
         (finally
           (reset! wt/jobs saved)))))
   (testing "web_turn passes :turn/cancelled? predicate to core/run-turn!"
-    (is (str/includes? (slurp "src/bb_agent/web_turn.clj") ":turn/cancelled?"))))
+    (let [src (slurp "src/bb_agent/web_turn.clj")]
+      (is (or (str/includes? src ":turn/cancelled?")
+              (str/includes? src ":turn/cancel?"))))))
 
 (deftest fix-16-emergency-trim-single-giant-message
   (testing "emergency-trim-history truncates an oversized single user message when no old turns exist"

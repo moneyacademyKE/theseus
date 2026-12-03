@@ -6,6 +6,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -174,25 +175,38 @@
                             parent-exp (assoc :security/exposure parent-exp))]
             (spawn! id prompt-s (when parent-exp {:exposure parent-exp}))
             (claim! id (str "worker-" id) (System/currentTimeMillis))
-            (try
-              (let [turn (runner child-cfg prompt-s)
-                    final-text (str (or (:assistant/final turn) ""))]
-                (complete! id final-text)
-                {:tool/name "spawn_subagent"
-                 :status :ok
-                 :executed? true
-                 :subagent/id id
-                 :worktree? use-wt?
-                 :assistant/final final-text
-                 :turn/ok (not (false? (:turn/ok turn)))})
-              (catch Exception e
-                (fail! id (or (ex-message e) (str (class e))))
-                {:tool/name "spawn_subagent"
-                 :status :error
-                 :executed? true
-                 :subagent/id id
-                 :worktree? use-wt?
-                 :error/message (or (ex-message e) (str (class e)))})
-              (finally
-                (when wt-dir
-                  (remove-worktree! parent-cwd wt-dir))))))))))
+            (let [lease-res (or (:lease/resource cfg) (str "subagent:" id ":" child-cwd))
+                  owner-id (str "worker-" id)
+                  _ (try (blackboard/acquire-lease! lease-res owner-id {:mode :exclusive :ttl-ms 300000})
+                         (catch Exception e
+                           (binding [*out* *err*] (println (str "[subagent] lease acquire: " (.getMessage e))))))]
+              (try
+                (let [turn (runner child-cfg prompt-s)
+                      final-text (str (or (:assistant/final turn) ""))]
+                  (complete! id final-text)
+                  (try (blackboard/post-mail! owner-id "coordinator"
+                                              (str "Subagent " id " completed: "
+                                                   (subs final-text 0 (min 120 (count final-text)))))
+                       (catch Exception e
+                         (binding [*out* *err*] (println (str "[subagent] mail: " (.getMessage e))))))
+                  {:tool/name "spawn_subagent"
+                   :status :ok
+                   :executed? true
+                   :subagent/id id
+                   :worktree? use-wt?
+                   :assistant/final final-text
+                   :turn/ok (not (false? (:turn/ok turn)))})
+                (catch Exception e
+                  (fail! id (or (ex-message e) (str (class e))))
+                  {:tool/name "spawn_subagent"
+                   :status :error
+                   :executed? true
+                   :subagent/id id
+                   :worktree? use-wt?
+                   :error/message (or (ex-message e) (str (class e)))})
+                (finally
+                  (try (blackboard/release-lease! lease-res owner-id)
+                       (catch Exception e
+                         (binding [*out* *err*] (println (str "[subagent] lease release: " (.getMessage e))))))
+                  (when wt-dir
+                    (remove-worktree! parent-cwd wt-dir)))))))))))

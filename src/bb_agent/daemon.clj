@@ -1,8 +1,13 @@
 (ns bb-agent.daemon
   (:require [bb-agent.config :as config]
-            [bb-agent.schedule :as schedule]))
+            [bb-agent.schedule :as schedule]
+            [bb-agent.self-heal :as self-heal]))
 
 (defn- run-cycle! [cfg]
+  (try (self-heal/heal! {:apply? true})
+       (catch Throwable t
+         (binding [*out* *err*]
+           (println (str "[daemon:self-heal] " (.getMessage t))))))
   (count (schedule/run-all-schedules! cfg)))
 
 (defn start! [{:keys [once? max-runs interval-ms]}]

@@ -207,7 +207,55 @@
       :parameters
       {:type "object"
       :properties {"spec" {:type "string" :description "What to build, stated as an inspectable end state: the files that must exist and the checks that must pass"}}
-      :required ["spec"]}}}])
+      :required ["spec"]}}}
+   {:type "function"
+    :function
+    {:name "beads_task"
+     :description "Manage Git-native Beads DAG tasks (actions: list, ready, add, done) for multi-step dependency planning."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: list, ready, add, done"}
+                   "title" {:type "string" :description "Task title (for add)"}
+                   "id" {:type "string" :description "Bead ID (for done)"}
+                   "priority" {:type "string" :description "Priority p0..p3 (for add)"}
+                   "witness" {:type "string" :description "Completion witness note (for done)"}}
+      :required ["action"]}}}
+   {:type "function"
+    :function
+    {:name "blackboard_ops"
+     :description "Coordinate parallel workers via the CAS shared blackboard and TTL file leases (actions: status, put, lease, release)."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: status, put, lease, release"}
+                   "key" {:type "string" :description "Blackboard key (for put)"}
+                   "value" {:type "string" :description "Value (for put)"}
+                   "expected_version" {:type "integer" :description "CAS expected version (0 for new)"}
+                   "resource" {:type "string" :description "Resource path (for lease/release)"}
+                   "owner" {:type "string" :description "Worker owner ID"}
+                   "mode" {:type "string" :description "Lease mode: exclusive or shared"}}
+      :required ["action"]}}}
+   {:type "function"
+    :function
+    {:name "run_recipe"
+     :description "List, dry-run plan, or run typed automation recipes (actions: list, plan, run)."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: list, plan, run"}
+                   "id" {:type "string" :description "Recipe ID"}
+                   "params" {:type "object" :description "Typed recipe parameters"}}
+      :required ["action"]}}}
+   {:type "function"
+    :function
+    {:name "episodic_memory"
+     :description "Store or recall tiered Ebbinghaus-decayed episodic memories (actions: remember, recall, forget)."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: remember, recall, forget"}
+                   "text" {:type "string" :description "Fact or preference to remember (supports #tags)"}
+                   "query" {:type "string" :description "Search query (for recall)"}
+                   "id" {:type "string" :description "Memory ID (for forget)"}
+                   "tier" {:type "string" :description "Tier: core, working, archival"}}
+      :required ["action"]}}}])
 
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per

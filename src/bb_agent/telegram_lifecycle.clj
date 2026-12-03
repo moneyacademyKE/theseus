@@ -7,6 +7,7 @@
             [babashka.http-client :as http]
             [bb-agent.approval :as approval]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.crash-flag :as crash-flag]
@@ -446,6 +447,7 @@
       (println (str "boot crash recovery: " notice)))
     (when-let [reconciled (seq (try (approval/reconcile-channel! :telegram) (catch Exception _ nil)))]
       (println (str "boot approval recovery: pruned " (count reconciled) " orphaned :telegram approval(s)")))
+    (aw/boot-self-heal!)
     (bot-commands/register-safely!)
     ;; bk-1825: doctor-lite at boot. Print every check; on errors, shout —
     ;; log line + owner DM via the durable outbox. Never throws: a health
@@ -476,6 +478,7 @@
                (println (str "recovery announce failed: " (.getMessage e)))))))
     (catch Exception e
       (println (str "goal recovery at boot failed: " (.getMessage e)))))
+  (aw/recover-orchestrators-async! nil)
   ;; Durable pending-turn auto-resume: any Telegram chat turn interrupted by
   ;; a process crash/restart resumes asynchronously on its (chat, topic) lane
   ;; with a continuation prompt and its completed tool breadcrumbs.
