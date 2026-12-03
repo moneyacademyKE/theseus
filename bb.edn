@@ -27,6 +27,12 @@
      episodic {:doc "Tiered episodic memory (remember/recall/stats). Usage: bb episodic remember|recall|stats [args]"
                :requires ([bb-agent.episodic :as ep])
                :task (apply ep/-main *command-line-args*)}
+     chaos {:doc "Run all 15 deterministic fault-injection chaos probes. Usage: bb chaos"
+            :requires ([bb-agent.chaos-harness :as chaos])
+            :task (apply chaos/-main *command-line-args*)}
+     certify {:doc "Run automated Rich Hickey Release Certification scorecard. Usage: bb certify"
+              :requires ([bb-agent.certification :as cert])
+              :task (apply cert/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -172,7 +178,8 @@
                                [bb-agent.modes-test]
                                [bb-agent.time-travel-test]
                                [bb-agent.episodic-test]
-                               [bb-agent.telegram-cockpit-test])
+                               [bb-agent.telegram-cockpit-test]
+                               [bb-agent.chaos-certification-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -264,7 +271,8 @@
                                              'bb-agent.modes-test
                                              'bb-agent.time-travel-test
                                              'bb-agent.episodic-test
-                                             'bb-agent.telegram-cockpit-test)]
+                                             'bb-agent.telegram-cockpit-test
+                                             'bb-agent.chaos-certification-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

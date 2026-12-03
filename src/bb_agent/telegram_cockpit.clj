@@ -86,13 +86,18 @@
      {:text "▶️ Resume" :callback_data (encode-callback :orch-resume run-id)}
      {:text "🛑 Stop" :callback_data (encode-callback :orch-stop run-id)}]]})
 
+(defn- log-bg-error! [ctx ^Throwable t]
+  (binding [*out* *err*]
+    (println (str "[telegram-cockpit:" ctx "] " (.getMessage t)))))
+
 (defn resume-shortcut!
   "Smart /resume action: resumes the latest interrupted orchestrator run or
    surfaces recoverable pending turns."
   []
   (if-let [r (first (orchestrator/recoverable-runs))]
     (do
-      (future (try (orchestrator/resume! (:run-id r) {}) (catch Throwable _ nil)))
+      (future (try (orchestrator/resume! (:run-id r) {})
+                   (catch Throwable t (log-bg-error! "resume-shortcut" t))))
       (str "▶️ Resuming interrupted orchestrator `" (:run-id r) "` in background."))
     (let [pts (pending-turns/recoverable :telegram)]
       (if (seq pts)
@@ -120,7 +125,8 @@
               :orch-status (if-let [st (orchestrator/load-state arg)]
                              (orchestrator/render-report st)
                              (str "❓ Unknown run `" arg "`."))
-              :orch-resume (do (future (try (orchestrator/resume! arg {}) (catch Throwable _ nil)))
+              :orch-resume (do (future (try (orchestrator/resume! arg {})
+                                            (catch Throwable t (log-bg-error! "orch-resume" t))))
                                (str "▶️ Resumed `" arg "`."))
               :orch-stop (if (orchestrator/request-stop! arg)
                            (str "🛑 Stop requested for `" arg "`.")
@@ -160,4 +166,5 @@
         (Thread/sleep delay-ms)
         (let [val (:latest (first (swap-vals! state (constantly {:latest nil :pending? false}))))]
           (when (some? val)
-            (try (flush-fn val) (catch Throwable _ nil))))))))
+            (try (flush-fn val)
+                 (catch Throwable t (log-bg-error! "coalescer" t)))))))))

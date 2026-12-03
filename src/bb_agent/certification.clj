@@ -1,0 +1,116 @@
+(ns bb-agent.certification
+  "Automated Rich Hickey Release Certification scorecard (`bb certify`, v1.19.0).
+
+   Verifies simplicity (zero new bb.edn dependencies), modularity (< 500 LOC),
+   static analysis, test-roster completeness, anti-slop cleanliness, and
+   fault-injection chaos readiness before cutting a release."
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [bb-agent.anti-slop :as anti-slop]
+            [bb-agent.chaos-harness :as chaos]
+            [bb-agent.version :as version]
+            [clojure.edn :as edn]
+            [clojure.string :as str]))
+
+(def grandfathered-deps
+  '#{com.github.kbosompem/bb-excel})
+
+(def grandfathered-pods
+  '#{org.babashka/go-sqlite3 org.babashka/buddy})
+
+(defn check-zero-new-deps
+  "Verify bb.edn introduces zero unapproved :deps or :pods (AGENTS.md Rule 19)."
+  [bb-edn-path]
+  (let [m (edn/read-string (slurp (str bb-edn-path)))
+        deps (set (keys (:deps m)))
+        pods (set (keys (:pods m)))
+        extra-deps (remove grandfathered-deps deps)
+        extra-pods (remove grandfathered-pods pods)]
+    {:check :zero-new-deps
+     :ok? (and (empty? extra-deps) (empty? extra-pods))
+     :extra-deps (vec extra-deps)
+     :extra-pods (vec extra-pods)}))
+
+(defn check-loc-ceiling
+  "Verify every listed source file stays under the 500 LOC complexity ceiling."
+  [paths]
+  (let [over (->> paths
+                  (filter fs/regular-file?)
+                  (keep (fn [p]
+                          (let [n (count (str/split-lines (slurp (str p))))]
+                            (when (> n 500) {:file (str p) :loc n}))))
+                  vec)]
+    {:check :loc-ceiling
+     :ok? (empty? over)
+     :violations over}))
+
+(defn- run-shell-check [check-k & cmd]
+  (let [{:keys [exit out err]} (apply p/sh {:continue true} cmd)]
+    {:check check-k
+     :ok? (zero? exit)
+     :exit exit
+     :output (str/trim (str out "\n" err))}))
+
+(def ^:private core-new-modules
+  ["src/bb_agent/anti_slop.clj"
+   "src/bb_agent/repo_map.clj"
+   "src/bb_agent/aci.clj"
+   "src/bb_agent/beads.clj"
+   "src/bb_agent/modes.clj"
+   "src/bb_agent/time_travel.clj"
+   "src/bb_agent/episodic.clj"
+   "src/bb_agent/telegram_cockpit.clj"
+   "src/bb_agent/chaos_harness.clj"
+   "src/bb_agent/certification.clj"])
+
+(defn certify!
+  "Compute weighted Rich Hickey Release Certification scorecard."
+  ([] (certify! {}))
+  ([{:keys [run-lint? run-roster?] :or {run-lint? true run-roster? true}}]
+   (let [deps-res (check-zero-new-deps "bb.edn")
+         loc-res (check-loc-ceiling core-new-modules)
+         slop-res (assoc (anti-slop/scan-paths core-new-modules) :check :anti-slop)
+         chaos-raw (chaos/run-all-probes)
+         chaos-res {:check :chaos-probes
+                    :ok? (zero? (:failed chaos-raw))
+                    :passed (:passed chaos-raw)
+                    :failed (:failed chaos-raw)}
+         lint-res (if run-lint?
+                    (run-shell-check :lint "bb" "lint")
+                    {:check :lint :ok? true :skipped? true})
+         roster-res (if run-roster?
+                      (run-shell-check :test-roster "bb" "test-roster")
+                      {:check :test-roster :ok? true :skipped? true})
+         checks [deps-res loc-res slop-res chaos-res lint-res roster-res]
+         weights {:zero-new-deps 20 :loc-ceiling 15 :anti-slop 15 :chaos-probes 25 :lint 15 :test-roster 10}
+         score (reduce + 0 (for [c checks :when (:ok? c)] (get weights (:check c) 0)))
+         grade (cond
+                 (>= score 97) "A+"
+                 (>= score 90) "A"
+                 (>= score 80) "B"
+                 (>= score 70) "C"
+                 :else "F")]
+     {:version version/v
+      :certified? (every? :ok? checks)
+      :score score
+      :grade grade
+      :checks checks})))
+
+(defn render-scorecard [{:keys [version certified? score grade checks]}]
+  (str "# Rich Hickey Release Certification — " version "\n\n"
+       "- **Certified:** " (if certified? "YES ✅" "NO ❌") "\n"
+       "- **Score:** " score "/100 (Grade **" grade "**)\n\n"
+       "| Check | Result |\n|---|---|\n"
+       (str/join "\n"
+                 (map (fn [{:keys [check ok? skipped?]}]
+                        (str "| `" (name check) "` | "
+                             (if ok? (if skipped? "SKIPPED (assumed pass)" "PASS ✅") "FAIL ❌")
+                             " |"))
+                      checks))
+       "\n"))
+
+(defn -main [& _]
+  (let [res (certify! {})]
+    (println (render-scorecard res))
+    (when-not (:certified? res)
+      (System/exit 1))))

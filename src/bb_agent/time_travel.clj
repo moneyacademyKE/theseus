@@ -49,8 +49,9 @@
     (apply str (map #(format "%02x" (bit-and 0xff (long %))) (take 8 bs)))))
 
 (defn- shadow-git-dir [dir]
-  (when-let [canon (try (str (fs/canonicalize dir)) (catch Exception _ nil))]
-    (fs/path (config/home) "state" "checkpoints" (dir-hash canon) ".git")))
+  (when (and dir (fs/exists? dir))
+    (let [canon (str (fs/canonicalize dir))]
+      (fs/path (config/home) "state" "checkpoints" (dir-hash canon) ".git"))))
 
 (defn- clean-git-env [git-dir work-tree]
   (let [base (into {} (remove (fn [[k _]] (str/starts-with? (str k) "GIT_"))
