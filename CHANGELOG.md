@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.14.0 - 2026-12-03
+
+### Added — multi-mode personas, tool fencing & budget/breaker-aware model router (30 features/optimizations)
+
+- **`bb-agent.modes` (`docs/adr/0030-v1-14-0-modes-and-role-model-router.md`):**
+  - 7 built-in personas (`:architect`, `:code`, `:debug`, `:review`, `:research`, `:ask`, `:ops`), custom `<home>/modes.edn` overrides, atomic per-session persistence, and next-mode handoff hints (`suggest-next-mode`).
+  - Read-only tool fencing (`tool-allowed?`, `filter-tools-for-mode`), mode prompt overlays, max-round caps, and reasoning-effort defaults.
+  - Complexity, vision, budget-pressure (`>= 0.8` spend ratio downgrade), and open circuit-breaker-aware model router (`route-model`, `apply-mode-to-cfg`).
+  - Wired `/modes` and `/mode <name>` across Telegram & Web Deck (`telegram_intake.clj`), plus `GET /api/modes` and owner-only `POST /api/mode` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`176/176`, `0 never-run`), `bb-agent.modes-test` (`3` tests / `22` assertions, `0 failures, 0 errors`), and `bb test:fast` (exit `0`, `23/23` Node web tests).
+
 ## v1.13.0 - 2026-12-03
 
 ### Added — Beads git-native DAG task graph, worker leases & worktree swarm (32 features/optimizations)
