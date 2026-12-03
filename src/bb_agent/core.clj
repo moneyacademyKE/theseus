@@ -413,7 +413,7 @@
                              (str/trimr content))))))
 
 (def ^:private cacheable-read-tools
-  #{"read_file" "search" "git_status" "document_read" "read_session_turns" "query_graph"})
+  #{"read_file" "search" "git_status" "document_read" "read_session_turns" "query_graph" "repo_map"})
 
 (def ^:private live-tool-keep-recent 4)
 

@@ -6,6 +6,7 @@
             [bb-agent.plan :as plan]
             [bb-agent.redact :as redact]
             [bb-agent.repl :as repl]
+            [bb-agent.repo-map :as repo-map]
             [bb-agent.rtk :as rtk]
             [bb-agent.security :as sec]
             [bb-agent.skill :as skill]
@@ -33,7 +34,8 @@
 (def ^:private handlers
   (merge file/handlers process/handlers telegram/handlers goal/handlers
          web/handlers net-search/handlers browser-tool/handlers
-         a2a-tool/handlers datalog/handlers repl/handlers))
+         a2a-tool/handlers datalog/handlers repl/handlers
+         (repo-map/handlers-map)))
 
 (def ^:private known-tool-names
   (vec (distinct (concat (keys handlers)

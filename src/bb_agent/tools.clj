@@ -147,6 +147,16 @@
       :required []}}}
    {:type "function"
     :function
+    {:name "repo_map"
+     :description "Build a structural PageRank-ranked repository symbol & dependency map within a character budget."
+     :parameters
+     {:type "object"
+      :properties {"path" {:type "string" :description "Root directory to map (default '.')"}
+                   "query" {:type "string" :description "Optional search terms to boost matching files/symbols"}
+                   "budget_chars" {:type "integer" :description "Character budget for compact map output (default 6000)"}}
+      :required []}}}
+   {:type "function"
+    :function
     {:name "repl_eval"
      :description "Evaluate a Clojure/Babashka expression in the REPL (auto-connects to .nrepl-port over bencode when running, else runs bounded bb -e). Required before editing .clj/.cljc/.cljs/.bb files when REPL-driven enforcement is active."
      :parameters
