@@ -531,3 +531,24 @@
   "Tests: clear the registries. Never touches session files."
   []
   (reset! jobs {}) (reset! uploads {}))
+
+(defn drain-and-shutdown!
+  "Graceful SIGTERM drain for Web Deck: wait up to `grace-ms` for active
+   session lanes to finish, flush web-lane.edn atomically, and optionally
+   shut down the worker pool. Returns {:flushed? bool :remaining-lanes n}."
+  ([] (drain-and-shutdown! {}))
+  ([{:keys [grace-ms shutdown-pool?]
+     :or {grace-ms 10000 shutdown-pool? true}}]
+   (let [deadline (+ (System/currentTimeMillis) (long grace-ms))]
+     (while (and (pos? (session-lane/active-count web-lanes))
+                 (< (System/currentTimeMillis) deadline))
+       (Thread/sleep 50))
+     (let [remaining (session-lane/active-count web-lanes)
+           flushed? (try
+                      (lane/persist! @jobs @uploads)
+                      true
+                      (catch Exception _ false))]
+       (when shutdown-pool?
+         (session-lane/shutdown! web-lanes))
+       {:flushed? flushed?
+        :remaining-lanes remaining}))))

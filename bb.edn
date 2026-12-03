@@ -148,7 +148,8 @@
                                [bb-agent.loopforge-wave4-test]
                                [bb-agent.acp-test]
                                [bb-agent.autoresume-async-test]
-                               [bb-agent.orchestrator-test])
+                               [bb-agent.orchestrator-test]
+                               [bb-agent.ops-observability-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -231,7 +232,8 @@
                                              'bb-agent.loopforge-wave4-test
                                              'bb-agent.acp-test
                                              'bb-agent.autoresume-async-test
-                                             'bb-agent.orchestrator-test)]
+                                             'bb-agent.orchestrator-test
+                                             'bb-agent.ops-observability-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

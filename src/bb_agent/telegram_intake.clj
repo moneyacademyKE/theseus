@@ -9,10 +9,12 @@
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
+            [bb-agent.doctor :as doctor]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
             [bb-agent.model-commands :as model-commands]
             [bb-agent.orchestrator :as orchestrator]
+            [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
@@ -106,6 +108,15 @@
     :orchestrate
 
     (and text (let [t (str/trim text)]
+                (or (= "/outbox" t)
+                    (str/starts-with? t "/outbox "))))
+    :outbox
+
+    (and text (let [t (str/trim text)]
+                (or (= "/doctor" t) (= "/health" t))))
+    :doctor
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -186,6 +197,18 @@
                                  "\nReport: " (:report-path res))
                             {:thread-id thread-id}))})]
       (orchestrator/handle-command! text (or notify-opts {})))
+    :doctor (doctor/format-runtime-health (doctor/runtime-health))
+    :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
+              (if (= "replay" (str/lower-case arg))
+                (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
+                  (str "📬 Outbox replay: " replayed " dead-letter(s) re-queued"
+                       (when (pos? (long skipped-poison))
+                         (str ", " skipped-poison " poison file(s) skipped"))
+                       "."))
+                (str "📬 Outbox: " (outbox/pending-count {}) " pending, "
+                     (outbox/dead-count {}) " dead-letter(s)."
+                     (when (pos? (outbox/dead-count {}))
+                       " Send `/outbox replay` to retry dead letters."))))
     :stop (if (request-stop! session-id)
             "🛑 Stopping the active turn."
             "🛑 Nothing running right now.")

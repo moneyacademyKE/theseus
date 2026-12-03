@@ -4,9 +4,13 @@
             [bb-agent.config :as config]
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
+            [bb-agent.orchestrator :as orchestrator]
+            [bb-agent.outbox :as outbox]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.provider :as provider]
             [bb-agent.semantic-memory :as semantic-memory]
             [bb-agent.usage :as usage]
+            [bb-agent.version :as version]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -208,3 +212,34 @@
 
 (defn has-warnings? [checks]
   (some #(= :warning (:status %)) checks))
+
+(defn runtime-health
+  "Fast, local-only live runtime telemetry snapshot for /doctor and /api/health.
+   Never blocks on external HTTP so operators can diagnose outages instantly."
+  ([] (runtime-health {}))
+  ([{:keys [outbox-cfg]}]
+   (let [ob-cfg (or outbox-cfg {})
+         tg-pending (count (try (pending-turns/recoverable :telegram) (catch Exception _ [])))
+         web-pending (count (try (pending-turns/recoverable :web) (catch Exception _ [])))
+         runs (try (orchestrator/list-runs) (catch Exception _ []))
+         running-runs (count (filter #(= :running (:status %)) runs))
+         ob-pending (try (outbox/pending-count ob-cfg) (catch Exception _ 0))
+         ob-dead (try (outbox/dead-count ob-cfg) (catch Exception _ 0))]
+     {:version version/v
+      :timestamp (str (java.time.Instant/now))
+      :ok? (zero? ob-dead)
+      :outbox {:pending ob-pending :dead ob-dead}
+      :pending-turns {:count (+ tg-pending web-pending)
+                      :telegram tg-pending
+                      :web web-pending}
+      :orchestrator {:total (count runs) :running running-runs}})))
+
+(defn format-runtime-health
+  "Render `runtime-health` as a concise multi-line diagnostic report."
+  [{:keys [version ok? outbox pending-turns orchestrator]}]
+  (str (if ok? "🩺" "⚠️") " Theseus " version " runtime health:\n"
+       "• outbox: " (:pending outbox) " pending, " (:dead outbox) " dead-letter(s)"
+       (when (pos? (long (:dead outbox 0))) " (run `/outbox replay` to retry)") "\n"
+       "• pending turns: " (:count pending-turns)
+       " (telegram=" (:telegram pending-turns) ", web=" (:web pending-turns) ")\n"
+       "• orchestrator: " (:running orchestrator) " running / " (:total orchestrator) " total"))

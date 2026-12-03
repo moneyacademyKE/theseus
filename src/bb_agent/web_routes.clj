@@ -10,10 +10,12 @@
     password (parity rows 18-19). Write routes demand the owner role."
   (:require [bb-agent.config :as config]
             [bb-agent.cron :as cron]
+            [bb-agent.doctor :as doctor]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.control :as goal-control]
             [bb-agent.goal.registry :as goal-registry]
             [bb-agent.orchestrator :as orchestrator]
+            [bb-agent.outbox :as outbox]
             [bb-agent.schedule :as schedule]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
@@ -267,3 +269,13 @@
        (if (orchestrator/request-stop! rid)
          {:stopping true :run-id rid}
          (throw (ex-info "unknown orchestrator run" {:status 404})))))))
+
+(defn handle-health
+  "GET /api/health — live local runtime health snapshot (authenticated)."
+  [req]
+  (http/guarded req (fn [] (doctor/runtime-health))))
+
+(defn handle-outbox-replay
+  "POST /api/outbox/replay — owner-only atomic replay of dead-lettered messages."
+  [req]
+  (http/guarded-owner req (fn [] (outbox/replay-dead! {}))))

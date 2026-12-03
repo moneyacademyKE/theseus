@@ -82,6 +82,61 @@
       (count (fs/glob root "*.edn"))
       0)))
 
+(defn dead-dir
+  "Dead-letter directory for this outbox config."
+  [cfg]
+  (str (root-for cfg) "/dead"))
+
+(defn dead-count
+  "Cheap probe for health reporting: dead-letter files, no parsing."
+  [cfg]
+  (let [d (dead-dir cfg)]
+    (if (fs/directory? d)
+      (count (fs/glob d "*.edn"))
+      0)))
+
+(defn dead-letters
+  "All dead-letter {:file :record} pairs, oldest first. Unparseable files yield
+   :record ::poison so callers can surface them without crashing."
+  [cfg]
+  (let [d (dead-dir cfg)]
+    (if-not (fs/directory? d)
+      []
+      (->> (fs/glob d "*.edn")
+           (filter fs/regular-file?)
+           (map (fn [f]
+                  (try
+                    (let [r (edn/read-string (slurp (str f)))]
+                      (if (and (map? r) (:id r) (:method r))
+                        {:file f :record r}
+                        {:file f :record ::poison}))
+                    (catch Exception _ {:file f :record ::poison}))))
+           (sort-by #(get-in % [:record :created/at] ""))
+           vec))))
+
+(defn replay-dead!
+  "Move every valid dead-letter record back to the pending outbox with
+   :attempts reset to 0 and :next-attempt/at cleared so the next drain retries
+   it immediately. Poison/corrupt files stay in dead/ for inspection.
+   Returns {:replayed n :skipped-poison m}."
+  [cfg]
+  (let [items (dead-letters cfg)]
+    (fs/create-dirs (root-for cfg))
+    (reduce
+     (fn [acc {:keys [file record]}]
+       (if (= ::poison record)
+         (update acc :skipped-poison inc)
+         (let [reset-rec (-> record
+                             (assoc :attempts 0
+                                    :replayed/at (str (java.time.Instant/now)))
+                             (dissoc :next-attempt/at))
+               dest (file-for cfg (:id reset-rec))]
+           (aio/write-private-file! dest (pr-str reset-rec))
+           (fs/delete-if-exists file)
+           (update acc :replayed inc))))
+     {:replayed 0 :skipped-poison 0}
+     items)))
+
 (defn mark-attempt!
   "Bump the attempt counter on a persisted intent, by id. Returns the new
    count, or 0 if the file was concurrently drained or corrupted."

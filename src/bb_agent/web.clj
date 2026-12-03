@@ -400,6 +400,12 @@
         (and (= :post request-method) (= "/api/orchestrator/stop" uri))
         (routes/handle-orchestrator-stop req)
 
+        (and (= :get request-method) (= "/api/health" uri))
+        (routes/handle-health req)
+
+        (and (= :post request-method) (= "/api/outbox/replay" uri))
+        (routes/handle-outbox-replay req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []
@@ -456,8 +462,24 @@
         (if (<= 1 p 65535) p default))
       (catch Exception _ default))))
 
+(defn- install-shutdown-hook!
+  "Graceful SIGTERM shutdown for Web Deck: drain active web-lanes up to
+   grace-ms and flush state/web-lane.edn before exiting."
+  [grace-ms]
+  (.addShutdownHook
+   (Runtime/getRuntime)
+   (Thread.
+    (fn []
+      (let [{:keys [flushed? remaining-lanes]}
+            (turn/drain-and-shutdown! {:grace-ms grace-ms :shutdown-pool? true})]
+        (println (str "web deck: graceful shutdown (flushed=" flushed?
+                      ", remaining-lanes=" remaining-lanes ") @ "
+                      (java.time.Instant/now)))
+        (flush))))))
+
 (defn -main
   [& _]
+  (install-shutdown-hook! 10000)
   (let [port (parse-port (System/getenv "THESEUS_WEB_PORT") 8787)
         recovery (turn/recover-lane! {:auto-resume? true})]
     (when (seq (:resumed recovery))
