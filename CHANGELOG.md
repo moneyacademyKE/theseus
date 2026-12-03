@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.11.0 - 2026-12-03
+
+### Added — structural Repo Map, PageRank symbol ranking & context pruning (30 features/optimizations)
+
+- **`bb-agent.repo-map` (`docs/adr/0027-v1-11-0-repo-map-and-context-intelligence.md`):**
+  - Multi-language zero-dependency symbol extractors (Clojure/Babashka, JS/ESM, TypeScript, Rust, Go, Python, Shell, Markdown headings).
+  - Dependency graph (`:require`, JS `import ... from`), reverse-dependency in-degree, 6-iteration PageRank-lite ranking (`rank-files`), git-recent-commit boost, lexical query boost, `find-related-tests` source↔test pairing, and mtime-keyed index caching.
+  - Budget-constrained compact tree renderer (`render-repo-map`), `dedupe-file-reads` duplicate read suppressor, and `prune-stale-tool-outputs` age-decay pruner.
+  - Wired read-only `repo_map` tool into `tools.clj`, `tool.clj`, `tool/common.clj` (`safe-auto-tools`), `core.clj` (`cacheable-read-tools`), and `bb repo-map` CLI task.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`173/173`, `0 never-run`), `bb-agent.repo-map-test` + `bb-agent.tool-name-heal-test` (`5` tests / `33` assertions, `0 failures, 0 errors`), and live `bb repo-map src/bb_agent` (169 files, 1777 symbols, 404 edges).
+
 ## v1.10.0 - 2026-12-03
 
 ### Added — mechanical anti-slop quality gates & autonomous claim verification (30 features/optimizations)
