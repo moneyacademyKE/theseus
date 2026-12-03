@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.20.0 - 2026-12-03
+
+### Added — Deterministic Lifecycle Hooks Engine with Exit-Code Contract (32 features/optimizations)
+
+- **`bb-agent.hooks` (`bb hooks`, ADR `0036`):**
+  - Layered EDN hook registry (`.theseus/hooks.edn` -> `~/.theseus/hooks.edn` -> built-in safety presets `protect-env`, `block-force-push`, `block-root-rm`), filtered across 6 lifecycle events by `:tool`, `:path-glob`, `:command-re`, and `:mode`.
+  - Enforces deterministic Exit-Code Contract (`0` = `:allow` with JSON stdout `updatedInput`/`additionalContext` rewriting, `2` = hard `:block`, timeout/error configurable `:fail-open` or `:fail-closed`), `explain-hooks` dry-run simulator, atomic `toggle-hook!`, and execution duration/exit receipts.
+  - Wired `bb hooks` CLI (`bb.edn`), `/hooks` chat command (`telegram_intake.clj`), and `GET /api/hooks` + owner-only `POST /api/hooks` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`181/181`, `0 never-run`), `bb anti-slop src/bb_agent/hooks.clj test/bb_agent/hooks_test.clj` (`PASS 0/100`), `bb-agent.hooks-test` (`3` tests / `22` assertions, `0 failures, 0 errors`), and `bb test:fast` (exit `0`).
+
 ## v1.19.0 - 2026-12-03
 
 ### Added — 15-probe Chaos Harness, Rich Hickey Release Certification & anti-slop self-audit (30 features/optimizations)
