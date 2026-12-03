@@ -21,6 +21,9 @@
      aci {:doc "Semantically compress verbose test/build/diff tool output from file or stdin. Usage: bb aci [file]"
           :requires ([bb-agent.aci :as aci])
           :task (apply aci/-main *command-line-args*)}
+     beads {:doc "Git-native Beads DAG tasks. Usage: bb beads add|ready|done|waves|board"
+            :requires ([bb-agent.beads :as beads])
+            :task (apply beads/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -161,7 +164,8 @@
                                [bb-agent.ops-observability-test]
                                [bb-agent.anti-slop-test]
                                [bb-agent.repo-map-test]
-                               [bb-agent.aci-test])
+                               [bb-agent.aci-test]
+                               [bb-agent.beads-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -248,7 +252,8 @@
                                              'bb-agent.ops-observability-test
                                              'bb-agent.anti-slop-test
                                              'bb-agent.repo-map-test
-                                             'bb-agent.aci-test)]
+                                             'bb-agent.aci-test
+                                             'bb-agent.beads-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

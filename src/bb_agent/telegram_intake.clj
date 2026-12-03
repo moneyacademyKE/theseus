@@ -7,6 +7,7 @@
   (:require [bb-agent.anti-slop :as anti-slop]
             [bb-agent.approval :as approval]
             [bb-agent.autonomy :as autonomy]
+            [bb-agent.beads :as beads]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
@@ -123,6 +124,11 @@
     :anti-slop
 
     (and text (let [t (str/trim text)]
+                (or (= "/beads" t)
+                    (str/starts-with? t "/beads "))))
+    :beads
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -207,6 +213,7 @@
     :anti-slop (let [arg (str/trim (str/replace (str (or text "")) #"^/antislop(?:@\S+)?\s*" ""))
                      targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
                  (anti-slop/format-report (anti-slop/scan-paths targets)))
+    :beads (beads/handle-command! text (config/home))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

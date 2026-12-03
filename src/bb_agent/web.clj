@@ -406,6 +406,12 @@
         (and (= :post request-method) (= "/api/outbox/replay" uri))
         (routes/handle-outbox-replay req)
 
+        (and (= :get request-method) (= "/api/beads" uri))
+        (routes/handle-beads-list req)
+
+        (and (= :post request-method) (= "/api/beads" uri))
+        (routes/handle-beads-action req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

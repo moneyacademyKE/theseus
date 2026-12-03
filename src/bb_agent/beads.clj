@@ -1,0 +1,342 @@
+(ns bb-agent.beads
+  "Git-native `.beads/tasks.edn` DAG task graph, multi-agent claim/lease
+   protocol, parallel wave planner & isolated git worktree swarm (v1.13.0).
+
+   Inspired by Steve Yegge's Beads & Gas Town: tasks live atomically in the
+   repo alongside code, dependencies are cycle-checked, workers claim ready
+   beads with TTL leases and isolated git worktrees, and completions carry
+   explicit witness receipts."
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [bb-agent.atomic-io :as aio]
+            [clojure.string :as str]))
+
+(def priority-order {:p0 0 :p1 1 :p2 2 :p3 3})
+(def default-ttl-ms (* 15 60 1000))
+
+(defn- store-path [ws] (str (fs/path ws ".beads" "tasks.edn")))
+(defn- lock-path [ws] (str (fs/path ws ".beads" ".tasks.lock")))
+(defn- now-iso [] (str (java.time.Instant/now)))
+
+(defn load-store
+  "Read `.beads/tasks.edn` safely; returns {:beads {}} on missing or corrupt data."
+  [ws]
+  (let [d (aio/read-edn-safe (store-path ws) {:beads {}})]
+    (if (and (map? d) (map? (:beads d)))
+      d
+      {:beads {}})))
+
+(defn- mutate! [ws f]
+  (fs/create-dirs (fs/path ws ".beads"))
+  (aio/with-file-lock (lock-path ws)
+    (fn []
+      (let [cur (load-store ws)
+            nxt (f cur)]
+        (aio/write-private-file! (store-path ws) (pr-str nxt))
+        nxt))))
+
+(defn- gen-id [existing title]
+  (let [hex (format "%04x" (bit-and 0xffff (Math/abs (long (hash [title (System/nanoTime)])))))
+        cand (str "bd-" hex)]
+    (if (contains? existing cand)
+      (str "bd-" (subs (str (random-uuid)) 0 6))
+      cand)))
+
+;; ── DAG Validation & Planning ────────────────────────────────────────────────
+
+(defn would-cycle?
+  "True if adding dependency edge `bead-id` depends-on `dep-id` introduces a cycle."
+  [beads-map bead-id dep-id]
+  (or (= bead-id dep-id)
+      (loop [stack [dep-id] seen #{}]
+        (when-let [cur (peek stack)]
+          (if (= cur bead-id)
+            true
+            (if (contains? seen cur)
+              (recur (pop stack) seen)
+              (let [deps (get-in beads-map [cur :depends-on] [])]
+                (recur (into (pop stack) deps) (conj seen cur)))))))))
+
+(defn- sort-beads [xs]
+  (->> xs
+       (sort-by (fn [b] [(get priority-order (:priority b) 9) (str (:created/at b "")) (str (:id b))]))
+       vec))
+
+(defn add-bead!
+  "Create a new bead task in `ws`."
+  [ws {:keys [id title description priority depends-on labels epic owner]}]
+  (let [created (volatile! nil)]
+    (mutate!
+     ws
+     (fn [store]
+       (let [bm (:beads store)
+             bid (or id (gen-id bm title))
+             deps (vec (distinct (or depends-on [])))]
+         (doseq [d deps]
+           (when (would-cycle? bm bid d)
+             (throw (ex-info (str "Dependency cycle adding " bid " -> " d) {:bead bid :dep d}))))
+         (let [bead {:id bid
+                     :title (str (or title "Untitled bead"))
+                     :description (str (or description ""))
+                     :status :open
+                     :priority (or priority :p2)
+                     :depends-on deps
+                     :labels (vec (or labels []))
+                     :epic epic
+                     :owner owner
+                     :created/at (now-iso)
+                     :history [{:event :created :at (now-iso)}]}]
+           (vreset! created bead)
+           (assoc-in store [:beads bid] bead)))))
+    @created))
+
+(defn get-bead [ws id]
+  (get-in (load-store ws) [:beads (str id)]))
+
+(defn list-beads
+  "List beads optionally filtered by {:status :epic :label :owner}."
+  ([ws] (list-beads ws {}))
+  ([ws {:keys [status epic label owner]}]
+   (->> (vals (:beads (load-store ws)))
+        (filter (fn [b]
+                  (and (or (nil? status) (= status (:status b)))
+                       (or (nil? epic) (= epic (:epic b)))
+                       (or (nil? label) (contains? (set (:labels b)) label))
+                       (or (nil? owner) (= owner (:owner b))))))
+        sort-beads)))
+
+(defn update-bead! [ws id patch]
+  (let [updated (volatile! nil)]
+    (mutate!
+     ws
+     (fn [store]
+       (if-let [b (get-in store [:beads (str id)])]
+         (let [b* (merge b patch {:updated/at (now-iso)})]
+           (vreset! updated b*)
+           (assoc-in store [:beads (str id)] b*))
+         store)))
+    @updated))
+
+(defn add-dependency!
+  "Add `bead-id` depends-on `dep-id`, throwing if it would create a cycle."
+  [ws bead-id dep-id]
+  (mutate!
+   ws
+   (fn [store]
+     (let [bm (:beads store)]
+       (when (would-cycle? bm bead-id dep-id)
+         (throw (ex-info (str "Dependency cycle: " bead-id " -> " dep-id) {:bead bead-id :dep dep-id})))
+       (update-in store [:beads (str bead-id) :depends-on]
+                  (fn [ds] (vec (distinct (conj (vec ds) dep-id)))))))))
+
+(defn blocked-reason
+  "Return {:blocked? bool :blocked-by [ids]} for bead `id`."
+  [ws id]
+  (let [bm (:beads (load-store ws))
+        b (get bm (str id))
+        blockers (->> (:depends-on b)
+                      (filter #(not= :done (get-in bm [% :status])))
+                      vec)]
+    {:blocked? (boolean (seq blockers))
+     :blocked-by blockers}))
+
+(defn ready-queue
+  "All :open beads whose dependencies are all :done, sorted by priority."
+  [ws]
+  (let [bm (:beads (load-store ws))]
+    (->> (vals bm)
+         (filter (fn [b]
+                   (and (= :open (:status b))
+                        (every? #(= :done (get-in bm [% :status])) (:depends-on b)))))
+         sort-beads)))
+
+(defn close-bead!
+  "Mark a bead :done with an optional structured witness map."
+  ([ws id] (close-bead! ws id nil))
+  ([ws id witness]
+   (update-bead! ws id (cond-> {:status :done :closed/at (now-iso)}
+                         witness (assoc :witness witness)))))
+
+(defn reopen-bead! [ws id]
+  (update-bead! ws id {:status :open :claimed-by nil :lease-until-ms nil}))
+
+(defn epic-progress [ws epic]
+  (let [items (list-beads ws {:epic epic})
+        total (count items)
+        done (count (filter #(= :done (:status %)) items))]
+    {:total total
+     :done done
+     :open (- total done)
+     :pct (if (pos? total) (quot (* 100 done) total) 0)}))
+
+(defn plan-waves
+  "Partition open beads into topologically ordered parallel execution waves."
+  [ws]
+  (let [bm (:beads (load-store ws))
+        init-done (set (keep (fn [[id b]] (when (= :done (:status b)) id)) bm))]
+    (loop [remaining (into {} (remove (fn [[_ b]] (= :done (:status b))) bm))
+           done-ids init-done
+           waves []]
+      (if (empty? remaining)
+        waves
+        (let [ready (->> (vals remaining)
+                         (filter (fn [b] (every? #(contains? done-ids %) (:depends-on b))))
+                         sort-beads)]
+          (if (empty? ready)
+            (conj waves (sort-beads (vals remaining)))
+            (let [r-ids (set (map :id ready))]
+              (recur (apply dissoc remaining r-ids)
+                     (into done-ids r-ids)
+                     (conj waves ready)))))))))
+
+;; ── Multi-Agent Claim/Lease Protocol ─────────────────────────────────────────
+
+(defn claim-bead!
+  "Atomically claim an :open bead with owner + TTL lease. Returns nil if already
+   claimed with an active lease or not :open."
+  ([ws id worker] (claim-bead! ws id worker {}))
+  ([ws id worker {:keys [ttl-ms now-ms]
+                  :or {ttl-ms default-ttl-ms
+                       now-ms (System/currentTimeMillis)}}]
+   (let [claimed (volatile! nil)]
+     (mutate!
+      ws
+      (fn [store]
+        (let [b (get-in store [:beads (str id)])
+              active-lease? (and (:lease-until-ms b) (< now-ms (long (:lease-until-ms b))))]
+          (if (and b
+                   (or (= :open (:status b))
+                       (and (= :in-progress (:status b)) (not active-lease?))))
+            (let [b* (assoc b
+                            :status :in-progress
+                            :claimed-by worker
+                            :lease-until-ms (+ (long now-ms) (long ttl-ms))
+                            :claimed/at (now-iso))]
+              (vreset! claimed b*)
+              (assoc-in store [:beads (str id)] b*))
+            store))))
+     @claimed)))
+
+(defn reclaim-stale!
+  "Reset expired :in-progress leases back to :open; returns reclaimed bead IDs."
+  ([ws] (reclaim-stale! ws {}))
+  ([ws {:keys [now-ms] :or {now-ms (System/currentTimeMillis)}}]
+   (let [reclaimed (volatile! [])]
+     (mutate!
+      ws
+      (fn [store]
+        (reduce-kv
+         (fn [acc id b]
+           (if (and (= :in-progress (:status b))
+                    (:lease-until-ms b)
+                    (>= (long now-ms) (long (:lease-until-ms b))))
+             (do (vswap! reclaimed conj id)
+                 (assoc-in acc [:beads id]
+                           (assoc b :status :open :claimed-by nil :lease-until-ms nil)))
+             acc))
+         store
+         (:beads store))))
+     @reclaimed)))
+
+(defn renew-lease!
+  ([ws id worker] (renew-lease! ws id worker {}))
+  ([ws id worker {:keys [ttl-ms now-ms]
+                  :or {ttl-ms default-ttl-ms now-ms (System/currentTimeMillis)}}]
+   (let [res (volatile! nil)]
+     (mutate!
+      ws
+      (fn [store]
+        (let [b (get-in store [:beads (str id)])]
+          (if (and b (= worker (:claimed-by b)))
+            (let [b* (assoc b :lease-until-ms (+ (long now-ms) (long ttl-ms)))]
+              (vreset! res b*)
+              (assoc-in store [:beads (str id)] b*))
+            store))))
+     @res)))
+
+;; ── Git Worktree Swarm Isolation ─────────────────────────────────────────────
+
+(defn valid-worktree-slug?
+  "Strict allowlist preventing path traversal / bad branch names."
+  [slug]
+  (boolean (and (string? slug) (re-matches #"[A-Za-z0-9_-]{1,64}" slug))))
+
+(defn worktree-path [repo slug]
+  (let [canon (try (str (fs/canonicalize repo)) (catch Exception _ (str repo)))]
+    (str (fs/path canon ".beads" "worktrees" slug))))
+
+(defn worktree-create! [repo slug]
+  (if-not (valid-worktree-slug? slug)
+    {:ok? false :error "invalid-worktree-slug"}
+    (let [wt-dir (worktree-path repo slug)
+          branch (str "bead/" slug)]
+      (fs/create-dirs (fs/parent wt-dir))
+      (let [{:keys [exit err]} (p/sh {:dir (str repo) :continue true}
+                                     "git" "worktree" "add" "-B" branch wt-dir)]
+        {:ok? (zero? exit) :path wt-dir :branch branch :error (when-not (zero? exit) err)}))))
+
+(defn worktree-list [repo]
+  (let [{:keys [exit out]} (p/sh {:dir (str repo) :continue true} "git" "worktree" "list" "--porcelain")]
+    (if-not (zero? exit)
+      []
+      (->> (str/split out #"\n\n")
+           (keep (fn [blk]
+                   (when-let [[_ path] (re-find #"(?m)^worktree (.+)$" blk)]
+                     {:path (try (str (fs/canonicalize path)) (catch Exception _ path))
+                      :branch (second (re-find #"(?m)^branch refs/heads/(.+)$" blk))})))
+           vec))))
+
+(defn worktree-remove! [repo slug]
+  (if-not (valid-worktree-slug? slug)
+    {:ok? false :error "invalid-worktree-slug"}
+    (let [wt-dir (worktree-path repo slug)
+          {:keys [exit err]} (p/sh {:dir (str repo) :continue true}
+                                   "git" "worktree" "remove" "--force" wt-dir)]
+      {:ok? (zero? exit) :path wt-dir :error (when-not (zero? exit) err)})))
+
+(defn worktree-prune! [repo]
+  (p/sh {:dir (str repo) :continue true} "git" "worktree" "prune"))
+
+;; ── Board Renderer & Command Dispatch ────────────────────────────────────────
+
+(defn format-board [ws]
+  (let [all (list-beads ws)
+        ready (ready-queue ws)]
+    (if (empty? all)
+      "No beads yet — `/beads add <title>` to create one."
+      (str "🪨 Beads (" (count all) " total, " (count ready) " ready):\n"
+           (str/join "\n"
+                     (map (fn [b]
+                            (str "• `" (:id b) "` [" (name (:status b)) " " (name (:priority b)) "] "
+                                 (:title b)))
+                          (take 15 all)))))))
+
+(defn handle-command!
+  "Shared `/beads` command for Telegram & Web Deck."
+  [text ws]
+  (let [arg (str/trim (str/replace (str (or text "")) #"^/beads(?:@\S+)?\s*" ""))]
+    (cond
+      (or (str/blank? arg) (= "board" arg) (= "list" arg)) (format-board ws)
+      (= "ready" arg)
+      (let [r (ready-queue ws)]
+        (if (seq r)
+          (str "🟢 Ready beads:\n" (str/join "\n" (map #(str "• `" (:id %) "` " (:title %)) r)))
+          "No ready beads."))
+      (str/starts-with? arg "add ")
+      (let [b (add-bead! ws {:title (str/trim (subs arg 4))})]
+        (str "✅ Added `" (:id b) "`: " (:title b)))
+      (str/starts-with? arg "done ")
+      (if-let [b (close-bead! ws (str/trim (subs arg 5)))]
+        (str "☑️ Closed `" (:id b) "`.")
+        "❓ Bead not found.")
+      :else (format-board ws))))
+
+(defn -main [& args]
+  (let [[cmd & more] args
+        ws (System/getProperty "user.dir")]
+    (case cmd
+      "add" (println (:id (add-bead! ws {:title (str/join " " more)})))
+      "ready" (doseq [b (ready-queue ws)] (println (:id b) (:title b)))
+      "done" (println (boolean (close-bead! ws (first more))))
+      "waves" (println (pr-str (mapv #(mapv :id %) (plan-waves ws))))
+      (println (format-board ws)))))
