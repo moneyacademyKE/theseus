@@ -25,6 +25,7 @@
             [bb-agent.stop-intent :as stop-intent]
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-attachment :as attachment]
+            [bb-agent.telegram-cockpit :as cockpit]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as extract]
             [bb-agent.telegram-flow :as flow]
@@ -169,6 +170,12 @@
                     (str/starts-with? t "/forget "))))
     :forget
 
+    (and text (= "/status" (str/trim text)))
+    :status
+
+    (and text (= "/resume" (str/trim text)))
+    :resume
+
     (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
@@ -296,6 +303,8 @@
               (if deleted?
                 (str "🗑️ Forgot `" id "`.")
                 (str "🔒 Could not delete `" id "` (not found or pinned).")))
+    :status (cockpit/status-dashboard session-id)
+    :resume (cockpit/resume-shortcut!)
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

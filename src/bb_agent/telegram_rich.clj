@@ -112,3 +112,85 @@
     (if (<= (count s) max-chunk)
       [s]
       (vec (pack-lines (str/split-lines s))))))
+
+;; ── Balanced HTML Chunk Splitting & Mobile Renderers (v1.18.0) ───────────────
+
+(def ^:private html-tags #{"pre" "code" "b" "i" "s" "u" "blockquote"})
+
+(defn- track-open-tags
+  "Scan HTML string sequentially and return remaining unclosed tag stack."
+  [init-stack ^String s]
+  (loop [stack (vec init-stack)
+         idx 0]
+    (let [matches (re-find #"<(/?)([a-zA-Z0-9]+)(?:\s[^>]*)?>" (subs s idx))]
+      (if-not matches
+        stack
+        (let [[full slash tag] matches
+              pos (.indexOf s ^String full (int idx))
+              t (str/lower-case tag)
+              nxt-idx (+ pos (count full))
+              nxt-stack (cond
+                          (not (contains? html-tags t)) stack
+                          (empty? slash) (conj stack t)
+                          (= (peek stack) t) (pop stack)
+                          :else stack)]
+          (recur nxt-stack nxt-idx))))))
+
+(defn split-message-html-safe
+  "Split HTML message within `chunk-cap` (default 4096) while closing any open
+   Telegram HTML tags at the end of a chunk and re-opening them at the start
+   of the next chunk so Telegram never throws 400 entity parse errors."
+  ([s] (split-message-html-safe s max-chunk))
+  ([s chunk-cap]
+   (let [txt (str (or s ""))
+         cap (max 64 (long (or chunk-cap max-chunk)))]
+     (if (<= (count txt) cap)
+       [txt]
+       (let [safe-inner (max 32 (- cap 48))
+             raw-pieces (loop [lines (str/split-lines txt) chunks [] cur nil]
+                          (if-let [line (first lines)]
+                            (let [cand (if (nil? cur) line (str cur "\n" line))]
+                              (if (<= (count cand) safe-inner)
+                                (recur (rest lines) chunks cand)
+                                (if (nil? cur)
+                                  (let [ps (hard-split line safe-inner)]
+                                    (recur (rest lines) (into chunks (pop ps)) (peek ps)))
+                                  (recur lines (conj chunks cur) nil))))
+                            (if (nil? cur) chunks (conj chunks cur))))]
+         (loop [rem raw-pieces stack [] out []]
+           (if-let [chunk (first rem)]
+             (let [reopen (apply str (map #(str "<" % ">") stack))
+                   new-stack (track-open-tags stack chunk)
+                   close (apply str (map #(str "</" % ">") (reverse new-stack)))
+                   balanced (str reopen chunk close)]
+               (recur (rest rem) new-stack (conj out balanced)))
+             out)))))))
+
+(defn progress-bar
+  "Render a crisp monospace progress bar e.g. `▓▓▓▓▓░░░░░ 50%`."
+  ([done total] (progress-bar done total 10))
+  ([done total width]
+   (let [tot (max 1 (long total))
+         d (min tot (max 0 (long done)))
+         w (max 4 (long width))
+         filled (Math/round (* (double w) (/ (double d) (double tot))))
+         pct (quot (* 100 d) tot)]
+     (str (apply str (repeat filled "▓"))
+          (apply str (repeat (- w filled) "░"))
+          " " pct "%"))))
+
+(defn sparkline
+  "Render numeric series as compact Unicode sparkline bars."
+  [nums]
+  (let [bars ["▁" "▂" "▃" "▄" "▅" "▆" "▇" "█"]
+        xs (mapv double (remove nil? nums))]
+    (if (empty? xs)
+      ""
+      (let [lo (apply min xs)
+            hi (apply max xs)
+            span (max 1e-9 (- hi lo))]
+        (apply str
+               (map (fn [x]
+                      (let [idx (min 7 (max 0 (int (Math/round (* 7.0 (/ (- x lo) span))))))]
+                        (nth bars idx)))
+                    xs))))))

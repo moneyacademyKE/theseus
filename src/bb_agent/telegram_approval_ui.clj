@@ -6,6 +6,7 @@
    through the same guard policy as message senders and resolve by id, not
    FIFO. Text commands (/approve, /deny) stay valid alongside."
   (:require [bb-agent.approval :as approval]
+            [bb-agent.telegram-cockpit :as cockpit]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-group :as group]
             [bb-agent.telegram-guard :as guard]
@@ -68,8 +69,12 @@
   (let [telegram-cfg (:telegram cfg)
         query (:callback_query callback)
         message (:message query)
-        data (parse-callback-data (:data query))]
+        raw-data (:data query)
+        data (parse-callback-data raw-data)]
     (cond
+      (and (some? message) (cockpit/decode-callback raw-data) (guard/callback-allowed? cfg query))
+      (cockpit/handle-cockpit-callback! telegram-cfg query (group/session-id message))
+
       (or (nil? message) (nil? data))
       (delivery/answer-callback-query!
        telegram-cfg (:id query) "Unsupported action")
