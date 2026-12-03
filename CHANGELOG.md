@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.27.0 - 2026-12-03
+
+### Added — Swarm CAS Blackboard, TTL Resource Leases & Manifest-Verified Handoffs (36 features/optimizations)
+
+- **`bb-agent.blackboard` (`bb blackboard`, ADR `0043`):**
+  - Atomic file-locked Compare-And-Swap blackboard (`cas-put!`, `bb-get`, `bb-snapshot`) with monotonic versioning and `:version-conflict` guards (`state/blackboard.edn`).
+  - Auto-expiring `:exclusive`/`:shared` TTL resource leases (`acquire-lease!`, `renew-lease!`, `release-lease!`, `sweep-expired-leases!`) and wait-edge deadlock cycle detector (`detect-wait-cycles`).
+  - SHA-256 manifest-verified worker handoffs (`create-handoff!`, `accept-handoff!` rejecting disk drift) + peer Agent Mail (`post-mail!`, `poll-mail`, `ack-mail!`), wired across `bb blackboard`, `/swarm-status`, and `GET/POST /api/blackboard`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`188/188`, `0 never-run`), `bb anti-slop src/bb_agent/blackboard.clj test/bb_agent/blackboard_test.clj` (`PASS 0/100`), and `bb-agent.blackboard-test` (`3` tests / `21` assertions, `0 failures, 0 errors`).
+
 ## v1.26.0 - 2026-12-03
 
 ### Added — Typed Automation Recipes & Parameterized Workflow DSL (32 features/optimizations)
