@@ -418,6 +418,12 @@
         (and (= :post request-method) (= "/api/mode" uri))
         (routes/handle-mode-set req)
 
+        (and (= :get request-method) (= "/api/checkpoints" uri))
+        (routes/handle-checkpoints-list req)
+
+        (and (= :post request-method) (= "/api/checkpoints/restore" uri))
+        (routes/handle-checkpoints-restore req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

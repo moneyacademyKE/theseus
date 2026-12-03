@@ -36,6 +36,7 @@
             [bb-agent.telegram-rich :as tr]
             [bb-agent.telegram-state :as state]
             [bb-agent.telegram-voice :as voice]
+            [bb-agent.time-travel :as time-travel]
             [bb-agent.turn-diagnostics :as turn-diag]
             [bb-agent.usage :as usage]
             [clojure.string :as str]))
@@ -139,6 +140,20 @@
     :mode
 
     (and text (let [t (str/trim text)]
+                (or (= "/checkpoints" t) (= "/checkpoints " t))))
+    :checkpoints
+
+    (and text (let [t (str/trim text)]
+                (or (= "/diff" t)
+                    (str/starts-with? t "/diff "))))
+    :diff
+
+    (and text (let [t (str/trim text)]
+                (or (= "/undo" t)
+                    (str/starts-with? t "/undo "))))
+    :undo
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -234,6 +249,21 @@
                     (str "🎭 Mode switched to `" (name (:id spec)) "` — " (:label spec)
                          (when (:read-only? spec) " [read-only]")))
                   (str "❓ Unknown mode `" arg "`. Use `/modes` to list.")))))
+    :checkpoints (time-travel/format-checkpoints session-id)
+    :diff (let [arg (str/trim (str/replace (str (or text "")) #"^/diff(?:@\S+)?\s*" ""))
+                ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+                res (time-travel/cumulative-diff session-id ws (when-not (str/blank? arg) arg))]
+            (if (:ok? res)
+              (str "📐 Diff since `" (:step-id res) "` ("
+                   (get-in res [:stats :files-changed]) " file(s), risk="
+                   (name (get-in res [:risk :level])) ")\n" (:diff res))
+              "No checkpoint found for diff."))
+    :undo (let [arg (str/trim (str/replace (str (or text "")) #"^/undo(?:@\S+)?\s*" ""))
+                ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+                res (time-travel/restore-step! session-id ws (when-not (str/blank? arg) arg))]
+            (if (:ok? res)
+              (str "⏪ Restored to `" (:step-id res) "` (safety snapshot: `" (:safety-step-id res) "`).")
+              (str "⚠️ Restore failed: " (or (:error res) (:reason res) "unknown"))))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

@@ -19,6 +19,7 @@
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.schedule :as schedule]
+            [bb-agent.time-travel :as time-travel]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
             [bb-agent.web-data :as data]
@@ -326,3 +327,25 @@
          (throw (ex-info "unknown mode" {:status 400})))
        (let [spec (modes/set-session-mode! sid m)]
          {:session sid :mode (:id spec) :label (:label spec)})))))
+
+(defn handle-checkpoints-list
+  "GET /api/checkpoints?session=... — list session time-travel checkpoints."
+  [req]
+  (http/guarded req (fn []
+                      (let [sid (or (not-empty (str (get (http/query-params req) :session ""))) "web")]
+                        {:session sid
+                         :checkpoints (time-travel/list-checkpoints sid)}))))
+
+(defn handle-checkpoints-restore
+  "POST /api/checkpoints/restore {session, step_id, file?} — owner-only restore."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)
+           sid (or (not-empty (str (or (:session p) ""))) "web")
+           step-id (or (:step_id p) (:step-id p))
+           ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
+       (if-let [rel (:file p)]
+         (time-travel/restore-file! sid ws step-id rel)
+         (time-travel/restore-step! sid ws step-id))))))
