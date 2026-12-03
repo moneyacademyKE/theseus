@@ -1,9 +1,9 @@
 (ns bb-agent.certification
-  "Automated Rich Hickey Release Certification scorecard (`bb certify`, v1.19.0).
+  "Automated Rich Hickey Release Certification scorecard v2 (`bb certify`, v1.29.0).
 
    Verifies simplicity (zero new bb.edn dependencies), modularity (< 500 LOC),
-   static analysis, test-roster completeness, anti-slop cleanliness, and
-   fault-injection chaos readiness before cutting a release."
+   static analysis, test-roster completeness, web module graph integrity,
+   anti-slop cleanliness, and 30-probe fault-injection chaos readiness."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.anti-slop :as anti-slop]
@@ -51,7 +51,7 @@
      :exit exit
      :output (str/trim (str out "\n" err))}))
 
-(def ^:private core-new-modules
+(def core-new-modules
   ["src/bb_agent/anti_slop.clj"
    "src/bb_agent/repo_map.clj"
    "src/bb_agent/aci.clj"
@@ -61,12 +61,23 @@
    "src/bb_agent/episodic.clj"
    "src/bb_agent/telegram_cockpit.clj"
    "src/bb_agent/chaos_harness.clj"
-   "src/bb_agent/certification.clj"])
+   "src/bb_agent/certification.clj"
+   "src/bb_agent/hooks.clj"
+   "src/bb_agent/policy.clj"
+   "src/bb_agent/rules.clj"
+   "src/bb_agent/context_budget.clj"
+   "src/bb_agent/eval_harness.clj"
+   "src/bb_agent/review_queue.clj"
+   "src/bb_agent/recipes.clj"
+   "src/bb_agent/blackboard.clj"
+   "src/bb_agent/self_heal.clj"
+   "web/js/agent-canvas.js"])
 
 (defn certify!
-  "Compute weighted Rich Hickey Release Certification scorecard."
+  "Compute weighted Rich Hickey Release Certification v2 scorecard."
   ([] (certify! {}))
-  ([{:keys [run-lint? run-roster?] :or {run-lint? true run-roster? true}}]
+  ([{:keys [run-lint? run-roster? run-web-graph?]
+     :or {run-lint? true run-roster? true run-web-graph? true}}]
    (let [deps-res (check-zero-new-deps "bb.edn")
          loc-res (check-loc-ceiling core-new-modules)
          slop-res (assoc (anti-slop/scan-paths core-new-modules) :check :anti-slop)
@@ -81,8 +92,12 @@
          roster-res (if run-roster?
                       (run-shell-check :test-roster "bb" "test-roster")
                       {:check :test-roster :ok? true :skipped? true})
-         checks [deps-res loc-res slop-res chaos-res lint-res roster-res]
-         weights {:zero-new-deps 20 :loc-ceiling 15 :anti-slop 15 :chaos-probes 25 :lint 15 :test-roster 10}
+         web-res (if run-web-graph?
+                   (run-shell-check :web-graph "bb" "scripts/check_web_graph.bb")
+                   {:check :web-graph :ok? true :skipped? true})
+         checks [deps-res loc-res slop-res chaos-res lint-res roster-res web-res]
+         weights {:zero-new-deps 15 :loc-ceiling 15 :anti-slop 15
+                  :chaos-probes 25 :lint 10 :test-roster 10 :web-graph 10}
          score (reduce + 0 (for [c checks :when (:ok? c)] (get weights (:check c) 0)))
          grade (cond
                  (>= score 97) "A+"

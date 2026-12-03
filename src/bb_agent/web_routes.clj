@@ -28,6 +28,7 @@
             [bb-agent.review-queue :as review-queue]
             [bb-agent.rules :as rules]
             [bb-agent.schedule :as schedule]
+            [bb-agent.self-heal :as self-heal]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
@@ -562,3 +563,13 @@
          "sweep" (blackboard/sweep-expired-leases!)
          "mail" (blackboard/post-mail! (or (:from p) "web") (or (:to p) "all") (str (:body p)))
          (throw (ex-info "invalid blackboard action" {:status 400})))))))
+
+(defn handle-heal
+  "POST /api/heal {apply?: false, replay-dead?: false} — dry-run by default; owner-only."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (or (http/parse-json-body req) {})]
+       (self-heal/heal! {:apply? (boolean (or (:apply p) (:apply? p)))
+                         :replay-dead? (boolean (or (:replay_dead p) (:replay-dead? p)))})))))

@@ -57,6 +57,9 @@
      blackboard {:doc "Inspect swarm CAS blackboard, TTL leases & handoffs. Usage: bb blackboard"
                  :requires ([bb-agent.blackboard :as bb])
                  :task (apply bb/-main *command-line-args*)}
+     heal {:doc "Diagnose & optionally auto-repair runtime state. Usage: bb heal [--apply] [--replay-dead]"
+           :requires ([bb-agent.self-heal :as heal])
+           :task (apply heal/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -211,7 +214,8 @@
                                [bb-agent.eval-harness-test]
                                [bb-agent.review-queue-test]
                                [bb-agent.recipes-test]
-                               [bb-agent.blackboard-test])
+                               [bb-agent.blackboard-test]
+                               [bb-agent.self-heal-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -312,7 +316,8 @@
                                              'bb-agent.eval-harness-test
                                              'bb-agent.review-queue-test
                                              'bb-agent.recipes-test
-                                             'bb-agent.blackboard-test)]
+                                             'bb-agent.blackboard-test
+                                             'bb-agent.self-heal-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

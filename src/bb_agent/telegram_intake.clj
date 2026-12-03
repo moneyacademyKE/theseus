@@ -27,6 +27,7 @@
             [bb-agent.recipes :as recipes]
             [bb-agent.review-queue :as rq]
             [bb-agent.rules :as rules]
+            [bb-agent.self-heal :as self-heal]
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
@@ -220,6 +221,11 @@
     :swarm-status
 
     (and text (let [t (str/trim text)]
+                (or (= "/heal" t)
+                    (str/starts-with? t "/heal "))))
+    :heal
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -376,6 +382,9 @@
     :recipe (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
               (recipes/format-recipes-report ws (str (config/home))))
     :swarm-status (blackboard/format-blackboard-status)
+    :heal (let [arg (str/trim (str/replace (str (or text "")) #"^/heal(?:@\S+)?\s*" ""))
+                apply? (= "apply" (str/lower-case arg))]
+            (self-heal/format-heal-report (self-heal/heal! {:apply? apply?})))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

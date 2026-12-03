@@ -1,5 +1,5 @@
 (ns bb-agent.chaos-harness
-  "Deterministic 15-probe fault-injection chaos suite for Theseus (v1.19.0).
+  "Deterministic 30-probe fault-injection chaos suite for Theseus (v1.29.0).
 
    Proves offline/corrupt/concurrent resilience across every critical seam in
    isolated temp directories — zero side effects on live ~/.theseus state."
@@ -7,16 +7,26 @@
             [bb-agent.aci :as aci]
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.beads :as beads]
+            [bb-agent.blackboard :as bb]
             [bb-agent.config :as config]
+            [bb-agent.context-budget :as cb]
             [bb-agent.episodic :as ep]
+            [bb-agent.eval-harness :as eh]
+            [bb-agent.hooks :as hooks]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orch]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pt]
+            [bb-agent.policy :as policy]
+            [bb-agent.recipes :as recipes]
             [bb-agent.repo-map :as repo-map]
+            [bb-agent.review-queue :as rq]
+            [bb-agent.rules :as rules]
+            [bb-agent.self-heal :as heal]
             [bb-agent.session-lane :as lane]
             [bb-agent.telegram-rich :as tr]
             [bb-agent.time-travel :as tt]
+            [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (defn- temp-dir [tag]
@@ -154,13 +164,115 @@
                  (and (> (count chunks) 1)
                       (every? (fn [c] (and (str/includes? c "<pre>") (str/includes? c "</pre>"))) chunks))))])
 
+(defn- governance-probes []
+  [(run-probe :hooks-exit-2-hard-block
+              #(let [res (hooks/run-hooks! (hooks/preset-hooks)
+                                           {:event :pre-tool-use :tool "shell"
+                                            :input {:command "git push origin main --force"}})]
+                 (and (false? (:allowed? res)) (= "block-force-push" (:blocked-by res)))))
+   (run-probe :hooks-timeout-fail-closed
+              #(let [h {:id "t-closed" :event :pre-tool-use :tool "*" :timeout-ms 30
+                        :on-error :fail-closed :command ["sh" "-c" "sleep 1"]}
+                     res (hooks/run-hooks! [h] {:event :pre-tool-use :tool "read_file"})]
+                 (and (false? (:allowed? res)) (= "t-closed" (:blocked-by res)))))
+   (run-probe :policy-deny-overrides-allow
+              #(let [rules [{:id "a" :decision :allow :tool "write_file" :path-glob "src/**"}
+                            {:id "d" :decision :deny :tool "write_file" :path-glob "**/.env*"}]
+                     d (policy/evaluate-action rules {:tool "write_file" :path "src/.env"})]
+                 (= :deny (:decision d))))
+   (run-probe :policy-symlink-jail-escape-blocked
+              #(let [ws (temp-dir "pws")
+                     out (temp-dir "pout")
+                     sec (str out "/x.txt")
+                     lnk (str ws "/esc.txt")]
+                 (spit sec "secret")
+                 (fs/create-sym-link lnk sec)
+                 (false? (:confined? (policy/check-workspace-jail ws lnk)))))
+   (run-probe :policy-secret-firewall-redacts
+              #(let [tok (str "ghp_" (apply str (repeat 24 "z")))
+                     res (policy/scan-secrets (str "Authorization: " tok))]
+                 (and (true? (:blocked? res)) (not (str/includes? (:redacted res) tok)))))])
+
+(defn- quality-probes []
+  [(run-probe :rules-glob-scoping-isolates-stacks
+              #(let [ws (temp-dir "rglob")]
+                 (fs/create-dirs (fs/path ws ".theseus" "rules"))
+                 (spit (str (fs/path ws ".theseus" "rules" "be.mdc"))
+                       "---\nglobs: src/**/*.clj\n---\nClojure only.")
+                 (empty? (rules/rules-for-files ws ["web/js/app.js"]))))
+   (run-probe :rules-direction-forbid-catches-violation
+              #(let [ws (temp-dir "rdir")]
+                 (fs/create-dirs (fs/path ws ".theseus" "rules"))
+                 (spit (str (fs/path ws ".theseus" "rules" "fe.mdc"))
+                       "---\nglobs: web/**/*.js\nforbid:\n  - innerHTML\n---\nDOM only.")
+                 (false? (:compliant? (rules/check-direction-compliance ws "web/js/a.js" "x.innerHTML = 'y';")))))
+   (run-probe :context-budget-cache-buster-detection
+              #(let [res (cb/detect-cache-busters {:system "Boot 2026-12-03T16:00:00Z" :rules "static"})]
+                 (false? (:cache-safe? res))))
+   (run-probe :context-budget-rot-and-pinned-eviction
+              #(let [ev (cb/plan-evictions [{:id "pin" :pinned? true :tokens 500}
+                                            {:id "old" :role :tool :pinned? false :tokens 900}]
+                                           {:target-free-tokens 600})]
+                 (and (= ["old"] (:evict-ids ev)) (:target-met? ev))))
+   (run-probe :eval-harness-offline-replay-and-regression
+              #(let [base (eh/run-eval-suite "b" [{:id "1" :assertions {:max-tokens 100}
+                                                   :trajectory {:id "1" :total-tokens 40 :steps []}}])
+                     cand (eh/run-eval-suite "c" [{:id "1" :assertions {:max-tokens 100}
+                                                   :trajectory {:id "1" :total-tokens 180 :steps []}}])]
+                 (true? (:regression? (eh/compare-runs base cand {})))))])
+
+(defn- swarm-heal-probes []
+  [(run-probe :review-queue-multi-lens-risk-verdict
+              #(let [tok (str "ghp_" (apply str (repeat 24 "k")))
+                     pkt (rq/build-review-packet {:title "bad" :diff (str "+++ b/src/x.clj\n+" tok "\n")})]
+                 (and (= :request-changes (:verdict pkt)) (>= (:risk-score pkt) 55))))
+   (run-probe :recipes-shell-escape-and-cycle-guard
+              #(let [p (recipes/plan-recipe {:id "r" :params {:x {:type :string}}
+                                             :steps [{:id "s" :kind :shell :command "echo {{x}}"}]}
+                                            {:x "a';rm -rf /"})
+                     a {:id "a" :steps [{:id "call-b" :kind :recipe :recipe "b"}]}
+                     b {:id "b" :steps [{:id "call-a" :kind :recipe :recipe "a"}]}
+                     c (recipes/run-recipe! a {} {:registry {"a" a "b" b}})]
+                 (and (true? (:ok? p)) (= :recipe-cycle (:error c)))))
+   (run-probe :blackboard-cas-conflict-and-ttl-expiry
+              #(let [h (temp-dir "bbcas")]
+                 (with-redefs [config/home (constantly h)]
+                   (let [_ (bb/cas-put! "k" 1 0 "w1")
+                         conflict (bb/cas-put! "k" 2 0 "w2")
+                         _ (bb/acquire-lease! "f.clj" "dead" {:ttl-ms 10 :now-ms 100})
+                         ok (bb/acquire-lease! "f.clj" "live" {:ttl-ms 1000 :now-ms 500})]
+                     (and (= :version-conflict (:error conflict)) (true? (:ok? ok)))))))
+   (run-probe :blackboard-handoff-drift-and-deadlock
+              #(let [h (temp-dir "bbho")
+                     ws (temp-dir "bbws")]
+                 (spit (str ws "/a.clj") "v1")
+                 (with-redefs [config/home (constantly h)]
+                   (let [ho (bb/create-handoff! {:from "a" :to "b" :workspace ws :files ["a.clj"]})
+                         _ (spit (str ws "/a.clj") "v2")
+                         acc (bb/accept-handoff! (:id ho) ws)
+                         cyc (bb/detect-wait-cycles [{:waiter "1" :holder "2"} {:waiter "2" :holder "1"}])]
+                     (and (= :handoff-drift (:error acc)) (seq cyc))))))
+   (run-probe :self-heal-corrupt-edn-quarantine
+              #(let [h (temp-dir "sh")]
+                 (with-redefs [config/home (constantly h)]
+                   (fs/create-dirs (fs/path h "state"))
+                   (let [f (str (fs/path h "state" "review-queue.edn"))]
+                     (spit f "{bad")
+                     (let [rep (heal/heal! {:apply? true})]
+                       (and (true? (:applied? rep))
+                            (= 1 (count (:quarantined rep)))
+                            (= [] (edn/read-string (slurp f)))))))))])
+
 (defn run-all-probes
-  "Execute all 15 fault-injection chaos probes and return summary + per-probe receipts."
+  "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."
   []
   (let [t0 (System/nanoTime)
         results (vec (concat (storage-probes)
                              (concurrency-probes)
-                             (subsystem-probes)))
+                             (subsystem-probes)
+                             (governance-probes)
+                             (quality-probes)
+                             (swarm-heal-probes)))
         passed (count (filter :ok? results))
         failed (- (count results) passed)]
     {:passed passed

@@ -1,0 +1,136 @@
+(ns bb-agent.self-heal
+  "Self-Healing Doctor Auto-Repair & Runtime Hygiene Engine (v1.29.0).
+
+   Defaults strictly to dry-run diagnosis; when invoked with {:apply? true}
+   or `--apply`, quarantines corrupt .edn state files to .corrupt-<ts>.bak
+   before reinitializing clean schemas, sweeps expired Blackboard leases,
+   cleans orphaned stale .lock files, ensures runtime dirs exist, and
+   optionally replays dead-letter outbox messages."
+  (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
+            [bb-agent.blackboard :as blackboard]
+            [bb-agent.config :as config]
+            [bb-agent.outbox :as outbox]
+            [clojure.edn :as edn]))
+
+(def ^:private known-edn-schemas
+  [["state/review-queue.edn" []]
+   ["state/episodic.edn" []]
+   ["state/blackboard.edn" {:kv {} :leases {} :handoffs {} :mail []}]
+   ["state/pending-turns.edn" {}]
+   ["state/policy-profiles.edn" {}]
+   ["state/policy-audit.edn" []]])
+
+(def ^:private required-runtime-dirs
+  ["state"
+   "state/outbox"
+   "state/orchestrator"
+   "state/timelines"
+   "state/evals"
+   "state/recipe-runs"])
+
+(defn- valid-edn-file? [path]
+  (try
+    (edn/read-string (slurp (str path)))
+    {:ok? true}
+    (catch Exception e
+      {:ok? false :error (.getMessage e)})))
+
+(defn- file-mtime-ms [path]
+  (.toMillis (fs/last-modified-time path)))
+
+(defn diagnose
+  "Inspect ~/.theseus runtime state without mutating disk."
+  ([] (diagnose {}))
+  ([{:keys [stale-lock-ms now-ms]
+     :or {stale-lock-ms 600000
+          now-ms (System/currentTimeMillis)}}]
+   (let [home (config/home)
+         corrupt (vec (for [[rel _] known-edn-schemas
+                            :let [p (str (fs/path home rel))]
+                            :when (fs/regular-file? p)
+                            :let [chk (valid-edn-file? p)]
+                            :when (not (:ok? chk))]
+                        p))
+         state-dir (fs/path home "state")
+         locks (if (fs/directory? state-dir)
+                 (->> (fs/glob state-dir "**/*.lock")
+                      (concat (fs/glob state-dir "*.lock"))
+                      distinct
+                      (filter #(> (- (long now-ms) (file-mtime-ms %)) (long stale-lock-ms)))
+                      (mapv str)
+                      sort
+                      vec)
+                 [])
+         missing-dirs (vec (for [rel required-runtime-dirs
+                                 :let [d (str (fs/path home rel))]
+                                 :when (not (fs/directory? d))]
+                             d))
+         board (blackboard/bb-snapshot)
+         expired-leases (reduce + 0 (for [[_ entries] (:leases board)
+                                          e entries
+                                          :when (<= (long (:expires-at e)) (long now-ms))]
+                                      1))]
+     {:home (str home)
+      :corrupt-edn corrupt
+      :stale-locks locks
+      :missing-dirs missing-dirs
+      :expired-leases expired-leases
+      :dead-letters (outbox/dead-count {})
+      :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
+
+(defn heal!
+  "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
+  ([] (heal! {}))
+  ([{:keys [apply? stale-lock-ms now-ms replay-dead?]
+     :or {apply? false
+          stale-lock-ms 600000
+          now-ms (System/currentTimeMillis)
+          replay-dead? false}}]
+   (let [diag (diagnose {:stale-lock-ms stale-lock-ms :now-ms now-ms})]
+     (if-not apply?
+       (assoc diag :applied? false :dry-run? true)
+       (let [home (config/home)
+             schema-by-path (into {} (map (fn [[rel empty-val]] [(str (fs/path home rel)) empty-val])
+                                          known-edn-schemas))
+             _ (doseq [d (:missing-dirs diag)] (fs/create-dirs d))
+             quarantined (vec (for [p (:corrupt-edn diag)
+                                    :let [bak (str p ".corrupt-" now-ms ".bak")
+                                          empty-val (get schema-by-path p {})]]
+                                (do
+                                  (fs/move p bak {:replace-existing true})
+                                  (aio/write-private-file! p (pr-str empty-val))
+                                  {:file p :backup bak})))
+             removed-locks (vec (for [l (:stale-locks diag)
+                                      :when (fs/exists? l)]
+                                  (do (fs/delete l) l)))
+             lease-sweep (blackboard/sweep-expired-leases! now-ms)
+             replayed (if (and replay-dead? (pos? (long (:dead-letters diag))))
+                        (:replayed (outbox/replay-dead! {}))
+                        0)]
+         {:applied? true
+          :dry-run? false
+          :created-dirs (:missing-dirs diag)
+          :quarantined quarantined
+          :removed-locks removed-locks
+          :swept-leases (long (:swept lease-sweep))
+          :replayed-dead replayed
+          :remaining-dead (outbox/dead-count {})})))))
+
+(defn format-heal-report [res]
+  (if (:applied? res)
+    (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
+         "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
+         "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s).")
+    (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
+         "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
+         "stale-locks=`" (count (:stale-locks res)) "`, "
+         "expired-leases=`" (:expired-leases res) "`, "
+         "missing-dirs=`" (count (:missing-dirs res)) "`, "
+         "dead-letters=`" (:dead-letters res) "`.")))
+
+(defn -main [& args]
+  (let [apply? (boolean (some #{"--apply"} args))
+        replay? (boolean (some #{"--replay-dead"} args))
+        res (heal! {:apply? apply? :replay-dead? replay?})]
+    (println (format-heal-report res))))
