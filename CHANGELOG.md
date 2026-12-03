@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.18.0 - 2026-12-03
+
+### Added — Telegram Cockpit power-UX, balanced HTML splitting & burst coalescing (28 features/optimizations)
+
+- **`bb-agent.telegram-rich` (`split-message-html-safe`, `progress-bar`, `sparkline`, ADR `0034`):** closes unclosed HTML tags (`<pre>`, `<code>`, `<b>`, `<i>`, `<s>`, `<u>`, `<blockquote>`) at chunk end and reopens them at next chunk start so multi-chunk code answers never hit Telegram 400 entity errors.
+- **`bb-agent.telegram-cockpit`:**
+  - Unified `/status` mobile dashboard and `/resume` shortcut wired across Telegram & Web Deck (`telegram_intake.clj`).
+  - Inline keyboards (`cockpit-keyboard`, `mode-keyboard`, `orchestrator-keyboard`), Bot-API `<=64B` UTF-8 callback codec/router wired into `telegram_approval_ui.clj`, and trailing-edge `make-coalescer` burst coalescer.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`179/179`, `0 never-run`), `bb-agent.telegram-cockpit-test` + `e2e.telegram-test` (`9` tests / `75` assertions, `0 failures, 0 errors`).
+
 ## v1.17.0 - 2026-12-03
 
 ### Added — Web Deck UX: fuzzy command palette, live Ops Drawer, toast stack & keyboard chords (30 features/optimizations)
