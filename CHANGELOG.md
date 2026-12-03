@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.26.0 - 2026-12-03
+
+### Added — Typed Automation Recipes & Parameterized Workflow DSL (32 features/optimizations)
+
+- **`bb-agent.recipes` (`bb recipes`, ADR `0042`):**
+  - Pure-EDN declarative recipe schema with typed parameter validation (`:string`, `:int`, `:bool`, `:enum`, `:default`, `:required?`), POSIX `shell-escape` `{{param}}` interpolation, and zero-side-effect dry-run `plan-recipe`.
+  - Composable `run-recipe!` runner executing `:shell`, `:check`, `:recipe` (with recursion cycle guard), and `:note` steps supporting `:when`, `:retry`, and `:on-error`, persisting step receipts to `state/recipe-runs/`.
+  - Ships 4 built-in starter recipes (`release-preflight`, `slop-audit`, `security-sweep`, `health-snapshot`) + `.theseus/recipes/*.edn` discovery, CLI `bb recipes`, `/recipe` chat command, and `GET/POST /api/recipes`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`187/187`, `0 never-run`), `bb anti-slop src/bb_agent/recipes.clj test/bb_agent/recipes_test.clj` (`PASS 0/100`), and `bb-agent.recipes-test` (`3` tests / `14` assertions, `0 failures, 0 errors`).
+
 ## v1.25.0 - 2026-12-03
 
 ### Added — Multi-Lens Code Review Packet & Async Review Queue (34 features/optimizations)
