@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.21.0 - 2026-12-03
+
+### Added — Declarative Permission Policy, Workspace Jail & Outbound Secret Firewall (34 features/optimizations)
+
+- **`bb-agent.policy` (`bb policy`, ADR `0037`):**
+  - Deterministic `:deny > :ask > :allow` rule precedence engine (`evaluate-action`), 4 named sandbox profiles (`:strict-readonly`, `:workspace-write`, `:autonomous-safe`, `:unrestricted`), and rule shadow/conflict auditor (`audit-rules`).
+  - Canonical workspace jail (`check-workspace-jail`) blocking both `..` traversal and symlink escapes out of workspace root.
+  - Outbound secret leak firewall (`scan-secrets`) detecting & redacting OpenAI/Anthropic/GitHub/AWS/Stripe/Slack tokens, PEM private keys, and JWTs with capped append-only audit log (`state/policy-audit.edn`).
+  - Wired `bb policy` CLI (`bb.edn`), `/policy [profile]` chat command (`telegram_intake.clj`), and `GET/POST /api/policy` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`182/182`, `0 never-run`), `bb anti-slop src/bb_agent/policy.clj test/bb_agent/policy_test.clj` (`PASS 0/100`), and `bb-agent.policy-test` (`4` tests / `19` assertions, `0 failures, 0 errors`).
+
 ## v1.20.0 - 2026-12-03
 
 ### Added — Deterministic Lifecycle Hooks Engine with Exit-Code Contract (32 features/optimizations)
