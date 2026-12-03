@@ -122,6 +122,27 @@ Location: brief.clj:321:19")
         (is (= 1 (count @enqueued)))
         (is (re-find #"daily report" (get-in (first @enqueued) [:params :text])))))))
 
+(deftest blank-success-output-posts-nothing
+  (testing "a watch-lane that succeeds with NO output must post nothing —
+            silence is the product (macro-stress-daily, 2026-12-01). Without
+            this, every calm morning would enqueue an empty message."
+    (write-schedules! [{:schedule/id "quiet-watch"
+                        :schedule/command "true"
+                        :schedule/deliver-to {:chat-id 1 :thread-id 2}}])
+    (let [enqueued (atom [])]
+      (with-redefs [outbox/enqueue! (fn [_ record] (swap! enqueued conj record))]
+        (let [{:keys [status]} (schedule/run-schedule! {} "quiet-watch")]
+          (is (= :ok status))
+          (is (empty? @enqueued) "blank success output never reaches the topic")))))
+  (testing "whitespace-only output counts as blank too"
+    (write-schedules! [{:schedule/id "spaces"
+                        :schedule/command "printf '   \\n\\n'"
+                        :schedule/deliver-to {:chat-id 1 :thread-id 2}}])
+    (let [enqueued (atom [])]
+      (with-redefs [outbox/enqueue! (fn [_ record] (swap! enqueued conj record))]
+        (schedule/run-schedule! {} "spaces")
+        (is (empty? @enqueued))))))
+
 (deftest command-lane-ledger-keeps-full-output
   (testing "the run ledger records the FULL stderr crash even though the
             topic only ever sees the terse notice"

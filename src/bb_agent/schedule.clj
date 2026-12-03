@@ -174,6 +174,7 @@
     ;; deliver-to still posts the terse notice — silence is how misses
     ;; went unseen for two weeks.
     (when (and deliver-to
+               (not (str/blank? final))
                (or (not (zero? exit))
                    (not (false? deliver-on-success))))
       (try
