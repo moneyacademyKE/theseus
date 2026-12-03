@@ -12,6 +12,7 @@
             [bb-agent.config :as config]
             [bb-agent.cron :as cron]
             [bb-agent.doctor :as doctor]
+            [bb-agent.episodic :as episodic]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.control :as goal-control]
             [bb-agent.goal.registry :as goal-registry]
@@ -349,3 +350,24 @@
        (if-let [rel (:file p)]
          (time-travel/restore-file! sid ws step-id rel)
          (time-travel/restore-step! sid ws step-id))))))
+
+(defn handle-episodic-list
+  "GET /api/episodic?q=... — recall tiered episodic memories + stats."
+  [req]
+  (http/guarded req (fn []
+                      (let [q (str (get (http/query-params req) :q ""))]
+                        {:stats (episodic/stats)
+                         :memories (episodic/recall q {:limit 16 :touch? false})}))))
+
+(defn handle-episodic-mutate
+  "POST /api/episodic {action: remember|forget, text, tier?, id?} — owner-only."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)]
+       (case (str (or (:action p) "remember"))
+         "remember" (episodic/remember! (:text p) {:tier (keyword (or (:tier p) "working"))
+                                                   :pinned? (boolean (:pinned p))})
+         "forget" (episodic/forget! (:id p) {:force? (boolean (:force p))})
+         (throw (ex-info "invalid episodic action" {:status 400})))))))

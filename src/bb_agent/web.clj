@@ -424,6 +424,12 @@
         (and (= :post request-method) (= "/api/checkpoints/restore" uri))
         (routes/handle-checkpoints-restore req)
 
+        (and (= :get request-method) (= "/api/episodic" uri))
+        (routes/handle-episodic-list req)
+
+        (and (= :post request-method) (= "/api/episodic" uri))
+        (routes/handle-episodic-mutate req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

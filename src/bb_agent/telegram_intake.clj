@@ -12,6 +12,7 @@
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.doctor :as doctor]
+            [bb-agent.episodic :as episodic]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
             [bb-agent.model-commands :as model-commands]
@@ -154,6 +155,21 @@
     :undo
 
     (and text (let [t (str/trim text)]
+                (or (= "/remember" t)
+                    (str/starts-with? t "/remember "))))
+    :remember
+
+    (and text (let [t (str/trim text)]
+                (or (= "/recall" t)
+                    (str/starts-with? t "/recall "))))
+    :recall
+
+    (and text (let [t (str/trim text)]
+                (or (= "/forget" t)
+                    (str/starts-with? t "/forget "))))
+    :forget
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -264,6 +280,22 @@
             (if (:ok? res)
               (str "⏪ Restored to `" (:step-id res) "` (safety snapshot: `" (:safety-step-id res) "`).")
               (str "⚠️ Restore failed: " (or (:error res) (:reason res) "unknown"))))
+    :remember (let [arg (str/trim (str/replace (str (or text "")) #"^/remember(?:@\S+)?\s*" ""))]
+                (if (str/blank? arg)
+                  "Usage: `/remember <fact>`"
+                  (let [m (episodic/remember! arg {:session-id session-id :source :chat})]
+                    (str "🧠 Remembered `" (:id m) "` [" (name (:tier m)) "]: " (:text m)))))
+    :recall (let [arg (str/trim (str/replace (str (or text "")) #"^/recall(?:@\S+)?\s*" ""))
+                  hits (episodic/recall arg {:limit 8})]
+              (if (seq hits)
+                (str "🧠 Recalled (" (count hits) "):\n"
+                     (str/join "\n" (map #(str "• `" (:id %) "` [" (name (:tier %)) "] " (:text %)) hits)))
+                "No matching episodic memories."))
+    :forget (let [arg (str/trim (str/replace (str (or text "")) #"^/forget(?:@\S+)?\s*" ""))
+                  {:keys [deleted? id]} (episodic/forget! arg {})]
+              (if deleted?
+                (str "🗑️ Forgot `" id "`.")
+                (str "🔒 Could not delete `" id "` (not found or pinned).")))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
