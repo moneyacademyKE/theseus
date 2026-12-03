@@ -34,6 +34,7 @@
    "/js/cockpit-jobs.js" ["web/js/cockpit-jobs.js" "text/javascript; charset=utf-8"]
    "/js/cockpit-ux.js" ["web/js/cockpit-ux.js" "text/javascript; charset=utf-8"]
    "/js/command-palette.js" ["web/js/command-palette.js" "text/javascript; charset=utf-8"]
+   "/js/ops-drawer.js" ["web/js/ops-drawer.js" "text/javascript; charset=utf-8"]
    "/js/deck-drawers.js" ["web/js/deck-drawers.js" "text/javascript; charset=utf-8"]
    "/js/pinball-deck.js" ["web/js/pinball-deck.js" "text/javascript; charset=utf-8"]
    "/vendor/pinball/toggle.js" ["web/vendor/pinball/toggle.js" "text/javascript; charset=utf-8"]

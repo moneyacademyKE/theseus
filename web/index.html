@@ -102,6 +102,7 @@
           <button type="button" id="cockpit-skills-btn" title="Skill / Recipe Launcher" aria-label="open skills launcher">Skills</button>
           <button type="button" id="cockpit-diff-btn" title="Session Git Diff" aria-label="open session git diff">Diff</button>
           <button type="button" id="cockpit-kanban-btn" title="Goals Kanban Board" aria-label="open goals kanban board">Board</button>
+          <button type="button" id="cockpit-ops-btn" title="Live Ops Drawer (g o)" aria-label="open live ops drawer">Ops</button>
           <button type="button" id="cockpit-md-dl" title="Download transcript as Markdown" aria-label="download transcript markdown">.md</button>
         </div>
       </div>
@@ -226,6 +227,17 @@
 <dialog id="goals-kanban" closedby="any" aria-labelledby="kanban-title">
   <div class="deck-inspector-head"><h2 id="kanban-title">goals kanban board</h2><button type="button" id="kanban-close" aria-label="close goals kanban">×</button></div>
   <div id="kanban-grid" class="kanban-grid"></div>
+</dialog>
+
+<dialog id="ops-dialog" closedby="any" aria-labelledby="ops-title">
+  <div class="deck-inspector-head">
+    <h2 id="ops-title">live ops · orchestrator · beads · modes</h2>
+    <div class="ops-head-actions">
+      <button type="button" id="ops-refresh" aria-label="refresh ops drawer">↻</button>
+      <button type="button" id="ops-close" aria-label="close ops drawer">×</button>
+    </div>
+  </div>
+  <div id="ops-body" class="ops-body"></div>
 </dialog>
 
 <dialog id="login" aria-labelledby="login-title">

@@ -12,6 +12,7 @@ import { bootSchedules } from './schedules.js';
 import { eatClock } from './time.js';
 import { bootLayout, reapplyFilter } from './layout.js';
 import { bootCommandPalette, installDialogEnhancements } from './command-palette.js';
+import { bootOpsDrawer } from './ops-drawer.js';
 import { bootDeckDrawers, updateKanbanGoals } from './deck-drawers.js';
 import { bootPinballDeck, updatePinballScoreboard } from './pinball-deck.js';
 import { installDeckInspector, createMachine, registerMachine, projectAttr } from './fsm.js';
@@ -19,6 +20,7 @@ import { installDeckInspector, createMachine, registerMachine, projectAttr } fro
 bootLayout();
 installDialogEnhancements();
 bootCommandPalette();
+bootOpsDrawer();
 bootPinballDeck();
 
 const rotateMachine = registerMachine(createMachine({

@@ -453,3 +453,23 @@ body.focus-mode #pb-apron { display: none; }
   html[data-mobile-pane="schedules"] #deck > .col:not(#col-schedules),
   html[data-mobile-pane="system"] #deck > .col:not(#col-system) { display: none; }
 }
+
+/* ---------- Live Ops Drawer & Toast Stack (v1.17.0, semantic tokens only) ---------- */
+#ops-dialog { width: min(680px, 94vw); max-height: 84vh; background: var(--bg-void); color: var(--text); border: 2px solid var(--ink); border-radius: 6px; padding: 14px; }
+.ops-head-actions { display: flex; gap: 6px; align-items: center; }
+.ops-body { display: grid; gap: 12px; max-height: 68vh; overflow-y: auto; padding-top: 8px; }
+.ops-card { border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; background: var(--bg-well); }
+.ops-card h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); }
+.ops-pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ops-pill { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; }
+.ops-pill.active { background: var(--accent); color: var(--bg-void); border-color: var(--accent); }
+.ops-inline-form { display: flex; gap: 8px; margin-bottom: 8px; }
+.ops-inline-form input { flex: 1 1 auto; }
+.ops-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; border-top: 1px dashed var(--border); }
+.toast-stack { position: fixed; right: 16px; bottom: 16px; z-index: 9999; display: grid; gap: 8px; max-width: 340px; }
+.toast { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 4px; border: 1px solid var(--ink); background: var(--bg-void); color: var(--text); font-size: 12px; box-shadow: 0 6px 20px var(--shadow); }
+.toast-ok { border-color: var(--ok); }
+.toast-warn { border-color: var(--warn); }
+.toast-err { border-color: var(--err); }
+.toast-close { background: transparent; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { #ops-dialog, .toast { transition: none; animation: none; } }

@@ -221,3 +221,31 @@ test('Parallel per-session job tracking & background running tab indicator', () 
   assert.ok(cockpit.includes('approvalSessions') && ux.includes('needs-approval') && css.includes('.session-tab.needs-approval'),
     'background sessions awaiting tool approval show a distinct .needs-approval indicator');
 });
+
+test('v1.17.0 Web Deck UX: fuzzy command palette, live Ops Drawer, toasts & g-chord guard', async () => {
+  present('id="cockpit-ops-btn"', 'Ops drawer trigger button');
+  present('id="ops-dialog"', 'Live Ops drawer dialog');
+  const main = readFileSync(join(here, '../../web/js/main.js'), 'utf8');
+  const palette = readFileSync(join(here, '../../web/js/command-palette.js'), 'utf8');
+  const drawer = readFileSync(join(here, '../../web/js/ops-drawer.js'), 'utf8');
+  const pinballCss = readFileSync(join(here, '../../web/css/pinball.css'), 'utf8');
+  assert.ok(main.includes('bootOpsDrawer'), 'main.js boots the Ops drawer');
+  assert.ok(!drawer.includes('.innerHTML'), 'ops-drawer.js uses safe DOM creation, never innerHTML');
+  assert.ok(palette.includes('fuzzyScore') && palette.includes('theseus:open-ops'),
+    'command-palette.js uses fuzzyScore and wires the Ops drawer');
+  assert.ok(pinballCss.includes('#ops-dialog') && pinballCss.includes('.toast-stack'),
+    'pinball.css styles the Ops drawer and toast stack with semantic tokens');
+  // Provide minimal localStorage mock in Node test context for top-level state reads
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  try {
+    const { fuzzyScore } = await import('../../web/js/command-palette.js');
+    const { isEditableTarget } = await import('../../web/js/ops-drawer.js');
+    assert.ok(fuzzyScore('opdrw', 'Open Live Ops Drawer') > 0, 'subsequence fuzzy matching works');
+    assert.equal(fuzzyScore('zzz', 'Open Live Ops Drawer'), 0, 'non-match returns 0');
+    assert.equal(isEditableTarget({ tagName: 'TEXTAREA' }), true, 'guards g-chords in inputs');
+    assert.equal(isEditableTarget({ tagName: 'BODY' }), false, 'allows g-chords on body');
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});
