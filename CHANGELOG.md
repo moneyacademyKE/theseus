@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.17.0 - 2026-12-03
+
+### Added — Web Deck UX: fuzzy command palette, live Ops Drawer, toast stack & keyboard chords (30 features/optimizations)
+
+- **Live Ops Drawer & Toasts (`web/js/ops-drawer.js`, `web/index.html`, `web/css/pinball.css`, `src/bb_agent/web.clj`, ADR `0033`):**
+  - Added unified `#ops-dialog` (`Ops` HUD button or `g o` chord) surfacing live `/api/health`, one-click Outbox Dead-Letter Replay, active session Mode pill switcher (`/api/mode`), Autonomous Orchestrator launcher/monitor/stop (`/api/orchestrator`), Beads ready queue (`/api/beads`), and session Time-Travel checkpoints (`/api/checkpoints`), with visibility-paused auto-refresh and zero `innerHTML`.
+  - Added accessible `#toast-stack` (`showToast`, `aria-live="polite"`) and `isEditableTarget` guard so keyboard chords never fire while typing.
+- **Fuzzy Command Palette (`web/js/command-palette.js`):** subsequence `fuzzyScore` matcher, MRU `localStorage` boost, ARIA `aria-activedescendant`, `Home`/`End` navigation, `g o` / `g c` / `g h` chords, and 30+ wired commands.
+- **Verified receipts:** `bb scripts/check_web_graph.bb` (`22 files, 0 missing exports, 0 unparsed forms, 0 anti-slop violations`), `bb test:fast` (exit `0`, `24/24` Node web tests), and `e2e.web-test` (`36` tests / `364` assertions, `0 failures, 0 errors`).
+
 ## v1.16.0 - 2026-12-03
 
 ### Added — tiered episodic memory & Ebbinghaus decay recall (28 features/optimizations)
