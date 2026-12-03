@@ -412,6 +412,12 @@
         (and (= :post request-method) (= "/api/beads" uri))
         (routes/handle-beads-action req)
 
+        (and (= :get request-method) (= "/api/modes" uri))
+        (routes/handle-modes-list req)
+
+        (and (= :post request-method) (= "/api/mode" uri))
+        (routes/handle-mode-set req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

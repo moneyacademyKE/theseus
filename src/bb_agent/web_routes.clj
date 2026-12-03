@@ -15,6 +15,7 @@
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.control :as goal-control]
             [bb-agent.goal.registry :as goal-registry]
+            [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.schedule :as schedule]
@@ -303,3 +304,25 @@
                                     :priority (keyword (or (:priority p) "p2"))})
          "done" (beads/close-bead! ws (:id p) (:witness p))
          (throw (ex-info "invalid bead action" {:status 400})))))))
+
+(defn handle-modes-list
+  "GET /api/modes?session=... — list all modes + session active mode."
+  [req]
+  (http/guarded req (fn []
+                      (let [sid (or (not-empty (str (get (http/query-params req) :session ""))) "web")]
+                        {:active (modes/get-session-mode sid)
+                         :modes (modes/all-modes)}))))
+
+(defn handle-mode-set
+  "POST /api/mode {session, mode} — owner-only mode switcher."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)
+           sid (or (not-empty (str (or (:session p) ""))) "web")
+           m (keyword (str/lower-case (str (or (:mode p) "code"))))]
+       (when-not (contains? (modes/all-modes) m)
+         (throw (ex-info "unknown mode" {:status 400})))
+       (let [spec (modes/set-session-mode! sid m)]
+         {:session sid :mode (:id spec) :label (:label spec)})))))

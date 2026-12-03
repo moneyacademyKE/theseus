@@ -15,6 +15,7 @@
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
             [bb-agent.model-commands :as model-commands]
+            [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
@@ -129,6 +130,15 @@
     :beads
 
     (and text (let [t (str/trim text)]
+                (= "/modes" t)))
+    :modes
+
+    (and text (let [t (str/trim text)]
+                (or (= "/mode" t)
+                    (str/starts-with? t "/mode "))))
+    :mode
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -214,6 +224,16 @@
                      targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
                  (anti-slop/format-report (anti-slop/scan-paths targets)))
     :beads (beads/handle-command! text (config/home))
+    :modes (modes/format-modes-list session-id)
+    :mode (let [arg (str/trim (str/replace (str (or text "")) #"^/mode(?:@\S+)?\s*" ""))]
+            (if (str/blank? arg)
+              (modes/format-modes-list session-id)
+              (let [k (keyword (str/lower-case arg))]
+                (if (contains? (modes/all-modes) k)
+                  (let [spec (modes/set-session-mode! session-id k)]
+                    (str "🎭 Mode switched to `" (name (:id spec)) "` — " (:label spec)
+                         (when (:read-only? spec) " [read-only]")))
+                  (str "❓ Unknown mode `" arg "`. Use `/modes` to list.")))))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
