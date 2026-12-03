@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.9.0 - 2026-12-03
+
+### Added — production observability, outbox dead-letter replay & Web Deck graceful SIGTERM shutdown
+
+- **Outbox dead-letter inspection & atomic replay (`fb57730`, ADR `0025`):** added `outbox/dead-dir`, `outbox/dead-count`, `outbox/dead-letters`, and `outbox/replay-dead!` (resets `:attempts 0`, clears `:next-attempt/at`, moves valid dead letters back to pending atomically while keeping poison files in `dead/` for inspection). Exposed via `/outbox [replay]` (Telegram & Web Deck) and owner-only `POST /api/outbox/replay`.
+- **Unified live runtime health (`fb57730`):** added fast, local-only `doctor/runtime-health` + `doctor/format-runtime-health` aggregating `version/v`, outbox pending/dead counts, pending turns (Telegram + Web), and orchestrator active/total runs. Exposed via `/doctor` (alias `/health`) across Telegram & Web Deck and `GET /api/health` on Web Deck.
+- **Web Deck graceful SIGTERM shutdown (`fb57730`):** added `web-turn/drain-and-shutdown!` and wired a 10s SIGTERM shutdown hook in `web/-main` so `launchctl kickstart -k` drains active `web-lanes` and flushes `state/web-lane.edn` cleanly before exit.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`171/171`, `0 never-run`), `bb test:fast` (`exit 0`, `23/23` Node web tests), and `bb-agent.ops-observability-test` + `e2e.outbox-test` + `bb-agent.orchestrator-test` + `bb-agent.autoresume-async-test` (`31` tests / `137` assertions, `0 failures, 0 errors`).
+
 ## v1.8.0 - 2026-12-03
 
 ### Added / Fixed — autonomous 6-phase operator orchestrator & live channel control plane
