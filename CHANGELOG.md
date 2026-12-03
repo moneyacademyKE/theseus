@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v1.31.0 - 2026-12-03
+
+### Added & Pruned — Deadcode Sweep & Remaining Autonomy Wiring (ADR `0047`)
+
+- **Wired 5 Benched Autonomy & Safety Subsystems (Red/Green TDD):**
+  - **`bb-agent.shell-lexer` → `autonomy_wiring/pre-tool-gate` + `tool/common/deny-result` (`:shell-safety`):** Linear-time shell lexer blocks catastrophic commands (`rm -rf /`, `dd` to block devices, `mkfs`, fork bombs) and unclosed syntax fail-closed while allowing quoted data.
+  - **`bb-agent.action-receipts` → `autonomy_wiring/post-tool-pipeline` & `on-turn-finished!`:** Appends `0600` monthly JSONL receipts under `state/receipts/YYYY-MM.jsonl` and logs unbacked prose completion claims (`unbacked-claims`).
+  - **`bb-agent.schedule-probe` → `bb-agent.schedule/run-schedule!`:** Supports two-stage zero-AI `:schedule/probe` gates (Seatbelt-sandboxed on macOS), skipping `core/run-turn!` when probe stdout hash is unchanged and `wakeAgent` is absent.
+  - **`bb-agent.retention` → `bb-agent.self-heal` (`diagnose`, `heal!`):** Surfaces and reclaims expired `state/policy-audit.edn` rows (90-day `:body` strip, 180-day record expiry).
+  - **`bb-agent.run-timing` → `bb-agent.orchestrator`:** Emits `:node/*` and `:run/*` timing events and attaches `:timing {:execution-ms :wall-ms :waiting-ms :executing?}` onto orchestrator run state.
+- **Pruned Dead Code & Redundant Modules (`-1,064` net LOC across 59 files):**
+  - Deleted 5 superseded/duplicate `src/` modules (`batch_checklist.clj`, `warm_compaction.clj`, `deliverable_check.clj`, `memory_dream.clj`, `progress_pub.clj`) and updated only their dedicated test blocks.
+  - Pruned all 28 dead Clojure public vars (plus newly unused `clojure.edn` require in `aci.clj`), 3 dead Web JS functions (`nextPage`, `scheduleCount`, `deleteSchedule` + `del` import), 7 unnecessary `export` modifiers on internal JS helpers, and 12 unreferenced/bak scripts while preserving active LaunchAgent/schedule scripts.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`190/190`, `0` never-run), `bb chaos` (`30/30 probes passed`), `bb test:bb-agent` (`665` tests / `3329` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `25/25` Node web tests), `clj-kondo --analysis` (`0` orphan namespaces, `0` dead private/public CLJ vars, sole test-only ns `bb-agent.state-hygiene`), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.30.0 - 2026-12-03
 
 ### Added — Full Autonomy Nervous System Wiring & Workflow Sandbox Fix (ADR `0046`)
