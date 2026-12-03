@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.19.0 - 2026-12-03
+
+### Added — 15-probe Chaos Harness, Rich Hickey Release Certification & anti-slop self-audit (30 features/optimizations)
+
+- **`bb-agent.chaos-harness` (`bb chaos`, ADR `0035`):**
+  - Deterministic 15-probe fault-injection suite executing in isolated temp directories (zero live `~/.theseus` side effects) across corrupt storage recovery (`pending-turns`, `outbox` poison/replay, `orchestrator`, `beads` cycles, `episodic` supersede), path-traversal guards, per-session FIFO + parallel lanes, 10-thread concurrency, crash-resume/cancel, shadow-git timeline isolation, `anti-slop` true-positive/clean-self, `repo-map` malformed-input fuzzing, ACI giant-payload compression, read-only mode tool fencing, and balanced HTML chunking.
+- **`bb-agent.certification` (`bb certify`):**
+  - Automated 100-point Rich Hickey Release Certification scorecard auditing `zero-new-deps` (20), `<500 LOC` module ceiling (15), `anti-slop` scan (15), `chaos-probes` (25), `bb lint` (15), and `bb test-roster` (10).
+- **Anti-slop self-audit fixes:**
+  - Replaced silent catches in `time_travel.clj` (`shadow-git-dir` checks `fs/exists?`) and `telegram_cockpit.clj` (`log-bg-error!` writes background future failures to `*err*`), and decomposed `chaos-harness/run-all-probes` into `storage-probes`, `concurrency-probes`, and `subsystem-probes`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`180/180`, `0 never-run`), `bb chaos` (`15/15 probes passed`), `bb certify` (`100/100`, Grade `A+`, Certified: YES), `bb-agent.chaos-certification-test` (`2` tests / `10` assertions) + `time-travel-test` + `telegram-cockpit-test` (`6` tests / `63` assertions, `0 failures, 0 errors`), and `bb test:fast` (exit `0`).
+
 ## v1.18.0 - 2026-12-03
 
 ### Added — Telegram Cockpit power-UX, balanced HTML splitting & burst coalescing (28 features/optimizations)
