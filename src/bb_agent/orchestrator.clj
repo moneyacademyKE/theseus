@@ -15,6 +15,7 @@
   (:refer-clojure :exclude [run!])
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.anti-slop :as anti-slop]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [clojure.string :as str]))
@@ -236,8 +237,18 @@
 ;; ── Phase executors ──────────────────────────────────────────────────────────
 
 (defn- verify-and-heal-gate!
-  [state phase {:keys [run-agent run-gate cfg cwd]}]
-  (let [g1 (run-gate {:phase phase :cwd cwd})]
+  [state phase {:keys [run-agent run-gate cfg cwd anti-slop? anti-slop-paths]}]
+  (let [check-gate (fn []
+                     (let [g (run-gate {:phase phase :cwd cwd})]
+                       (if (and (:ok? g) anti-slop?)
+                         (let [as-res (anti-slop/scan-paths (or anti-slop-paths ["src" "test" "web"]))]
+                           (if (:ok? as-res)
+                             g
+                             {:ok? false
+                              :exit 1
+                              :output (anti-slop/remediation-prompt (:findings as-res))}))
+                         g)))
+        g1 (check-gate)]
     (if (:ok? g1)
       {:ok? true :gate g1 :healed? false}
       (do
@@ -249,7 +260,7 @@
                     :prompt (phase-prompt :gate-heal (:goal state)
                                           {:prior-summary (name phase)
                                            :gate-output (:output g1)})})
-        (let [g2 (run-gate {:phase phase :cwd cwd})]
+        (let [g2 (check-gate)]
           {:ok? (boolean (:ok? g2)) :gate g2 :healed? true})))))
 
 (defn- run-stress-phase!
@@ -296,7 +307,7 @@
                    (str "fixed " n " finding(s): " (:summary fix)))))))))
 
 (defn- execute-phases!
-  [initial-state {:keys [phases run-agent run-gate max-stress-rounds release? cfg cwd on-phase on-complete]
+  [initial-state {:keys [phases run-agent run-gate max-stress-rounds release? cfg cwd on-phase on-complete anti-slop? anti-slop-paths]
                   :or {phases default-phases
                        max-stress-rounds 2
                        release? false}}]
@@ -305,6 +316,8 @@
         ctx {:run-agent agent-fn
              :run-gate gate-fn
              :max-stress-rounds max-stress-rounds
+             :anti-slop? anti-slop?
+             :anti-slop-paths anti-slop-paths
              :cfg cfg
              :cwd cwd}
         final-state

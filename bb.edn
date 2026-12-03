@@ -12,6 +12,9 @@
      orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> TDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
                   :requires ([bb-agent.orchestrator :as orch])
                   :task (apply orch/-main *command-line-args*)}
+     anti-slop {:doc "Scan files/dirs for AI slop (stubs, empty catches, TODOs, unsafe sinks, unbalanced delims). Usage: bb anti-slop [paths...]"
+                :requires ([bb-agent.anti-slop :as anti-slop])
+                :task (apply anti-slop/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -149,7 +152,8 @@
                                [bb-agent.acp-test]
                                [bb-agent.autoresume-async-test]
                                [bb-agent.orchestrator-test]
-                               [bb-agent.ops-observability-test])
+                               [bb-agent.ops-observability-test]
+                               [bb-agent.anti-slop-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -233,7 +237,8 @@
                                              'bb-agent.acp-test
                                              'bb-agent.autoresume-async-test
                                              'bb-agent.orchestrator-test
-                                             'bb-agent.ops-observability-test)]
+                                             'bb-agent.ops-observability-test
+                                             'bb-agent.anti-slop-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

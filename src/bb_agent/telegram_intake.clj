@@ -4,7 +4,8 @@
    and the LLM turn spine. Extracted from telegram.clj (bk-bf8b, LOC
    ceiling); no behavior change. Lifecycle (polling) lives in
    bb-agent.telegram-lifecycle and calls the four public entry points."
-  (:require [bb-agent.approval :as approval]
+  (:require [bb-agent.anti-slop :as anti-slop]
+            [bb-agent.approval :as approval]
             [bb-agent.autonomy :as autonomy]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
@@ -117,6 +118,11 @@
     :doctor
 
     (and text (let [t (str/trim text)]
+                (or (= "/antislop" t)
+                    (str/starts-with? t "/antislop "))))
+    :anti-slop
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -198,6 +204,9 @@
                             {:thread-id thread-id}))})]
       (orchestrator/handle-command! text (or notify-opts {})))
     :doctor (doctor/format-runtime-health (doctor/runtime-health))
+    :anti-slop (let [arg (str/trim (str/replace (str (or text "")) #"^/antislop(?:@\S+)?\s*" ""))
+                     targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
+                 (anti-slop/format-report (anti-slop/scan-paths targets)))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
