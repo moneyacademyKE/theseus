@@ -16,6 +16,7 @@
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.control :as goal-control]
             [bb-agent.goal.registry :as goal-registry]
+            [bb-agent.hooks :as hooks]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
@@ -371,3 +372,27 @@
                                                    :pinned? (boolean (:pinned p))})
          "forget" (episodic/forget! (:id p) {:force? (boolean (:force p))})
          (throw (ex-info "invalid episodic action" {:status 400})))))))
+
+(defn handle-hooks-list
+  "GET /api/hooks — list active lifecycle hooks for workspace."
+  [req]
+  (http/guarded req (fn []
+                      (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
+                        {:hooks (hooks/load-hooks {:project-dir ws})}))))
+
+(defn handle-hooks-action
+  "POST /api/hooks {action: explain|toggle, ...} — dry-run explain or owner toggle."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)
+           ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
+       (case (str (or (:action p) "explain"))
+         "explain" (hooks/explain-hooks {:event (keyword (or (:event p) "pre-tool-use"))
+                                         :tool (:tool p)
+                                         :mode (some-> (:mode p) keyword)
+                                         :input (or (:input p) {})}
+                                        {:project-dir ws})
+         "toggle" (hooks/toggle-hook! ws (str (:id p)) (boolean (:enabled p)))
+         (throw (ex-info "invalid hooks action" {:status 400})))))))

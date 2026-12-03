@@ -33,6 +33,9 @@
      certify {:doc "Run automated Rich Hickey Release Certification scorecard. Usage: bb certify"
               :requires ([bb-agent.certification :as cert])
               :task (apply cert/-main *command-line-args*)}
+     hooks {:doc "Inspect deterministic lifecycle hooks. Usage: bb hooks [presets]"
+            :requires ([bb-agent.hooks :as hooks])
+            :task (apply hooks/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -179,7 +182,8 @@
                                [bb-agent.time-travel-test]
                                [bb-agent.episodic-test]
                                [bb-agent.telegram-cockpit-test]
-                               [bb-agent.chaos-certification-test])
+                               [bb-agent.chaos-certification-test]
+                               [bb-agent.hooks-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -272,7 +276,8 @@
                                              'bb-agent.time-travel-test
                                              'bb-agent.episodic-test
                                              'bb-agent.telegram-cockpit-test
-                                             'bb-agent.chaos-certification-test)]
+                                             'bb-agent.chaos-certification-test
+                                             'bb-agent.hooks-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

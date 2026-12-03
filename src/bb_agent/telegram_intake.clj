@@ -15,6 +15,7 @@
             [bb-agent.episodic :as episodic]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
+            [bb-agent.hooks :as hooks]
             [bb-agent.model-commands :as model-commands]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
@@ -177,6 +178,11 @@
     :resume
 
     (and text (let [t (str/trim text)]
+                (or (= "/hooks" t)
+                    (str/starts-with? t "/hooks "))))
+    :hooks
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -305,6 +311,7 @@
                 (str "🔒 Could not delete `" id "` (not found or pinned).")))
     :status (cockpit/status-dashboard session-id)
     :resume (cockpit/resume-shortcut!)
+    :hooks (hooks/format-hooks-report {})
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

@@ -431,6 +431,12 @@
         (and (= :post request-method) (= "/api/episodic" uri))
         (routes/handle-episodic-mutate req)
 
+        (and (= :get request-method) (= "/api/hooks" uri))
+        (routes/handle-hooks-list req)
+
+        (and (= :post request-method) (= "/api/hooks" uri))
+        (routes/handle-hooks-action req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []
