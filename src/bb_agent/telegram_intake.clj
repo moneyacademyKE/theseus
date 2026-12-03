@@ -22,6 +22,7 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.policy :as policy]
+            [bb-agent.rules :as rules]
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
@@ -189,6 +190,11 @@
     :policy
 
     (and text (let [t (str/trim text)]
+                (or (= "/rules" t)
+                    (str/starts-with? t "/rules "))))
+    :rules
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -327,6 +333,10 @@
                         (str "🛡️ Policy profile switched to `" (name k) "`."))
                     (str "❓ Unknown profile `" arg "`. Options: "
                          (str/join ", " (map name (keys policy/sandbox-profiles))))))))
+    :rules (let [arg (str/trim (str/replace (str (or text "")) #"^/rules(?:@\S+)?\s*" ""))
+                 ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+                 files (if (str/blank? arg) [] (str/split arg #"\s+"))]
+             (rules/format-rules-report ws files))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

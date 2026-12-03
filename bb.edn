@@ -39,6 +39,9 @@
      policy {:doc "Inspect permission profiles & secret firewall. Usage: bb policy [check [session]]"
              :requires ([bb-agent.policy :as policy])
              :task (apply policy/-main *command-line-args*)}
+     rules {:doc "Inspect glob-scoped repo rules & direction constraints. Usage: bb rules [files...]"
+            :requires ([bb-agent.rules :as rules])
+            :task (apply rules/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -187,7 +190,8 @@
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.chaos-certification-test]
                                [bb-agent.hooks-test]
-                               [bb-agent.policy-test])
+                               [bb-agent.policy-test]
+                               [bb-agent.rules-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -282,7 +286,8 @@
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.chaos-certification-test
                                              'bb-agent.hooks-test
-                                             'bb-agent.policy-test)]
+                                             'bb-agent.policy-test
+                                             'bb-agent.rules-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

@@ -443,6 +443,9 @@
         (and (= :post request-method) (= "/api/policy" uri))
         (routes/handle-policy-action req)
 
+        (and (= :get request-method) (= "/api/rules" uri))
+        (routes/handle-rules-list req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

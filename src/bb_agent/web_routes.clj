@@ -21,6 +21,7 @@
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
+            [bb-agent.rules :as rules]
             [bb-agent.schedule :as schedule]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.web-artifacts :as artifacts]
@@ -428,3 +429,15 @@
                                               :domain (:domain p)})
          "scan-secrets" (policy/scan-secrets (str (:text p)))
          (throw (ex-info "invalid policy action" {:status 400})))))))
+
+(defn handle-rules-list
+  "GET /api/rules?files=a,b — list discovered and file-matched repo rules."
+  [req]
+  (http/guarded req (fn []
+                      (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+                            raw-files (str (or (get (http/query-params req) :files) ""))
+                            files (if (str/blank? raw-files) [] (str/split raw-files #","))
+                            all (rules/discover-rules ws files)]
+                        {:count (count all)
+                         :rules (mapv #(select-keys % [:id :description :globs :always-apply? :priority :forbid :source])
+                                      all)}))))
