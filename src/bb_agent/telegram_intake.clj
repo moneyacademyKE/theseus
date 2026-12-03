@@ -10,6 +10,7 @@
             [bb-agent.beads :as beads]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
+            [bb-agent.context-budget :as cb]
             [bb-agent.core :as core]
             [bb-agent.doctor :as doctor]
             [bb-agent.episodic :as episodic]
@@ -195,6 +196,11 @@
     :rules
 
     (and text (let [t (str/trim text)]
+                (or (= "/budget" t)
+                    (str/starts-with? t "/budget "))))
+    :budget
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -337,6 +343,16 @@
                  ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
                  files (if (str/blank? arg) [] (str/split arg #"\s+"))]
              (rules/format-rules-report ws files))
+    :budget (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+                  compiled-rules (rules/compile-rules-for-files ws [] {:max-tokens 2000})
+                  mem-hits (episodic/recall "" {:limit 8 :touch? false})]
+              (cb/format-budget-report {:system "Theseus autonomous coding runtime"
+                                        :rules (:text compiled-rules)
+                                        :tools "core + aci + repo_map + beads"
+                                        :repo-map (str "rules=" (count (:included compiled-rules)))
+                                        :memory (str/join "\n" (map :text mem-hits))
+                                        :history ""
+                                        :scratchpad ""}))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

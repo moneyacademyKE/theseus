@@ -10,6 +10,7 @@
     password (parity rows 18-19). Write routes demand the owner role."
   (:require [bb-agent.beads :as beads]
             [bb-agent.config :as config]
+            [bb-agent.context-budget :as cb]
             [bb-agent.cron :as cron]
             [bb-agent.doctor :as doctor]
             [bb-agent.episodic :as episodic]
@@ -441,3 +442,30 @@
                         {:count (count all)
                          :rules (mapv #(select-keys % [:id :description :globs :always-apply? :priority :forbid :source])
                                       all)}))))
+
+(defn handle-context-budget
+  "GET /api/context-budget — 7-slot context breakdown, prompt-cache stability & rot health."
+  [req]
+  (http/guarded
+   req
+   (fn []
+     (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+           compiled-rules (rules/compile-rules-for-files ws [] {:max-tokens 2000})
+           mem-hits (episodic/recall "" {:limit 8 :touch? false})
+           slots {:system "Theseus autonomous coding runtime"
+                  :rules (:text compiled-rules)
+                  :tools "shell, read_file, write_file, edit_file, repo_map, aci, beads"
+                  :repo-map (str "rules=" (count (:included compiled-rules)))
+                  :memory (str/join "\n" (map :text mem-hits))
+                  :history ""
+                  :scratchpad ""}
+           acct (cb/account-slots slots {})
+           busters (cb/detect-cache-busters slots)
+           rot (cb/rot-health-score {:total-tokens (:total-tokens acct)
+                                     :window-tokens (:window-tokens acct)})
+           fp (cb/prefix-fingerprint slots)
+           econ (cb/estimate-turn-cost acct {:warm? true})]
+       {:account acct
+        :cache (assoc busters :fingerprint (:fingerprint fp))
+        :rot rot
+        :economics econ}))))
