@@ -49,10 +49,67 @@
   (aio/write-private-file! (state-path (:run-id state)) (pr-str state))
   state)
 
-(defn load-state
-  "Load a persisted orchestrator run state by `run-id`, or nil if absent."
+(defn valid-run-id?
+  "Strict allowlist for orchestrator run IDs — defeats path traversal."
   [run-id]
-  (aio/read-edn-safe (state-path run-id) nil))
+  (boolean (and (string? run-id) (re-matches #"[A-Za-z0-9_-]{1,80}" run-id))))
+
+(defn load-state
+  "Load a persisted orchestrator run state by `run-id`, or nil if absent or invalid."
+  [run-id]
+  (when (valid-run-id? run-id)
+    (aio/read-edn-safe (state-path run-id) nil)))
+
+(defn list-runs
+  "Return all readable orchestrator runs on disk, newest first. Poison/corrupt
+   files are skipped honestly."
+  []
+  (let [dir (orch-dir)]
+    (if-not (fs/directory? dir)
+      []
+      (->> (fs/glob dir "*.edn")
+           (filter fs/regular-file?)
+           (keep (fn [f]
+                   (let [r (aio/read-edn-safe (str f) nil)]
+                     (when (and (map? r) (:run-id r)) r))))
+           (sort-by #(str (or (:started/at %) "")))
+           reverse
+           vec))))
+
+(defn recoverable-runs
+  "Return all runs left in :running status (interrupted by a crash/restart)."
+  []
+  (->> (list-runs)
+       (filter #(= :running (:status %)))
+       vec))
+
+(defn- cancel-flag-path [run-id]
+  (str (fs/path (orch-dir) (str run-id ".cancel"))))
+
+(defn request-stop!
+  "Cooperatively request cancellation of orchestrator `run-id`. Checked before
+   every phase and stress round. Returns true if the run exists."
+  [run-id]
+  (when-let [st (load-state run-id)]
+    (fs/create-dirs (orch-dir))
+    (aio/write-private-file! (cancel-flag-path run-id) (now-iso))
+    (save-state! (assoc st :cancel-requested? true))
+    true))
+
+(defn cancel-requested?
+  "True when a cooperative stop has been requested for `run-id`."
+  [run-id]
+  (boolean
+   (and (valid-run-id? run-id)
+        (or (fs/exists? (cancel-flag-path run-id))
+            (:cancel-requested? (load-state run-id))))))
+
+(defn- clear-cancel-flag! [run-id]
+  (try (fs/delete-if-exists (cancel-flag-path run-id)) (catch Exception _ nil)))
+
+(defn- safe-callback! [f arg]
+  (when (fn? f)
+    (try (f arg) (catch Throwable _ nil))))
 
 ;; ── Prompts encoding Moe's operator discipline ───────────────────────────────
 
@@ -200,11 +257,20 @@
   (loop [round 1
          total-findings 0
          last-summary "clean"]
-    (if (> round max-stress-rounds)
+    (cond
+      (cancel-requested? (:run-id state))
+      {:status :canceled
+       :rounds (dec round)
+       :findings total-findings
+       :summary (str "canceled before stress round " round)}
+
+      (> round max-stress-rounds)
       {:status :done
        :rounds (dec round)
        :findings total-findings
        :summary (str "completed " (dec round) " stress round(s); last: " last-summary)}
+
+      :else
       (let [scout (run-agent {:run-id (:run-id state)
                               :phase :dogfood-stress
                               :role "stress-scout"
@@ -230,7 +296,7 @@
                    (str "fixed " n " finding(s): " (:summary fix)))))))))
 
 (defn- execute-phases!
-  [initial-state {:keys [phases run-agent run-gate max-stress-rounds release? cfg cwd]
+  [initial-state {:keys [phases run-agent run-gate max-stress-rounds release? cfg cwd on-phase on-complete]
                   :or {phases default-phases
                        max-stress-rounds 2
                        release? false}}]
@@ -245,6 +311,11 @@
         (reduce
          (fn [st phase]
            (cond
+             (cancel-requested? (:run-id st))
+             (reduced (save-state! (assoc st
+                                          :status :canceled
+                                          :finished/at (now-iso))))
+
              (= :done (get-in st [:phases phase :status]))
              st
 
@@ -268,7 +339,15 @@
                             :summary (:summary r)}))
                    st* (save-state! (assoc-in st [:phases phase]
                                               (assoc res :finished/at (now-iso))))]
-               (if (contains? gated-phases phase)
+               (safe-callback! on-phase {:run-id (:run-id st*)
+                                         :phase phase
+                                         :status (:status res)
+                                         :summary (:summary res)})
+               (cond
+                 (= :canceled (:status res))
+                 (reduced (save-state! (assoc st* :status :canceled :finished/at (now-iso))))
+
+                 (contains? gated-phases phase)
                  (let [{:keys [ok? gate healed?]} (verify-and-heal-gate! st* phase ctx)
                        st** (save-state! (assoc-in st* [:phases phase :gate]
                                                    {:ok? ok? :exit (:exit gate) :healed? healed?}))]
@@ -278,16 +357,20 @@
                                                   :status :gate-failed
                                                   :failed-phase phase
                                                   :finished/at (now-iso))))))
-                 st*))))
+
+                 :else st*))))
          (save-state! initial-state)
          phases)
         completed (if (= :running (:status final-state))
                     (save-state! (assoc final-state :status :done :finished/at (now-iso)))
                     final-state)
-        rp (write-report! completed)]
-    (assoc completed
-           :state-path (state-path (:run-id completed))
-           :report-path rp)))
+        rp (write-report! completed)
+        result (assoc completed
+                      :state-path (state-path (:run-id completed))
+                      :report-path rp)]
+    (clear-cancel-flag! (:run-id completed))
+    (safe-callback! on-complete result)
+    result))
 
 ;; ── Public API ───────────────────────────────────────────────────────────────
 
@@ -312,11 +395,93 @@
   ([run-id] (resume! run-id {}))
   ([run-id opts]
    (if-let [st (load-state run-id)]
-     (execute-phases! (assoc st :status :running :resumed/at (now-iso))
-                      (merge {:max-stress-rounds (or (:max-stress-rounds st) 2)
-                              :release? (boolean (:release? st))}
-                             opts))
+     (do
+       (clear-cancel-flag! run-id)
+       (execute-phases! (-> st
+                            (assoc :status :running :resumed/at (now-iso))
+                            (dissoc :cancel-requested?))
+                        (merge {:max-stress-rounds (or (:max-stress-rounds st) 2)
+                                :release? (boolean (:release? st))}
+                               opts)))
      (throw (ex-info (str "Unknown orchestrator run-id: " run-id) {:run-id run-id})))))
+
+(defn launch-async!
+  "Start an orchestrator run detached in a background future so chat lanes
+   and HTTP requests return immediately. Returns {:run-id :goal :future}."
+  ([goal] (launch-async! goal {}))
+  ([goal opts]
+   (let [rid (or (:run-id opts) (new-run-id goal))
+         opts* (assoc opts :run-id rid)
+         f (future
+             (try
+               (run! goal opts*)
+               (catch Throwable t
+                 {:run-id rid :status :failed :error (.getMessage t)})))]
+     {:run-id rid :goal (str goal) :future f})))
+
+(defn handle-command!
+  "Shared chat command handler for `/orchestrate` (used by both Telegram and Web Deck):
+   - `/orchestrate status [run-id]`
+   - `/orchestrate stop <run-id>`
+   - `/orchestrate resume <run-id>`
+   - `/orchestrate <goal> [--release]`"
+  [text {:keys [chat-id thread-id on-phase on-complete]}]
+  (let [raw (str/trim (str (or text "")))
+        arg (str/trim (str/replace raw #"^/orchestrate(?:@\S+)?\s*" ""))]
+    (cond
+      (or (str/blank? arg) (= "help" arg))
+      (str "🎛️ Orchestrator — Moe's 6-phase autonomous loop:\n"
+           "• `/orchestrate <goal>` — launch detached (gap-analysis → TDD → stress → polish → cleanup)\n"
+           "• `/orchestrate <goal> --release` — include Rule 12 release + live deploy\n"
+           "• `/orchestrate status [run-id]` — inspect runs\n"
+           "• `/orchestrate resume <run-id>` — resume interrupted run\n"
+           "• `/orchestrate stop <run-id>` — cooperatively cancel active run")
+
+      (or (= "status" arg) (str/starts-with? arg "status "))
+      (let [rid (str/trim (subs arg (min (count arg) 6)))]
+        (if (seq rid)
+          (if-let [st (load-state rid)]
+            (render-report st)
+            (str "❓ Unknown orchestrator run: `" rid "`"))
+          (let [runs (take 8 (list-runs))]
+            (if (seq runs)
+              (str "🎛️ Orchestrator runs:\n"
+                   (str/join "\n"
+                             (map (fn [r]
+                                    (str "• `" (:run-id r) "` [" (name (or (:status r) :unknown)) "] — " (:goal r)))
+                                  runs)))
+              "No orchestrator runs yet — `/orchestrate <goal>` to launch one."))))
+
+      (str/starts-with? arg "stop ")
+      (let [rid (str/trim (subs arg 5))]
+        (if (request-stop! rid)
+          (str "🛑 Stop requested for orchestrator `" rid "` (will halt cleanly before next phase).")
+          (str "❓ Unknown orchestrator run: `" rid "`")))
+
+      (str/starts-with? arg "resume ")
+      (let [rid (str/trim (subs arg 7))]
+        (if (load-state rid)
+          (do
+            (future
+              (try
+                (resume! rid {:on-phase on-phase :on-complete on-complete})
+                (catch Throwable _ nil)))
+            (str "▶️ Resuming orchestrator `" rid "` in the background."))
+          (str "❓ Unknown orchestrator run: `" rid "`")))
+
+      :else
+      (let [release? (str/includes? arg "--release")
+            goal (str/trim (str/replace arg #"--release" ""))
+            {:keys [run-id]} (launch-async!
+                              goal
+                              (cond-> {:release? release?
+                                       :on-phase on-phase
+                                       :on-complete on-complete}
+                                chat-id (assoc :notify {:chat-id chat-id :thread-id thread-id})))]
+        (str "🚀 Orchestrator `" run-id "` launched detached"
+             (when release? " (with release ceremony)")
+             ": " goal
+             "\nUse `/orchestrate status " run-id "` or `/orchestrate stop " run-id "`.")))))
 
 (defn generate-workflow-script
   "Emit a ready-to-run Clojure script for Theseus's native `run_workflow` tool

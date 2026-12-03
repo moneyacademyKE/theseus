@@ -388,6 +388,18 @@
         (and (= :post request-method) (= "/api/goal-control" uri))
         (routes/handle-goal-control req)
 
+        (and (= :get request-method) (= "/api/orchestrator" uri))
+        (routes/handle-orchestrator-list req)
+
+        (and (= :post request-method) (= "/api/orchestrator/run" uri))
+        (routes/handle-orchestrator-run req)
+
+        (and (= :post request-method) (= "/api/orchestrator/resume" uri))
+        (routes/handle-orchestrator-resume req)
+
+        (and (= :post request-method) (= "/api/orchestrator/stop" uri))
+        (routes/handle-orchestrator-stop req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []

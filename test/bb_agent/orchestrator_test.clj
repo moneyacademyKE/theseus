@@ -141,3 +141,80 @@
     (is (str/includes? script "dogfood-stress"))
     (is (str/includes? script "Build feature Z"))
     (is (some? (edn/read-string (str "[" script "]"))) "emitted script parses cleanly as Clojure forms")))
+
+;; ── v1.8.0 Control Plane Tests ───────────────────────────────────────────────
+
+(deftest request-stop-cancels-cooperatively-between-phases
+  (let [home (temp-home)
+        seen (atom [])]
+    (with-redefs [config/home (constantly home)]
+      (let [res (orch/run!
+                 "Long autonomous refactor"
+                 {:run-id "run-cancel"
+                  :run-agent (fn [{:keys [phase]}]
+                               (swap! seen conj phase)
+                               (when (= :gap-analysis phase)
+                                 (orch/request-stop! "run-cancel"))
+                               {:ok? true :summary (str (name phase) " ok")})
+                  :run-gate (fn [_] {:ok? true :exit 0 :output "ok"})})]
+        (is (= :canceled (:status res)))
+        (is (= [:gap-analysis] @seen))))))
+
+(deftest list-runs-and-recoverable-runs-tolerate-poison-files
+  (let [home (temp-home)]
+    (with-redefs [config/home (constantly home)]
+      (let [dir (fs/path home "state" "orchestrator")]
+        (fs/create-dirs dir)
+        (spit (str (fs/path dir "corrupt.edn")) "{not valid edn")
+        (spit (str (fs/path dir "r1.edn"))
+              (pr-str {:run-id "r1" :goal "first" :status :done :started/at "2026-12-03T01:00:00Z"}))
+        (spit (str (fs/path dir "r2.edn"))
+              (pr-str {:run-id "r2" :goal "second" :status :running :started/at "2026-12-03T02:00:00Z"}))
+        (let [all (orch/list-runs)
+              rec (orch/recoverable-runs)]
+          (is (= ["r2" "r1"] (mapv :run-id all)))
+          (is (= ["r2"] (mapv :run-id rec))))))))
+
+(deftest launch-async-isolates-failing-notifier-and-completes
+  (let [home (temp-home)
+        done-p (promise)
+        notified (atom [])]
+    (with-redefs [config/home (constantly home)]
+      (let [{:keys [run-id future]}
+            (orch/launch-async!
+             "Async test goal"
+             {:run-id "run-async-1"
+              :phases [:gap-analysis :implement]
+              :on-phase (fn [ev]
+                          (swap! notified conj (:phase ev))
+                          (when (= :gap-analysis (:phase ev))
+                            (throw (ex-info "telegram down" {}))))
+              :on-complete (fn [res] (deliver done-p res))
+              :run-agent (fn [{:keys [phase]}] {:ok? true :summary (str (name phase) " ok")})
+              :run-gate (fn [_] {:ok? true :exit 0 :output "ok"})})
+            res (deref done-p 5000 :timeout)]
+        (is (= "run-async-1" run-id))
+        (is (some? future))
+        (is (= :done (:status res)))
+        (is (= [:gap-analysis :implement] @notified))))))
+
+(deftest handle-command-routes-status-stop-and-launch
+  (let [home (temp-home)
+        launched (atom nil)]
+    (with-redefs [config/home (constantly home)
+                  orch/launch-async! (fn [goal opts]
+                                       (reset! launched [goal opts])
+                                       {:run-id "orch-demo-1" :goal goal})]
+      (is (str/includes? (orch/handle-command! "/orchestrate status" {}) "No orchestrator runs"))
+      (let [reply (orch/handle-command! "/orchestrate Harden retries" {:chat-id -1001 :thread-id 8})]
+        (is (str/includes? reply "orch-demo-1"))
+        (is (= "Harden retries" (first @launched)))))))
+
+(deftest orchestrator-rejects-path-traversal-run-ids
+  (let [home (temp-home)]
+    (with-redefs [config/home (constantly home)]
+      (is (false? (orch/valid-run-id? "../config")))
+      (is (false? (orch/valid-run-id? "a/b")))
+      (is (true? (orch/valid-run-id? "run-valid_123")))
+      (is (nil? (orch/load-state "../config")))
+      (is (nil? (orch/request-stop! "../config"))))))

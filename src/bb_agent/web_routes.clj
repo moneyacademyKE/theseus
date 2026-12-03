@@ -13,6 +13,7 @@
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.control :as goal-control]
             [bb-agent.goal.registry :as goal-registry]
+            [bb-agent.orchestrator :as orchestrator]
             [bb-agent.schedule :as schedule]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
@@ -217,3 +218,52 @@
   (http/guarded-owner req (fn []
                             (schedule/remove-schedule! (str id))
                             {:deleted (str id)})))
+
+(defn handle-orchestrator-list
+  "GET /api/orchestrator — list autonomous orchestrator runs (newest first)."
+  [req]
+  (http/guarded req (fn [] {:runs (orchestrator/list-runs)})))
+
+(defn handle-orchestrator-run
+  "POST /api/orchestrator/run {goal, release?} — owner-only detached launch."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [payload (http/parse-json-body req)
+           goal (str/trim (str (or (:goal payload) "")))]
+       (when (str/blank? goal)
+         (throw (ex-info "goal must not be empty" {:status 400})))
+       (let [{:keys [run-id]} (orchestrator/launch-async!
+                               goal
+                               {:release? (boolean (:release payload))})]
+         {:launched true :run-id run-id :goal goal})))))
+
+(defn handle-orchestrator-resume
+  "POST /api/orchestrator/resume {run_id} — owner-only detached resume."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [payload (http/parse-json-body req)
+           rid (str/trim (str (or (:run_id payload) (:run-id payload) "")))]
+       (when (str/blank? rid)
+         (throw (ex-info "run_id required" {:status 400})))
+       (when-not (orchestrator/load-state rid)
+         (throw (ex-info "unknown orchestrator run" {:status 404})))
+       (future (try (orchestrator/resume! rid {}) (catch Throwable _ nil)))
+       {:resumed true :run-id rid}))))
+
+(defn handle-orchestrator-stop
+  "POST /api/orchestrator/stop {run_id} — owner-only cooperative cancel."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [payload (http/parse-json-body req)
+           rid (str/trim (str (or (:run_id payload) (:run-id payload) "")))]
+       (when (str/blank? rid)
+         (throw (ex-info "run_id required" {:status 400})))
+       (if (orchestrator/request-stop! rid)
+         {:stopping true :run-id rid}
+         (throw (ex-info "unknown orchestrator run" {:status 404})))))))

@@ -254,7 +254,7 @@
           (is (str/includes? (:body html) "for=\"cockpit-text\""))
           (is (str/includes? (:body html) "id=\"cockpit-error\""))
           (is (str/includes? (get-in html [:headers "Content-Type"]) "text/html")))
-        (doseq [uri ["/css/deck.css" "/css/content.css" "/css/login.css"
+        (doseq [uri ["/css/deck.css" "/css/content.css" "/css/pinball.css"
                      "/css/cockpit.css" "/js/main.js"]]
           (is (= 200 (:status (web/app (req uri)))) uri)))
       (testing "anything outside the whitelist is 404 — no grammar for traversal"
@@ -1095,7 +1095,7 @@
 
 (deftest login-dialog-has-readable-theme-color
   (testing "native dialog text explicitly overrides the browser's black default"
-    (let [res (web/app {:uri "/css/login.css" :request-method :get})
+    (let [res (web/app {:uri "/css/pinball.css" :request-method :get})
           css (:body res)
           rule (re-find #"(?s)#login\s*\{(.*?)\}" css)]
       (is (= 200 (:status res)))

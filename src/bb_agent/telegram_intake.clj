@@ -12,6 +12,7 @@
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
             [bb-agent.model-commands :as model-commands]
+            [bb-agent.orchestrator :as orchestrator]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
@@ -100,6 +101,11 @@
     :goal-request
 
     (and text (let [t (str/trim text)]
+                (or (= "/orchestrate" t)
+                    (str/starts-with? t "/orchestrate "))))
+    :orchestrate
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -160,12 +166,26 @@
   "Answer a chat command without an LLM turn. Public: shared verbatim
   with the web turn lane (bb-agent.web-turn) — one implementation of
   /new /usage /model /models /goals /skills /stop, two channels."
-  [cmd session-id text _chat-id _thread-id]
+  [cmd session-id text chat-id thread-id]
   (case cmd
     ;; :goal-request/:build-goal are intercepted in the dispatch before this
     ;; runs (V1a: detached authoring, no flow wrapper needed) — deliberately
     ;; NOT cased here so an un-intercepted goal request can never silently
     ;; take the generic-command path.
+    :orchestrate
+    (let [tcfg (when chat-id (:telegram (config/load-config)))
+          notify-opts (when (and chat-id tcfg)
+                        {:chat-id chat-id
+                         :thread-id thread-id
+                         :on-complete
+                         (fn [res]
+                           (delivery/send-message!
+                            tcfg chat-id
+                            (str "🎛️ Orchestrator `" (:run-id res) "` finished: "
+                                 (name (or (:status res) :unknown))
+                                 "\nReport: " (:report-path res))
+                            {:thread-id thread-id}))})]
+      (orchestrator/handle-command! text (or notify-opts {})))
     :stop (if (request-stop! session-id)
             "🛑 Stopping the active turn."
             "🛑 Nothing running right now.")

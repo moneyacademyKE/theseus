@@ -274,6 +274,7 @@ body.focus-mode #pb-apron { display: none; }
 /* ---------- coin-door backglass login plate ---------- */
 
 #login {
+  color: var(--text);
   background: var(--bg-void);
   border: 2px solid var(--ink);
   border-radius: 6px;
