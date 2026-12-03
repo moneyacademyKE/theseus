@@ -14,6 +14,7 @@
             [bb-agent.cron :as cron]
             [bb-agent.doctor :as doctor]
             [bb-agent.episodic :as episodic]
+            [bb-agent.eval-harness :as eval-harness]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.control :as goal-control]
             [bb-agent.goal.registry :as goal-registry]
@@ -469,3 +470,11 @@
         :cache (assoc busters :fingerprint (:fingerprint fp))
         :rot rot
         :economics econ}))))
+
+(defn handle-eval-status
+  "GET /api/eval — list saved offline eval runs or builtin smoke summary."
+  [req]
+  (http/guarded req (fn []
+                      (let [runs (eval-harness/list-eval-runs)]
+                        {:runs runs
+                         :count (count runs)}))))

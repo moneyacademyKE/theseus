@@ -45,6 +45,9 @@
      context-budget {:doc "Inspect 7-slot context budget, prompt-cache stability & rot score. Usage: bb context-budget"
                      :requires ([bb-agent.context-budget :as cb])
                      :task (apply cb/-main *command-line-args*)}
+     eval {:doc "Run offline deterministic trajectory replay & eval harness smoke suite. Usage: bb eval"
+           :requires ([bb-agent.eval-harness :as eh])
+           :task (apply eh/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -195,7 +198,8 @@
                                [bb-agent.hooks-test]
                                [bb-agent.policy-test]
                                [bb-agent.rules-test]
-                               [bb-agent.context-budget-test])
+                               [bb-agent.context-budget-test]
+                               [bb-agent.eval-harness-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -292,7 +296,8 @@
                                              'bb-agent.hooks-test
                                              'bb-agent.policy-test
                                              'bb-agent.rules-test
-                                             'bb-agent.context-budget-test)]
+                                             'bb-agent.context-budget-test
+                                             'bb-agent.eval-harness-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

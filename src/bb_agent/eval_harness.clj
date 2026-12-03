@@ -1,0 +1,220 @@
+(ns bb-agent.eval-harness
+  "Deterministic Trajectory Recorder, Offline Replay & Regression Eval Harness (v1.24.0).
+
+   Captures secret-scrubbed .traj.edn execution traces, replays tool calls
+   offline with zero network/LLM dependencies, runs declarative assertion suites
+   with pass@1 metrics, and diffs baseline vs candidate runs to block regressions."
+  (:require [babashka.fs :as fs]
+            [bb-agent.anti-slop :as anti-slop]
+            [bb-agent.atomic-io :as aio]
+            [bb-agent.config :as config]
+            [bb-agent.policy :as policy]
+            [clojure.edn :as edn]
+            [clojure.string :as str]))
+
+(defn- sanitize-id [s]
+  (let [cleaned (str/replace (str (or s "eval")) #"[^A-Za-z0-9._-]" "-")]
+    (if (str/blank? cleaned) "eval" cleaned)))
+
+(defn- scrub-text [v]
+  (if (string? v)
+    (:redacted (policy/scan-secrets v))
+    v))
+
+(defn new-trajectory
+  "Create an empty canonical trajectory record."
+  ([id] (new-trajectory id {}))
+  ([id metadata]
+   {:id (sanitize-id id)
+    :started-at (str (java.time.Instant/now))
+    :status :running
+    :metadata (or metadata {})
+    :total-tokens 0
+    :total-duration-ms 0
+    :steps []}))
+
+(defn record-step!
+  "Append one secret-scrubbed tool step to `traj`."
+  [traj {:keys [tool args output tokens duration-ms error?]}]
+  (let [step-idx (inc (count (:steps traj)))
+        tok (long (or tokens 0))
+        dur (long (or duration-ms 0))
+        clean-out (scrub-text (str (or output "")))
+        clean-args (if (map? args)
+                     (into {} (map (fn [[k v]] [k (scrub-text v)]) args))
+                     args)
+        entry {:seq step-idx
+               :tool (str tool)
+               :args clean-args
+               :output clean-out
+               :tokens tok
+               :duration-ms dur
+               :error? (boolean error?)}]
+    (-> traj
+        (update :steps conj entry)
+        (update :total-tokens + tok)
+        (update :total-duration-ms + dur))))
+
+(defn finalize-trajectory!
+  "Mark a trajectory completed with :status (:ok | :failed | :canceled) and summary."
+  [traj {:keys [status summary] :or {status :ok}}]
+  (assoc traj
+         :status status
+         :summary (scrub-text summary)
+         :finished-at (str (java.time.Instant/now))))
+
+(defn- evals-dir []
+  (fs/path (config/home) "state" "evals"))
+
+(defn save-trajectory!
+  "Persist `traj` atomically as `.traj.edn` under `~/.theseus/state/evals/trajectories`."
+  [traj]
+  (let [dir (fs/path (evals-dir) "trajectories")
+        path (str (fs/path dir (str (sanitize-id (:id traj)) ".traj.edn")))]
+    (fs/create-dirs dir)
+    (aio/write-private-file! path (pr-str traj))
+    {:ok? true :id (:id traj) :path path}))
+
+(defn load-trajectory
+  "Load a saved `.traj.edn` file cleanly."
+  [path]
+  (edn/read-string (slurp (str path))))
+
+(defn replay-trajectory
+  "Deterministically replay `traj` against `handlers` map (tool-name -> (fn [args] output))."
+  [traj handlers]
+  (let [steps (:steps traj)
+        checked (vec
+                 (map-indexed
+                  (fn [idx {:keys [tool args output]}]
+                    (if-let [h (get handlers tool)]
+                      (let [actual (str (h args))
+                            match? (= (str output) actual)]
+                        {:seq (inc idx) :tool tool :matched? match?
+                         :expected output :actual actual})
+                      {:seq (inc idx) :tool tool :matched? false :error :missing-handler}))
+                  steps))
+        divs (vec (remove :matched? checked))]
+    {:id (:id traj)
+     :steps-checked (count checked)
+     :matched? (empty? divs)
+     :divergences divs}))
+
+(defn- evaluate-assertions [traj {:keys [max-steps max-tokens max-ms required-tools forbidden-tools anti-slop-clean? custom-pred]}]
+  (let [steps (:steps traj)
+        tools-used (set (map :tool steps))
+        total-tok (long (or (:total-tokens traj) (reduce + 0 (map #(long (or (:tokens %) 0)) steps))))
+        total-ms (long (or (:total-duration-ms traj) (reduce + 0 (map #(long (or (:duration-ms %) 0)) steps))))
+        slop-hits (when anti-slop-clean?
+                    (mapcat #(anti-slop/detect-file-slop "src/eval.clj" (str (:output %))) steps))
+        failures (cond-> []
+                   (and max-steps (> (count steps) (long max-steps)))
+                   (conj (str "steps " (count steps) " > max " max-steps))
+
+                   (and max-tokens (> total-tok (long max-tokens)))
+                   (conj (str "tokens " total-tok " > max " max-tokens))
+
+                   (and max-ms (> total-ms (long max-ms)))
+                   (conj (str "duration-ms " total-ms " > max " max-ms))
+
+                   (and required-tools (some #(not (contains? tools-used %)) required-tools))
+                   (conj "missing required tool(s)")
+
+                   (and forbidden-tools (some #(contains? tools-used %) forbidden-tools))
+                   (conj "used forbidden tool(s)")
+
+                   (seq slop-hits)
+                   (conj (str "anti-slop findings: " (count slop-hits)))
+
+                   (and custom-pred (not (custom-pred traj)))
+                   (conj "custom-pred failed"))]
+    {:ok? (empty? failures)
+     :steps (count steps)
+     :tokens total-tok
+     :duration-ms total-ms
+     :failures failures}))
+
+(defn run-eval-suite
+  "Evaluate declarative golden cases against trajectories; computes pass-rate and persists optional run."
+  ([suite-id cases] (run-eval-suite suite-id cases {}))
+  ([suite-id cases {:keys [save?] :or {save? false}}]
+   (let [case-results (mapv (fn [{:keys [id assertions trajectory run-fn]}]
+                              (let [traj (or trajectory (when run-fn (run-fn)))
+                                    ev (evaluate-assertions traj (or assertions {}))]
+                                (assoc ev :id (str id))))
+                            cases)
+         passed (count (filter :ok? case-results))
+         total (count case-results)
+         run {:suite-id (sanitize-id suite-id)
+              :ts (str (java.time.Instant/now))
+              :passed passed
+              :total total
+              :pass-rate (if (pos? total) (/ (double passed) total) 0.0)
+              :total-tokens (reduce + 0 (map :tokens case-results))
+              :total-ms (reduce + 0 (map :duration-ms case-results))
+              :cases case-results}]
+     (when save?
+       (let [dir (fs/path (evals-dir) "runs")
+             path (str (fs/path dir (str (sanitize-id suite-id) "-" (System/currentTimeMillis) ".edn")))]
+         (fs/create-dirs dir)
+         (aio/write-private-file! path (pr-str run))))
+     run)))
+
+(defn list-eval-runs
+  "Return recent saved eval run summaries newest-first."
+  []
+  (let [dir (fs/path (evals-dir) "runs")]
+    (if-not (fs/directory? dir)
+      []
+      (->> (fs/glob dir "*.edn")
+           (sort-by str)
+           reverse
+           (take 20)
+           (mapv (fn [p]
+                   (try (edn/read-string (slurp (str p)))
+                        (catch Exception e
+                          (binding [*out* *err*]
+                            (println (str "[eval-harness] unreadable " p ": " (.getMessage e))))
+                          nil))))
+           (remove nil?)
+           vec))))
+
+(defn compare-runs
+  "Diff `candidate` vs `baseline` eval run for newly failing cases and token inflation."
+  ([baseline candidate] (compare-runs baseline candidate {}))
+  ([baseline candidate {:keys [max-token-inflation-pct] :or {max-token-inflation-pct 25.0}}]
+   (let [base-by-id (into {} (map (juxt :id identity) (:cases baseline)))
+         cand-by-id (into {} (map (juxt :id identity) (:cases candidate)))
+         newly-failing (vec (for [[cid c] cand-by-id
+                                  :let [b (get base-by-id cid)]
+                                  :when (and (:ok? b) (not (:ok? c)))]
+                              cid))
+         inflations (vec (for [[cid c] cand-by-id
+                               :let [b (get base-by-id cid)
+                                     bt (double (max 1 (or (:tokens b) 0)))
+                                     ct (double (or (:tokens c) 0))
+                                     pct (* 100.0 (/ (- ct bt) bt))]
+                               :when (and b (> pct (double max-token-inflation-pct)))]
+                           {:id cid :baseline-tokens (long bt) :candidate-tokens (long ct)
+                            :inflation-pct pct}))]
+     {:newly-failing newly-failing
+      :token-inflations inflations
+      :pass-rate-delta (- (double (:pass-rate candidate)) (double (:pass-rate baseline)))
+      :regression? (boolean (or (seq newly-failing) (seq inflations)))})))
+
+(defn format-eval-report [{:keys [suite-id passed total pass-rate total-tokens cases]}]
+  (str "🧪 **Eval Suite: `" suite-id "`** — " passed "/" total
+       " passed (`" (format "%.0f%%" (* 100.0 (double pass-rate))) "`), " total-tokens " tok\n"
+       (str/join "\n"
+                 (map (fn [{:keys [id ok? steps tokens failures]}]
+                        (str (if ok? "✅ " "❌ ") "`" id "` [" steps " steps, " tokens " tok]"
+                             (when (seq failures) (str " — " (str/join "; " failures)))))
+                      cases))))
+
+(defn -main [& _]
+  (let [smoke [{:id "smoke-clean"
+                :assertions {:max-steps 2 :max-tokens 200 :anti-slop-clean? true}
+                :trajectory {:id "smoke-clean" :total-tokens 45
+                             :steps [{:tool "read_file" :args {} :output "clean" :duration-ms 5}]}}]
+        res (run-eval-suite "builtin-smoke" smoke {:save? false})]
+    (println (format-eval-report res))))

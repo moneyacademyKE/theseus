@@ -449,6 +449,9 @@
         (and (= :get request-method) (= "/api/context-budget" uri))
         (routes/handle-context-budget req)
 
+        (and (= :get request-method) (= "/api/eval" uri))
+        (routes/handle-eval-status req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []
