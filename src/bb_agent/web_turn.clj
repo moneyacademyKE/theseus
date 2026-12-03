@@ -416,7 +416,8 @@
          _ (reset! job-seq (:next-seq report))
          resumed (if-not auto-resume?
                    []
-                   (let [queued-resumed
+                   (let [_ (try (pending-turns/prune-stale!) (catch Exception _ nil))
+                         queued-resumed
                          (vec
                           (keep (fn [id]
                                   (when-let [j (get @jobs id)]
@@ -430,9 +431,19 @@
                           (keep (fn [id]
                                   (when-let [j (get @jobs id)]
                                     (when-let [bumped (pending-turns/bump-resume! (:session/id j))]
-                                      (job-update! id #(-> % (assoc :status :queued
-                                                                    :text (pending-turns/continuation-prompt bumped))
-                                                           (dissoc :error :finished-at)))
+                                      (job-update!
+                                       id
+                                       #(-> %
+                                            (assoc :status :queued
+                                                   :resumed-from-restart true
+                                                   :text (pending-turns/continuation-prompt bumped)
+                                                   :events (conj (vec (:events %))
+                                                                 {:type "retry"
+                                                                  :kind "auto-resume"
+                                                                  :attempt (:resume-count bumped)
+                                                                  :reason "resumed after daemon restart"
+                                                                  :at (now-ms)}))
+                                            (dissoc :error :finished-at)))
                                       (session-lane/submit! web-lanes (:session/id j) #(run-job! id))
                                       id)))
                                 (:running-ids report)))]

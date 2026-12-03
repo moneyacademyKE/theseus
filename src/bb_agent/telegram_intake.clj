@@ -291,7 +291,8 @@
         chat-id (get-in edited [:chat :id])
         thread-id (group/topic-id edited)
         session-id (group/session-id edited)
-        turn-flow (flow/make-flow {:async? true})]
+        turn-flow (flow/make-flow {:async? true})
+        cancel-atom (register-turn-cancel! session-id (atom false))]
     (try
       (let [text (group/normalize-command
                   (or (:text edited) (:caption edited) "") bot)
@@ -302,6 +303,7 @@
                      (assoc cfg
                             :session/id session-id
                             :session/shared? (group/group-chat? edited)
+                            :turn/cancel? cancel-atom
                             :status/emit (flow/flow-emit
                                           turn-flow telegram-cfg chat-id thread-id)
                             :approval/ask (approver-for-turn cfg telegram-cfg session-id chat-id thread-id))
@@ -312,7 +314,9 @@
                                        (first chunks) {:parse-mode "HTML"})))
       (catch Exception e
         (flow/settle! turn-flow telegram-cfg chat-id false)
-        (notify-turn-failure! telegram-cfg chat-id thread-id (:message_id edited) e)))))
+        (notify-turn-failure! telegram-cfg chat-id thread-id (:message_id edited) e))
+      (finally
+        (unregister-turn-cancel! session-id)))))
 
 (defn handle-edited!
   "Route an edit: a message with a recorded prior reply re-runs its turn
@@ -361,6 +365,7 @@
               :thread-id thread-id
               :message-id reply-to-id
               :group? (group/group-chat? input-message)
+              :update-ids (:theseus/update-ids input-message)
               :resume-count existing-resumes
               :prompt prompt-str})
             (catch Exception _ nil))
@@ -424,9 +429,15 @@
          {:thread-id thread-id :reply-to-message-id reply-to-id})
         (catch Exception _ nil))
       (let [turn-flow (flow/make-flow {:async? true})
+            _ ((flow/flow-emit turn-flow telegram-cfg chat-id thread-id)
+               {:status :turn/self-heal
+                :attempt (:resume-count bumped)
+                :max-attempts pending-turns/max-resumes
+                :reason "auto-resume after restart"})
             synthetic-msg (cond-> {:chat {:id chat-id
                                           :type (if (:group? bumped) "supergroup" "private")}
                                    :message_id (or reply-to-id 0)
+                                   :theseus/update-ids (:update-ids bumped)
                                    :text (pending-turns/continuation-prompt bumped)}
                             thread-id (assoc :message_thread_id thread-id))]
         (try

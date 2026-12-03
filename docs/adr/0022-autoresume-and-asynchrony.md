@@ -35,4 +35,11 @@ Live Telegram & Web Deck operation surfaced five coupled reliability and asynchr
 
 - **Positive:** Survives daemon restarts, launchd kickstarts, and brief network drops without losing prompts, repeating completed tools, freezing other chats, or dead-lettering replies.
 - **Trade-offs:** One small atomic EDN write per completed tool (~microseconds on APFS); capped at 2 auto-resumes per turn to prevent poison crash loops.
-- **Verification:** `clj-kondo` 0 errors / 0 warnings; `bb-agent.autoresume-async-test` + `e2e.outbox-test` + `bb-agent.telegram-flow-test` + `bb-agent.telegram-lifecycle-test` + `e2e.telegram-test` + `bb-agent.session-lane-test` + `e2e.telegram-presence-test` all green.
+- **Verification:** `clj-kondo` 0 errors / 0 warnings; `bb-agent.autoresume-async-test` + `e2e.outbox-test` + `bb-agent.telegram-flow-test` + `bb-agent.telegram-lifecycle-test` + `e2e.telegram-test` + `bb-agent.session-lane-test` + `e2e.telegram-presence-test` all green (43 tests, 180 assertions).
+
+## Polish Wave (Same Day)
+
+- **Boot duplicate-execution guard:** Persisted `:update-ids` on `pending-turns` entries; `telegram_lifecycle/poll-loop!` marks resumed `:update-ids` in `state/save-seen!` and `in-flight-updates` BEFORE starting `run-poll-cycles!` so `getUpdates` never replays the raw message behind `resume-pending-turn!`.
+- **Outbox batch circuit-breaker:** When `:outbox-backoff-ms` is enabled, `outbox/drain!` short-circuits (`reduced`, `:circuit-broken? true`) on the first transient failure so a multi-message backlog during an outage doesn't multiply timeout latency on the poll thread.
+- **Stale GC:** Added `pending-turns/prune-stale!` (invoked on boot by both Telegram and Web Deck).
+- **Edited-message `/stop` parity & visible resume breadcrumbs:** Wired `register-turn-cancel!` / `:turn/cancel?` into `rerun-edited-reply!`, and seeded explicit `auto-resume` events on both Web Deck job streams and Telegram flow cards.

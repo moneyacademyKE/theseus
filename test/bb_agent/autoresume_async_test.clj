@@ -166,3 +166,82 @@
       (let [report (web-turn/recover-lane! {:auto-resume? true})]
         (is (= ["job-1"] (vec (:resumed report))))
         (is (= "finish the report" (deref resumed 3000 :timeout)))))))
+
+;; ── 6. Polish: update-id dedupe, stale GC, outbox circuit-breaker, web running resume ──
+
+(deftest pending-turns-persists-update-ids-and-prunes-stale
+  (let [home (temp-home)]
+    (with-redefs [config/home (constantly home)]
+      (pending-turns/record-start!
+       {:session/id "tg-fresh"
+        :channel :telegram
+        :chat-id -1001
+        :thread-id 8
+        :message-id 10
+        :update-ids [501 502]
+        :prompt "fresh turn"})
+      (pending-turns/record-start!
+       {:session/id "tg-stale"
+        :channel :telegram
+        :chat-id -1001
+        :thread-id 9
+        :message-id 11
+        :update-ids [400]
+        :prompt "ancient turn"})
+      (is (= [501 502] (:update-ids (pending-turns/get-entry "tg-fresh"))))
+      (let [pruned (pending-turns/prune-stale!
+                    {:now-ms (+ (System/currentTimeMillis) (* 7 60 60 1000))})]
+        (is (= 2 pruned))
+        (is (nil? (pending-turns/get-entry "tg-fresh")))
+        (is (nil? (pending-turns/get-entry "tg-stale")))))))
+
+(deftest outbox-circuit-breaks-batch-on-first-failure-with-backoff
+  (let [root (str (temp-home) "/outbox-cb")
+        now (atom 1000000)
+        cfg {:outbox-root root
+             :outbox-backoff-ms [5000 15000]
+             :outbox-now-fn (fn [] @now)}
+        _ (dotimes [i 4]
+            (outbox/enqueue! cfg {:method "sendMessage"
+                                  :params {:chat_id -1 :text (str "msg-" i)}
+                                  :routing {:chat-id -1}}))
+        calls (atom 0)
+        r (outbox/drain! cfg (fn [_]
+                               (swap! calls inc)
+                               (throw (ex-info "telegram unreachable" {}))))]
+    (is (= 1 @calls) "circuit-breaker stops hammering dead API for remaining 3 messages")
+    (is (= 1 (:deferred r)))
+    (is (true? (:circuit-broken? r)))))
+
+(deftest web-recover-lane-auto-resumes-running-job-with-breadcrumb-event
+  (let [home (temp-home)
+        resumed-prompt (promise)]
+    (with-redefs [config/home (constantly home)
+                  config/load-config (constantly {:provider :fake :model "fake/test"})
+                  core/run-turn! (fn [_cfg prompt]
+                                   (deliver resumed-prompt prompt)
+                                   {:assistant/final "continued cleanly"})]
+      (web-turn/reset-lane!)
+      (pending-turns/record-start!
+       {:session/id "web-s2"
+        :channel :web
+        :job-id "job-2"
+        :prompt "refactor auth module"})
+      (pending-turns/record-tool! "web-s2" {:tool "read_file" :context "auth.clj" :ok? true})
+      (fs/create-dirs (fs/path home "state"))
+      (spit (str (fs/path home "state" "web-lane.edn"))
+            (pr-str {:jobs {"job-2" {:job/id "job-2"
+                                     :session/id "web-s2"
+                                     :status :running
+                                     :text "refactor auth module"
+                                     :attachment-ids []
+                                     :edit false
+                                     :submitted-at 1000}}
+                     :uploads {}}))
+      (let [report (web-turn/recover-lane! {:auto-resume? true})
+            prompt (deref resumed-prompt 3000 :timeout)
+            view (web-turn/job-view "job-2")]
+        (is (= ["job-2"] (vec (:resumed report))))
+        (is (str/includes? (str prompt) "refactor auth module"))
+        (is (str/includes? (str prompt) "auth.clj"))
+        (is (some #(= "auto-resume" (:kind %)) (:events view)))))))

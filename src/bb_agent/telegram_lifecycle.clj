@@ -221,8 +221,12 @@
                               (fn []
                                 (try
                                   (if (:album? batch)
-                                    (intake/process-album! cfg* bot batch)
-                                    (intake/process-message! cfg* bot first-msg))
+                                    (intake/process-album!
+                                     cfg* bot
+                                     (update batch :messages
+                                             (fn [ms] (mapv #(assoc % :theseus/update-ids batch-ids) ms))))
+                                    (intake/process-message!
+                                     cfg* bot (assoc first-msg :theseus/update-ids batch-ids)))
                                   (mark-done! seen processed (:updates batch))
                                   (finally
                                     (swap! in-flight-updates #(apply disj % batch-ids))))))]
@@ -476,16 +480,31 @@
   ;; a process crash/restart resumes asynchronously on its (chat, topic) lane
   ;; with a continuation prompt and its completed tool breadcrumbs.
   (try
+    (pending-turns/prune-stale!)
     (when-let [interrupted (seq (pending-turns/recoverable :telegram))]
       (let [cfg (config/load-config)
-            bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))]
+            bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))
+            resumed-uids (vec (mapcat :update-ids interrupted))]
+        ;; Deduplicate against getUpdates: mark the interrupted updates as seen
+        ;; and in-flight BEFORE polling starts so the raw message isn't queued
+        ;; a second time behind resume-pending-turn!.
+        (when (seq resumed-uids)
+          (locking ledger-lock
+            (state/save-seen! (into (state/load-seen) resumed-uids)))
+          (swap! in-flight-updates into resumed-uids))
         (println (str "boot turn auto-resume: queuing " (count interrupted) " interrupted Telegram turn(s)"))
         (doseq [entry interrupted]
-          (let [lane-key [(:chat-id entry) (:thread-id entry)]]
+          (let [lane-key [(:chat-id entry) (:thread-id entry)]
+                uids (vec (:update-ids entry))]
             (session-lane/submit!
              telegram-lanes
              lane-key
-             (fn [] (intake/resume-pending-turn! cfg bot entry)))))))
+             (fn []
+               (try
+                 (intake/resume-pending-turn! cfg bot entry)
+                 (finally
+                   (when (seq uids)
+                     (swap! in-flight-updates #(apply disj % uids)))))))))))
     (catch Exception e
       (println (str "turn auto-resume at boot failed (non-fatal): " (.getMessage e)))))
   (flush)

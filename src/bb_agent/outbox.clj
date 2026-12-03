@@ -170,17 +170,22 @@
                    (fs/delete-if-exists file)
                    (update acc :sent inc)
                    (catch Exception e
-                     (let [attempts (mark-file-attempt! cfg file record now-ms)]
-                       (if (>= attempts max-attempts)
-                         (do (dead! cfg file record
-                                    (str "gave up after " max-attempts " attempts"))
-                             (update acc :dead inc))
-                         (do (println (str "outbox: deferred " (:method record)
-                                           " (attempt " attempts "/" max-attempts
-                                           "): " (.getMessage e)
-                                           " @ " (java.time.Instant/now)))
-                             (flush)
-                             (update acc :deferred inc))))))))
+                     (let [attempts (mark-file-attempt! cfg file record now-ms)
+                           next-acc (if (>= attempts max-attempts)
+                                      (do (dead! cfg file record
+                                                 (str "gave up after " max-attempts " attempts"))
+                                          (update acc :dead inc))
+                                      (do (println (str "outbox: deferred " (:method record)
+                                                        " (attempt " attempts "/" max-attempts
+                                                        "): " (.getMessage e)
+                                                        " @ " (java.time.Instant/now)))
+                                          (flush)
+                                          (update acc :deferred inc)))]
+                       (if (:outbox-backoff-ms cfg)
+                         ;; Circuit-break the rest of this drain tick so a
+                         ;; dead API doesn't multiply timeout latency by batch size.
+                         (reduced (assoc next-acc :circuit-broken? true))
+                         next-acc))))))
              {:sent 0 :deferred 0 :dead 0 :poison 0}
              batch)]
     res))

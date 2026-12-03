@@ -52,7 +52,7 @@
 (defn record-start!
   "Persist an in-flight turn entry keyed by :session/id. Preserves existing
    :resume-count if this is a resumed attempt."
-  [{:keys [session/id channel chat-id thread-id message-id job-id prompt resume-count]
+  [{:keys [session/id channel chat-id thread-id message-id job-id prompt resume-count update-ids]
     :as entry}]
   (when id
     (let [now (System/currentTimeMillis)
@@ -67,6 +67,7 @@
                 thread-id (assoc :thread-id thread-id)
                 message-id (assoc :message-id message-id)
                 job-id (assoc :job-id (str job-id))
+                (seq update-ids) (assoc :update-ids (vec update-ids))
                 (:group? entry) (assoc :group? true))]
       (mutate! #(assoc % (str id) rec))
       rec)))
@@ -98,6 +99,25 @@
   [session-id]
   (when session-id
     (get (read-store) (str session-id))))
+
+(defn prune-stale!
+  "Garbage-collect entries older than `max-age` or already at/past `max-resumes`.
+   Returns the number of pruned entries."
+  ([] (prune-stale! {}))
+  ([{:keys [now-ms max-age]
+     :or {now-ms (System/currentTimeMillis)
+          max-age max-age-ms}}]
+   (let [pruned (volatile! 0)]
+     (mutate!
+      (fn [m]
+        (let [kept (into {}
+                         (filter (fn [[_ rec]]
+                                   (and (< (long (or (:resume-count rec) 0)) max-resumes)
+                                        (<= (- now-ms (long (or (:started/at-ms rec) now-ms))) max-age))))
+                         m)]
+          (vreset! pruned (- (count m) (count kept)))
+          kept)))
+     @pruned)))
 
 (defn recoverable
   "Return all non-stale pending turn entries for `channel` (e.g. :telegram, :web)
