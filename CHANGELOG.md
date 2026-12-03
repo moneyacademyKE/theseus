@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.13.0 - 2026-12-03
+
+### Added — Beads git-native DAG task graph, worker leases & worktree swarm (32 features/optimizations)
+
+- **`bb-agent.beads` (`docs/adr/0029-v1-13-0-beads-task-graph-and-worktrees.md`):**
+  - Atomic, file-locked `.beads/tasks.edn` DAG store (`add-bead!`, `get-bead`, `list-beads`, `update-bead!`, `close-bead!`, `reopen-bead!`, `add-dependency!`), DFS cycle detector (`would-cycle?`), `ready-queue`, `blocked-reason`, `:epic` rollup, and parallel execution wave planner (`plan-waves`).
+  - Multi-agent TTL lease protocol (`claim-bead!`, `reclaim-stale!`, `renew-lease!`) and completion `:witness` records.
+  - Strict slug-validated git worktree lifecycle (`worktree-create!`, `worktree-list`, `worktree-remove!`, `worktree-prune!`).
+  - Wired across CLI (`bb beads`), Telegram & Web Deck (`/beads`), and Web Deck HTTP (`GET /api/beads`, owner-only `POST /api/beads`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`175/175`, `0 never-run`), `bb-agent.beads-test` (`3` tests / `21` assertions, `0 failures, 0 errors`).
+
 ## v1.12.0 - 2026-12-03
 
 ### Added — semantic tool output compression & ACI ergonomics (32 features/optimizations)
