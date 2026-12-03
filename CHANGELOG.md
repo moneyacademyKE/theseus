@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.10.0 - 2026-12-03
+
+### Added — mechanical anti-slop quality gates & autonomous claim verification (30 features/optimizations)
+
+- **`bb-agent.anti-slop` (`docs/adr/0026-v1-10-0-anti-slop-quality-gates.md`):**
+  - **15 per-file static slop detectors (`detect-file-slop`):** unresolved git merge-conflict markers, hardcoded secrets/API keys, stub bodies, truncated ellipsis leaks, empty/swallowed `catch` blocks, `TODO`/`FIXME`/`XXX`/`HACK`, debug print leaks (`console.log`/`prn`/`dbg!`), hardcoded `/Users/` paths in `src/`, 4+ line commented-out code blocks, duplicate consecutive lines, >120-line functions, >500-LOC ceiling, unbalanced Clojure delimiters (string/regex/char-literal safe), unsafe JS sinks (`eval`/`document.write`/`.innerHTML =`), CSS `!important`/magic hex leaks, and trailing whitespace.
+  - **7 diff & claim verification gates (`audit-diff`, `audit-claim`):** `src/` without `test/` co-change guard, test assertion weakening detector, refactor bloat ratio guard, lint/type suppression guard, accidentally staged binary detector, unbacked `"all tests pass"` victory-claim refuser, and weighted `0–100` slop scoring.
+  - **8 operational & remediation features:** ignore-aware tree scanner (`scan-paths`), inline `anti-slop:allow <rule>` pragmas, targeted self-heal `remediation-prompt`, Markdown audit report, `bb anti-slop [paths...]` CLI gate, `/antislop` shared Telegram/Web Deck command, `orchestrator.clj` `:anti-slop?` phase gate hook, and 0-finding self-audit on `src/bb_agent/anti_slop.clj`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`172/172`, `0 never-run`), `bb-agent.anti-slop-test` + `bb-agent.orchestrator-test` (`13` tests / `69` assertions, `0 failures, 0 errors`).
+
 ## v1.9.0 - 2026-12-03
 
 ### Added — production observability, outbox dead-letter replay & Web Deck graceful SIGTERM shutdown
