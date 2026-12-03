@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.12.0 - 2026-12-03
+
+### Added — semantic tool output compression & ACI ergonomics (32 features/optimizations)
+
+- **`bb-agent.aci` (`docs/adr/0028-v1-12-0-aci-semantic-output-compression.md`):**
+  - Noise cleanup pipeline: ANSI escape stripping, `\r` progress-bar collapse, base64 blob redaction, and 3+ repeated-line RLE collapsing.
+  - Auto-detected semantic test-runner distillers (`clojure.test`, Node TAP, `pytest`, `cargo test`, `go test`, `jest`) preserving `FAIL`/`ERROR` traces verbatim while collapsing verbose passing noise.
+  - Stack-trace frame deduplication (`(xN)`), unified `git diff` summarizer, structure-preserving JSON & EDN compressors, head+tail bounded windowing, 1-based `view-window` with line count footer, and exit-code recovery hints (`127`, `126`, `124`/`143`, `137`, `EADDRINUSE`, merge conflicts).
+  - Wired `compress-output` in `tool/common.clj` and `bb aci` CLI pipe/file task in `bb.edn`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`174/174`, `0 never-run`), `bb-agent.aci-test` (`4` tests / `24` assertions, `0 failures, 0 errors`).
+
 ## v1.11.0 - 2026-12-03
 
 ### Added — structural Repo Map, PageRank symbol ranking & context pruning (30 features/optimizations)
