@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.22.0 - 2026-12-03
+
+### Added — Glob-Scoped Repo Rules & Architectural Direction Enforcer (30 features/optimizations)
+
+- **`bb-agent.rules` (`bb rules`, ADR `0038`):**
+  - Zero-dependency YAML-frontmatter parser (`parse-rule-file`) supporting `globs`, `alwaysApply`, `priority`, `mode`, and `forbid` patterns across `.theseus/rules/*.{md,mdc}`, `.cursor/rules/*.{md,mdc}`, and hierarchical `DESIGN.md`/`AGENTS.md`/`CLAUDE.md` discovery (`discover-rules`).
+  - Priority-ordered, content-hash deduplicated, token-budgeted rule compiler (`compile-rules-for-files`) and `check-direction-compliance` line checker.
+  - Wired `bb rules` CLI (`bb.edn`), `/rules` chat command (`telegram_intake.clj`), and `GET /api/rules` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`183/183`, `0 never-run`), `bb anti-slop src/bb_agent/rules.clj test/bb_agent/rules_test.clj` (`PASS 0/100`), and `bb-agent.rules-test` (`3` tests / `18` assertions, `0 failures, 0 errors`).
+
 ## v1.21.0 - 2026-12-03
 
 ### Added — Declarative Permission Policy, Workspace Jail & Outbound Secret Firewall (34 features/optimizations)
