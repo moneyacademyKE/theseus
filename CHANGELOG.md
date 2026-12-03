@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.15.0 - 2026-12-03
+
+### Added — cumulative diff sandbox & time-travel checkpoints (28 features/optimizations)
+
+- **`bb-agent.time-travel` (`docs/adr/0031-v1-15-0-time-travel-checkpoints-and-diff-sandbox.md`):**
+  - Named shadow-git session timelines (`record-checkpoint!`, `list-checkpoints`, `get-checkpoint`, `prune-checkpoints!`).
+  - Cumulative diff forensics (`cumulative-diff`, `file-diff`, `parse-diff-stats`, `score-diff-risk`, `preview-restore`).
+  - Selective `restore-file!` (with relative-path traversal guard) and full `restore-step!`, both capturing an automatic safety snapshot before restoring.
+  - Wired `/checkpoints`, `/diff [step]`, and `/undo [step]` across Telegram & Web Deck (`telegram_intake.clj`), plus `GET /api/checkpoints` and owner-only `POST /api/checkpoints/restore` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`177/177`, `0 never-run`), `bb-agent.time-travel-test` (`2` tests / `21` assertions, `0 failures, 0 errors`).
+
 ## v1.14.0 - 2026-12-03
 
 ### Added — multi-mode personas, tool fencing & budget/breaker-aware model router (30 features/optimizations)
