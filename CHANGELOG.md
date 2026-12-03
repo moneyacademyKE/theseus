@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.24.0 - 2026-12-03
+
+### Added — Deterministic Trajectory Recorder, Offline Replay & Eval Harness (34 features/optimizations)
+
+- **`bb-agent.eval-harness` (`bb eval`, ADR `0040`):**
+  - Canonical `.traj.edn` trajectory recorder (`new-trajectory`, `record-step!`, `finalize-trajectory!`, `save-trajectory!`, `load-trajectory`) scrubbing outputs & args via `policy/scan-secrets`.
+  - Offline stubbed replay (`replay-trajectory`), declarative assertion suite (`run-eval-suite` with `pass@1` & persisted runs under `state/evals/runs/`), and baseline-vs-candidate regression differ (`compare-runs`).
+  - Wired `bb eval` CLI (`bb.edn`) and `GET /api/eval` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`185/185`, `0 never-run`), `bb anti-slop src/bb_agent/eval_harness.clj test/bb_agent/eval_harness_test.clj` (`PASS 0/100`), and `bb-agent.eval-harness-test` (`3` tests / `15` assertions, `0 failures, 0 errors`).
+
 ## v1.23.0 - 2026-12-03
 
 ### Added — 7-Slot Context Budget, Prompt-Cache Stability & Rot Guard (36 features/optimizations)
