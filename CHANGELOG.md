@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.16.0 - 2026-12-03
+
+### Added — tiered episodic memory & Ebbinghaus decay recall (28 features/optimizations)
+
+- **`bb-agent.episodic` (`docs/adr/0032-v1-16-0-tiered-episodic-memory.md`):**
+  - Atomic file-locked 3-tier memory (`:core`, `:working`, `:archival`), content-hash deduplication, `#tag` auto-extraction, pin protection, and `:superseded-by` contradiction linking.
+  - Ebbinghaus half-life decay + frequency + lexical + pin recall ranking (`recall`), budget-packed `pack-context`, `archive-stale!`, `promote!`, and `distill-turn`.
+  - Wired `/remember`, `/recall`, `/forget` (`telegram_intake.clj`), `GET /api/episodic` + owner-only `POST /api/episodic` (`web_routes.clj`, `web.clj`), and `bb episodic` CLI (`bb.edn`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`178/178`, `0 never-run`), `bb-agent.episodic-test` (`2` tests / `15` assertions, `0 failures, 0 errors`).
+
 ## v1.15.0 - 2026-12-03
 
 ### Added — cumulative diff sandbox & time-travel checkpoints (28 features/optimizations)
