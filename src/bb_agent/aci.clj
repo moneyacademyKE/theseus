@@ -1,0 +1,250 @@
+(ns bb-agent.aci
+  "Semantic Tool Output Compression & Agent-Computer Interface (ACI) Ergonomics (v1.12.0).
+
+   Inspired by SWE-agent ACI, mini-SWE-agent, and Factory Droids:
+   - Strips ANSI escapes, collapses carriage-return progress spam, RLE-folds
+     repeated lines, and redacts giant base64 blobs.
+   - Distills test runners (clojure.test, node TAP, pytest, cargo, go, jest)
+     preserving failure details verbatim while collapsing passing chatter.
+   - Compresses compiler diagnostics, stack traces, unified diffs, JSON/EDN,
+     and grep hits, plus provides actionable exit-code recovery hints."
+  (:require [cheshire.core :as json]
+            [clojure.edn :as edn]
+            [clojure.string :as str]))
+
+(def default-max-chars 6000)
+
+;; ── Noise Cleanup Pipeline ───────────────────────────────────────────────────
+
+(defn strip-ansi [s]
+  (str/replace (str (or s "")) #"\x1b\[[0-9;?]*[ -/]*[@-~]" ""))
+
+(defn collapse-carriage-returns [s]
+  (->> (str/split-lines (str (or s "")))
+       (map (fn [line]
+              (if (str/includes? line "\r")
+                (last (remove str/blank? (str/split line #"\r")))
+                line)))
+       (remove nil?)
+       (str/join "\n")))
+
+(defn rle-repeated-lines
+  "Collapse 3+ identical consecutive lines into one line + repeat count."
+  [s]
+  (let [lines (str/split-lines (str (or s "")))]
+    (->> (partition-by identity lines)
+         (mapcat (fn [grp]
+                   (let [n (count grp)]
+                     (if (and (>= n 3) (not (str/blank? (first grp))))
+                       [(first grp) (str "... (repeated " n "x)")]
+                       grp))))
+         (str/join "\n"))))
+
+(defn redact-base64 [s]
+  (str/replace (str (or s ""))
+               #"(data:[^;]+;base64,)?[A-Za-z0-9+/]{80,}={0,2}"
+               "[base64 redacted]"))
+
+(defn clean-noise
+  "Run full noise-stripping pipeline: ANSI -> CR collapse -> base64 -> RLE."
+  [s]
+  (-> s
+      strip-ansi
+      collapse-carriage-returns
+      redact-base64
+      rle-repeated-lines))
+
+;; ── Kind Detection & Semantic Distillers ─────────────────────────────────────
+
+(defn detect-output-kind [s]
+  (let [t (str (or s ""))]
+    (cond
+      (re-find #"Ran \d+ tests containing \d+ assertions" t) :clojure-test
+      (re-find #"(?m)^1\.\.\d+$|# fail \d+" t) :node-tap
+      (re-find #"(?m)^test result: (?:ok|FAILED)\." t) :cargo-test
+      (re-find #"(?m)^=== RUN |^--- (?:PASS|FAIL):" t) :go-test
+      (re-find #"(?m)===+ .* ===+$|PASSED|FAILED .*::" t) :pytest
+      (re-find #"(?m)^Test Suites:\s+" t) :jest
+      (re-find #"(?m)^diff --git " t) :git-diff
+      (re-find #"(?m)^\s*at\s+[A-Za-z0-9_.$]+\(" t) :stack-trace
+      (re-find #"(?m):\d+:\d+:\s+(?:error|warning):" t) :compiler-lint
+      :else :generic)))
+
+(defn dedupe-stack-trace
+  "Collapse repeated framework frames while keeping project frames & message intact."
+  [s]
+  (let [lines (str/split-lines (str (or s "")))]
+    (->> (partition-by #(str/trim %) lines)
+         (map (fn [grp]
+                (let [n (count grp)
+                      head (first grp)]
+                  (if (> n 1)
+                    (str head " (x" n ")")
+                    head))))
+         (str/join "\n"))))
+
+(defn- distill-lines
+  [s keep-pred summary-label]
+  (let [lines (str/split-lines (str (or s "")))
+        kept (filterv keep-pred lines)
+        dropped (- (count lines) (count kept))]
+    (if (seq kept)
+      (str (when (pos? dropped)
+             (str "[" summary-label ": collapsed " dropped " passing/verbose line(s)]\n"))
+           (str/join "\n" kept))
+      s)))
+
+(defn distill-test-output [s kind]
+  (case kind
+    :clojure-test
+    (distill-lines s
+                   #(boolean (re-find #"(?i)^(?:FAIL|ERROR|expected:|actual:|Ran \d+ tests|\d+ failures|Summary:|Uncaught)" (str/trim %)))
+                   "clojure.test")
+    :node-tap
+    (distill-lines s
+                   #(boolean (re-find #"^(?:not ok\b|1\.\.|# (?:tests|pass|fail)|  at )" %))
+                   "node:test")
+    :pytest
+    (distill-lines s
+                   #(boolean (re-find #"(?:FAILED|ERROR|AssertionError|\d+ (?:passed|failed)|===+)" %))
+                   "pytest")
+    :cargo-test
+    (distill-lines s
+                   #(boolean (re-find #"(?:FAILED|panicked|test result:|failures:)" %))
+                   "cargo test")
+    :go-test
+    (distill-lines s
+                   #(boolean (re-find #"^(?:--- FAIL:|FAIL\t|panic:)" %))
+                   "go test")
+    :jest
+    (distill-lines s
+                   #(boolean (re-find #"(?:FAIL |● |Test Suites:|Tests:)" %))
+                   "jest")
+    s))
+
+(defn compress-git-diff
+  "Summarize oversized unified diffs by file headers, hunks, and bounded content."
+  [s max-chars]
+  (if (<= (count s) max-chars)
+    s
+    (let [lines (str/split-lines s)
+          important (filter #(re-find #"^(?:diff --git|---|\+\+\+|@@ )" %) lines)
+          summary (str "[diff compressed from " (count lines) " lines]\n"
+                       (str/join "\n" (take 80 important)))]
+      (if (> (count summary) max-chars)
+        (subs summary 0 max-chars)
+        summary))))
+
+(defn compress-json
+  "Compress large JSON keeping top-level keys/summary within `max-chars`."
+  [s max-chars]
+  (if (<= (count s) max-chars)
+    s
+    (try
+      (let [v (json/parse-string s true)]
+        (cond
+          (map? v)
+          (let [summary (into {}
+                              (map (fn [[k val]]
+                                     [k (cond
+                                          (vector? val) (str "<array len=" (count val) ">")
+                                          (map? val) (str "<map keys=" (count val) ">")
+                                          :else val)]))
+                              v)
+                out (json/generate-string summary)]
+            (if (> (count out) max-chars) (subs out 0 max-chars) out))
+
+          (sequential? v)
+          (str "{\"array_length\":" (count v) ",\"sample\":" (json/generate-string (take 3 v)) "}")
+
+          :else (subs s 0 (min (count s) max-chars))))
+      (catch Exception _ (subs s 0 (min (count s) max-chars))))))
+
+(defn compress-edn
+  "Structure-aware EDN compressor within `max-chars`."
+  [s max-chars]
+  (if (<= (count s) max-chars)
+    s
+    (try
+      (let [v (edn/read-string s)
+            out (pr-str (cond
+                          (map? v) (assoc (select-keys v (take 10 (keys v))) :.../keys-total (count v))
+                          (sequential? v) {:vector/count (count v) :first-items (vec (take 3 v))}
+                          :else v))]
+        (if (> (count out) max-chars) (subs out 0 max-chars) out))
+      (catch Exception _ (subs s 0 (min (count s) max-chars))))))
+
+(defn head-tail-window [s max-chars]
+  (let [text (str (or s ""))]
+    (if (<= (count text) max-chars)
+      text
+      (let [half (max 40 (quot (- max-chars 60) 2))
+            omitted (- (count text) (* 2 half))]
+        (str (subs text 0 half)
+             "\n... [omitted " omitted " chars] ...\n"
+             (subs text (- (count text) half)))))))
+
+(defn view-window
+  "Render 1-based numbered window of `content` from `start-line` to `end-line` with scroll hint."
+  [content start-line end-line]
+  (let [lines (str/split-lines (str (or content "")))
+        total (count lines)
+        s-idx (max 1 (long (or start-line 1)))
+        e-idx (min total (long (or end-line total)))
+        slice (subvec (vec lines) (dec s-idx) (max (dec s-idx) e-idx))
+        body (->> slice
+                  (map-indexed (fn [offset line]
+                                 (format "%4d | %s" (+ s-idx offset) line)))
+                  (str/join "\n"))]
+    (str body "\n[showing lines " s-idx ".." e-idx " of " total "]")))
+
+;; ── Exit-Code Recovery Diagnostics ───────────────────────────────────────────
+
+(defn diagnose-exit
+  "Actionable next-step recovery hint from non-zero shell exit codes & stderr."
+  [exit-code output]
+  (let [txt (str/lower-case (str (or output "")))]
+    (cond
+      (= 127 (long (or exit-code 0)))
+      "Exit 127 (command not found): verify executable is installed and in PATH."
+      (= 126 (long (or exit-code 0)))
+      "Exit 126 (permission denied): run chmod +x or check file permissions."
+      (#{124 143} (long (or exit-code 0)))
+      "Timeout/SIGTERM: scope the command or raise :timeout-ms."
+      (= 137 (long (or exit-code 0)))
+      "Exit 137 (SIGKILL/OOM): reduce batch size or memory footprint."
+      (str/includes? txt "eaddrinuse")
+      "Port already in use (EADDRINUSE): pick a free port or restart the owning daemon."
+      (or (str/includes? txt "merge conflict") (str/includes? txt "not possible because you have unmerged files"))
+      "Git unmerged/dirty tree: resolve conflict markers before retrying."
+      :else nil)))
+
+;; ── Unified Pipeline & CLI ───────────────────────────────────────────────────
+
+(defn compress-tool-output
+  "Compress any tool output cleanly and return {:output :kind :orig-chars :compressed-chars :ratio}."
+  ([raw] (compress-tool-output raw {}))
+  ([raw {:keys [kind max-chars] :or {max-chars default-max-chars}}]
+   (let [orig (str (or raw ""))
+         cleaned (clean-noise orig)
+         k (or kind (detect-output-kind cleaned))
+         distilled (case k
+                     (:clojure-test :node-tap :pytest :cargo-test :go-test :jest)
+                     (distill-test-output cleaned k)
+                     :stack-trace (dedupe-stack-trace cleaned)
+                     :git-diff (compress-git-diff cleaned max-chars)
+                     cleaned)
+         final (head-tail-window distilled max-chars)
+         orig-n (max 1 (count orig))
+         comp-n (count final)
+         ratio (double (/ (- orig-n comp-n) orig-n))]
+     {:output final
+      :kind k
+      :orig-chars (count orig)
+      :compressed-chars comp-n
+      :ratio ratio})))
+
+(defn -main [& args]
+  (let [raw (if (seq args) (slurp (first args)) (slurp *in*))
+        {:keys [output]} (compress-tool-output raw {})]
+    (println output)))

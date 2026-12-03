@@ -43,7 +43,8 @@
    (a `\"false\"` call and a `false` call key differently — cosmetic, and fixing
    it would mean healing before the turn loop reads the request)."
    (:refer-clojure :exclude [bounded-count])
-  (:require [bb-agent.tools :as tools]
+  (:require [bb-agent.aci :as aci]
+            [bb-agent.tools :as tools]
             [clojure.string :as str]
             [clojure.edn :as edn]))
 
@@ -294,3 +295,8 @@
             (number? value) (long value)
             :else default)]
     (-> n (max 1) (min max-search-results))))
+
+(defn compress-output
+  "Semantically compress verbose tool stdout/stderr/diff payloads via `bb-agent.aci`."
+  ([raw] (compress-output raw {}))
+  ([raw opts] (aci/compress-tool-output raw opts)))
