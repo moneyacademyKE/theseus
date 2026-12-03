@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.29.0 - 2026-12-03
+
+### Added — Self-Healing Auto-Repair, 30-Probe Chaos Suite & Certification v2 (36 features/optimizations)
+
+- **`bb-agent.self-heal` (`bb heal`, ADR `0045`):**
+  - Dry-run-by-default runtime diagnostic & transactional repair (`diagnose`, `heal!`) quarantining corrupt `.edn` files to `.corrupt-<ts>.bak` before schema recovery, sweeping expired Blackboard leases, removing stale `.lock` files while preserving fresh locks, creating missing runtime dirs, and optionally replaying dead-letter outbox messages.
+  - Wired `bb heal` CLI (`bb.edn`), `/heal [apply]` command (`telegram_intake.clj`), and owner-only `POST /api/heal` (`web_routes.clj`, `web.clj`).
+- **`bb-agent.chaos-harness` & `bb-agent.certification` (`bb chaos`, `bb certify`):**
+  - Expanded deterministic fault-injection chaos harness from 15 to **30 probes** across 6 `<60`-line probe helpers covering all subsystems from `v1.10.0` through `v1.29.0`.
+  - Upgraded Certification v2 to audit all 20 new Clojure/Web modules plus `scripts/check_web_graph.bb` (`:web-graph`) alongside `zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, and `test-roster`.
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`189/189`, `0 never-run`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`30/30 probes passed`), `bb certify` (`100/100`, Grade `A+`, Certified: YES), `bb-agent.self-heal-test` + `bb-agent.chaos-certification-test` (`4` tests / `24` assertions, `0 failures, 0 errors`), and `bb test:fast` (exit `0`, `25/25` Node web tests).
+
 ## v1.28.0 - 2026-12-03
 
 ### Added — Web Deck Agent Canvas: Beads Kanban, Context Meter & Review Drawer (34 features/optimizations)
