@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.28.0 - 2026-12-03
+
+### Added — Web Deck Agent Canvas: Beads Kanban, Context Meter & Review Drawer (34 features/optimizations)
+
+- **Unified Visual Agent Canvas (`web/js/agent-canvas.js`, `web/index.html`, `web/css/pinball.css`, `web/js/main.js`, `web/js/command-palette.js`, `src/bb_agent/web.clj`, ADR `0044`):**
+  - Added `#canvas-dialog` (HUD `Canvas` button, Command Palette `Open Agent Canvas`, and `g a` chord clearing `focus-mode` per Rule 21) with visibility-paused polling and zero `innerHTML`:
+    - **Beads Kanban:** 4-column board (`Ready` / `In Progress` / `Blocked` / `Done`), inline `+ Add Bead`, and one-click `Mark Done`.
+    - **Context & Cache:** 7-slot proportional meter, prompt-cache stability pill, Rot Health score, and warm-cache savings %.
+    - **Review Queue:** Pending review packets with risk score and owner Approve / Reject actions.
+    - **Control Plane:** Live cards for Hooks, Policy profile, Typed Recipes one-click dry-run, and Swarm Blackboard expired-lease sweep.
+- **Verified receipts:** `node --test test/web/shell.test.mjs` (`17/17` pass), `bb scripts/check_web_graph.bb` (`23 files, 0 violations`), `bb anti-slop web/js/agent-canvas.js` (`PASS 0/100`), `e2e.web-test` (`36` tests / `364` assertions, `0 failures, 0 errors`), and `bb test:fast` (exit `0`, `25/25` Node web tests).
+
 ## v1.27.0 - 2026-12-03
 
 ### Added — Swarm CAS Blackboard, TTL Resource Leases & Manifest-Verified Handoffs (36 features/optimizations)
