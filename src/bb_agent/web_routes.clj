@@ -9,6 +9,7 @@
   - account: logout, password rotation, the optional read-only
     password (parity rows 18-19). Write routes demand the owner role."
   (:require [bb-agent.beads :as beads]
+            [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.cron :as cron]
@@ -532,3 +533,32 @@
          "plan" (recipes/plan-recipe rec (or (:params p) {}))
          "run" (recipes/run-recipe! rec (or (:params p) {}) {:cwd ws :save? true})
          (throw (ex-info "invalid recipe action" {:status 400})))))))
+
+(defn handle-blackboard-get
+  "GET /api/blackboard — inspect CAS KV keys, active TTL leases, handoffs & unread mail."
+  [req]
+  (http/guarded req (fn []
+                      (let [snap (blackboard/bb-snapshot)
+                            mail (vec (remove :ack? (:mail snap)))]
+                        {:kv (:kv snap)
+                         :leases (:leases snap)
+                         :handoffs (:handoffs snap)
+                         :unread-mail mail
+                         :summary (blackboard/format-blackboard-status)}))))
+
+(defn handle-blackboard-action
+  "POST /api/blackboard {action: put|lease|release|sweep|mail, ...} — owner-only."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)]
+       (case (str (or (:action p) "sweep"))
+         "put" (blackboard/cas-put! (:key p) (:value p) (or (:expected-version p) 0) (or (:owner p) "web"))
+         "lease" (blackboard/acquire-lease! (:resource p) (or (:owner p) "web")
+                                            {:mode (keyword (or (:mode p) "exclusive"))
+                                             :ttl-ms (or (:ttl-ms p) 300000)})
+         "release" (blackboard/release-lease! (:resource p) (or (:owner p) "web"))
+         "sweep" (blackboard/sweep-expired-leases!)
+         "mail" (blackboard/post-mail! (or (:from p) "web") (or (:to p) "all") (str (:body p)))
+         (throw (ex-info "invalid blackboard action" {:status 400})))))))

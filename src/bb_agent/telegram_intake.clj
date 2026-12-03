@@ -8,6 +8,7 @@
             [bb-agent.approval :as approval]
             [bb-agent.autonomy :as autonomy]
             [bb-agent.beads :as beads]
+            [bb-agent.blackboard :as blackboard]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
@@ -214,6 +215,11 @@
     :recipe
 
     (and text (let [t (str/trim text)]
+                (or (= "/swarm-status" t)
+                    (= "/blackboard" t))))
+    :swarm-status
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -369,6 +375,7 @@
     :review (rq/format-queue-report)
     :recipe (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
               (recipes/format-recipes-report ws (str (config/home))))
+    :swarm-status (blackboard/format-blackboard-status)
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

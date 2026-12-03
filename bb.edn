@@ -54,6 +54,9 @@
      recipes {:doc "List typed automation recipes. Usage: bb recipes"
               :requires ([bb-agent.recipes :as recipes])
               :task (apply recipes/-main *command-line-args*)}
+     blackboard {:doc "Inspect swarm CAS blackboard, TTL leases & handoffs. Usage: bb blackboard"
+                 :requires ([bb-agent.blackboard :as bb])
+                 :task (apply bb/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -207,7 +210,8 @@
                                [bb-agent.context-budget-test]
                                [bb-agent.eval-harness-test]
                                [bb-agent.review-queue-test]
-                               [bb-agent.recipes-test])
+                               [bb-agent.recipes-test]
+                               [bb-agent.blackboard-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -307,7 +311,8 @@
                                              'bb-agent.context-budget-test
                                              'bb-agent.eval-harness-test
                                              'bb-agent.review-queue-test
-                                             'bb-agent.recipes-test)]
+                                             'bb-agent.recipes-test
+                                             'bb-agent.blackboard-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
