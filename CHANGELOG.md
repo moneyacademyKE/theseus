@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.23.0 - 2026-12-03
+
+### Added — 7-Slot Context Budget, Prompt-Cache Stability & Rot Guard (36 features/optimizations)
+
+- **`bb-agent.context-budget` (`bb context-budget`, ADR `0039`):**
+  - Canonical 7-slot token & share accounting (`:system`, `:rules`, `:tools`, `:repo-map`, `:memory`, `:history`, `:scratchpad`) plus warm-cache vs cold-input turn cost estimation (`estimate-turn-cost`).
+  - Static-prefix SHA-256 fingerprinting (`prefix-fingerprint`) and volatile cache-buster detector (`detect-cache-busters` catching timestamps, UUIDs, and turn counters in static prefix).
+  - Lazy tool catalog projection (`project-tool-catalog`), 0–100 `rot-health-score`, and unpinned history `plan-evictions`.
+  - Wired `bb context-budget` CLI (`bb.edn`), `/budget` chat command (`telegram_intake.clj`), and `GET /api/context-budget` (`web_routes.clj`, `web.clj`).
+- **Verified receipts:** `bb lint` (`0 errors, 0 warnings`), `bb test-roster` (`184/184`, `0 never-run`), `bb anti-slop src/bb_agent/context_budget.clj test/bb_agent/context_budget_test.clj` (`PASS 0/100`), and `bb-agent.context-budget-test` (`3` tests / `16` assertions, `0 failures, 0 errors`).
+
 ## v1.22.0 - 2026-12-03
 
 ### Added — Glob-Scoped Repo Rules & Architectural Direction Enforcer (30 features/optimizations)
