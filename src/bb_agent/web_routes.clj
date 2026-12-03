@@ -20,6 +20,7 @@
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
+            [bb-agent.policy :as policy]
             [bb-agent.schedule :as schedule]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.web-artifacts :as artifacts]
@@ -396,3 +397,34 @@
                                         {:project-dir ws})
          "toggle" (hooks/toggle-hook! ws (str (:id p)) (boolean (:enabled p)))
          (throw (ex-info "invalid hooks action" {:status 400})))))))
+
+(defn handle-policy-get
+  "GET /api/policy?session=... — inspect sandbox profile, profiles catalog, and recent audit."
+  [req]
+  (http/guarded req (fn []
+                      (let [sid (or (not-empty (str (get (http/query-params req) :session ""))) "web")]
+                        {:session sid
+                         :profile (policy/get-profile sid)
+                         :profiles (mapv #(select-keys % [:id :label :require-jail?])
+                                         (vals policy/sandbox-profiles))
+                         :audit (policy/read-audit 10)}))))
+
+(defn handle-policy-action
+  "POST /api/policy {action: set-profile|evaluate|scan-secrets, ...} — owner-only."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)
+           sid (or (not-empty (str (or (:session p) ""))) "web")
+           ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
+       (case (str (or (:action p) "set-profile"))
+         "set-profile" (policy/set-profile! sid (:profile p))
+         "evaluate" (policy/evaluate-profile (policy/get-profile sid)
+                                             {:workspace ws
+                                              :tool (:tool p)
+                                              :path (:path p)
+                                              :command (:command p)
+                                              :domain (:domain p)})
+         "scan-secrets" (policy/scan-secrets (str (:text p)))
+         (throw (ex-info "invalid policy action" {:status 400})))))))

@@ -21,6 +21,7 @@
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
+            [bb-agent.policy :as policy]
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
@@ -183,6 +184,11 @@
     :hooks
 
     (and text (let [t (str/trim text)]
+                (or (= "/policy" t)
+                    (str/starts-with? t "/policy "))))
+    :policy
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -312,6 +318,15 @@
     :status (cockpit/status-dashboard session-id)
     :resume (cockpit/resume-shortcut!)
     :hooks (hooks/format-hooks-report {})
+    :policy (let [arg (str/trim (str/replace (str (or text "")) #"^/policy(?:@\S+)?\s*" ""))]
+              (if (str/blank? arg)
+                (policy/format-policy-report session-id)
+                (let [k (keyword (str/lower-case arg))]
+                  (if (contains? policy/sandbox-profiles k)
+                    (do (policy/set-profile! session-id k)
+                        (str "🛡️ Policy profile switched to `" (name k) "`."))
+                    (str "❓ Unknown profile `" arg "`. Options: "
+                         (str/join ", " (map name (keys policy/sandbox-profiles))))))))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]

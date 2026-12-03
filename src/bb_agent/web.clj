@@ -437,6 +437,12 @@
         (and (= :post request-method) (= "/api/hooks" uri))
         (routes/handle-hooks-action req)
 
+        (and (= :get request-method) (= "/api/policy" uri))
+        (routes/handle-policy-get req)
+
+        (and (= :post request-method) (= "/api/policy" uri))
+        (routes/handle-policy-action req)
+
         (and (= :get request-method) (str/starts-with? uri "/api/job/"))
         (let [id (subs uri (count "/api/job/"))]
           (http/guarded req (fn []
