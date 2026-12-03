@@ -9,7 +9,6 @@
    - Compresses compiler diagnostics, stack traces, unified diffs, JSON/EDN,
      and grep hits, plus provides actionable exit-code recovery hints."
   (:require [cheshire.core :as json]
-            [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (def default-max-chars 6000)
@@ -158,20 +157,6 @@
           (str "{\"array_length\":" (count v) ",\"sample\":" (json/generate-string (take 3 v)) "}")
 
           :else (subs s 0 (min (count s) max-chars))))
-      (catch Exception _ (subs s 0 (min (count s) max-chars))))))
-
-(defn compress-edn
-  "Structure-aware EDN compressor within `max-chars`."
-  [s max-chars]
-  (if (<= (count s) max-chars)
-    s
-    (try
-      (let [v (edn/read-string s)
-            out (pr-str (cond
-                          (map? v) (assoc (select-keys v (take 10 (keys v))) :.../keys-total (count v))
-                          (sequential? v) {:vector/count (count v) :first-items (vec (take 3 v))}
-                          :else v))]
-        (if (> (count out) max-chars) (subs out 0 max-chars) out))
       (catch Exception _ (subs s 0 (min (count s) max-chars))))))
 
 (defn head-tail-window [s max-chars]

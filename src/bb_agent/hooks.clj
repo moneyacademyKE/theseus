@@ -13,14 +13,6 @@
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
-(def valid-events
-  #{:session-start
-    :user-prompt-submit
-    :pre-tool-use
-    :post-tool-use
-    :subagent-start
-    :stop})
-
 (def default-timeout-ms 5000)
 
 (defn glob->regex

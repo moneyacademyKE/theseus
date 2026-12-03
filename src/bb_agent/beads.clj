@@ -90,9 +90,6 @@
            (assoc-in store [:beads bid] bead)))))
     @created))
 
-(defn get-bead [ws id]
-  (get-in (load-store ws) [:beads (str id)]))
-
 (defn list-beads
   "List beads optionally filtered by {:status :epic :label :owner}."
   ([ws] (list-beads ws {}))
@@ -156,9 +153,6 @@
   ([ws id witness]
    (update-bead! ws id (cond-> {:status :done :closed/at (now-iso)}
                          witness (assoc :witness witness)))))
-
-(defn reopen-bead! [ws id]
-  (update-bead! ws id {:status :open :claimed-by nil :lease-until-ms nil}))
 
 (defn epic-progress [ws epic]
   (let [items (list-beads ws {:epic epic})
@@ -293,9 +287,6 @@
           {:keys [exit err]} (p/sh {:dir (str repo) :continue true}
                                    "git" "worktree" "remove" "--force" wt-dir)]
       {:ok? (zero? exit) :path wt-dir :error (when-not (zero? exit) err)})))
-
-(defn worktree-prune! [repo]
-  (p/sh {:dir (str repo) :continue true} "git" "worktree" "prune"))
 
 ;; ── Board Renderer & Command Dispatch ────────────────────────────────────────
 

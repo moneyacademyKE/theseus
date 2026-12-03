@@ -80,12 +80,6 @@
         (partition-all 3)
         (mapv vec))})
 
-(defn orchestrator-keyboard [run-id]
-  {:inline_keyboard
-   [[{:text "📊 Status" :callback_data (encode-callback :orch-status run-id)}
-     {:text "▶️ Resume" :callback_data (encode-callback :orch-resume run-id)}
-     {:text "🛑 Stop" :callback_data (encode-callback :orch-stop run-id)}]]})
-
 (defn- log-bg-error! [ctx ^Throwable t]
   (binding [*out* *err*]
     (println (str "[telegram-cockpit:" ctx "] " (.getMessage t)))))

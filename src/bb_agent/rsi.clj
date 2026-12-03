@@ -23,7 +23,6 @@
 (def score-run rsi-canary/score-run)
 (def evaluate-canary rsi-canary/evaluate-canary)
 (def evaluate-post-release-watch rsi-canary/evaluate-post-release-watch)
-(def triage-posterior-rate rsi-triage/posterior-rate)
 (def preference-guidance rsi-triage/preference-guidance)
 
 (def ^:private default-min-events 50)

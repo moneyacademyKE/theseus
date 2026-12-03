@@ -232,11 +232,6 @@
              :sector (:sector row)}))
         ["NASDAQ" "NYSE"]))
 
-(defn scanner-type
-  "TradingView security type for an underlying ticker, or nil."
-  [ticker]
-  (:type (scanner-profile ticker)))
-
 (def ^:private queue-fill-cap 24) ; a day of hourly runs per refill
 
 (defn validated-universe

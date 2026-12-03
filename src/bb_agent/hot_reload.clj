@@ -110,13 +110,6 @@
     (fs/path home "config.edn")
     (fs/path repo-root "ops" "launchd")]))
 
-(defn run-once!
-  [state home]
-  (let [after (snapshot (roots home))
-        effect (impact (changed-paths @state after))]
-    (reset! state after)
-    (when (seq (:restart effect)) (apply-impact! effect))))
-
 (defn -main [& args]
   (when-not (= "1" (System/getenv "THESEUS_HOT_RELOAD"))
     (binding [*out* *err*]

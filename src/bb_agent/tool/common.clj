@@ -261,6 +261,7 @@
         :repl-gate (or reason
                        (str "REPL-driven gate: evaluate and verify your hypothesis with repl_eval before calling " name "."))
         :mode-fence (or reason (str "Active mode blocks tool " name "."))
+        :shell-safety (or reason "Shell safety floor blocked catastrophic or unsynced shell command.")
         :secret-firewall (or reason (str "Secret firewall blocked outbound credential in " name "."))
         :policy-deny (or reason (str "Permission policy profile denied " name "."))
         :hook-block (or reason (str "Lifecycle hook exited 2 blocking " name "."))
@@ -282,10 +283,6 @@
           :executed? true
           :error/message message}
          body))
-
-(defn stringify-path [path]
-  (when path
-    (str path)))
 
 (defn safe-timeout-ms [value]
   (let [n (cond

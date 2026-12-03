@@ -5,7 +5,6 @@
    context-pressure nudge band (ported from OpenCrabs truncation.rs + nudge.rs)."
   (:require [clojure.string :as str]))
 
-(def max-continuation-attempts 2)
 (def max-self-heal-attempts 3)
 (def tail-anchor-chars 120)
 

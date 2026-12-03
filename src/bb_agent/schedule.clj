@@ -7,6 +7,7 @@
             [bb-agent.cron :as cron]
             [bb-agent.outbox :as outbox]
             [bb-agent.queue-brake :as queue-brake]
+            [bb-agent.schedule-probe :as schedule-probe]
             [clojure.string :as str]))
 
 (def ^:private schedule-brake (queue-brake/create-brake {:max-depth 2}))
@@ -190,13 +191,41 @@
     (append-run-log! entry)
     {:assistant/final final :command/exit exit :status (:status entry)}))
 
+(defn- prev-probe-hash [schedule-id]
+  (->> (load-run-log)
+       (filter #(= schedule-id (:schedule/id %)))
+       (keep :probe/hash)
+       last))
+
+(defn- run-llm-schedule! [cfg schedule schedule-id at probe-hash]
+  (let [turn (core/run-turn! (merge cfg
+                                    (select-keys schedule [:cwd :provider :model])
+                                    {:session/id schedule-id
+                                     ;; Scheduled turns are non-interactive: no human
+                                     ;; can answer an approval prompt inside a cron lane
+                                     ;; (the request just expires and the run fails, as
+                                     ;; ai-stock-brief-hourly did hourly). The owner
+                                     ;; pre-consented by installing the schedule, and
+                                     ;; the constitution still vetoes first — policy
+                                     ;; :deny short-circuits before this gate.
+                                     :approval/ask (constantly :approved)})
+                             (:schedule/prompt schedule))
+        log-entry (cond-> {:schedule/id schedule-id
+                           :status :ok
+                           :at at
+                           :assistant/final (:assistant/final turn)}
+                    probe-hash (assoc :probe/hash probe-hash))]
+    (append-run-log! log-entry)
+    turn))
+
 (defn run-schedule!
   "Run one schedule by id and log it with an :at stamp — the
    wall-clock instant of the run, the hook the cron gate reads back.
    The 3-arity lets the cron lane stamp the injected clock instead of
    the host's, keeping the log consistent with the window that
    justified the run. Entries with :schedule/command execute directly
-   (see run-command-lane!); everything else runs an LLM turn."
+   (see run-command-lane!); entries with :schedule/probe gate LLM runs
+   via sandboxed zero-AI probes; everything else runs an LLM turn."
   ([cfg schedule-id] (run-schedule! cfg schedule-id (str (java.time.Instant/now))))
   ([cfg schedule-id at]
    (if-let [schedule (find-schedule schedule-id)]
@@ -206,26 +235,28 @@
         :at at
         :reason "queue-depth brake active"}
        (try
-         (if (:schedule/command schedule)
+         (cond
+           (:schedule/command schedule)
            (run-command-lane! cfg schedule schedule-id at)
-           (let [turn (core/run-turn! (merge cfg
-                                             (select-keys schedule [:cwd :provider :model])
-                                             {:session/id schedule-id
-                                              ;; Scheduled turns are non-interactive: no human
-                                              ;; can answer an approval prompt inside a cron lane
-                                              ;; (the request just expires and the run fails, as
-                                              ;; ai-stock-brief-hourly did hourly). The owner
-                                              ;; pre-consented by installing the schedule, and
-                                              ;; the constitution still vetoes first — policy
-                                              ;; :deny short-circuits before this gate.
-                                              :approval/ask (constantly :approved)})
-                                      (:schedule/prompt schedule))
-                 log-entry {:schedule/id schedule-id
-                            :status :ok
-                            :at at
-                            :assistant/final (:assistant/final turn)}]
-             (append-run-log! log-entry)
-             turn))
+
+           (not (str/blank? (str (:schedule/probe schedule))))
+           (let [prev-hash (prev-probe-hash schedule-id)
+                 probe-res (schedule-probe/run-probe! (:schedule/probe schedule)
+                                                      {:prev-hash prev-hash})]
+             (if-not (:wake? probe-res)
+               (do
+                 (append-run-log! {:schedule/id schedule-id
+                                   :status :probe-skipped
+                                   :at at
+                                   :probe/hash (:hash probe-res)})
+                 {:status :probe-skipped
+                  :schedule/id schedule-id
+                  :at at
+                  :probe probe-res})
+               (run-llm-schedule! cfg schedule schedule-id at (:hash probe-res))))
+
+           :else
+           (run-llm-schedule! cfg schedule schedule-id at nil))
          (finally
            (queue-brake/release! schedule-brake schedule-id))))
      (throw (ex-info (str "Unknown schedule: " schedule-id)

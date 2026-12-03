@@ -156,3 +156,19 @@ Location: brief.clj:321:19")
                                        (slurp (str *tmp* "/state/schedule-runs.edn")))))))
         (is (< (count (get-in (first @enqueued) [:params :text])) 300)
             "topic gets the short line; the crash box lives in the ledger")))))
+
+(deftest schedule-probe-gates-unchanged-runs
+  (testing "unchanged probe skips core/run-turn! after first waking run"
+    (write-schedules! [{:schedule/id "probe-job"
+                        :schedule/probe "echo unchanged-output"
+                        :schedule/prompt "summarize changes"}])
+    (let [turn-calls (atom 0)]
+      (with-redefs [core/run-turn! (fn [_ _]
+                                     (swap! turn-calls inc)
+                                     {:assistant/final "ran once"})]
+        (let [first-run (schedule/run-schedule! {} "probe-job" "2026-12-03T10:00:00Z")
+              second-run (schedule/run-schedule! {} "probe-job" "2026-12-03T10:05:00Z")]
+          (is (= "ran once" (:assistant/final first-run)))
+          (is (= 1 @turn-calls))
+          (is (= :probe-skipped (:status second-run)))
+          (is (= 1 @turn-calls)))))))

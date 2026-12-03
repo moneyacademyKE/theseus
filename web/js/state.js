@@ -127,7 +127,7 @@ function deckTitle(text) {
     : 'THESEUS · deck';
 }
 
-export function setLed(state) {
+function setLed(state) {
   if (typeof document === 'undefined') return;
   const el = document.getElementById('live');
   if (!el) return;

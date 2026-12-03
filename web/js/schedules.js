@@ -1,7 +1,7 @@
 // schedule management — browser CRUD over the shared registry (parity
 // row 20): explicit CRUD state machine prevents double submits and
 // projects #col-schedules[data-state] for UX and AX.
-import { post, del } from './api.js';
+import { post } from './api.js';
 import { createMachine, registerMachine, projectAttr } from './fsm.js';
 
 const el = (id) => document.getElementById(id);
@@ -10,22 +10,16 @@ const schedulesMachine = registerMachine(createMachine({
   name: 'schedules',
   initial: 'idle',
   transitions: {
-    idle: ['creating', 'deleting'],
+    idle: ['creating'],
     creating: ['idle', 'error'],
-    deleting: ['idle', 'error'],
-    error: ['idle', 'creating', 'deleting'],
+    error: ['idle', 'creating'],
   },
   onTransition: ({ to }) => projectAttr('#col-schedules', 'data-state', to),
 }));
 
 function esc(s) { return String(s == null ? '' : s); }
 
-export function scheduleCount(n) {
-  const badge = el('sched-count');
-  if (badge) badge.textContent = n;
-}
-
-export async function createSchedule(form) {
+async function createSchedule(form) {
   if (schedulesMachine.state() === 'creating') return false;
   const note = el('sched-note');
   const submitBtn = form.querySelector('button[type="submit"]');
@@ -52,24 +46,6 @@ export async function createSchedule(form) {
     return false;
   } finally {
     if (submitBtn) submitBtn.disabled = false;
-  }
-}
-
-export async function deleteSchedule(id) {
-  if (schedulesMachine.state() === 'deleting') return false;
-  schedulesMachine.force('deleting', { id });
-  try {
-    await del('/api/schedule/' + encodeURIComponent(id));
-    schedulesMachine.force('idle');
-    return true;
-  } catch (e) {
-    schedulesMachine.force('error', { error: e && e.message });
-    const note = el('sched-note');
-    if (note) {
-      note.textContent = 'delete failed — ' + e.message;
-      note.hidden = false;
-    }
-    return false;
   }
 }
 

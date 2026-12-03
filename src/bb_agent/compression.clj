@@ -406,9 +406,6 @@
   (aio/write-private-file! (checkpoint-file session-id) (pr-str checkpoint))
   checkpoint)
 
-(defn clear-checkpoint! [session-id]
-  (fs/delete-if-exists (checkpoint-file session-id)))
-
 (defn- turn->pair [{:keys [user/input assistant/final]}]
   [{:role :user :content input}
    {:role :assistant :content final}])

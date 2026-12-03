@@ -11,6 +11,7 @@
             [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
             [bb-agent.outbox :as outbox]
+            [bb-agent.retention :as retention]
             [clojure.edn :as edn]))
 
 (def ^:private known-edn-schemas
@@ -39,10 +40,24 @@
 (defn- file-mtime-ms [path]
   (.toMillis (fs/last-modified-time path)))
 
+(defn- policy-audit-retention
+  [home now-ms retention-policy]
+  (let [p (fs/path home "state" "policy-audit.edn")]
+    (when (fs/regular-file? p)
+      (try
+        (let [rows (edn/read-string (slurp (str p)))]
+          (when (sequential? rows)
+            (assoc (retention/apply-retention rows now-ms (or retention-policy {}))
+                   :path (str p))))
+        (catch Exception e
+          (binding [*out* *err*]
+            (println (str "[self-heal] policy-audit read: " (.getMessage e))))
+          nil)))))
+
 (defn diagnose
   "Inspect ~/.theseus runtime state without mutating disk."
   ([] (diagnose {}))
-  ([{:keys [stale-lock-ms now-ms]
+  ([{:keys [stale-lock-ms now-ms retention-policy]
      :or {stale-lock-ms 600000
           now-ms (System/currentTimeMillis)}}]
    (let [home (config/home)
@@ -70,24 +85,32 @@
          expired-leases (reduce + 0 (for [[_ entries] (:leases board)
                                           e entries
                                           :when (<= (long (:expires-at e)) (long now-ms))]
-                                      1))]
+                                      1))
+         ret-plan (policy-audit-retention home now-ms retention-policy)
+         reclaimable (if ret-plan
+                       (+ (long (:bodies-stripped ret-plan 0))
+                          (long (:records-dropped ret-plan 0)))
+                       0)]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
       :missing-dirs missing-dirs
       :expired-leases expired-leases
       :dead-letters (outbox/dead-count {})
+      :retention-reclaimable reclaimable
       :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
 
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
-  ([{:keys [apply? stale-lock-ms now-ms replay-dead?]
+  ([{:keys [apply? stale-lock-ms now-ms replay-dead? retention-policy]
      :or {apply? false
           stale-lock-ms 600000
           now-ms (System/currentTimeMillis)
           replay-dead? false}}]
-   (let [diag (diagnose {:stale-lock-ms stale-lock-ms :now-ms now-ms})]
+   (let [diag (diagnose {:stale-lock-ms stale-lock-ms
+                         :now-ms now-ms
+                         :retention-policy retention-policy})]
      (if-not apply?
        (assoc diag :applied? false :dry-run? true)
        (let [home (config/home)
@@ -105,17 +128,25 @@
                                       :when (fs/exists? l)]
                                   (do (fs/delete l) l)))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)
+             ret-plan (policy-audit-retention home now-ms retention-policy)
+             ret-summary (when (and ret-plan
+                                    (pos? (+ (long (:bodies-stripped ret-plan 0))
+                                             (long (:records-dropped ret-plan 0)))))
+                           (aio/write-private-file! (:path ret-plan) (pr-str (vec (:kept ret-plan))))
+                           {:bodies-stripped (:bodies-stripped ret-plan)
+                            :records-dropped (:records-dropped ret-plan)})
              replayed (if (and replay-dead? (pos? (long (:dead-letters diag))))
                         (:replayed (outbox/replay-dead! {}))
                         0)]
-         {:applied? true
-          :dry-run? false
-          :created-dirs (:missing-dirs diag)
-          :quarantined quarantined
-          :removed-locks removed-locks
-          :swept-leases (long (:swept lease-sweep))
-          :replayed-dead replayed
-          :remaining-dead (outbox/dead-count {})})))))
+         (cond-> {:applied? true
+                  :dry-run? false
+                  :created-dirs (:missing-dirs diag)
+                  :quarantined quarantined
+                  :removed-locks removed-locks
+                  :swept-leases (long (:swept lease-sweep))
+                  :replayed-dead replayed
+                  :remaining-dead (outbox/dead-count {})}
+           ret-summary (assoc :retention ret-summary)))))))
 
 (defn format-heal-report [res]
   (if (:applied? res)

@@ -89,7 +89,7 @@
       (let [names (set (map #(get-in % [:function :name]) (tools/active-definitions nil)))]
         (is (every? names ["beads_task" "blackboard_ops" "run_recipe" "episodic_memory"])))
       (let [b (tool/handle-tool-request
-               {:tool/name "beads_task" :tool/args {:action "add" :title "Wire autonomy"}}
+               {:tool/name "beads_task" :tool/args {:action "add" :title "Wire autonomy" :workspace ws}}
                {:cwd ws :approval/mode :auto-safe})
             bb-r (tool/handle-tool-request
                   {:tool/name "blackboard_ops"
@@ -166,3 +166,36 @@
       (is (= [] (edn/read-string (slurp (str (fs/path home "state" "review-queue.edn"))))))
       (is (some? aw/pre-tool-gate))
       (is (some? beads/list-beads)))))
+
+(deftest shell-lexer-safety-floor-and-action-receipts-are-live
+  (let [home (tmp-dir "slar")
+        ws (tmp-dir "slarws")]
+    (with-redefs [config/home (constantly home)]
+      (testing "shell-lexer blocks catastrophic rm -rf / and fork bombs while allowing quoted strings"
+        (let [rm-res (tool/handle-tool-request
+                      {:tool/name "shell" :approval/policy :auto-all
+                       :tool/args {:cmd "rm -rf /"}}
+                      {:session/id "s-lex" :cwd ws})
+              bomb-res (tool/handle-tool-request
+                        {:tool/name "shell" :approval/policy :auto-all
+                         :tool/args {:cmd ":(){ :|:& };:"}}
+                        {:session/id "s-lex" :cwd ws})
+              ok-res (tool/handle-tool-request
+                      {:tool/name "shell" :approval/policy :auto-all
+                       :tool/args {:cmd "echo 'rm -rf /'"}}
+                      {:session/id "s-lex" :cwd ws :autonomy/record-in-tests? true})]
+          (is (= :denied (:status rm-res)))
+          (is (= :shell-safety (:denial/source rm-res)))
+          (is (= :denied (:status bomb-res)))
+          (is (= :shell-safety (:denial/source bomb-res)))
+          (is (= :ok (:status ok-res)))))
+      (testing "post-tool-pipeline persists JSONL receipt and on-turn-finished! detects unbacked claims"
+        (let [rfiles (fs/glob (fs/path home "state" "receipts") "*.jsonl")
+              turn-audit (aw/on-turn-finished!
+                          {:session/id "s-lex" :cwd ws :hooks/enabled? false}
+                          "send email"
+                          {:assistant/final "I sent the email just now."
+                           :tool/results []
+                           :turn/ok true})]
+          (is (pos? (count rfiles)))
+          (is (= [:send] (:unbacked-claims turn-audit))))))))

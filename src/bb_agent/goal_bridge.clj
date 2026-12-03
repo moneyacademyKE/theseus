@@ -24,7 +24,6 @@
             [bb-agent.model :as model]))
 
 (def max-spec-chars 400)
-(def watcher-max-polls 480) ; 480 * 5s = 40 min ceiling for the watcher
 
 (defn slugify
   "Short filesystem-safe goal name, uniquified by a time suffix."
@@ -231,16 +230,6 @@ Do NOT run the goal. Write files only.")
     (catch Exception e
       (or (some-> e ex-data :keys) (some-> e ex-data :key))
       (str (or (some-> e ex-data :errors) (.getMessage e))))))
-
-(defn baseline-clean?
-  "The runner halts :integrity at iteration 0 when the scaffold doesn't
-   satisfy the integrity checks — so the bridge runs the runner's OWN
-   observers + predicates against the scaffold BEFORE launching."
-  [cfg]
-  (empty? (predicates/integrity-violations
-           (observe/build-world (:observers cfg)
-                                {:dir (:workdir cfg) :timeout 15000})
-           (:integrity cfg))))
 
 (defn- baseline-problems [cfg]
   (let [world (observe/build-world (:observers cfg)

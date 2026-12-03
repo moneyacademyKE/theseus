@@ -62,7 +62,7 @@ export function micSupported() {
          typeof window.MediaRecorder !== 'undefined';
 }
 
-export async function startRecording(sessionId, onJob) {
+async function startRecording(sessionId, onJob) {
   if (recorder || mediaMachine.state() === 'uploading') return null;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });

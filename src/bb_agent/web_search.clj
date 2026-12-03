@@ -99,15 +99,6 @@
               (throw e))))
         (count stale)))))
 
-(defn refresh!
-  "Bring the index up to date with the session files: index new files,
-  re-index files whose mtime moved, drop rows whose file vanished.
-  Serialized and transactional via one go-sqlite3 connection.
-  Returns the number of (re)indexed sessions."
-  []
-  (locking index-lock
-    (refresh-unlocked! (str (index-file)))))
-
 (defn- sanitize-query
   "FTS5 has its own query grammar (quotes, colons, AND/OR/NOT, hyphens);
   raw user text can error or trigger boolean/column operators. Split into

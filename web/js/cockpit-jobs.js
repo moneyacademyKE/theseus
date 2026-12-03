@@ -1,7 +1,7 @@
 // cockpit-jobs — live job flow, approval bar, artifacts, and retry/cancel rendering.
 // Extracted from cockpit.js to keep every web module cohesive and < 400 LOC.
 
-export function elapsedLabel(ms) {
+function elapsedLabel(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 60) return total + 's';
   const minutes = Math.floor(total / 60);

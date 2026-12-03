@@ -40,28 +40,6 @@
 (defn queries [cfg]
   (or (:rsi/learn-queries cfg) default-queries))
 
-(defn same-repo?
-  "Do two full-names name the SAME GitHub repository? GitHub repo names are
-   case-insensitive: `0xSneaks/SUSHILOOP` and `0xSneaks/sushiloop` are one
-   repo (id 1242406598 both ways), and the API returns whichever spelling is
-   canonical today — a rename changes it under us.
-
-   Measured 2026-11-02, not hypothetical: this lane analyzed the UPPERCASE
-   spelling on 2026-10-31, `seen.edn` held only that spelling, and today's
-   search returned the lowercase canonical name — so `contains?` missed, the
-   repo was re-fetched, re-marked-seen under a second spelling, and
-   re-digested. `propose!`'s exact-heading dedupe missed it too and would
-   have appended a second block for an already-reviewed repo. Identity is
-   the repo, never the casing of its name.
-
-   Scope, so this is not over-read: folding CASE is correct, not a heuristic
-   — two names differing only by case are always one repo on GitHub. A
-   genuine rename to a DIFFERENT spelling (`foo` -> `bar`) is not caught
-   here; the durable identity is the repo id, which search already returns
-   and this lane discards."
-  [a b]
-  (= (some-> a str str/lower-case) (some-> b str str/lower-case)))
-
 (defn seen-row
   "One seen-ledger entry as a row. The ledger on disk has always been a vector of
    bare NAME strings and 177 of them still are, so a string is read as a name

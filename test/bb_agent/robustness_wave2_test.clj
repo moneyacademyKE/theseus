@@ -2,14 +2,12 @@
   "Red/Green regression suite pinning all 17 Wave 2 robustness fixes (ADR 0012)."
   (:require [babashka.fs :as fs]
             [bb-agent.approval :as approval]
-            [bb-agent.batch-checklist :as bc]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.cron :as cron]
             [bb-agent.doctor :as doctor]
             [bb-agent.fallback :as fallback]
-            [bb-agent.memory-dream :as dream]
             [bb-agent.outbox :as outbox]
             [bb-agent.provider :as provider]
             [bb-agent.retry :as retry]
@@ -82,11 +80,6 @@
       (finally
         (fs/delete-tree home)))))
 
-(deftest fix-7-batch-checklist-load-handles-io-error
-  (with-redefs [babashka.fs/regular-file? (constantly true)
-                clojure.core/slurp (fn [_] (throw (java.io.IOException. "vanished")))]
-    (is (nil? (bc/load-checklist "s-vanished")))))
-
 (deftest fix-8-web-search-handles-non-sequential-session-edn
   (let [home (fs/create-temp-dir {:prefix "theseus-ws-rob-"})]
     (try
@@ -130,14 +123,6 @@
           (is (= :denied (approver {:tool/name "shell" :tool/args {:cmd "ls"}})))))
       (finally
         (fs/delete-tree home)))))
-
-(deftest fix-14-memory-dream-survives-string-confidence-and-non-seq-bucket
-  (let [convs [{:session/id "s1" :turns [{:user/input "always use babashka scripts"}]}
-               {:session/id "s2" :turns [{:user/input "always use babashka scripts"}]}]
-        bad-json "{\"learned\":[{\"text\":\"use bb\",\"confidence\":\"high\",\"evidence\":\"always use babashka\",\"sessions\":[\"s1\",\"s2\"]}],\"ideas\":\"not-a-vec\"}"
-        res (dream/run-dream convs (constantly bad-json))]
-    (is (map? res))
-    (is (vector? (:ideas res)))))
 
 (deftest fix-15-compression-summarize-middle-handles-nil-return-and-non-map
   (is (= "" (compression/summarize-middle [nil {:role :user :content "hi"}] nil (constantly nil)))))

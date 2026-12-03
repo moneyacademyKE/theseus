@@ -181,14 +181,6 @@
     (str (:out (shadow-git! dir "diff" (:commit cp) "--" (str rel-path))))
     ""))
 
-(defn preview-restore
-  "Return list of files that differ between checkpoint `step-id` and live `dir`."
-  [session-id dir step-id]
-  (if-let [cp (get-checkpoint session-id step-id)]
-    (let [{:keys [out]} (shadow-git! dir "diff" "--name-only" (:commit cp))]
-      {:ok? true :files (vec (remove str/blank? (str/split-lines out)))})
-    {:ok? false :files []}))
-
 ;; ── Time-Travel Restore (with auto pre-undo safety snapshot) ─────────────────
 
 (defn- safe-rel-path? [rel]

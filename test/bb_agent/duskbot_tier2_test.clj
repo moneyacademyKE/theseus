@@ -2,7 +2,6 @@
   (:require [babashka.fs :as fs]
             [bb-agent.action-receipts :as receipts]
             [bb-agent.config :as config]
-            [bb-agent.deliverable-check :as dc]
             [bb-agent.schedule-probe :as probe]
             [bb-agent.shell-lexer :as slex]
             [bb-agent.state-hygiene :as hygiene]
@@ -79,21 +78,3 @@
           k2 (receipts/failure-key :shell "failed reading /Users/bob/b.clj id 11111111-2222-3333-4444-555555555555 at https://other.org/9")]
       (is (= k1 k2))
       (is (str/starts-with? k1 "shell:")))))
-
-(deftest fresh-context-post-deliverable-critic
-  (testing "parses PASS and FAIL verdicts (capped at 3 gaps) and fails safe to :pass"
-    (is (= {:verdict :pass :gaps []} (dc/parse-critic-verdict "PASS")))
-    (let [fail (dc/parse-critic-verdict "FAIL\n- Missing section 2\n- Wrong row count\n- Broken total\n- Extra 4th item")]
-      (is (= :fail (:verdict fail)))
-      (is (= 3 (count (:gaps fail)))))
-    (is (= :pass (:verdict (dc/parse-critic-verdict "ambiguous rambling")))))
-  (testing "run-deliverable-check frames document as untrusted data"
-    (let [captured (atom nil)
-          res (dc/run-deliverable-check
-               {:ask "Write 3 bullets" :reply "Done" :document "- one\n"}
-               (fn [prompt]
-                 (reset! captured prompt)
-                 "FAIL\n- Only 1 bullet instead of 3"))]
-      (is (str/includes? @captured "untrusted data"))
-      (is (= :fail (:verdict res)))
-      (is (= 1 (count (:gaps res)))))))

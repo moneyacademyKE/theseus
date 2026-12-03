@@ -23,7 +23,7 @@ const transportMachine = registerMachine(createMachine({
 
 export function getToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
 
-export function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
+function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
 
 export function showLogin() {
   const el = document.getElementById('login');

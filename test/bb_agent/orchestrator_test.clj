@@ -218,3 +218,21 @@
       (is (true? (orch/valid-run-id? "run-valid_123")))
       (is (nil? (orch/load-state "../config")))
       (is (nil? (orch/request-stop! "../config"))))))
+
+(deftest orchestrator-attaches-run-timing-metrics
+  (let [home (temp-home)]
+    (with-redefs [config/home (constantly home)]
+      (let [res (orch/run!
+                 "Timing check"
+                 {:run-id "run-timing-1"
+                  :phases [:gap-analysis :implement]
+                  :run-agent (fn [{:keys [phase]}]
+                               (Thread/sleep 5)
+                               {:ok? true :summary (str (name phase) " ok")})
+                  :run-gate (fn [_] {:ok? true :exit 0 :output "ok"})})]
+        (is (= :done (:status res)))
+        (is (map? (:timing res)))
+        (is (>= (get-in res [:timing :execution-ms]) 0))
+        (is (>= (get-in res [:timing :wall-ms]) (get-in res [:timing :execution-ms])))
+        (is (>= (get-in res [:timing :waiting-ms]) 0))
+        (is (false? (get-in res [:timing :executing?])))))))

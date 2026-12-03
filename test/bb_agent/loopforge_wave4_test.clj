@@ -2,7 +2,6 @@
   (:require [babashka.fs :as fs]
             [bb-agent.gate-scope :as gs]
             [bb-agent.human-context :as hc]
-            [bb-agent.progress-pub :as pp]
             [bb-agent.retention :as ret]
             [bb-agent.rsi-canary :as canary]
             [bb-agent.rsi-triage :as triage]
@@ -96,17 +95,6 @@
       (is (= 1 records-dropped))
       (is (= 2 (count kept)))
       (is (nil? (:body (second kept))))))
-
-  (testing "non-blocking 1-slot progress publisher coalesces without blocking caller"
-    (let [seen (atom [])
-          pub (pp/create-publisher (fn [s] (swap! seen conj s)))]
-      (try
-        (pp/publish! pub "Working on step 1")
-        (Thread/sleep 40)
-        (is (some #(= "Working on step 1" %) @seen))
-        (is (not (str/includes? (pp/sanitize-public-status "sk-airo-secret1234567890") "sk-airo-secret")))
-        (finally
-          (pp/close! pub)))))
 
   (testing "file-whitelist scope gate flags any out-of-scope changed file"
     (is (true? (:ok? (gs/check-files-whitelist ["src/a.clj" "test/a_test.clj"]

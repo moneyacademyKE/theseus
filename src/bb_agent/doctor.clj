@@ -210,9 +210,6 @@
 (defn has-errors? [checks]
   (some #(= :error (:status %)) checks))
 
-(defn has-warnings? [checks]
-  (some #(= :warning (:status %)) checks))
-
 (defn runtime-health
   "Fast, local-only live runtime telemetry snapshot for /doctor and /api/health.
    Never blocks on external HTTP so operators can diagnose outages instantly."

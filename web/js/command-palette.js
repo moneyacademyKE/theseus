@@ -61,7 +61,7 @@ function supportsTopLayerExit() {
   return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
 }
 
-export async function closeTopLayer(dialog) {
+async function closeTopLayer(dialog) {
   if (!dialog || !dialog.open) return;
   if (dialog.id !== 'cmd-palette' && !supportsTopLayerExit()) {
     dialog.setAttribute('data-closing', '');

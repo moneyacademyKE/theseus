@@ -44,6 +44,3 @@
   [workdir tag-name]
   (when (git-repo? workdir)
     (git workdir "reset" "--hard" tag-name)))
-
-(defn next-tag "Generate a unique checkpoint tag name." [prefix]
-  (str prefix "-" (System/currentTimeMillis)))

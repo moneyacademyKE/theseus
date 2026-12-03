@@ -16,7 +16,7 @@ function fmtTokens(n) {
   return String(num);
 }
 
-export async function refreshModelHud(sessionId) {
+async function refreshModelHud(sessionId) {
   const sel = el('cockpit-model');
   const hud = el('cockpit-usage-hud');
   if (!sel && !hud) return;

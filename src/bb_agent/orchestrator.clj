@@ -19,6 +19,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.review-queue :as review-queue]
+            [bb-agent.run-timing :as run-timing]
             [bb-agent.time-travel :as time-travel]
             [clojure.string :as str]))
 
@@ -38,6 +39,16 @@
   (str (fs/path (orch-dir) (str run-id "-report.md"))))
 
 (defn- now-iso [] (str (java.time.Instant/now)))
+(defn- now-ms [] (System/currentTimeMillis))
+
+(defn- append-event [st ev-type node]
+  (update st :events (fnil conj [])
+          (cond-> {:type ev-type :at (now-ms)}
+            node (assoc :node node))))
+
+(defn- with-timing [st]
+  (let [t (run-timing/compute-timing st (or (:events st) []) (now-ms))]
+    (assoc st :timing t)))
 
 (defn- new-run-id [goal]
   (let [slug (-> (str (or goal "work"))
@@ -352,31 +363,36 @@
                                           :finished/at (now-iso))))
 
              :else
-             (let [_ (when (and cwd (fs/directory? cwd) (contains? gated-phases phase))
-                       (try (time-travel/record-checkpoint! (:run-id st) cwd (name phase))
+             (let [st0 (append-event st :node/started phase)
+                   _ (when (and cwd (fs/directory? cwd) (contains? gated-phases phase))
+                       (try (time-travel/record-checkpoint! (:run-id st0) cwd (name phase))
                             (catch Exception e
                               (binding [*out* *err*] (println (str "[orchestrator] checkpoint: " (.getMessage e)))))))
-                   prior (some-> st :phases :gap-analysis :summary)
+                   prior (some-> st0 :phases :gap-analysis :summary)
                    res (if (= :dogfood-stress phase)
-                         (run-stress-phase! st ctx)
-                         (let [r (agent-fn {:run-id (:run-id st)
+                         (run-stress-phase! st0 ctx)
+                         (let [r (agent-fn {:run-id (:run-id st0)
                                             :phase phase
                                             :role (name phase)
                                             :round 1
                                             :cfg cfg
-                                            :prompt (phase-prompt phase (:goal st)
+                                            :prompt (phase-prompt phase (:goal st0)
                                                                   {:round 1 :prior-summary prior})})]
                            {:status (if (:ok? r true) :done :failed)
                             :summary (:summary r)}))
-                   st* (save-state! (assoc-in st [:phases phase]
-                                              (assoc res :finished/at (now-iso))))]
+                   ev-type (if (= :done (:status res)) :node/succeeded :node/failed)
+                   st* (save-state! (-> (assoc-in st0 [:phases phase]
+                                                  (assoc res :finished/at (now-iso)))
+                                        (append-event ev-type phase)))]
                (safe-callback! on-phase {:run-id (:run-id st*)
                                          :phase phase
                                          :status (:status res)
                                          :summary (:summary res)})
                (cond
                  (= :canceled (:status res))
-                 (reduced (save-state! (assoc st* :status :canceled :finished/at (now-iso))))
+                 (reduced (save-state! (-> st*
+                                           (assoc :status :canceled :finished/at (now-iso))
+                                           (append-event :run/cancelled nil))))
 
                  (contains? gated-phases phase)
                  (let [{:keys [ok? gate healed?]} (verify-and-heal-gate! st* phase ctx)
@@ -384,17 +400,21 @@
                                                    {:ok? ok? :exit (:exit gate) :healed? healed?}))]
                    (if ok?
                      st**
-                     (reduced (save-state! (assoc st**
-                                                  :status :gate-failed
-                                                  :failed-phase phase
-                                                  :finished/at (now-iso))))))
+                     (reduced (save-state! (-> st**
+                                               (assoc :status :gate-failed
+                                                      :failed-phase phase
+                                                      :finished/at (now-iso))
+                                               (append-event :run/failed nil))))))
 
                  :else st*))))
          (save-state! initial-state)
          phases)
         completed (if (= :running (:status final-state))
-                    (save-state! (assoc final-state :status :done :anti-slop? (boolean anti-slop?) :finished/at (now-iso)))
-                    final-state)
+                    (save-state! (-> final-state
+                                     (assoc :status :done :anti-slop? (boolean anti-slop?) :finished/at (now-iso))
+                                     (append-event :run/succeeded nil)
+                                     with-timing))
+                    (save-state! (with-timing final-state)))
         _ (when (= :done (:status completed))
             (try (review-queue/enqueue! {:title (str "Orchestrator: " (:goal completed))
                                          :author (:run-id completed)
@@ -423,7 +443,9 @@
                   :status :running
                   :release? (boolean release?)
                   :max-stress-rounds (long max-stress-rounds)
+                  :created-at (now-ms)
                   :started/at (now-iso)
+                  :events []
                   :phases {}}]
      (execute-phases! initial opts))))
 

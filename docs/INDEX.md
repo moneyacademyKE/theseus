@@ -20,6 +20,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADRs 0020–0035 — Autonomous Orchestrator, Web Deck Pinball/Ops, Anti-Slop, Repo Map, ACI, Beads, Modes, Time Travel, Episodic, Telegram Cockpit & Chaos Certification v1 (`v1.10.0`–`v1.19.0`)](adr/)
 - [ADRs 0036–0045 — Lifecycle Hooks, Permission Policy/Secret Firewall, Glob Rules, 7-Slot Context/Cache/Rot, Eval Harness, Multi-Lens Review Queue, Typed Recipes, Swarm Blackboard/TTL Leases, Agent Canvas & Self-Heal Certification v2 (`v1.20.0`–`v1.29.0`)](adr/0045-v1-29-0-self-healing-chaos-30-and-certification-v2.md)
 - [ADR 0046 — Full Autonomy Nervous System: Live Spine Wiring (`v1.30.0`)](adr/0046-v1-30-0-full-autonomy-nervous-system.md)
+- [ADR 0047 — Deadcode Prune & Remaining Autonomy Wiring (`v1.31.0`)](adr/0047-v1-31-0-deadcode-prune-and-autonomy-wiring.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

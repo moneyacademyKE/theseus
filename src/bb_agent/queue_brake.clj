@@ -9,9 +9,6 @@
    {:max-depth (max 1 (long max-depth))
     :counts (atom {})}))
 
-(defn current-depth [brake queue-key]
-  (long (get @(:counts brake) queue-key 0)))
-
 (defn try-acquire!
   "Attempt to claim a slot for `queue-key`. Returns true if acquired, false if
    at/above `:max-depth`."

@@ -3,13 +3,6 @@
 // Keeping the math here (not inline in the cockpit) is what makes the
 // "load older" and cross-channel reload behavior testable at all.
 
-// The transcript envelope arrives page-1-is-newest; older pages load on
-// demand. Older rows PREPEND above what's already on screen.
-export function nextPage(state) {
-  if (!state || !state.page) return 1;
-  return state.page + 1;
-}
-
 // True when the envelope says an older batch exists.
 export function canLoadOlder(envelope) {
   return Boolean(envelope && envelope['has-more']);

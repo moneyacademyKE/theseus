@@ -53,3 +53,22 @@
           (is (>= (:swept-leases rep) 1))
           (is (fs/directory? (fs/path home "state" "recipe-runs")))
           (is (str/includes? (heal/format-heal-report rep) "Self-Heal")))))))
+
+(deftest self-heal-retention-reclaims-expired-policy-audit-rows
+  (let [home (tmp-dir "ret")
+        day-ms (* 24 3600 1000)
+        now (* 300 day-ms)]
+    (with-redefs [config/home (constantly home)]
+      (fs/create-dirs (fs/path home "state"))
+      (spit (str (fs/path home "state" "policy-audit.edn"))
+            (pr-str [{:ts-ms (- now (* 200 day-ms)) :tool "shell" :body "old-200d"}
+                     {:ts-ms (- now (* 100 day-ms)) :tool "shell" :body "mid-100d"}
+                     {:ts-ms (- now (* 10 day-ms)) :tool "shell" :body "fresh-10d"}]))
+      (let [diag (heal/diagnose {:now-ms now})
+            rep (heal/heal! {:apply? true :now-ms now})
+            kept (edn/read-string (slurp (str (fs/path home "state" "policy-audit.edn"))))]
+        (is (= 2 (:retention-reclaimable diag)))
+        (is (= {:bodies-stripped 1 :records-dropped 1} (:retention rep)))
+        (is (= 2 (count kept)))
+        (is (not (contains? (first kept) :body)))
+        (is (= "fresh-10d" (:body (second kept))))))))

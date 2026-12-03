@@ -10,39 +10,6 @@
             [cheshire.core :as json]
             [clojure.edn :as edn]))
 
-;; ---------- Binance venue price ----------
-
-(def ticker-url
-  "24hr ticker for one symbol: last price, high/low, quote volume. This is
-   the price the reader can actually trade at — the equity quote is what the
-   company is worth, and the difference between the two is a fact."
-  "https://api.binance.com/api/v3/ticker/24hr")
-
-(defn fetch-token-price
-  "Binance venue price for a tokenized equity, or nil. Pure-ish: one call,
-   no retry — a missing venue price is an omitted line, never a failed run."
-  [pair-symbol]
-  (try
-    (let [{:keys [status body]}
-          (http/get (str ticker-url "?symbol=" pair-symbol)
-                    {:throw false :timeout 15000})]
-      (when (= 200 status)
-        (let [t (json/parse-string body true)
-              last (:lastPrice t)
-              vol (:quoteVolume t)]
-          (when last
-            {:price (parse-double last)
-             :currency "USDT"
-             :change-pct-24h (some-> (:priceChangePercent t) parse-double)
-             :quote-volume-24h (some-> vol parse-double)}))))
-    (catch Exception _ nil)))
-
-(defn token-for
-  "The universe entry for an underlying ticker, or nil when Binance does not
-   list it. Brief uses this to price the report in the reader's venue."
-  [universe underlying]
-  (first (filter #(= underlying (:underlying %)) (:tokens universe))))
-
 ;; ---------- universe selection ----------
 
 (def fund-wrappers

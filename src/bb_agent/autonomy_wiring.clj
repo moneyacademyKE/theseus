@@ -7,6 +7,7 @@
    recipes, review-queue, self-heal, and certification at one clean seam."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
+            [bb-agent.action-receipts :as action-receipts]
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as blackboard]
@@ -21,6 +22,7 @@
             [bb-agent.recipes :as recipes]
             [bb-agent.rules :as rules]
             [bb-agent.self-heal :as self-heal]
+            [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
@@ -74,6 +76,15 @@
       (and (not= :code mode) (not (modes/tool-allowed? mode tname)))
       {:blocked? true :source :mode-fence :request request
        :reason (str "Mode `" (name mode) "` does not permit tool `" tname "`. Switch to `:code` or read-only tools.")}
+
+      (and (= "shell" tname)
+           (not (false? (:shell-lexer/enabled? cfg)))
+           (let [cmd (str (or (:cmd args) (:command args) ""))
+                 v (shell-lexer/catastrophic-command? cmd)]
+             (when (:catastrophic? v) v)))
+      (let [v (shell-lexer/catastrophic-command? (str (or (:cmd args) (:command args) "")))]
+        {:blocked? true :source :shell-safety :request request
+         :reason (str "Shell safety floor blocked command (" (name (or (:reason v) :catastrophic)) ").")})
 
       (and (not (false? (:policy/secret-firewall? cfg)))
            (contains? firewall-tools tname)
@@ -168,6 +179,15 @@
                                   :cwd (or (:cwd cfg) (System/getProperty "user.dir"))
                                   :input {:status (name (or (:status res**) :unknown))}})))
         (catch Throwable t (log-err "post-hook" t))))
+    (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
+      (try
+        (action-receipts/append-receipt!
+         {:session/id (:session/id cfg)
+          :tool tname
+          :kind (if (= :ok (:status res**)) :ok :error)
+          :ok? (= :ok (:status res**))
+          :ms (long (or (:ms res**) 0))})
+        (catch Throwable t (log-err "action-receipt" t))))
     res**))
 
 ;; ── Native Autonomy Tools for LLM Dispatch ───────────────────────────────────
@@ -318,7 +338,14 @@
         (when-not (:session/shared? cfg)
           (doseq [fact (episodic/distill-turn completed)]
             (episodic/remember! fact {:session-id sid :source :distill})))
-        (catch Throwable t (log-err "episodic-distill" t))))))
+        (catch Throwable t (log-err "episodic-distill" t))))
+    (let [unbacked (try
+                     (action-receipts/unbacked-claims (:assistant/final completed)
+                                                       (:tool/results completed))
+                     (catch Throwable t (log-err "unbacked-claims" t) []))]
+      (when (seq unbacked)
+        (log-err "unbacked-claims" (ex-info (str "Unbacked claim kinds in reply: " (pr-str unbacked)) {})))
+      {:unbacked-claims unbacked})))
 
 (defn boot-self-heal!
   "Safe startup auto-repair for corrupt EDN schemas, expired leases, and stale locks."

@@ -144,10 +144,6 @@
               ("a" "all" "rest") (do (reset! approve-rest-flag true) :approved)
               :denied)))))))
 
-(defn telegram-approval-command? [text]
-  (contains? #{"/approve" "/deny" "/approve-rest" "approve" "deny" "approve rest"}
-             (-> (or text "") str/lower-case str/trim)))
-
 (defn telegram-approval-reply [text]
   (case (-> (or text "") str/lower-case str/trim)
     ("/approve" "approve") :approve
