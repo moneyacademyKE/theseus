@@ -110,3 +110,31 @@
          (is (= :send kind))
          (is (str/includes? html "self-heal"))
          (is (str/includes? html "stream-cutoff")))))))
+
+(deftest async-flow-never-blocks-turn-on-slow-telegram
+  (let [calls (atom 0)]
+    (with-redefs [delivery/send-message!
+                  (fn [_ _ _ _] (Thread/sleep 200) (swap! calls inc) {:message-id 99})
+                  delivery/edit-message-text!
+                  (fn [_ _ _ _ _] (Thread/sleep 200) (swap! calls inc) {:ok true})
+                  presence/typing! (fn [& _] nil)]
+      (let [f (flow/make-flow {:async? true})
+            emit (flow/flow-emit f {:token "t"} 123 nil)
+            t0 (System/currentTimeMillis)]
+        (dotimes [i 10]
+          (emit {:status :tool/call :tool "read_file" :args {:path (str "f" i ".clj")}}))
+        (let [elapsed (- (System/currentTimeMillis) t0)]
+          (is (< elapsed 100) (str "async flow-emit must not block turn thread, took " elapsed "ms")))))))
+
+(deftest flow-backoff-skips-hammering-unreachable-telegram
+  (let [attempts (atom 0)]
+    (with-redefs [delivery/send-message!
+                  (fn [_ _ _ _]
+                    (swap! attempts inc)
+                    (throw (ex-info "request timed out" {})))
+                  presence/typing! (fn [& _] nil)]
+      (let [f (flow/make-flow)
+            emit (flow/flow-emit f {:token "t"} 123 nil)]
+        (dotimes [i 5]
+          (emit {:status :tool/call :tool "shell" :args {:cmd (str "c" i)}}))
+        (is (= 1 @attempts) "must back off after failure instead of hammering dead Telegram")))))

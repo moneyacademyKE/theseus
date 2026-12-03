@@ -156,38 +156,87 @@
 
 (defn make-flow
   "Per-turn flow state: entries in order, the flow message id once sent,
-   and the turn's start time. Nothing is sent until the first entry."
-  []
-  (atom {:entries [] :msg-id nil :started-ms (System/currentTimeMillis)}))
+   and the turn's start time. Nothing is sent until the first entry.
+   Pass {:async? true} in live daemons so Telegram HTTP stalls never block
+   the turn thread."
+  ([] (make-flow {:async? false}))
+  ([{:keys [async?] :or {async? false}}]
+   (atom {:entries []
+          :msg-id nil
+          :started-ms (System/currentTimeMillis)
+          :async? (boolean async?)
+          :consecutive-errors 0
+          :backoff-until 0
+          :dirty? false
+          :worker-running? false})))
+
+(defn- do-upsert!
+  "Perform one Telegram flow send/edit with failure backoff so an unreachable
+   Telegram API is not hammered on every tool call."
+  [flow telegram-cfg chat-id thread-id]
+  (let [now (System/currentTimeMillis)
+        state @flow]
+    (when (>= now (long (or (:backoff-until state) 0)))
+      (try
+        (let [html (render-flow state)]
+          (if-let [mid (:msg-id state)]
+            (do
+              (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
+              (presence/typing! telegram-cfg chat-id {:thread-id thread-id})
+              (swap! flow assoc :consecutive-errors 0 :backoff-until 0))
+            (when (seq (:entries state))
+              (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
+                                                                 {:thread-id thread-id
+                                                                  :parse-mode "HTML"})]
+                (swap! flow (fn [s]
+                              (cond-> (assoc s :consecutive-errors 0 :backoff-until 0)
+                                message-id (assoc :msg-id message-id))))
+                (presence/typing! telegram-cfg chat-id {:thread-id thread-id})))))
+        (catch Exception e
+          (let [n (inc (long (or (:consecutive-errors @flow) 0)))
+                backoff-ms (* 5000 (min 6 n))]
+            (swap! flow assoc
+                   :consecutive-errors n
+                   :backoff-until (+ (System/currentTimeMillis) backoff-ms)))
+          (binding [*out* *err*]
+            (println (str "telegram flow upsert failed: " (.getMessage e)))))))))
 
 (defn- upsert!
   "Send the flow message on first entry, edit it in place after. Never
    throws into the turn — a broken status surface must not kill work.
-   Re-asserts typing immediately so flow edits do not cancel the client's
-   active typing indicator."
+   When :async? is true, coalesces rapid updates on a single background worker
+   so Telegram latency or outages never stall the turn thread."
   [flow telegram-cfg chat-id thread-id]
-  (try
-    (let [state @flow
-          html (render-flow state)]
-      (if-let [mid (:msg-id state)]
-        (do
-          (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
-          (presence/typing! telegram-cfg chat-id {:thread-id thread-id}))
-        (when (seq (:entries state))
-          (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
-                                                             {:thread-id thread-id
-                                                              :parse-mode "HTML"})]
-            (when message-id
-              (swap! flow assoc :msg-id message-id))
-            (presence/typing! telegram-cfg chat-id {:thread-id thread-id})))))
-    (catch Exception e
-      (binding [*out* *err*]
-        (println (str "telegram flow upsert failed: " (.getMessage e)))))))
+  (if (:async? @flow)
+    (let [should-start? (volatile! false)]
+      (swap! flow
+             (fn [s]
+               (if (:worker-running? s)
+                 (do (vreset! should-start? false)
+                     (assoc s :dirty? true))
+                 (do (vreset! should-start? true)
+                     (assoc s :dirty? true :worker-running? true)))))
+      (when @should-start?
+        (future
+          (try
+            (loop []
+              (let [run? (volatile! false)]
+                (swap! flow
+                       (fn [s]
+                         (if (:dirty? s)
+                           (do (vreset! run? true) (assoc s :dirty? false))
+                           (do (vreset! run? false) (assoc s :worker-running? false)))))
+                (when @run?
+                  (do-upsert! flow telegram-cfg chat-id thread-id)
+                  (recur))))
+            (catch Throwable _
+              (swap! flow assoc :worker-running? false))))))
+    (do-upsert! flow telegram-cfg chat-id thread-id)))
 
 (defn flow-emit
   "The :status/emit handler for core/run-turn!: one entry per tool call,
-   icon flipped on completion. Telegram I/O is synchronous here — fine at
-   Theseus's scale (a handful of calls per turn)."
+   icon flipped on completion. Delegates I/O to upsert! (non-blocking when
+   the flow was created with {:async? true})."
   [flow telegram-cfg chat-id thread-id]
   (fn [{:keys [status tool args attempt max-attempts reason]}]
     (case status
@@ -238,19 +287,33 @@
 
       nil)))
 
+(defn- do-settle! [flow telegram-cfg chat-id]
+  (when-let [msg-id (:msg-id @flow)]
+    (when (>= (System/currentTimeMillis) (or (:backoff-until @flow) 0))
+      (try
+        (delivery/edit-message-text! telegram-cfg chat-id msg-id
+                                     (render-flow @flow) {:parse-mode "HTML"})
+        (catch Exception e
+          (binding [*out* *err*]
+            (println (str "telegram flow settle failed: " (.getMessage e)
+                          " data=" (pr-str (ex-data e))))))))))
+
 (defn settle!
   "Final flow edit: the footer becomes ✅ Finished / ❌ Failed with the
-   turn's wall-clock duration. No-op when the turn never called a tool."
+   turn's wall-clock duration. No-op when the turn never called a tool.
+   When :async? is true, runs in a background future and respects
+   :backoff-until so an unreachable Telegram API never stalls reply delivery."
   [flow telegram-cfg chat-id ok?]
-  (when (:msg-id @flow)
-    (swap! flow assoc :settled {:ok? ok?})
-    (try
-      (delivery/edit-message-text! telegram-cfg chat-id (:msg-id @flow)
-                                   (render-flow @flow) {:parse-mode "HTML"})
-      (catch Exception e
-        (binding [*out* *err*]
-          (println (str "telegram flow settle failed: " (.getMessage e)
-                        " data=" (pr-str (ex-data e)))))))))
+  (swap! flow assoc :settled {:ok? ok?})
+  (if (:async? @flow)
+    (when (seq (:entries @flow))
+      (future
+        (try
+          (when (and (nil? (:msg-id @flow)) (:worker-running? @flow))
+            (Thread/sleep 100))
+          (do-settle! flow telegram-cfg chat-id)
+          (catch Throwable _ nil))))
+    (do-settle! flow telegram-cfg chat-id)))
 
 (defn with-flow!
   "Run f (a thunk receiving the emit fn) inside a fresh flow: tool calls

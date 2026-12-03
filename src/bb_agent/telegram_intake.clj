@@ -290,7 +290,7 @@
         chat-id (get-in edited [:chat :id])
         thread-id (group/topic-id edited)
         session-id (group/session-id edited)
-        turn-flow (flow/make-flow)]
+        turn-flow (flow/make-flow {:async? true})]
     (try
       (let [text (group/normalize-command
                   (or (:text edited) (:caption edited) "") bot)
@@ -381,7 +381,7 @@
         ;; attachment-context via stt-bin).
         saved (when (and authorized? (attachment/persistable? message))
                 (attachment/persist! (config/home) telegram-cfg message))
-        turn-flow (flow/make-flow)]
+        turn-flow (flow/make-flow {:async? true})]
     (try
       (when (and authorized?
                (or (seq text) saved)
@@ -476,7 +476,7 @@
                                    messages))
                     (first messages))
         text (group/normalize-command (or (media/activation-text messages) "") bot)
-        turn-flow (flow/make-flow)]
+        turn-flow (flow/make-flow {:async? true})]
     (try
       (when (and primary
                (guard/message-allowed? cfg primary)
