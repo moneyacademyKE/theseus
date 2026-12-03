@@ -23,6 +23,7 @@
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
+            [bb-agent.recipes :as recipes]
             [bb-agent.review-queue :as review-queue]
             [bb-agent.rules :as rules]
             [bb-agent.schedule :as schedule]
@@ -504,3 +505,30 @@
          "reject" (review-queue/reject! (:id p) reviewer (or (:reason p) "Changes requested"))
          "comment" (review-queue/comment! (:id p) reviewer (str (:note p)))
          (throw (ex-info "invalid review action" {:status 400})))))))
+
+(defn handle-recipes-list
+  "GET /api/recipes — list typed automation recipes available in workspace & home."
+  [req]
+  (http/guarded req (fn []
+                      (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+                            all (recipes/discover-recipes ws (str (config/home)))]
+                        {:count (count all)
+                         :recipes (mapv #(select-keys % [:id :title :description :mode :params :steps])
+                                        all)}))))
+
+(defn handle-recipes-action
+  "POST /api/recipes {action: plan|run, id, params?} — dry-run plan or owner execution."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (let [p (http/parse-json-body req)
+           ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+           all (recipes/discover-recipes ws (str (config/home)))
+           rec (first (filter #(= (str (:id p)) (str (:id %))) all))]
+       (when-not rec
+         (throw (ex-info "unknown recipe" {:status 404})))
+       (case (str (or (:action p) "plan"))
+         "plan" (recipes/plan-recipe rec (or (:params p) {}))
+         "run" (recipes/run-recipe! rec (or (:params p) {}) {:cwd ws :save? true})
+         (throw (ex-info "invalid recipe action" {:status 400})))))))

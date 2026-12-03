@@ -23,6 +23,7 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.policy :as policy]
+            [bb-agent.recipes :as recipes]
             [bb-agent.review-queue :as rq]
             [bb-agent.rules :as rules]
             [bb-agent.session :as session]
@@ -207,6 +208,12 @@
     :review
 
     (and text (let [t (str/trim text)]
+                (or (= "/recipe" t)
+                    (str/starts-with? t "/recipe ")
+                    (= "/recipes" t))))
+    :recipe
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -360,6 +367,8 @@
                                         :history ""
                                         :scratchpad ""}))
     :review (rq/format-queue-report)
+    :recipe (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))]
+              (recipes/format-recipes-report ws (str (config/home))))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
