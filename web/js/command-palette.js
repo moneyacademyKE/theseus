@@ -120,6 +120,7 @@ function runSlash(cmd) {
 function buildCommands() {
   return [
     { label: 'Open Live Ops Drawer (g o)', meta: 'ops', run: () => window.dispatchEvent(new CustomEvent('theseus:open-ops')) },
+    { label: 'Open Agent Canvas (g a)', meta: 'canvas', run: () => window.dispatchEvent(new CustomEvent('theseus:open-canvas')) },
     { label: 'Check Runtime Health /doctor (g h)', meta: 'ops', run: async () => { try { const h = await get('/api/health'); showToast(`${h.version} · outbox dead=${h.outbox?.dead ?? 0} · active=${h['pending-turns']?.count ?? 0}`, 'ok'); } catch (ex) { showToast(ex.message, 'err'); } } },
     { label: 'Replay Outbox Dead Letters', meta: 'ops', run: async () => { try { const r = await post('/api/outbox/replay', {}); showToast(`Replayed ${r.replayed || 0} dead-letter(s)`, 'ok'); } catch (ex) { showToast(ex.message, 'err'); } } },
     { label: 'Run /status dashboard', meta: 'ops', run: () => runSlash('/status') },
@@ -269,6 +270,7 @@ export function bootCommandPalette() {
       if (now - gChordAt <= 650) {
         gChordAt = 0;
         if (ch === 'o') { e.preventDefault(); window.dispatchEvent(new CustomEvent('theseus:open-ops')); return; }
+        if (ch === 'a') { e.preventDefault(); window.dispatchEvent(new CustomEvent('theseus:open-canvas')); return; }
         if (ch === 'c') { e.preventDefault(); document.getElementById('cockpit-text')?.focus(); return; }
         if (ch === 'h') { e.preventDefault(); get('/api/health').then((h) => showToast(`${h.version} · outbox dead=${h.outbox?.dead ?? 0}`, 'ok')).catch(() => {}); return; }
       }

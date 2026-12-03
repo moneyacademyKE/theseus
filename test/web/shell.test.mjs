@@ -249,3 +249,35 @@ test('v1.17.0 Web Deck UX: fuzzy command palette, live Ops Drawer, toasts & g-ch
     globalThis.localStorage = prevLS;
   }
 });
+
+test('v1.28.0 Agent Canvas: Beads Kanban, Context Meter, Review Queue & Control Plane', async () => {
+  present('id="cockpit-canvas-btn"', 'Agent Canvas trigger button');
+  present('id="canvas-dialog"', 'Agent Canvas dialog');
+  const main = readFileSync(join(here, '../../web/js/main.js'), 'utf8');
+  const palette = readFileSync(join(here, '../../web/js/command-palette.js'), 'utf8');
+  const canvas = readFileSync(join(here, '../../web/js/agent-canvas.js'), 'utf8');
+  const pinballCss = readFileSync(join(here, '../../web/css/pinball.css'), 'utf8');
+  assert.ok(main.includes('bootAgentCanvas'), 'main.js boots the Agent Canvas');
+  assert.ok(!canvas.includes('.innerHTML'), 'agent-canvas.js uses safe DOM creation, never innerHTML');
+  assert.ok(palette.includes('theseus:open-canvas'), 'command-palette.js wires Open Agent Canvas & g a chord');
+  assert.ok(pinballCss.includes('#canvas-dialog') && pinballCss.includes('.canvas-kanban'),
+    'pinball.css styles #canvas-dialog and .canvas-kanban with semantic tokens');
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  try {
+    const { groupBeadsByColumn, computeSlotWidthPct } = await import('../../web/js/agent-canvas.js');
+    const grouped = groupBeadsByColumn([
+      { id: 'b1', status: 'open' },
+      { id: 'b2', status: 'in_progress' },
+      { id: 'b3', status: 'blocked' },
+      { id: 'b4', status: 'done' },
+    ], []);
+    assert.equal(grouped.ready.length, 1);
+    assert.equal(grouped.in_progress.length, 1);
+    assert.equal(grouped.blocked.length, 1);
+    assert.equal(grouped.done.length, 1);
+    assert.equal(computeSlotWidthPct(250, 1000), 25);
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});

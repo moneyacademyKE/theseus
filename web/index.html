@@ -103,6 +103,7 @@
           <button type="button" id="cockpit-diff-btn" title="Session Git Diff" aria-label="open session git diff">Diff</button>
           <button type="button" id="cockpit-kanban-btn" title="Goals Kanban Board" aria-label="open goals kanban board">Board</button>
           <button type="button" id="cockpit-ops-btn" title="Live Ops Drawer (g o)" aria-label="open live ops drawer">Ops</button>
+          <button type="button" id="cockpit-canvas-btn" title="Agent Canvas (g a)" aria-label="open agent canvas">Canvas</button>
           <button type="button" id="cockpit-md-dl" title="Download transcript as Markdown" aria-label="download transcript markdown">.md</button>
         </div>
       </div>
@@ -238,6 +239,23 @@
     </div>
   </div>
   <div id="ops-body" class="ops-body"></div>
+</dialog>
+
+<dialog id="canvas-dialog" closedby="any" aria-labelledby="canvas-title">
+  <div class="deck-inspector-head">
+    <h2 id="canvas-title">agent canvas · kanban · context · review · control</h2>
+    <div class="ops-head-actions">
+      <button type="button" id="canvas-refresh" aria-label="refresh agent canvas">↻</button>
+      <button type="button" id="canvas-close" aria-label="close agent canvas">×</button>
+    </div>
+  </div>
+  <div class="canvas-tabs" role="tablist" aria-label="Agent Canvas views">
+    <button type="button" class="ops-pill active" role="tab" aria-selected="true" data-canvas-tab="kanban">Beads Kanban</button>
+    <button type="button" class="ops-pill" role="tab" aria-selected="false" data-canvas-tab="context">Context &amp; Cache</button>
+    <button type="button" class="ops-pill" role="tab" aria-selected="false" data-canvas-tab="reviews">Review Queue</button>
+    <button type="button" class="ops-pill" role="tab" aria-selected="false" data-canvas-tab="control">Control Plane</button>
+  </div>
+  <div id="canvas-body" class="canvas-body"></div>
 </dialog>
 
 <dialog id="login" aria-labelledby="login-title">

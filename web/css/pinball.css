@@ -472,4 +472,17 @@ body.focus-mode #pb-apron { display: none; }
 .toast-warn { border-color: var(--warn); }
 .toast-err { border-color: var(--err); }
 .toast-close { background: transparent; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; line-height: 1; }
-@media (prefers-reduced-motion: reduce) { #ops-dialog, .toast { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { #ops-dialog, #canvas-dialog, .toast { transition: none; animation: none; } }
+
+/* ---------- Agent Canvas Dialog (v1.28.0, semantic tokens only) ---------- */
+#canvas-dialog { width: min(880px, 95vw); max-height: 86vh; background: var(--bg-void); color: var(--text); border: 2px solid var(--ink); border-radius: 6px; padding: 14px; }
+.canvas-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.canvas-body { display: grid; gap: 12px; max-height: 64vh; overflow-y: auto; padding-top: 10px; }
+.canvas-kanban { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+.canvas-col { border: 1px solid var(--border); border-radius: 4px; padding: 8px; background: var(--bg-well); }
+.canvas-col h4 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
+.canvas-col-list { display: grid; gap: 6px; }
+.canvas-bead-card { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; background: var(--bg-void); display: grid; gap: 4px; font-size: 12px; }
+.canvas-meter { display: flex; height: 12px; width: 100%; overflow: hidden; border-radius: 999px; border: 1px solid var(--border); margin: 8px 0 12px; background: var(--bg-void); }
+.canvas-seg { height: 100%; background: var(--accent); border-right: 1px solid var(--bg-void); }
+.canvas-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
