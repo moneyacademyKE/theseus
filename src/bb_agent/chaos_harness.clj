@@ -31,6 +31,7 @@
             [bb-agent.session-lane :as lane]
             [bb-agent.telegram-rich :as tr]
             [bb-agent.time-travel :as tt]
+            [bb-agent.tool-breaker :as tb]
             [bb-agent.tool.file :as tfile]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -342,7 +343,27 @@
                      crumb (:content (nth pruned 1))]
                  (and (string? crumb)
                       (str/includes? crumb p)
-                      (str/includes? crumb "Exit 127"))))])
+                      (str/includes? crumb "Exit 127"))))
+   (run-probe :tool-breaker-open-cooldown-half-open
+              #(do (tb/reset!)
+                   (try
+                     (dotimes [i 3] (tb/record-outcome! "web_search" false {:now-ms (+ 1000 i)}))
+                     (let [blk (tb/allow? "web_search" {:now-ms 2000})
+                           half (tb/allow? "web_search" {:now-ms 70000})]
+                       (tb/record-outcome! "web_search" true {:now-ms 70100})
+                       (and (false? (:allowed? blk))
+                            (= :open (:state blk))
+                            (true? (:allowed? half))
+                            (= :half-open (:state half))
+                            (= :closed (:state (tb/allow? "web_search" {:now-ms 70200})))))
+                     (finally (tb/reset!)))))
+   (run-probe :cost-guard-velocity-spike-halt
+              #(let [now 1800000000000
+                     ts (fn [d] (str (java.time.Instant/ofEpochMilli (+ now d))))
+                     evs [{:usage/event :turn :session/id "c" :timestamp (ts -60000) :cost/usd 3.0}]
+                     sum (cg/summarize-spend evs {:now-ms now})]
+                 (and (= 1 (:velocity-turns sum))
+                      (>= (:velocity-usd sum) 3.0))))])
 
 (defn run-all-probes
   "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."

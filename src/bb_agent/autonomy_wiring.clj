@@ -25,6 +25,7 @@
             [bb-agent.self-heal :as self-heal]
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.time-travel :as time-travel]
+            [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
 
@@ -77,6 +78,20 @@
       (and (not= :code mode) (not (modes/tool-allowed? mode tname)))
       {:blocked? true :source :mode-fence :request request
        :reason (str "Mode `" (name mode) "` does not permit tool `" tname "`. Switch to `:code` or read-only tools.")}
+
+      (and (not (false? (:tool-breaker/enabled? cfg)))
+           (tool-breaker/guarded-tool? tname)
+           (not (:allowed? (tool-breaker/allow? tname
+                                                (cond-> {}
+                                                  (:tool-breaker/now-ms cfg)
+                                                  (assoc :now-ms (:tool-breaker/now-ms cfg)))))))
+      (let [chk (tool-breaker/allow? tname
+                                     (cond-> {}
+                                       (:tool-breaker/now-ms cfg)
+                                       (assoc :now-ms (:tool-breaker/now-ms cfg))))]
+        {:blocked? true :source :tool-breaker :request request
+         :reason (str "Tool circuit breaker OPEN for `" tname "` after " (:failures chk)
+                      " consecutive failures — retry in " (long (Math/ceil (/ (double (or (:retry-in-ms chk) 0)) 1000.0))) "s.")})
 
       (and (= "shell" tname)
            (not (false? (:shell-lexer/enabled? cfg)))
@@ -206,6 +221,14 @@
                                   :cwd (or (:cwd cfg) (System/getProperty "user.dir"))
                                   :input {:status (name (or (:status res**) :unknown))}})))
         (catch Throwable t (log-err "post-hook" t))))
+    (when (and (not (false? (:tool-breaker/enabled? cfg)))
+               (tool-breaker/guarded-tool? tname))
+      (try
+        (tool-breaker/record-outcome! tname (= :ok (:status res**))
+                                      (cond-> {}
+                                        (:tool-breaker/now-ms cfg)
+                                        (assoc :now-ms (:tool-breaker/now-ms cfg))))
+        (catch Throwable t (log-err "tool-breaker" t))))
     (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
       (try
         (action-receipts/append-receipt!

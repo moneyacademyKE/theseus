@@ -75,6 +75,7 @@
    "src/bb_agent/doom_loop.clj"
    "src/bb_agent/cost_guard.clj"
    "src/bb_agent/hashline.clj"
+   "src/bb_agent/tool_breaker.clj"
    "web/js/agent-canvas.js"])
 
 (defn certify!

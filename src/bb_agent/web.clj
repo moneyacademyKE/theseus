@@ -408,6 +408,9 @@
         (and (= :get request-method) (= "/api/cost-guard" uri))
         (routes/handle-cost-guard req)
 
+        (and (= :get request-method) (= "/api/tool-breakers" uri))
+        (routes/handle-tool-breakers req)
+
         (and (= :post request-method) (= "/api/outbox/replay" uri))
         (routes/handle-outbox-replay req)
 

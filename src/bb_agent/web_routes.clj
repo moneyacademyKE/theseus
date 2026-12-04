@@ -28,6 +28,7 @@
             [bb-agent.recipes :as recipes]
             [bb-agent.review-queue :as review-queue]
             [bb-agent.rules :as rules]
+            [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.schedule :as schedule]
             [bb-agent.self-heal :as self-heal]
             [bb-agent.time-travel :as time-travel]
@@ -584,3 +585,11 @@
      (let [sid (get (http/query-params req) :session)
            cfg (merge (config/load-config) (when sid {:session/id sid}))]
        (cost-guard/evaluate cfg)))))
+
+(defn handle-tool-breakers
+  "GET /api/tool-breakers — live per-tool runtime circuit breaker states."
+  [req]
+  (http/guarded
+   req
+   (fn []
+     {:breakers (tool-breaker/snapshot)})))

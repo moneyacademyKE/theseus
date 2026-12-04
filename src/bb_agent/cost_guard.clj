@@ -10,6 +10,7 @@
 
 (def default-warn-pct 0.75)
 (def ^:private day-ms (* 24 3600 1000))
+(def default-velocity-window-ms (* 10 60 1000))
 
 (defn- event-ms [ev]
   (when-let [ts (or (:timestamp ev) (:at ev))]
@@ -26,17 +27,21 @@
       (double c))))
 
 (defn summarize-spend
-  "Aggregate daily (rolling 24h) and optional per-session spend from `events`."
+  "Aggregate daily (rolling 24h), rolling velocity window (default 10m),
+   and optional per-session spend from `events`."
   ([events] (summarize-spend events {}))
-  ([events {:keys [session-id now-ms]
-            :or {now-ms (System/currentTimeMillis)}}]
-   (let [cutoff (- (long now-ms) day-ms)]
+  ([events {:keys [session-id now-ms velocity-window-ms]
+            :or {now-ms (System/currentTimeMillis)
+                 velocity-window-ms default-velocity-window-ms}}]
+   (let [cutoff (- (long now-ms) day-ms)
+         vel-cutoff (- (long now-ms) (long velocity-window-ms))]
      (reduce
       (fn [acc ev]
         (if-not (= :turn (:usage/event ev))
           acc
           (let [ms (event-ms ev)
                 in-day? (or (nil? ms) (>= ms cutoff))
+                in-vel? (and (some? ms) (>= ms vel-cutoff))
                 in-sess? (and session-id (= (str session-id) (str (:session/id ev))))
                 usd (event-usd ev)
                 toks (long (or (:tokens/total ev) 0))]
@@ -44,24 +49,30 @@
               (and in-day? usd) (update :daily-usd + usd)
               (and in-day? (nil? usd)) (update :daily-unpriced-tokens + toks)
               in-day? (update :daily-turns inc)
+              (and in-vel? usd) (update :velocity-usd + usd)
+              in-vel? (update :velocity-turns inc)
               (and in-sess? usd) (update :session-usd + usd)
               (and in-sess? (nil? usd)) (update :session-unpriced-tokens + toks)
               in-sess? (update :session-turns inc)))))
       {:daily-usd 0.0
        :daily-turns 0
        :daily-unpriced-tokens 0
+       :velocity-usd 0.0
+       :velocity-turns 0
        :session-usd 0.0
        :session-turns 0
        :session-unpriced-tokens 0}
       events))))
 
 (defn evaluate
-  "Evaluate current spend against optional `:cost-guard/daily-usd` and
-   `:cost-guard/session-usd` caps. Returns {:status :ok|:warn|:halt ...}."
+  "Evaluate current spend against optional `:cost-guard/daily-usd`,
+   `:cost-guard/session-usd`, and `:cost-guard/velocity-usd` (10m burn-rate) caps.
+   Returns {:status :ok|:warn|:halt ...}."
   ([] (evaluate {}))
   ([cfg]
    (let [sid (:session/id cfg)
          now-ms (long (or (:now-ms cfg) (System/currentTimeMillis)))
+         vel-win (long (or (:cost-guard/velocity-window-ms cfg) default-velocity-window-ms))
          warn-pct (double (or (:cost-guard/warn-pct cfg) default-warn-pct))
          daily-cap (when (and (number? (:cost-guard/daily-usd cfg))
                               (pos? (double (:cost-guard/daily-usd cfg))))
@@ -69,28 +80,38 @@
          sess-cap (when (and (number? (:cost-guard/session-usd cfg))
                              (pos? (double (:cost-guard/session-usd cfg))))
                     (double (:cost-guard/session-usd cfg)))
-         spend (summarize-spend (usage/load-events) {:session-id sid :now-ms now-ms})
+         vel-cap (when (and (number? (:cost-guard/velocity-usd cfg))
+                            (pos? (double (:cost-guard/velocity-usd cfg))))
+                   (double (:cost-guard/velocity-usd cfg)))
+         spend (summarize-spend (usage/load-events)
+                                {:session-id sid :now-ms now-ms :velocity-window-ms vel-win})
          daily-ratio (when daily-cap (/ (:daily-usd spend) daily-cap))
          sess-ratio (when sess-cap (/ (:session-usd spend) sess-cap))
-         max-ratio (apply max 0.0 (keep identity [daily-ratio sess-ratio]))
+         vel-ratio (when vel-cap (/ (:velocity-usd spend) vel-cap))
+         max-ratio (apply max 0.0 (keep identity [daily-ratio sess-ratio vel-ratio]))
+         vel-tripped? (boolean (and vel-ratio (>= vel-ratio 1.0)))
          status (cond
                   (:cost-guard/override? cfg) :ok
                   (>= max-ratio 1.0) :halt
                   (>= max-ratio warn-pct) :warn
                   :else :ok)
          reason (case status
-                  :halt (format "Cost Guard budget exceeded (daily $%.2f%s, session $%.2f%s). Pass :cost-guard/override? true to continue."
-                                (:daily-usd spend)
-                                (if daily-cap (format "/$%.2f" daily-cap) "")
-                                (:session-usd spend)
-                                (if sess-cap (format "/$%.2f" sess-cap) ""))
-                  :warn (format "Cost Guard warning: %.0f%% of configured budget consumed (daily $%.2f)."
-                                (* 100.0 max-ratio) (:daily-usd spend))
+                  :halt (if vel-tripped?
+                          (format "Cost Guard velocity cap exceeded (10m burn $%.2f/$%.2f, daily $%.2f). Pass :cost-guard/override? true to continue."
+                                  (:velocity-usd spend) vel-cap (:daily-usd spend))
+                          (format "Cost Guard budget exceeded (daily $%.2f%s, session $%.2f%s). Pass :cost-guard/override? true to continue."
+                                  (:daily-usd spend)
+                                  (if daily-cap (format "/$%.2f" daily-cap) "")
+                                  (:session-usd spend)
+                                  (if sess-cap (format "/$%.2f" sess-cap) "")))
+                  :warn (format "Cost Guard warning: %.0f%% of configured budget consumed (daily $%.2f, 10m $%.2f)."
+                                (* 100.0 max-ratio) (:daily-usd spend) (:velocity-usd spend))
                   nil)]
      (assoc spend
             :status status
             :daily-cap-usd daily-cap
             :session-cap-usd sess-cap
+            :velocity-cap-usd vel-cap
             :utilization max-ratio
             :reason reason))))
 
