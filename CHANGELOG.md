@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.42.0 - 2026-12-04
+
+### Added — Shell Child-Process Secret Env Isolation, Timeout Provenance & `browser_cli` SSRF Parity (ADR `0058`)
+
+- **Shell Child-Process Secret Env Isolation (`bb-agent.tool.process`):**
+  - Added pure `sanitized-shell-env` stripping daemon LLM, Telegram, cloud, and password environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `TELEGRAM_BOT_TOKEN`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `THESEUS_WEB_PASSWORD`, `THESEUS_AUTH_TOKEN`, plus `*_{SECRET,API_KEY,BOT_TOKEN,PASSWORD}`) before spawning `sh -c` in `run-shell!`, while preserving `PATH`, `HOME`, `LANG`, `TMPDIR`, `GIT_*`, and safe runtime vars.
+  - Added structured `:timed-out? true` provenance to `run-shell!` timeout error results alongside `p/destroy-tree`.
+- **`browser_cli` SSRF Parity (`bb-agent.autonomy-wiring`):**
+  - Extended `pre-tool-gate` SSRF guard to cover `browser_cli` alongside `browser_read` and `a2a_task`.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v142_shell_env_hygiene_test.clj`):**
+  - Expanded deterministic chaos suite from 51 to **53 probes** (`shell-env-strips-daemon-secrets`, `pre-tool-gate-blocks-ssrf-browser-cli`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`201/201`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`53/53 probes passed`), `bb test:bb-agent` (`687` tests / `3516` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.41.0 - 2026-12-04
 
 ### Added — Deterministic SSRF & URL Egress Guard + 51-Probe Chaos Suite (ADR `0057`)
