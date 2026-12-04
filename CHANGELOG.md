@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.32.0 - 2026-12-04
+
+### Added — Zero-Loss Tool Offload, Failure-Signature Doom-Loop Breaker & Live Cost Guard (ADR `0048`)
+
+- **Zero-Loss Tool Output Offload & Exit-Code Tool Repair (`bb-agent.aci`, `bb-agent.autonomy-wiring`, `bb-agent.state-hygiene`):**
+  - Added `aci/offload-output!` persisting full raw verbose tool outputs (`0600`) under `<home>/state/tool-outputs/` whenever ACI compresses large `shell`/`search`/`repo_map` payloads, appending the saved path handle + `:aci/offload-path` so omitted middle lines are never lost.
+  - Wired `aci/diagnose-exit` into `post-tool-pipeline` to attach actionable `:aci/exit-hint` recovery guidance on non-zero shell exit codes.
+- **Failure-Signature Doom-Loop Circuit Breaker (`bb-agent.doom-loop`, `bb-agent.core`):**
+  - Pure functional streak tracker reusing `action-receipts/failure-key` to catch varying commands that keep hitting the exact same normalized failure signature: injects a strategy-shift nudge at 2 consecutive identical failures and trips cleanly at 3 (`:turn/doom-loop? true`), resetting on any `:ok` tool result.
+- **Real-Time Cost Guard & Budget Gate (`bb-agent.cost-guard`, `bb-agent.core`, `bb-agent.web-routes`, `bb-agent.web`, `bb-agent.telegram-intake`, `bb.edn`):**
+  - Aggregates rolling 24h daily and per-session USD spend from `state/usage.edn` (honestly tracking unpriced tokens separately), emits `:cost-guard/warn` at 75% utilization, and halts runaway unattended turns at 100% (`:turn/cost-halted? true`, bypassable with `:cost-guard/override? true`).
+  - Exposed via `bb cost-guard` CLI, `/cost` & `/cost-guard` chat commands, and `GET /api/cost-guard`.
+- **Chaos & Certification Expansion (`bb-agent.chaos-harness`, `bb-agent.certification`):**
+  - Expanded deterministic chaos suite from 30 to **33 probes** (`aci-offload-and-exit-repair`, `doom-loop-failure-signature-trip`, `cost-guard-budget-halt`) and added `doom_loop.clj` + `cost_guard.clj` to `certification/core-new-modules`.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`191/191`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`33/33 probes passed`), `bb test:bb-agent` (`668` tests / `3360` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `25/25` Node web tests), AST deadcode check (`0` orphans, `0` dead private/public vars, sole test-only ns `bb-agent.state-hygiene`), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.31.0 - 2026-12-03
 
 ### Added & Pruned — Deadcode Sweep & Remaining Autonomy Wiring (ADR `0047`)
