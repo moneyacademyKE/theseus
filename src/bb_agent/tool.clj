@@ -43,16 +43,21 @@
                          ["discover_tools" "plan" "spawn_subagent"]))))
 
 (defn- heal-tool-request
-  "Conservatively heal a near-miss tool name to a registered tool name.
-   Leaves exact or ambiguous/unknown names untouched."
+  "Conservatively heal a near-miss tool name to a registered tool name and
+   repair stringified/fenced/trailing-comma JSON `:tool/args` into a map."
   [request]
-  (let [orig (:tool/name request)]
-    (if (or (nil? orig) (contains? handlers orig)
-            (contains? #{"discover_tools" "plan" "spawn_subagent"} orig))
-      request
-      (if-let [resolved (name-heal/resolve-tool-name (str orig) known-tool-names)]
-        (assoc request :tool/name resolved :tool/healed-from (str orig))
-        request))))
+  (let [orig (:tool/name request)
+        req* (if (or (nil? orig) (contains? handlers orig)
+                     (contains? #{"discover_tools" "plan" "spawn_subagent"} orig))
+               request
+               (if-let [resolved (name-heal/resolve-tool-name (str orig) known-tool-names)]
+                 (assoc request :tool/name resolved :tool/healed-from (str orig))
+                 request))]
+    (if (string? (:tool/args req*))
+      (if-let [parsed (name-heal/repair-json-args (:tool/args req*))]
+        (assoc req* :tool/args parsed)
+        req*)
+      req*)))
 
 (defn execute-tool-request
   "Run one tool request. The argument heal happens HERE as well as in

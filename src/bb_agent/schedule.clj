@@ -66,8 +66,36 @@
   (let [raw (aio/read-edn-safe (runs-file) [])]
     (if (sequential? raw) (vec raw) [])))
 
+(def max-run-log-entries
+  "Default cap for `schedule-runs.edn` entries; latest entry per schedule ID is always preserved."
+  500)
+
+(defn trim-run-log
+  "Keep the newest `max-entries` run-log records while preserving the latest
+   record for every distinct `:schedule/id` so infrequent schedules never lose
+   their last-run cursor."
+  ([entries] (trim-run-log entries max-run-log-entries))
+  ([entries max-entries]
+   (let [v (vec entries)
+         n (count v)
+         cap (max 1 (long max-entries))]
+     (if (<= n cap)
+       v
+       (let [tail-start (- n cap)
+             tail (subvec v tail-start)
+             tail-ids (set (keep :schedule/id tail))
+             latest-missing (->> (subvec v 0 tail-start)
+                                 (reduce (fn [acc e]
+                                           (let [sid (:schedule/id e)]
+                                             (if (and sid (not (contains? tail-ids sid)))
+                                               (assoc acc sid e)
+                                               acc)))
+                                         {})
+                                 vals)]
+         (into (vec latest-missing) tail))))))
+
 (defn- append-run-log! [entry]
-  (let [updated (conj (load-run-log) entry)]
+  (let [updated (trim-run-log (conj (load-run-log) entry))]
     (aio/write-private-file! (runs-file) (pr-str updated))
     updated))
 
@@ -97,29 +125,35 @@
 (defn cron-due?
   "Pure gating: cron `expr` is due when it matched at any minute in
   (last-run, now] — catch-up is just the window closing over missed
-  slots. Never-run schedules are due on the first observed matching
-  minute. `now` is a ZonedDateTime, `last-run` an Instant or nil;
-  both arrive as arguments so DST stays the matcher's problem and
-  gating stays a function."
-  [expr last-run now]
-  (if last-run
-    (let [zone (.getZone now)
-          from (.plusMinutes (minute-aligned (.atZone last-run zone)) 1)
-          to (.plusMinutes (minute-aligned now) 1)]
-      (boolean (seq (cron/matches-in-window expr from to))))
-    (cron/match-cron expr now)))
+  slots. Optional `{:grace-minutes n}` clamps the catch-up start to
+  `now - n` minutes so multi-day sleep never triggers stale backfills.
+  Never-run schedules are due on the first observed matching minute."
+  ([expr last-run now] (cron-due? expr last-run now {}))
+  ([expr last-run now {:keys [grace-minutes]}]
+   (if last-run
+     (let [zone (.getZone now)
+           now-min (minute-aligned now)
+           raw-from (.plusMinutes (minute-aligned (.atZone last-run zone)) 1)
+           from (if (and (integer? grace-minutes) (pos? (long grace-minutes)))
+                  (let [floor-t (.minusMinutes now-min (long grace-minutes))]
+                    (if (.isBefore raw-from floor-t) floor-t raw-from))
+                  raw-from)
+           to (.plusMinutes now-min 1)]
+       (boolean (seq (cron/matches-in-window expr from to))))
+     (cron/match-cron expr now))))
 
 (defn due-schedules
   "Schedules to fire at `now`: those without :schedule/cron always
   (unchanged pre-cron behavior), those with one only when cron-due?
-  against their last run time."
+  against their last run time (respecting optional :schedule/grace-minutes)."
   [schedules last-runs now]
-  (filter (fn [{:keys [schedule/cron] :as s}]
+  (filter (fn [{:keys [schedule/cron schedule/grace-minutes] :as s}]
             (or (str/blank? cron)
                 (cron-due? cron
                            (some-> (get last-runs (:schedule/id s))
                                    ->instant)
-                           now)))
+                           now
+                           (when grace-minutes {:grace-minutes grace-minutes}))))
           schedules))
 
 (defn failure-notice

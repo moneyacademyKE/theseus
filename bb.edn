@@ -230,7 +230,8 @@
                               [bb-agent.v139-waves-breakers-test]
                               [bb-agent.v140-traj-gc-test]
                               [bb-agent.v141-ssrf-guard-test]
-                              [bb-agent.v142-shell-env-hygiene-test])
+                              [bb-agent.v142-shell-env-hygiene-test]
+                              [bb-agent.v143-schedule-json-heal-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -344,7 +345,8 @@
                                             'bb-agent.v139-waves-breakers-test
                                             'bb-agent.v140-traj-gc-test
                                             'bb-agent.v141-ssrf-guard-test
-                                            'bb-agent.v142-shell-env-hygiene-test)]
+                                            'bb-agent.v142-shell-env-hygiene-test
+                                            'bb-agent.v143-schedule-json-heal-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

@@ -4,7 +4,8 @@
    `repl-eval`, `read_flie`). Heals ONLY on a unique, high-confidence match
    across 3 conservative stages; ambiguous or distant names return nil so the
    normal Unknown-tool error fires."
-  (:require [clojure.string :as str]))
+  (:require [cheshire.core :as json]
+            [clojure.string :as str]))
 
 (def ^:private abbreviations
   {"tg" "telegram"
@@ -98,3 +99,24 @@
              hits (filterv #(<= (damerau-levenshtein (normalize-name %) req-norm) limit) reg)]
          (when (= 1 (count hits))
            (first hits)))))))
+
+(defn repair-json-args
+  "Deterministically repair stringified JSON tool arguments emitted by weaker/local
+   models (strips leading/trailing markdown code fences and trailing commas before
+   closing braces/brackets). Returns a keywordized map on success or nil."
+  [raw]
+  (when (string? raw)
+    (let [trimmed (str/trim raw)
+          unfenced (-> trimmed
+                       (str/replace #"^```(?:json|JSON)?\s*\r?\n?" "")
+                       (str/replace #"\r?\n?```$" "")
+                       str/trim)
+          cleaned (str/replace unfenced #",\s*([}\]])" "$1")]
+      (when (str/starts-with? cleaned "{")
+        (try
+          (let [parsed (json/parse-string cleaned true)]
+            (when (map? parsed) parsed))
+          (catch Exception e
+            (binding [*out* *err*]
+              (println (str "[tool-heal] unparseable json args: " (.getMessage e))))
+            nil))))))
