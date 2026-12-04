@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.34.0 - 2026-12-04
+
+### Added — Hashline Content-Addressable Editing & Outbox DLQ TTL GC (ADR `0050`)
+
+- **Hashline Content-Addressable Line-Anchor Reading & Editing (`bb-agent.hashline`, `bb-agent.tool.file`, `bb-agent.tools`, `bb-agent.certification`):**
+  - Added pure `bb-agent.hashline` (`line-hash`, `annotate-lines`, `parse-anchor`, `apply-hashline-edit`) producing deterministic 4-hex SHA-256 content hashes per trimmed line (`<line>:<4-hex>| <text>`).
+  - Wired opt-in `:hashlines true` into `read_file` and `:start_anchor` / `:end_anchor` (`:mode :hashline`) into `edit_file` (with tool schema updates in `tools.clj`), disambiguating repeated lines cleanly and rejecting stale anchors after file drift with fresh hashlined context around the drifted region.
+- **Outbox Dead-Letter Queue (DLQ) TTL GC (`bb-agent.outbox`, `bb-agent.self-heal`, `bb-agent.telegram-intake`):**
+  - Added `outbox/default-dead-ttl-ms` (14 days) and `outbox/prune-dead!` (dry-run by default; `:apply? true` deletes expired `.edn` dead-letter files while preserving fresh entries).
+  - Wired `:stale-dead-letters` into `self_heal/diagnose`, `:pruned-dead-letters` into `self_heal/heal!`, and live `/outbox prune` into Telegram intake commands.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v134_hashline_dlq_test.clj`):**
+  - Expanded deterministic chaos suite from 35 to **37 probes** (`hashline-staleness-rejects-drift`, `outbox-dead-letter-ttl-prune`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`193/193`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`37/37 probes passed`), `bb test:bb-agent` (`672` tests / `3393` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `26/26` Node web tests), AST deadcode check (`185` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.33.0 - 2026-12-04
 
 ### Added — Active Unicode Smuggling Sanitizer, Offload GC & Web Deck Cost Pill (ADR `0049`)
