@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.36.0 - 2026-12-04
+
+### Added — Per-Tool Runtime Circuit Breaker & Cost-Guard Velocity Enforcement (ADR `0052`)
+
+- **Per-Tool Runtime Circuit Breaker (`bb-agent.tool-breaker`, `bb-agent.autonomy-wiring`, `bb-agent.web-routes`, `bb-agent.web`, `bb-agent.certification`):**
+  - Added cohesive `bb-agent.tool-breaker` (`guarded-tool?`, `allow?`, `record-outcome!`, `snapshot`, `reset!`) implementing a `Closed` → `Open` (3 consecutive failures) → `Half-Open` (60s cooldown) → `Closed` state machine scoped to external network/MCP tools (`web_search`, `browser_read`, `a2a_task`, `mcp_*`) so normal local TDD failures never false-trip.
+  - Wired into `autonomy_wiring/pre-tool-gate` (fail fast when open) and `autonomy_wiring/post-tool-pipeline` (outcome tracking), plus authenticated `GET /api/tool-breakers` for live operator/Web Deck telemetry.
+- **Cost-Guard Velocity Burn-Rate Enforcement (`bb-agent.cost-guard`):**
+  - Added rolling 10-minute spend & turn velocity tracking (`:velocity-usd`, `:velocity-turns`, `default-velocity-window-ms`) in `summarize-spend` and optional `:cost-guard/velocity-usd` cap enforcement in `evaluate` to halt runaway short-window burn spikes before daily caps are exhausted.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v136_breaker_velocity_test.clj`):**
+  - Expanded deterministic chaos suite from 39 to **41 probes** (`tool-breaker-open-cooldown-half-open`, `cost-guard-velocity-spike-halt`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`195/195`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`41/41 probes passed`), `bb test:bb-agent` (`677` tests / `3439` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `26/26` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.35.0 - 2026-12-04
 
 ### Added — Check-First JSON/EDN Syntax Guard, Offload-Preserving Compaction & FRED+CNBC Macro Stress (ADR `0051`)
