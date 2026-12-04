@@ -21,7 +21,7 @@
     "session-models"
     "group-context" "telegram-replies" "outbox" "rsi" "goal-queue.edn"
     "poller.pid"
-    "digest.edn"
+    "digest.edn" "what-changed.edn"
     "memory.edn" "session-summaries.edn" "usage.edn" "usage-index.db"
     "telegram-offset.edn" "telegram-seen.edn"
     "telegram-poll.log" "telegram-poller.pid" "gateway.pid"

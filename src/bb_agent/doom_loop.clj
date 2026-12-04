@@ -13,6 +13,14 @@
 (def default-nudge-at 2)
 (def default-trip-at 3)
 
+(def read-only-tools
+  "Pure inspection tools whose :ok outcome does not mutate state and therefore
+   must NOT reset an active failure streak (prevents fail -> read_file -> fail
+   zombie loops from escaping detection; ADR 0060)."
+  #{"read_file" "list_files" "grep" "glob" "find_files"
+    "search" "search_files" "read_memory" "search_memory"
+    "web_search" "browser_read"})
+
 (defn new-tracker
   ([] (new-tracker {}))
   ([{:keys [nudge-at trip-at]
@@ -50,10 +58,15 @@
    Returns {:verdict :ok|:nudge|:trip :tracker tracker* :failure-key k :nudge str :message str}."
   [tracker tool-results]
   (let [t (or tracker (new-tracker))
-        failed (filter failed-result? (or tool-results []))]
+        results (or tool-results [])
+        failed (filter failed-result? results)
+        all-read-only? (and (seq results)
+                            (every? #(contains? read-only-tools (str (:tool/name %))) results))]
     (if (empty? failed)
       {:verdict :ok
-       :tracker (assoc t :last-key nil :streak 0)}
+       :tracker (if all-read-only?
+                  t
+                  (assoc t :last-key nil :streak 0))}
       (let [fkey (result-failure-key (last failed))
             streak (if (= fkey (:last-key t))
                      (inc (long (:streak t)))

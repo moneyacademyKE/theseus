@@ -481,6 +481,7 @@
         repl-evals (or (:repl/evals cfg) (atom 0))
         repl-enforce? (if (contains? cfg :repl/enforce) (:repl/enforce cfg) true)
         doom-tracker (atom (doom-loop/new-tracker))
+        repeat-tracker (tool-repeat/create-tracker)
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx
@@ -616,33 +617,35 @@
                  ;; Identical call Nth time: promote next untried fallback provider if available,
                  ;; else report raw dropped call(s) & stop cleanly.
                  (if-let [[next-cfg next-step] (loop-break/promote-next-fallback active-cfg loop-tried-providers)]
-                   (recur (conj messages
-                                {:role :user
-                                 :content (str "[System: switched to fallback provider "
-                                               (name (:provider next-step))
-                                               " after repeated identical tool call; take a fresh approach.]")})
-                          (assoc turn
-                                 :provider (:provider next-step)
-                                 :fallback/served-by (:provider next-step)
-                                 :fallback/model (:model next-step)
-                                 :fallback/tried (conj (vec (:fallback/tried turn))
-                                                       {:fallback/provider active-provider
-                                                        :fallback/kind :loop-break
-                                                        :fallback/reason (str "repeated " (first repeated))}))
-                          (dec rounds-left)
-                          {}
-                          read-cache
-                          exposure
-                          discovered-tools
-                          final-nudge-used?
-                          0
-                          0
-                          truncation-nudges
-                          execute-nudges
-                          next-cfg
-                          (conj loop-tried-providers (:provider next-step))
-                          eos-attempts
-                          nil)
+                   (do
+                     (tool-repeat/reset! repeat-tracker)
+                     (recur (conj messages
+                                  {:role :user
+                                   :content (str "[System: switched to fallback provider "
+                                                 (name (:provider next-step))
+                                                 " after repeated identical tool call; take a fresh approach.]")})
+                            (assoc turn
+                                   :provider (:provider next-step)
+                                   :fallback/served-by (:provider next-step)
+                                   :fallback/model (:model next-step)
+                                   :fallback/tried (conj (vec (:fallback/tried turn))
+                                                         {:fallback/provider active-provider
+                                                          :fallback/kind :loop-break
+                                                          :fallback/reason (str "repeated " (first repeated))}))
+                            (dec rounds-left)
+                            {}
+                            read-cache
+                            exposure
+                            discovered-tools
+                            final-nudge-used?
+                            0
+                            0
+                            truncation-nudges
+                            execute-nudges
+                            next-cfg
+                            (conj loop-tried-providers (:provider next-step))
+                            eos-attempts
+                            nil))
                    (let [[r-tool _] repeated
                          pending (loop-break/describe-pending-calls tool-requests)
                          tried-n (count loop-tried-providers)]
@@ -772,7 +775,15 @@
                      (if (awaiting-human? tool-results)
                        (finish-turn id active-cfg prompt memory-matches semantic-ctx turn* (tool-results-summary tool-results) (:usage response))
                        (let [doom-res (doom-loop/observe-results @doom-tracker tool-results)
-                             _ (reset! doom-tracker (:tracker doom-res))]
+                             _ (reset! doom-tracker (:tracker doom-res))
+                             cycle-nudge (some (fn [req]
+                                                 (let [obs (tool-repeat/observe! repeat-tracker
+                                                                                 (:tool/name req)
+                                                                                 (:tool/args req))]
+                                                   (when (and (= :nudge-now (:verdict obs))
+                                                              (= :cycle-2 (:pattern obs)))
+                                                     (:nudge obs))))
+                                               tool-requests)]
                          (if (= :trip (:verdict doom-res))
                            (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                         (assoc turn* :turn/ok false :turn/doom-loop? true
@@ -789,6 +800,8 @@
                              (recur (cond-> (continue-messages messages response tool-results)
                                       (= :nudge (:verdict doom-res))
                                       (conj {:role :user :content (:nudge doom-res)})
+                                      cycle-nudge
+                                      (conj {:role :user :content cycle-nudge})
                                       steered? (conj {:role :user
                                                       :content (str "[User steer mid-turn]: " steer-msg)})
                                       (and truncated? (zero? truncation-nudges))

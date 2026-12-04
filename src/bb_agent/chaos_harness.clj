@@ -9,6 +9,7 @@
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as bb]
+            [bb-agent.chaos-probes-ops :as ops-probes]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
@@ -27,16 +28,13 @@
             [bb-agent.repo-map :as repo-map]
             [bb-agent.review-queue :as rq]
             [bb-agent.rules :as rules]
-            [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
             [bb-agent.session-lane :as lane]
             [bb-agent.telegram-rich :as tr]
             [bb-agent.time-travel :as tt]
             [bb-agent.tool-breaker :as tb]
-            [bb-agent.tool-name-heal :as tnh]
             [bb-agent.tool.file :as tfile]
-            [bb-agent.tool.process :as tproc]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -403,64 +401,6 @@
                      (and (string? (:extra-system prep))
                           (str/includes? (:extra-system prep) "Babashka"))))))])
 
-(defn- ops-security-probes []
-  [(run-probe :beads-wave-planner-bounded-and-blocked
-              #(let [ws (temp-dir "bdwaves")
-                     a (beads/add-bead! ws {:title "A" :priority :p1})
-                     _ (beads/add-bead! ws {:title "B" :priority :p1})
-                     _ (beads/add-bead! ws {:title "C" :priority :p1})
-                     _ (beads/add-bead! ws {:title "D" :priority :p2 :depends-on [(:id a)]})
-                     g (beads/add-bead! ws {:title "G" :priority :p2 :depends-on ["bd-nope"]})
-                     rep (beads/plan-waves-report ws {:max-parallel 2})]
-                 (and (every? (fn [w] (<= (count w) 2)) (:waves rep))
-                      (= 1 (count (:blocked rep)))
-                      (= (:id g) (:id (first (:blocked rep)))))))
-   (run-probe :tool-breaker-report-and-operator-reset
-              #(do (tb/reset!)
-                   (try
-                     (dotimes [i 3] (tb/record-outcome! "web_search" false {:now-ms (+ 1000 i)}))
-                     (let [rep (tb/format-report)]
-                       (tb/reset!)
-                       (and (str/includes? rep "web_search")
-                            (empty? (tb/snapshot))))
-                     (finally (tb/reset!)))))
-   (run-probe :eval-trajectory-ttl-gc-preserves-golden
-              #(let [h (temp-dir "trajgc")
-                     day-ms (* 24 3600 1000)
-                     now (* 60 day-ms)]
-                 (with-redefs [config/home (constantly h)]
-                   (let [old-r (eh/save-trajectory! (eh/new-trajectory "old-t" {}))
-                         gold-r (eh/save-trajectory! (eh/new-trajectory "gold-t" {:golden? true}))]
-                     (fs/set-last-modified-time (:path old-r) (- now (* 45 day-ms)))
-                     (fs/set-last-modified-time (:path gold-r) (- now (* 45 day-ms)))
-                     (let [res (eh/prune-trajectories! {:apply? true :now-ms now})]
-                       (and (= 1 (:pruned res))
-                            (not (fs/exists? (:path old-r)))
-                            (fs/exists? (:path gold-r))))))))
-   (run-probe :eval-trajectory-scrubs-secrets-on-record
-              #(let [raw (str "sk-" "live-secret1234567890abcdef123456")
-                     s (first (:steps (eh/record-step! (eh/new-trajectory "sec-t" {}) {:tool "shell" :args {:cmd raw} :output (str "out=" raw)})))]
-                 (and (not (str/includes? (str (:output s)) raw)) (not (str/includes? (pr-str (:args s)) raw)))))
-   (run-probe :ssrf-guard-blocks-metadata-and-private-ips
-              #(and (every? (comp false? :allowed? sec/check-url-ssrf)
-                            ["http://169.254.169.254/latest/meta-data/" "http://metadata.google.internal/" "http://10.0.0.1/" "http://192.168.1.1/" "file:///etc/passwd"])
-                    (true? (:allowed? (sec/check-url-ssrf "https://example.com")))))
-   (run-probe :pre-tool-gate-blocks-ssrf-browser-read
-              #(let [g (aw/pre-tool-gate {:tool/name "browser_read" :tool/args {:url "http://169.254.169.254/latest/meta-data/"}} {:session/id "c-ssrf" :hooks/enabled? false})]
-                 (and (true? (:blocked? g)) (= :ssrf-guard (:source g)))))
-   (run-probe :shell-env-strips-daemon-secrets
-              #(let [c (tproc/sanitized-shell-env {"PATH" "/bin" "OPENAI_API_KEY" "x" "TELEGRAM_BOT_TOKEN" "y" "AWS_SECRET_ACCESS_KEY" "z"})]
-                 (and (= "/bin" (get c "PATH")) (not (contains? c "OPENAI_API_KEY")) (not (contains? c "TELEGRAM_BOT_TOKEN")) (not (contains? c "AWS_SECRET_ACCESS_KEY")))))
-   (run-probe :pre-tool-gate-blocks-ssrf-browser-cli
-              #(let [g (aw/pre-tool-gate {:tool/name "browser_cli" :tool/args {:url "http://169.254.169.254/latest/meta-data/"}} {:session/id "c-bcli" :hooks/enabled? false})]
-                 (and (true? (:blocked? g)) (= :ssrf-guard (:source g)))))
-   (run-probe :schedule-run-log-trim-preserves-cursors
-              #(let [evs (into [{:schedule/id "rare" :at "2026-11-01T00:00:00Z"}] (repeat 20 {:schedule/id "freq" :at "2026-12-01T00:00:00Z"}))
-                     tr (sched/trim-run-log evs 5)]
-                 (and (<= (count tr) 6) (some (fn [e] (= "rare" (:schedule/id e))) tr))))
-   (run-probe :tool-json-args-auto-heal
-              #(= {:path "a.clj"} (tnh/repair-json-args "```json\n{\"path\": \"a.clj\",}\n```")))])
-
 (defn run-all-probes
   "Execute all fault-injection chaos probes and return summary + per-probe receipts."
   []
@@ -472,7 +412,7 @@
                              (quality-probes)
                              (swarm-heal-probes)
                              (hardening-probes)
-                             (ops-security-probes)))
+                             (ops-probes/ops-security-probes run-probe temp-dir)))
         passed (count (filter :ok? results))
         failed (- (count results) passed)]
     {:passed passed

@@ -13,6 +13,7 @@
             [bb-agent.crash-flag :as crash-flag]
             [bb-agent.digest :as digest]
             [bb-agent.doctor :as doctor]
+            [bb-agent.what-changed :as what-changed]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.outcomes :as goal-outcomes]
             [bb-agent.goal.registry :as goal-registry]
@@ -282,9 +283,16 @@
      ;; V7: daily owner digest — the poller cycle is the clock (drift OK,
      ;; silence isn't). A digest failure must never kill polling either.
      (try (digest/maybe-digest!
+          telegram-cfg
+          {:today (str (java.time.LocalDate/now))
+           :hour (.getHour (java.time.LocalTime/now))})
+         (catch Exception _ nil))
+     ;; Announce a new Theseus version exactly once. A failed send must not
+     ;; stall polling; the stamp stays put so the next cycle retries.
+     (try (what-changed/maybe-announce!
            telegram-cfg
-           {:today (str (java.time.LocalDate/now))
-            :hour (.getHour (java.time.LocalTime/now))})
+           (fn [chat-id text]
+             (delivery/send-message! telegram-cfg chat-id text)))
           (catch Exception _ nil))
      {:updates @processed :conflict? conflict?})))
 

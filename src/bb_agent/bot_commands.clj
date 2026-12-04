@@ -27,7 +27,8 @@
    ["model" "Show or switch the LLM model"]
    ["models" "Configure default and fallback models"]
    ["skills" "List all commands and skills"]
-   ["help" "List all commands and skills"]])
+   ["help" "List all commands and skills"]
+   ["what_changed" "What changed in the latest update"]])
 
 (def ^:private max-commands 100)
 (def ^:private max-name-len 32)

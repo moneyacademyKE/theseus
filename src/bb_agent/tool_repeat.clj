@@ -10,6 +10,8 @@
   (:require [clojure.string :as str]))
 
 (def repeat-nudge-at 4)
+(def cycle-nudge-at 3)
+(def ^:private cycle-history-cap 8)
 
 (defn- canonicalize [x]
   (cond
@@ -34,15 +36,39 @@
        "Change the arguments, use a different approach, or if you are blocked, "
        "say so and explain what you need instead of repeating the call.]"))
 
+(defn cycle-nudge
+  "Correction for period-2 alternating tool ping-pong cycles (A -> B -> A -> B -> A -> B)."
+  [tool-name cycles]
+  (str "[System: alternating cyclic tool loop detected (" cycles " repeated A/B cycles ending with `"
+       tool-name "`). Stop ping-ponging between the same two identical calls — "
+       "form a new hypothesis, modify state, or explain what is blocking progress.]"))
+
+(defn- cycle-2-detected?
+  "True when the tail of `history` is `cycles` consecutive alternating pairs [a b a b ...] with a != b."
+  [history cycles]
+  (let [need (* 2 (long cycles))
+        n (count history)]
+    (when (and (>= cycles 2) (>= n need))
+      (let [tail (subvec history (- n need) n)
+            a (nth tail 0)
+            b (nth tail 1)]
+        (and (not= a b)
+             (every? (fn [i]
+                       (= (nth tail i) (if (even? i) a b)))
+                     (range need)))))))
+
 (defn create-tracker
   ([] (create-tracker repeat-nudge-at))
   ([threshold]
-   (atom {:last nil :consecutive 0 :nudged? false :threshold (long threshold)})))
+   (atom {:last nil :consecutive 0 :nudged? false :threshold (long threshold)
+          :history [] :cycle-nudged? false :cycle-repeats cycle-nudge-at})))
 
 (defn reset!
   "Forget the current run (call on turn retry or provider fallback)."
   [tracker]
-  (clojure.core/swap! tracker assoc :last nil :consecutive 0 :nudged? false)
+  (clojure.core/swap! tracker assoc
+                      :last nil :consecutive 0 :nudged? false
+                      :history [] :cycle-nudged? false)
   nil)
 
 (defn observe!
@@ -52,18 +78,39 @@
         out (atom nil)]
     (clojure.core/swap!
      tracker
-     (fn [{:keys [last consecutive nudged? threshold] :as state}]
-       (if (not= last sig)
-         (do (clojure.core/reset! out {:verdict :fresh :count 1})
-             (assoc state :last sig :consecutive 1 :nudged? false))
-         (let [c (inc consecutive)]
-           (if (and (>= c threshold) (not nudged?))
-             (do (clojure.core/reset! out {:verdict :nudge-now
-                                           :count c
-                                           :nudge (repeat-nudge tool-name c)})
-                 (assoc state :consecutive c :nudged? true))
-             (do (clojure.core/reset! out {:verdict :repeating :count c})
-                 (assoc state :consecutive c)))))))
+     (fn [{:keys [last consecutive nudged? threshold history cycle-nudged? cycle-repeats] :as state}]
+       (let [hist0 (conj (vec (or history [])) sig)
+             hist* (if (> (count hist0) cycle-history-cap)
+                     (subvec hist0 (- (count hist0) cycle-history-cap))
+                     hist0)
+             creps (or cycle-repeats cycle-nudge-at)]
+         (if (not= last sig)
+           (if (cycle-2-detected? hist* creps)
+             (if (not cycle-nudged?)
+               (do (clojure.core/reset! out {:verdict :nudge-now
+                                             :pattern :cycle-2
+                                             :count creps
+                                             :nudge (cycle-nudge tool-name creps)})
+                   (assoc state :last sig :consecutive 1 :nudged? false
+                          :history hist* :cycle-nudged? true))
+               (do (clojure.core/reset! out {:verdict :repeating
+                                             :pattern :cycle-2
+                                             :count creps})
+                   (assoc state :last sig :consecutive 1 :nudged? false
+                          :history hist*)))
+             (do (clojure.core/reset! out {:verdict :fresh :count 1})
+                 (assoc state :last sig :consecutive 1 :nudged? false
+                        :history hist* :cycle-nudged? false)))
+           (let [c (inc consecutive)]
+             (if (and (>= c threshold) (not nudged?))
+               (do (clojure.core/reset! out {:verdict :nudge-now
+                                             :count c
+                                             :nudge (repeat-nudge tool-name c)})
+                   (assoc state :consecutive c :nudged? true
+                          :history hist* :cycle-nudged? false))
+               (do (clojure.core/reset! out {:verdict :repeating :count c})
+                   (assoc state :consecutive c
+                          :history hist* :cycle-nudged? false))))))))
     @out))
 
 (defn repetitive-tool-error?

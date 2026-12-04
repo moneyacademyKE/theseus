@@ -15,6 +15,7 @@
             [bb-agent.core :as core]
             [bb-agent.cost-guard :as cost-guard]
             [bb-agent.doctor :as doctor]
+            [bb-agent.what-changed :as what-changed]
             [bb-agent.episodic :as episodic]
             [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.progress :as goal-progress]
@@ -131,6 +132,12 @@
     (and text (let [t (str/trim text)]
                 (or (= "/doctor" t) (= "/health" t))))
     :doctor
+
+    (and text (let [t (str/trim text)]
+                (or (= "/what_changed" t) (= "/what-changed" t)
+                    (str/starts-with? t "/what_changed ")
+                    (str/starts-with? t "/what-changed "))))
+    :what-changed
 
     (and text (let [t (str/trim text)]
                 (or (= "/antislop" t)
@@ -317,6 +324,7 @@
                             {:thread-id thread-id}))})]
       (orchestrator/handle-command! text (or notify-opts {})))
     :doctor (doctor/format-runtime-health (doctor/runtime-health))
+      :what-changed (what-changed/current)
     :anti-slop (let [arg (str/trim (str/replace (str (or text "")) #"^/antislop(?:@\S+)?\s*" ""))
                      targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
                  (anti-slop/format-report (anti-slop/scan-paths targets)))

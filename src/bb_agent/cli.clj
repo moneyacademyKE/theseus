@@ -6,6 +6,7 @@
             [bb-agent.daemon :as daemon]
             [bb-agent.datalog :as datalog]
             [bb-agent.doctor :as doctor]
+            [bb-agent.what-changed :as what-changed]
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
             [bb-agent.repl :as repl]
@@ -451,6 +452,7 @@
       "config" (handle-config-command rest-args)
       "rsi" (handle-rsi-command rest-args)
       "doctor" (handle-config-command (cons "doctor" rest-args))
+      "what-changed" (println (what-changed/current))
       "schedule" (handle-schedule-command rest-args)
       "daemon" (handle-daemon-command rest-args)
       "telegram" (handle-telegram-command rest-args)
