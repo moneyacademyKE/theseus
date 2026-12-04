@@ -28,7 +28,10 @@
    "state/orchestrator"
    "state/timelines"
    "state/evals"
-   "state/recipe-runs"])
+   "state/recipe-runs"
+   "state/tool-outputs"])
+
+(def ^:private default-tool-output-ttl-ms (* 7 24 3600 1000))
 
 (defn- valid-edn-file? [path]
   (try
@@ -54,11 +57,23 @@
             (println (str "[self-heal] policy-audit read: " (.getMessage e))))
           nil)))))
 
+(defn- stale-tool-outputs
+  [home now-ms ttl-ms]
+  (let [d (fs/path home "state" "tool-outputs")]
+    (if (fs/directory? d)
+      (->> (fs/glob d "*.txt")
+           (filter #(> (- (long now-ms) (file-mtime-ms %)) (long ttl-ms)))
+           (mapv str)
+           sort
+           vec)
+      [])))
+
 (defn diagnose
   "Inspect ~/.theseus runtime state without mutating disk."
   ([] (diagnose {}))
-  ([{:keys [stale-lock-ms now-ms retention-policy]
+  ([{:keys [stale-lock-ms tool-output-ttl-ms now-ms retention-policy]
      :or {stale-lock-ms 600000
+          tool-output-ttl-ms default-tool-output-ttl-ms
           now-ms (System/currentTimeMillis)}}]
    (let [home (config/home)
          corrupt (vec (for [[rel _] known-edn-schemas
@@ -90,7 +105,8 @@
          reclaimable (if ret-plan
                        (+ (long (:bodies-stripped ret-plan 0))
                           (long (:records-dropped ret-plan 0)))
-                       0)]
+                       0)
+         stale-outs (stale-tool-outputs home now-ms tool-output-ttl-ms)]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
@@ -98,17 +114,20 @@
       :expired-leases expired-leases
       :dead-letters (outbox/dead-count {})
       :retention-reclaimable reclaimable
+      :stale-tool-outputs stale-outs
       :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
 
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
-  ([{:keys [apply? stale-lock-ms now-ms replay-dead? retention-policy]
+  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms now-ms replay-dead? retention-policy]
      :or {apply? false
           stale-lock-ms 600000
+          tool-output-ttl-ms default-tool-output-ttl-ms
           now-ms (System/currentTimeMillis)
           replay-dead? false}}]
    (let [diag (diagnose {:stale-lock-ms stale-lock-ms
+                         :tool-output-ttl-ms tool-output-ttl-ms
                          :now-ms now-ms
                          :retention-policy retention-policy})]
      (if-not apply?
@@ -127,6 +146,9 @@
              removed-locks (vec (for [l (:stale-locks diag)
                                       :when (fs/exists? l)]
                                   (do (fs/delete l) l)))
+             pruned-outs (vec (for [f (:stale-tool-outputs diag)
+                                    :when (fs/exists? f)]
+                                (do (fs/delete f) f)))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)
              ret-plan (policy-audit-retention home now-ms retention-policy)
              ret-summary (when (and ret-plan
@@ -143,6 +165,7 @@
                   :created-dirs (:missing-dirs diag)
                   :quarantined quarantined
                   :removed-locks removed-locks
+                  :pruned-tool-outputs (count pruned-outs)
                   :swept-leases (long (:swept lease-sweep))
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}

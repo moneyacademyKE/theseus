@@ -281,3 +281,23 @@ test('v1.28.0 Agent Canvas: Beads Kanban, Context Meter, Review Queue & Control 
     globalThis.localStorage = prevLS;
   }
 });
+
+test('v1.33.0 Web Deck Cost-Guard Pill formatting & /api/cost-guard wiring', async () => {
+  const canvas = readFileSync(join(here, '../../web/js/agent-canvas.js'), 'utf8');
+  assert.ok(canvas.includes('/api/cost-guard'), 'agent-canvas.js fetches live /api/cost-guard telemetry');
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  try {
+    const { formatCostGuardPill } = await import('../../web/js/agent-canvas.js');
+    const okPill = formatCostGuardPill({ status: 'ok', 'daily-usd': 0.42, 'daily-turns': 5, 'daily-unpriced-tokens': 12000 });
+    assert.equal(okPill.tone, 'ok');
+    assert.ok(okPill.text.includes('$0.4200'));
+    const warnPill = formatCostGuardPill({ status: 'warn', 'daily-usd': 1.6, 'daily-cap-usd': 2.0, utilization: 0.8 });
+    assert.equal(warnPill.tone, 'warn');
+    assert.ok(warnPill.text.includes('80%'));
+    const haltPill = formatCostGuardPill({ status: 'halt', 'daily-usd': 2.1, 'daily-cap-usd': 2.0, utilization: 1.05 });
+    assert.equal(haltPill.tone, 'halt');
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});

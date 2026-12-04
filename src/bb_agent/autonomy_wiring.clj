@@ -21,6 +21,7 @@
             [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
             [bb-agent.rules :as rules]
+            [bb-agent.security :as security]
             [bb-agent.self-heal :as self-heal]
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.time-travel :as time-travel]
@@ -175,6 +176,16 @@
                                                 (str (or (:stderr res*) "") "\n" (or (:stdout res*) "")))]
                  (assoc res* :aci/exit-hint hint)
                  res*)
+               res*)
+        res* (if (and (= :ok (:status res*))
+                      (contains? security/external-source-tools tname))
+               (let [k (some #(when (string? (get res* %)) %) [:output :text :content :stdout])]
+                 (if k
+                   (let [san (security/sanitize-untrusted-text (get res* k) {:tool tname :wrap? true})]
+                     (cond-> (assoc res* k (:text san))
+                       (pos? (long (:stripped-count san))) (assoc :security/stripped-chars (:stripped-count san))
+                       (seq (:signals san)) (assoc :security/signals (:signals san))))
+                   res*))
                res*)
         res** (if (and (= :ok (:status res*))
                        (contains? write-tools tname)

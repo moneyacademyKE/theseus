@@ -24,6 +24,7 @@
             [bb-agent.repo-map :as repo-map]
             [bb-agent.review-queue :as rq]
             [bb-agent.rules :as rules]
+            [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
             [bb-agent.session-lane :as lane]
             [bb-agent.telegram-rich :as tr]
@@ -285,7 +286,26 @@
                    (spit (str (fs/path h "state" "usage.edn"))
                          (pr-str [{:usage/event :turn :session/id "s1" :cost/usd 3.5 :tokens/total 1000
                                    :timestamp (str (java.time.Instant/now))}]))
-                   (= :halt (:status (cg/evaluate {:cost-guard/daily-usd 2.0 :session/id "s1"}))))))])
+                   (= :halt (:status (cg/evaluate {:cost-guard/daily-usd 2.0 :session/id "s1"}))))))
+   (run-probe :unicode-smuggling-neutralized
+              #(let [tag (String. (Character/toChars 0xE0020))
+                     res (sec/sanitize-untrusted-text (str "A\u200B" tag "B") {:tool "web_search" :wrap? true})]
+                 (and (= 2 (:stripped-count res))
+                      (str/includes? (:text res) "<untrusted_tool_output tool=\"web_search\">")
+                      (not (str/includes? (:text res) tag)))))
+   (run-probe :self-heal-tool-outputs-ttl-gc
+              #(let [h (temp-dir "tgc")
+                     d (fs/path h "state" "tool-outputs")
+                     day-ms (* 24 3600 1000)
+                     now (* 30 day-ms)]
+                 (fs/create-dirs d)
+                 (let [old-f (str (fs/path d "stale.txt"))]
+                   (spit old-f "old")
+                   (fs/set-last-modified-time old-f (- now (* 10 day-ms)))
+                   (with-redefs [config/home (constantly h)]
+                     (let [rep (heal/heal! {:apply? true :now-ms now})]
+                       (and (= 1 (:pruned-tool-outputs rep))
+                            (not (fs/exists? old-f))))))))])
 
 (defn run-all-probes
   "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."

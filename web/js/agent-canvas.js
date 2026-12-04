@@ -26,6 +26,22 @@ export function computeSlotWidthPct(tokens, total) {
   return Math.max(0, Math.min(100, Math.round((t / tot) * 100)));
 }
 
+export function formatCostGuardPill(cg) {
+  if (!cg) return { tone: 'ok', text: 'Cost Guard: unavailable' };
+  const status = String(cg.status || 'ok').toLowerCase();
+  const tone = status === 'halt' ? 'halt' : (status === 'warn' ? 'warn' : 'ok');
+  const usd = Number(cg['daily-usd'] || 0).toFixed(4);
+  const turns = Number(cg['daily-turns'] || 0);
+  const unpriced = Number(cg['daily-unpriced-tokens'] || 0);
+  const cap = cg['daily-cap-usd'];
+  const pct = cap ? ` (${Math.round(Number(cg.utilization || 0) * 100)}% of $${Number(cap).toFixed(2)})` : '';
+  const unp = unpriced > 0 ? ` · ${unpriced} unpriced tok` : '';
+  return {
+    tone,
+    text: `Cost Guard [${tone.toUpperCase()}] · 24h $${usd}${pct} · ${turns} turns${unp}`,
+  };
+}
+
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -96,10 +112,14 @@ function renderKanbanTab(pane, data, refresh) {
   pane.appendChild(grid);
 }
 
-function renderContextTab(pane, budget) {
+function renderContextTab(pane, budget, costGuard) {
   pane.replaceChildren();
   const card = el('section', 'ops-card');
   card.appendChild(el('h3', null, '7-Slot Context & Prompt-Cache Telemetry'));
+  if (costGuard) {
+    const pill = formatCostGuardPill(costGuard);
+    card.appendChild(el('div', `ops-pill cost-pill-${pill.tone}`, pill.text));
+  }
   if (!budget) {
     card.appendChild(el('p', 'dim', 'Context budget unavailable.'));
     pane.appendChild(card);
@@ -253,9 +273,10 @@ export function bootAgentCanvas() {
   const refresh = async () => {
     setActiveTabUi();
     const session = getActiveSession ? (getActiveSession() || 'web') : 'web';
-    const [beadsRes, budgetRes, reviewsRes, hooksRes, policyRes, recipesRes, bbRes] = await Promise.allSettled([
+    const [beadsRes, budgetRes, costRes, reviewsRes, hooksRes, policyRes, recipesRes, bbRes] = await Promise.allSettled([
       get('/api/beads'),
       get('/api/context-budget'),
+      get('/api/cost-guard?session=' + encodeURIComponent(session)),
       get('/api/reviews'),
       get('/api/hooks'),
       get('/api/policy?session=' + encodeURIComponent(session)),
@@ -264,7 +285,7 @@ export function bootAgentCanvas() {
     ]);
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
     if (activeTab === 'kanban') renderKanbanTab(body, val(beadsRes), () => refresh());
-    else if (activeTab === 'context') renderContextTab(body, val(budgetRes));
+    else if (activeTab === 'context') renderContextTab(body, val(budgetRes), val(costRes));
     else if (activeTab === 'reviews') renderReviewsTab(body, val(reviewsRes), () => refresh());
     else renderControlTab(body, val(hooksRes), val(policyRes), val(recipesRes), val(bbRes), () => refresh());
   };
