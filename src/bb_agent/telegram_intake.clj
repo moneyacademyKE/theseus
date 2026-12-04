@@ -32,6 +32,7 @@
             [bb-agent.session :as session]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
+            [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-attachment :as attachment]
             [bb-agent.telegram-cockpit :as cockpit]
@@ -231,6 +232,10 @@
     :cost-guard
 
     (and text (let [t (str/trim text)]
+                (or (= "/breakers" t) (str/starts-with? t "/breakers "))))
+    :breakers
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -392,6 +397,11 @@
             (self-heal/format-heal-report (self-heal/heal! {:apply? apply?})))
     :cost-guard (cost-guard/format-report
                  (cost-guard/evaluate (assoc (config/load-config) :session/id session-id)))
+    :breakers (let [arg (str/trim (str/replace (str (or text "")) #"^/breakers(?:@\S+)?\s*" ""))]
+                (if (= "reset" (str/lower-case arg))
+                  (do (tool-breaker/reset!)
+                      "🔌 Tool breakers reset — all circuits closed.")
+                  (tool-breaker/format-report)))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))
                   sub (str/lower-case arg)]
               (cond

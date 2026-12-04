@@ -71,3 +71,15 @@
   "Return a map of all tracked tool circuits keyed by tool name."
   []
   @circuits)
+
+(defn format-report
+  "Concise human/Telegram status summary of all tracked tool circuit breakers."
+  []
+  (let [snap (snapshot)]
+    (if (empty? snap)
+      "🔌 **Tool Breakers:** all closed (0 tripped)."
+      (let [lines (for [[t {:keys [state failures]}] (sort-by key snap)]
+                    (str "• `" t "` [" (name (or state :closed)) "] failures=" (long (or failures 0))))]
+        (str "🔌 **Tool Breakers** (" (count snap) " tracked):\n"
+             (str/join "\n" lines)
+             "\nSend `/breakers reset` to clear.")))))

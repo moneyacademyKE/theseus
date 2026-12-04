@@ -593,3 +593,12 @@
    req
    (fn []
      {:breakers (tool-breaker/snapshot)})))
+
+(defn handle-tool-breakers-reset
+  "POST /api/tool-breakers/reset — owner-only reset of tripped tool circuit breakers."
+  [req]
+  (http/guarded-owner
+   req
+   (fn []
+     (tool-breaker/reset!)
+     {:reset true :breakers (tool-breaker/snapshot)})))

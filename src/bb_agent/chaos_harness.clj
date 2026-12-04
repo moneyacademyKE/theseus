@@ -398,7 +398,27 @@
                    (ep/remember! "Always use Babashka for scripting" {:tier :core :pinned? true})
                    (let [prep (aw/enrich-turn-context {:session/id "c-ep" :hooks/enabled? false} "script" [])]
                      (and (string? (:extra-system prep))
-                          (str/includes? (:extra-system prep) "Babashka"))))))])
+                          (str/includes? (:extra-system prep) "Babashka"))))))
+   (run-probe :beads-wave-planner-bounded-and-blocked
+              #(let [ws (temp-dir "bdwaves")
+                     a (beads/add-bead! ws {:title "A" :priority :p1})
+                     _ (beads/add-bead! ws {:title "B" :priority :p1})
+                     _ (beads/add-bead! ws {:title "C" :priority :p1})
+                     _ (beads/add-bead! ws {:title "D" :priority :p2 :depends-on [(:id a)]})
+                     g (beads/add-bead! ws {:title "G" :priority :p2 :depends-on ["bd-nope"]})
+                     rep (beads/plan-waves-report ws {:max-parallel 2})]
+                 (and (every? (fn [w] (<= (count w) 2)) (:waves rep))
+                      (= 1 (count (:blocked rep)))
+                      (= (:id g) (:id (first (:blocked rep)))))))
+   (run-probe :tool-breaker-report-and-operator-reset
+              #(do (tb/reset!)
+                   (try
+                     (dotimes [i 3] (tb/record-outcome! "web_search" false {:now-ms (+ 1000 i)}))
+                     (let [rep (tb/format-report)]
+                       (tb/reset!)
+                       (and (str/includes? rep "web_search")
+                            (empty? (tb/snapshot))))
+                     (finally (tb/reset!)))))])
 
 (defn run-all-probes
   "Execute all fault-injection chaos probes and return summary + per-probe receipts."

@@ -183,6 +183,35 @@
                      (into done-ids r-ids)
                      (conj waves ready)))))))))
 
+(defn plan-waves-report
+  "Partition open beads into topologically ordered parallel waves capped at
+   `:max-parallel` (optional positive integer) while separating unmet/cyclic
+   dependencies cleanly into `:blocked`."
+  ([ws] (plan-waves-report ws {}))
+  ([ws {:keys [max-parallel]}]
+   (let [bm (:beads (load-store ws))
+         init-done (set (keep (fn [[id b]] (when (= :done (:status b)) id)) bm))
+         cap (when (and (integer? max-parallel) (pos? (long max-parallel)))
+               (long max-parallel))]
+     (loop [remaining (into {} (remove (fn [[_ b]] (= :done (:status b))) bm))
+            done-ids init-done
+            waves []]
+       (if (empty? remaining)
+         {:waves waves :blocked [] :max-parallel cap :total-waves (count waves)}
+         (let [ready (->> (vals remaining)
+                          (filter (fn [b] (every? #(contains? done-ids %) (:depends-on b))))
+                          sort-beads)]
+           (if (empty? ready)
+             {:waves waves
+              :blocked (sort-beads (vals remaining))
+              :max-parallel cap
+              :total-waves (count waves)}
+             (let [batch (if cap (vec (take cap ready)) ready)
+                   r-ids (set (map :id batch))]
+               (recur (apply dissoc remaining r-ids)
+                      (into done-ids r-ids)
+                      (conj waves batch))))))))))
+
 ;; ── Multi-Agent Claim/Lease Protocol ─────────────────────────────────────────
 
 (defn claim-bead!
@@ -313,6 +342,19 @@
         (if (seq r)
           (str "🟢 Ready beads:\n" (str/join "\n" (map #(str "• `" (:id %) "` " (:title %)) r)))
           "No ready beads."))
+      (= "waves" arg)
+      (let [{:keys [waves blocked]} (plan-waves-report ws {:max-parallel 4})]
+        (if (and (empty? waves) (empty? blocked))
+          "No open beads to schedule."
+          (str "🌊 Beads Execution Waves (" (count waves) " wave(s), " (count blocked) " blocked):\n"
+               (str/join "\n"
+                         (map-indexed (fn [i w]
+                                        (str "Wave " (inc i) ": "
+                                             (str/join ", " (map #(str "`" (:id %) "` " (:title %)) w))))
+                                      waves))
+               (when (seq blocked)
+                 (str "\n⛔ Blocked: "
+                      (str/join ", " (map #(str "`" (:id %) "` " (:title %)) blocked)))))))
       (str/starts-with? arg "add ")
       (let [b (add-bead! ws {:title (str/trim (subs arg 4))})]
         (str "✅ Added `" (:id b) "`: " (:title b)))
