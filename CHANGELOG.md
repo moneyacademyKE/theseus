@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v1.35.0 - 2026-12-04
+
+### Added — Check-First JSON/EDN Syntax Guard, Offload-Preserving Compaction & FRED+CNBC Macro Stress (ADR `0051`)
+
+- **Check-First Structured Syntax Guard (`bb-agent.tool.file`):**
+  - Added pure 0ms `syntax-check-content` validating `.clj`/`.cljs`/`.cljc`/`.bb` (via `repl/parse-check-clojure`), `.json` (via `cheshire.core/parse-string`), and `.edn` (via `PushbackReader` + `clojure.edn/read` loop with `{:default tagged-literal}` catching trailing garbage and unclosed forms).
+  - Wired into both `write_file` (non-append) and `edit_file`, refusing malformed `.json` and `.edn` before touching disk with `:executed? false` and exact parser diagnostics.
+- **Offload- & Hint-Preserving Compaction Breadcrumbs (`bb-agent.compression`):**
+  - Updated `summarize-tool-entry` so `prune-old-tool-results` retains `:aci/offload-path` (`[saved: <path>]`) and `:aci/exit-hint` (`[hint: <summary>]`) inside 1-line breadcrumbs — keeping `v1.32.0` zero-loss offload pointers intact across context compaction.
+- **Macro Stress FRED + CNBC Migration (`bb-agent.stress`, `test/bb_agent/stress_test.clj`):**
+  - Absorbed and verified migration off Yahoo Finance (429) onto FRED CSV (`BAMLH0A0HYM2`, `VIXCLS`, `SP500`) + CNBC quote fallback (`.VIX`, `.VIX3M`, `.SPX`), with fixed `#"\d{4}-\d{2}-\d{2}"` date regex, dual-arity `spx-drawdown`, `cnbc-quote`, and zero-catch `parse-double`.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v135_check_first_compaction_test.clj`):**
+  - Expanded deterministic chaos suite from 37 to **39 probes** (`write-file-json-edn-syntax-guard`, `compaction-preserves-offload-handle`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`194/194`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`39/39 probes passed`), `bb test:bb-agent` (`675` tests / `3414` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `26/26` Node web tests), AST deadcode check (`185` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.34.0 - 2026-12-04
 
 ### Added — Hashline Content-Addressable Editing & Outbox DLQ TTL GC (ADR `0050`)
