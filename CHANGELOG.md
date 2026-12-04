@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v1.45.0 - 2026-12-04
+
+### Added — Infered Router Protocol Optimization & Long-Horizon Execution (ADR `0061`)
+
+- **Infered Session Affinity & Routing Headers (`bb-agent.provider`, `bb-agent.core`):**
+  - Added `infered-provider?` and `infered-request-headers` emitting `x-session-id` (KV prefix-cache pinning across compaction & multi-round runs), `x-infered-tier`, `x-infered-weights`, and `x-infered-max-price` on both streaming and non-streaming `:infered-local` and `:infered-router` calls.
+  - Added `extract-infered-meta` capturing `x-infered-selected-model`, `x-infered-provider`, `x-infered-savings-pct`, `x-infered-latency-ms`, `x-infered-ttft-ms`, `x-infered-cache`, `x-infered-budget-tier`, `x-infered-escalation-level`, and `x-infered-attempts` onto provider responses and propagating `:infered/selected-model`, `:infered/provider`, `:infered/savings-pct`, `:infered/escalation-level`, and `:infered/models-seen` onto completed turns.
+- **Dynamic Strong-Tier Escalation (`bb-agent.core`):**
+  - Automatically escalates `X-Infered-Tier: strong` for the remainder of a turn whenever `doom-loop` emits `:nudge`, `tool-repeat` detects a period-2 ping-pong cycle, or `loop-break` promotes a fallback provider (emitting `:infered/escalate`).
+  - Removed `:local-model? true` misclassification for `:infered-local`.
+- **Workspace-Relative File Tool Resolution (`bb-agent.tool`):**
+  - Resolved relative `:path` against `(:cwd cfg)` inside `run-request!` (after `pre-tool-gate` glob checks) for `read_file`, `write_file`, `edit_file`, `list_files`, `search`, and `hashline_edit`, eliminating wasted discovery rounds on workspace tasks.
+- **Live Long-Horizon Dogfood & 59-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v145_infered_router_test.clj`):**
+  - Verified end-to-end live against `:infered-local` (`infered/auto`) on an 11-tool-call, 4-file Babashka coding task (`95.1%` savings, `0` fallbacks, independent `bb -cp . ledger_test.clj` exit `0`, `2` tests / `5` assertions).
+  - Expanded deterministic chaos suite from 57 to **59 probes** (`:infered-headers-and-meta-roundtrip`, `:tool-relative-path-resolves-cwd`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`206/206`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`59/59 probes passed`), `bb test:bb-agent` (`701` tests / `3599` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.44.1 - 2026-12-04
 
 ### Fixed — Session Stability, Loop-Guard False Kills & Live-State Test Isolation
