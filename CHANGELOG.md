@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.46.0 - 2026-12-04
+
+### Fixed & Added — Outbox Terminal Fast-DLQ, Self-Heal Log Rotation, Clean Auto-Resume & Async Flow Test Isolation (ADR `0062`)
+
+- **Outbox Terminal Fast-DLQ (`bb-agent.outbox`):** Added `terminal-error?` predicate so permanent/terminal delivery failures (`:kind :terminal`, `:terminal? true`, or `"terminal"` message) dead-letter immediately on attempt 1 instead of burning 5 retries (~8.3m) and never circuit-break healthy records in the same drain tick.
+- **Self-Heal Bounded Log Rotation (`bb-agent.self-heal`):** Added `default-max-log-bytes` (`2 MB`), `default-keep-log-bytes` (`256 KB`), `:oversized-logs` diagnosis, and newline-aligned tail trimming (`:trimmed-logs`) on `bb heal --apply` (trimmed live `schedule-tick.log` from 35.5 MB down to 256 KB).
+- **Clean Auto-Resume Prompts (`bb-agent.telegram-intake`):** Tagged synthetic resume messages with `:theseus/auto-resume? true` so `run-telegram-turn!` preserves `continuation-prompt` directly instead of double-wrapping it with `[Telegram group "unknown" — from unknown, ID ]`.
+- **Async Flow Test Isolation & 61-Probe Chaos Milestone (`test/bb_agent/telegram_flow_test.clj`, `bb-agent.chaos-probes-ops`, `test/bb_agent/v146_friction_fixes_test.clj`):** Settled async flow inside `with-redefs` to eliminate fake `chat_id 123` leaks into live `outbox/` and expanded the deterministic chaos suite from 59 to **61 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`207/207`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`61/61 probes passed`), `bb test:bb-agent` (`703` tests / `3608` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.45.0 - 2026-12-04
 
 ### Added — Infered Router Protocol Optimization & Long-Horizon Execution (ADR `0061`)
