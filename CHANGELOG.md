@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.40.0 - 2026-12-04
+
+### Added — Golden-Preserving Trajectory TTL GC & Web Deck Interactive Breaker Reset (ADR `0056`)
+
+- **Golden-Preserving Trajectory TTL GC (`bb-agent.eval-harness`, `bb-agent.self-heal`):**
+  - Added `eval-harness/default-trajectory-ttl-ms` (30 days) and `eval-harness/prune-trajectories!` (dry-run by default; `:apply? true` deletes expired routine `.traj.edn` files while always preserving golden regression trajectories matched by filename `"golden"` or `:metadata {:golden? true}`).
+  - Wired `:stale-trajectories` into `self_heal/diagnose` and `:pruned-trajectories` into `self_heal/heal! {:apply? true}`.
+- **Web Deck Interactive Breaker Reset & WCAG `aria-live` (`web/js/agent-canvas.js`, `test/web/shell.test.mjs`):**
+  - Added `role="status"` + `aria-live="polite"` to live Cost-Guard & Tool-Breakers telemetry pills and wired an interactive `Reset Breakers` button (`POST /api/tool-breakers/reset`, shown whenever a breaker is open/probing) with toast feedback & canvas refresh (`28/28` Node web tests).
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v140_traj_gc_test.clj`):**
+  - Expanded deterministic chaos suite from 47 to **49 probes** (`eval-trajectory-ttl-gc-preserves-golden`, `eval-trajectory-scrubs-secrets-on-record`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`199/199`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`49/49 probes passed`), `bb test:bb-agent` (`683` tests / `3483` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.39.0 - 2026-12-04
 
 ### Added — Bounded-Concurrency Beads DAG Wave Planner & Mobile/Web Circuit-Breaker Control (ADR `0055`)
