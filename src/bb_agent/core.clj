@@ -482,6 +482,7 @@
         repl-enforce? (if (contains? cfg :repl/enforce) (:repl/enforce cfg) true)
         doom-tracker (atom (doom-loop/new-tracker))
         repeat-tracker (tool-repeat/create-tracker)
+        infered-tier (atom (:infered/tier cfg))
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx
@@ -550,12 +551,14 @@
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
                    request-messages (cond-> messages
                                       pressure-nudge (conj {:role :system :content pressure-nudge}))
-                   request {:provider active-provider
-                            :model active-model
-                            :messages request-messages
-                            :memory/matches memory-matches
-                            :provider/config (provider-config-for active-cfg active-provider)
-                            :provider/tools round-tools}
+                   request (cond-> {:provider active-provider
+                                    :model active-model
+                                    :session/id id
+                                    :messages request-messages
+                                    :memory/matches memory-matches
+                                    :provider/config (provider-config-for active-cfg active-provider)
+                                    :provider/tools round-tools}
+                             @infered-tier (assoc :infered/tier @infered-tier))
                    request (cond-> request
                              (seq user-images) (assoc :images user-images)
                              (and (:stream/enabled? active-cfg) (:status/emit active-cfg))
@@ -619,6 +622,8 @@
                  (if-let [[next-cfg next-step] (loop-break/promote-next-fallback active-cfg loop-tried-providers)]
                    (do
                      (tool-repeat/reset! repeat-tracker)
+                     (reset! infered-tier "strong")
+                     (safe-emit active-cfg {:status :infered/escalate :tier "strong" :reason :loop-break})
                      (recur (conj messages
                                   {:role :user
                                    :content (str "[System: switched to fallback provider "
@@ -760,13 +765,23 @@
                                                      acc))
                                                  discovered-tools
                                                  (or tool-results []))
-                       turn* (cond-> (append-tool-round turn response (or tool-results []))
-                               (:fallback/tried response)
-                               (assoc :fallback/tried (:fallback/tried response))
-                               (:fallback/served-by response)
-                               (assoc :provider (:fallback/served-by response)
-                                      :fallback/served-by (:fallback/served-by response)
-                                      :fallback/model (:fallback/model response)))
+                       turn* (let [base (cond-> (append-tool-round turn response (or tool-results []))
+                                          (:fallback/tried response)
+                                          (assoc :fallback/tried (:fallback/tried response))
+                                          (:fallback/served-by response)
+                                          (assoc :provider (:fallback/served-by response)
+                                                 :fallback/served-by (:fallback/served-by response)
+                                                 :fallback/model (:fallback/model response)))]
+                               (if-let [im (:infered/meta response)]
+                                 (let [m (:selected-model im)
+                                       seen (vec (or (:infered/models-seen base) []))
+                                       seen* (if (and m (not (some #{m} seen))) (conj seen m) seen)]
+                                   (cond-> (assoc base :infered/models-seen seen*)
+                                     m (assoc :infered/selected-model m)
+                                     (:provider im) (assoc :infered/provider (:provider im))
+                                     (:savings-pct im) (assoc :infered/savings-pct (:savings-pct im))
+                                     (:escalation-level im) (assoc :infered/escalation-level (:escalation-level im))))
+                                 base))
                        mutated? (some (fn [r]
                                         (and (= :ok (:status r))
                                              (contains? #{"write_file" "edit_file" "hashline_edit" "patch_file"}
@@ -794,7 +809,14 @@
                                                    (when (and (= :nudge-now (:verdict obs))
                                                               (= :cycle-2 (:pattern obs)))
                                                      (:nudge obs))))
-                                               tool-requests)]
+                                               tool-requests)
+                             _ (when (and (not= "strong" @infered-tier)
+                                          (or (= :nudge (:verdict doom-res))
+                                              (some? cycle-nudge)))
+                                 (reset! infered-tier "strong")
+                                 (safe-emit active-cfg {:status :infered/escalate
+                                                        :tier "strong"
+                                                        :reason (if cycle-nudge :cycle-2 :doom-loop-nudge)}))]
                          (if (= :trip (:verdict doom-res))
                            (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                         (assoc turn* :turn/ok false :turn/doom-loop? true
@@ -1003,7 +1025,7 @@
                                       (conj {:role :assistant :content content})
                                       (conj {:role :user
                                              :content (ti/no-tool-calls-nudge
-                                                       {:local-model? (= :infered-local active-provider)})}))
+                                                       {:local-model? false})}))
                                   turn*
                                   (dec rounds-left)
                                   seen-calls*

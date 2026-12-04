@@ -191,7 +191,53 @@
       (throw (ex-info (str "Provider returned non-JSON response (status " status ")")
                       {:status status
                        :body (redact/redact-secrets (:body response))})))
-    [status body vision-degraded?]))
+    [status body vision-degraded? (:headers response)]))
+
+(def ^:private infered-providers #{:infered-local :infered-router})
+
+(defn infered-provider?
+  "True when `provider` is an Infered virtual router endpoint."
+  [provider]
+  (contains? infered-providers (keyword (or provider ""))))
+
+(defn infered-request-headers
+  "Build Infered router optimization headers (KV prefix-cache session affinity,
+   tier escalation, weights, max-price) for :infered-local and :infered-router."
+  [provider request]
+  (if-not (infered-provider? provider)
+    {}
+    (let [cfg (:provider/config request)
+          sid (or (:session/id request) (:session/id cfg))
+          tier (or (:infered/tier request) (:infered/tier cfg))
+          weights (or (:infered/weights request) (:infered/weights cfg))
+          max-price (or (:infered/max-price request) (:infered/max-price cfg))]
+      (cond-> {}
+        (and (some? sid) (not (str/blank? (str sid))))
+        (assoc "x-session-id" (str sid))
+        (and (some? tier) (not (str/blank? (str tier))))
+        (assoc "x-infered-tier" (str tier))
+        (and (some? weights) (not (str/blank? (str weights))))
+        (assoc "x-infered-weights" (str weights))
+        (some? max-price)
+        (assoc "x-infered-max-price" (str max-price))))))
+
+(defn extract-infered-meta
+  "Extract x-infered-* routing telemetry headers (case-insensitive) from an HTTP
+   response headers map. Returns nil when no Infered telemetry headers are present."
+  [headers]
+  (when (map? headers)
+    (let [lc (into {} (map (fn [[k v]] [(str/lower-case (name k)) (str v)])) headers)
+          m (cond-> {}
+              (get lc "x-infered-selected-model") (assoc :selected-model (get lc "x-infered-selected-model"))
+              (get lc "x-infered-provider") (assoc :provider (get lc "x-infered-provider"))
+              (get lc "x-infered-savings-pct") (assoc :savings-pct (get lc "x-infered-savings-pct"))
+              (get lc "x-infered-latency-ms") (assoc :latency-ms (get lc "x-infered-latency-ms"))
+              (get lc "x-infered-ttft-ms") (assoc :ttft-ms (get lc "x-infered-ttft-ms"))
+              (get lc "x-infered-cache") (assoc :cache (get lc "x-infered-cache"))
+              (get lc "x-infered-budget-tier") (assoc :budget-tier (get lc "x-infered-budget-tier"))
+              (get lc "x-infered-escalation-level") (assoc :escalation-level (get lc "x-infered-escalation-level"))
+              (get lc "x-infered-attempts") (assoc :attempts (get lc "x-infered-attempts")))]
+      (when (seq m) m))))
 
 (def ^:private default-stream-idle-timeout-ms 60000)
 
@@ -346,14 +392,16 @@
         ;; be optional).
         advertised-tools (or (:provider/tools request) (tools/active-definitions nil))
         on-delta (:stream/on-delta request)
-        stream? (and (fn? on-delta) (empty? images))]
+        stream? (and (fn? on-delta) (empty? images))
+        inf-headers (infered-request-headers provider request)]
     (if stream?
       (let [post-stream (fn [include-usage?]
                           (http/post (openai-url config)
-                                     {:headers (cond-> {"content-type" "application/json"
-                                                        "accept" "text/event-stream"}
-                                                 api-key
-                                                 (assoc "authorization" (str "Bearer " api-key)))
+                                     {:headers (merge {"content-type" "application/json"
+                                                       "accept" "text/event-stream"}
+                                                      inf-headers
+                                                      (when api-key
+                                                        {"authorization" (str "Bearer " api-key)}))
                                       :throw false
                                       :as :stream
                                       :connect-timeout (min (effective-timeout-ms config)
@@ -377,7 +425,8 @@
                        (assoc resp0 :cached-err-body err-body)))
                    resp0)
             status (:status resp)
-            ctype (str/lower-case (str (or (get-in resp [:headers "content-type"]) "")))]
+            ctype (str/lower-case (str (or (get-in resp [:headers "content-type"]) "")))
+            inf-meta (extract-infered-meta (:headers resp))]
         (when (or (nil? status) (>= status 400))
           (let [err-body (or (:cached-err-body resp)
                              (try (slurp (:body resp)) (catch Exception _ "")))
@@ -386,7 +435,8 @@
                             (cond-> {:status status :body (redact/redact-secrets err-body)}
                               retry-after (assoc :retry-after-ms retry-after))))))
         (if (str/includes? ctype "text/event-stream")
-          (read-openai-sse-stream! (:body resp) status on-delta (:stream-idle-timeout-ms config))
+          (cond-> (read-openai-sse-stream! (:body resp) status on-delta (:stream-idle-timeout-ms config))
+            inf-meta (assoc :infered/meta inf-meta))
           ;; Proxy ignored stream:true and returned plain JSON — decode cleanly
           (let [raw (slurp (:body resp))
                 body (safe-parse-json raw)
@@ -404,12 +454,14 @@
               (not (str/blank? content)) (assoc :content content)
               finish-reason (assoc :finish/reason finish-reason)
               (:usage body) (assoc :usage (openai-usage body))
-              (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))))))
+              (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
+              inf-meta (assoc :infered/meta inf-meta)))))
       (let [post! (fn [imgs]
                     (http/post (openai-url config)
-                               {:headers (cond-> {"content-type" "application/json"}
-                                           api-key
-                                           (assoc "authorization" (str "Bearer " api-key)))
+                               {:headers (merge {"content-type" "application/json"}
+                                                inf-headers
+                                                (when api-key
+                                                  {"authorization" (str "Bearer " api-key)}))
                                 :throw false
                                 :connect-timeout (min (effective-timeout-ms config)
                                                             (long (or (:connect-timeout-ms config) 15000)))
@@ -421,8 +473,9 @@
                                                 :tools advertised-tools}
                                          (:reasoning-effort config)
                                          (assoc :reasoning_effort (:reasoning-effort config))))}))
-            [status body vision-degraded?] (perform-with-vision-fallback post! images)
+            [status body vision-degraded? resp-headers] (perform-with-vision-fallback post! images)
             _ (throw-if-body-error! body)
+            inf-meta (extract-infered-meta resp-headers)
             choice (get-in body [:choices 0])
             message (:message choice)
             finish-reason (:finish_reason choice)
@@ -436,7 +489,8 @@
           finish-reason (assoc :finish/reason finish-reason)
           (:usage body) (assoc :usage (openai-usage body))
           (seq tool-calls) (assoc :tool/requests (mapv openai-tool-request tool-calls))
-          vision-degraded? (assoc :vision/degraded true))))))
+          vision-degraded? (assoc :vision/degraded true)
+          inf-meta (assoc :infered/meta inf-meta))))))
 
 (defmethod complete :openai-compatible [_ request]
   (complete-openai-compatible :openai-compatible request))

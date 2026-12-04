@@ -166,7 +166,20 @@
                                                  (:tool/name request)
                                                  (get-in request [:tool/args :path]))
          run-request! (fn [req]
-                        (let [res (case (:tool/name req)
+                        (let [req (if (and (:cwd cfg)
+                                           (fs/directory? (:cwd cfg))
+                                           (contains? #{"read_file" "write_file" "edit_file"
+                                                        "list_files" "search" "hashline_edit"}
+                                                      (:tool/name req)))
+                                    (let [p (get-in req [:tool/args :path])]
+                                      (if (and (string? p)
+                                               (not (clojure.string/blank? p))
+                                               (not (clojure.string/starts-with? p "/"))
+                                               (not (clojure.string/starts-with? p "~")))
+                                        (assoc-in req [:tool/args :path] (str (fs/path (:cwd cfg) p)))
+                                        req))
+                                    req)
+                              res (case (:tool/name req)
                                     "plan" (plan/run-plan-tool (:tool/args req) cfg)
                                     "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
                                     "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)

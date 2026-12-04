@@ -7,8 +7,10 @@
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
             [bb-agent.eval-harness :as eh]
+            [bb-agent.provider :as prov]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
+            [bb-agent.tool :as tool]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool-name-heal :as tnh]
             [bb-agent.tool-repeat :as trep]
@@ -87,4 +89,14 @@
                    (trep/observe! t "shell" {:cmd "bb test"}))
                  (trep/observe! t "read_file" {:path "a.clj"})
                  (let [v6 (trep/observe! t "shell" {:cmd "bb test"})]
-                   (and (= :nudge-now (:verdict v6)) (= :cycle-2 (:pattern v6))))))])
+                   (and (= :nudge-now (:verdict v6)) (= :cycle-2 (:pattern v6))))))
+   (run-probe :infered-headers-and-meta-roundtrip
+              #(let [h (prov/infered-request-headers :infered-local {:session/id "s1" :infered/tier "strong"})
+                     m (prov/extract-infered-meta {"x-infered-selected-model" "mm/M" "x-infered-provider" "mm"})]
+                 (and (= "s1" (get h "x-session-id")) (= "strong" (get h "x-infered-tier"))
+                      (= "mm/M" (:selected-model m)) (= "mm" (:provider m)))))
+   (run-probe :tool-relative-path-resolves-cwd
+              #(let [ws (temp-dir "relcwd")]
+                 (spit (str ws "/p.txt") "ok")
+                 (= "ok" (:content (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "p.txt"}}
+                                                             {:cwd ws :approval/mode :auto-all})))))])

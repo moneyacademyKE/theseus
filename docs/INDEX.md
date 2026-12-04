@@ -34,6 +34,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0058 — Shell Child-Process Secret Env Isolation, Timeout Provenance & `browser_cli` SSRF Parity (`v1.42.0`)](adr/0058-v1-42-0-shell-env-isolation-and-browser-cli-ssrf.md)
 - [ADR 0059 — Bounded Schedule Run-Log Retention, Cron Grace Windows & Malformed JSON Tool-Args Auto-Healer (`v1.43.0`)](adr/0059-v1-43-0-schedule-grace-retention-and-json-args-heal.md)
 - [ADR 0060 — Cyclic Ping-Pong Loop Guard, Read-Resilient Doom-Loop Breaker & Plain-English Release Notes (`v1.44.0`)](adr/0060-v1-44-0-cyclic-loop-guard-and-what-changed.md)
+- [ADR 0061 — Infered Router Protocol Optimization & Long-Horizon Execution (`v1.45.0`)](adr/0061-v1-45-0-infered-router-long-horizon-optimization.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
