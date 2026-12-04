@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.conflict-blocks :as conflict-blocks]
+            [bb-agent.hashline :as hashline]
             [bb-agent.tool.common :as common]
             [bb-agent.knowledge :as knowledge]
             [bb-agent.knowledge-usage :as ku]
@@ -44,7 +45,7 @@
    (and session-id path
         (contains? @fully-read-paths [(str session-id) (canonical-key-path path)]))))
 
-(defn- read-file! [{:keys [path start_line end_line] :as args}]
+(defn- read-file! [{:keys [path start_line end_line hashlines] :as args}]
   (let [sid (:session/id args)
         target (path/checked-read-path "read_file" path)
         s-line (parse-opt-long start_line)
@@ -108,22 +109,26 @@
                          (str/join "\n" (subvec (vec lines) (dec from-i) to-i)))]
             (when (and sid (not truncated?))
               (mark-fully-read! sid target))
-            (common/ok-result "read_file"
-                              (cond-> {:path tstr
-                                       :content sliced
-                                       :bytes (count (.getBytes sliced "UTF-8"))
-                                       :start-line from-i
-                                       :end-line (max (dec from-i) to-i)
-                                       :total-lines total
-                                       :truncated? truncated?}
-                                conflicts (assoc :conflict/blocks conflicts))))
+            (let [out-str (if hashlines (hashline/annotate-lines sliced from-i) sliced)]
+              (common/ok-result "read_file"
+                                (cond-> {:path tstr
+                                         :content out-str
+                                         :bytes (count (.getBytes out-str "UTF-8"))
+                                         :start-line from-i
+                                         :end-line (max (dec from-i) to-i)
+                                         :total-lines total
+                                         :truncated? truncated?}
+                                  hashlines (assoc :hashlines? true)
+                                  conflicts (assoc :conflict/blocks conflicts)))))
           (do
             (when sid (mark-fully-read! sid target))
-            (common/ok-result "read_file"
-                              (cond-> {:path tstr
-                                       :content full
-                                       :bytes (count (.getBytes full "UTF-8"))}
-                                conflicts (assoc :conflict/blocks conflicts)))))))))
+            (let [out-str (if hashlines (hashline/annotate-lines full 1) full)]
+              (common/ok-result "read_file"
+                                (cond-> {:path tstr
+                                         :content out-str
+                                         :bytes (count (.getBytes out-str "UTF-8"))}
+                                  hashlines (assoc :hashlines? true)
+                                  conflicts (assoc :conflict/blocks conflicts))))))))))
 
 (defn- write-file-unguarded
   [target content bytes append? create-dirs? snapshot]
@@ -213,11 +218,16 @@
 (defn- apply-edit-transform
   "Pure transform returning {:ok true :content ... :mode ... :replacements ...}
    or {:error \"...\"}."
-  [original {:keys [old_text new_text replace_all start_line end_line]}]
+  [original {:keys [old_text new_text replace_all start_line end_line start_anchor end_anchor]}]
   (let [new-s (str (or new_text ""))
         s-line (parse-opt-long start_line)
         e-line (parse-opt-long end_line)]
     (cond
+      (some? start_anchor)
+      (hashline/apply-hashline-edit original {:start_anchor start_anchor
+                                              :end_anchor end_anchor
+                                              :new_text new-s})
+
       (or (= ::invalid s-line) (= ::invalid e-line))
       {:error "start_line and end_line must be positive integers"}
 

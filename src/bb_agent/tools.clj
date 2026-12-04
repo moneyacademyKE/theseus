@@ -9,12 +9,13 @@
   [{:type "function"
     :function
     {:name "read_file"
-     :description "Read a text file from disk (full file or optional 1-based inclusive line range)."
+     :description "Read a text file from disk (full file or optional 1-based inclusive line range; pass hashlines=true for content-addressable <line>:<4-hex>| anchors)."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "File path to read"}
                    "start_line" {:type "integer" :description "Optional 1-based starting line (inclusive)"}
-                   "end_line" {:type "integer" :description "Optional 1-based ending line (inclusive)"}}
+                   "end_line" {:type "integer" :description "Optional 1-based ending line (inclusive)"}
+                   "hashlines" {:type "boolean" :description "Annotate lines with <line>:<4-hex>| anchors for drift-safe editing"}}
       :required ["path"]}}}
    {:type "function"
     :function
@@ -30,10 +31,12 @@
    {:type "function"
     :function
     {:name "edit_file"
-     :description "Surgically edit an existing file via exact/fuzzy search-and-replace (old_text/new_text) or 1-based inclusive line range (start_line/end_line/new_text). Prefer this over write_file when modifying existing files."
+     :description "Surgically edit an existing file via content-addressable hashline anchors (start_anchor/end_anchor/new_text), exact/fuzzy search-and-replace (old_text/new_text), or 1-based inclusive line range (start_line/end_line/new_text). Prefer this over write_file when modifying existing files."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Existing file path to edit"}
+                   "start_anchor" {:type "string" :description "Hashline start anchor `<line>:<4-hex>` from read_file(hashlines=true)"}
+                   "end_anchor" {:type "string" :description "Optional hashline end anchor `<line>:<4-hex>` (defaults to start_anchor)"}
                    "old_text" {:type "string" :description "Exact text to replace (for search-replace mode)"}
                    "new_text" {:type "string" :description "Replacement text"}
                    "replace_all" {:type "boolean" :description "Replace all exact occurrences (default false)"}

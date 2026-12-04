@@ -392,17 +392,23 @@
             (self-heal/format-heal-report (self-heal/heal! {:apply? apply?})))
     :cost-guard (cost-guard/format-report
                  (cost-guard/evaluate (assoc (config/load-config) :session/id session-id)))
-    :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
-              (if (= "replay" (str/lower-case arg))
+    :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))
+                  sub (str/lower-case arg)]
+              (cond
+                (= "replay" sub)
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
                   (str "📬 Outbox replay: " replayed " dead-letter(s) re-queued"
                        (when (pos? (long skipped-poison))
                          (str ", " skipped-poison " poison file(s) skipped"))
                        "."))
+                (= "prune" sub)
+                (let [{:keys [pruned remaining]} (outbox/prune-dead! {} {:apply? true})]
+                  (str "🧹 Outbox prune: removed " pruned " expired dead-letter(s), " remaining " remaining."))
+                :else
                 (str "📬 Outbox: " (outbox/pending-count {}) " pending, "
                      (outbox/dead-count {}) " dead-letter(s)."
                      (when (pos? (outbox/dead-count {}))
-                       " Send `/outbox replay` to retry dead letters."))))
+                       " Send `/outbox replay` to retry or `/outbox prune` to expire old dead letters."))))
     :stop (if (request-stop! session-id)
             "🛑 Stopping the active turn."
             "🛑 Nothing running right now.")

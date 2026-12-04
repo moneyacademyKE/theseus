@@ -106,13 +106,15 @@
                        (+ (long (:bodies-stripped ret-plan 0))
                           (long (:records-dropped ret-plan 0)))
                        0)
-         stale-outs (stale-tool-outputs home now-ms tool-output-ttl-ms)]
+         stale-outs (stale-tool-outputs home now-ms tool-output-ttl-ms)
+         stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
       :missing-dirs missing-dirs
       :expired-leases expired-leases
       :dead-letters (outbox/dead-count {})
+      :stale-dead-letters stale-dead
       :retention-reclaimable reclaimable
       :stale-tool-outputs stale-outs
       :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
@@ -149,6 +151,7 @@
              pruned-outs (vec (for [f (:stale-tool-outputs diag)
                                     :when (fs/exists? f)]
                                 (do (fs/delete f) f)))
+             pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)
              ret-plan (policy-audit-retention home now-ms retention-policy)
              ret-summary (when (and ret-plan
@@ -166,6 +169,7 @@
                   :quarantined quarantined
                   :removed-locks removed-locks
                   :pruned-tool-outputs (count pruned-outs)
+                  :pruned-dead-letters pruned-dead
                   :swept-leases (long (:swept lease-sweep))
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}

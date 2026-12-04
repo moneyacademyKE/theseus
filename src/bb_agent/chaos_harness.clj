@@ -14,6 +14,7 @@
             [bb-agent.doom-loop :as dl]
             [bb-agent.episodic :as ep]
             [bb-agent.eval-harness :as eh]
+            [bb-agent.hashline :as hl]
             [bb-agent.hooks :as hooks]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orch]
@@ -305,7 +306,25 @@
                    (with-redefs [config/home (constantly h)]
                      (let [rep (heal/heal! {:apply? true :now-ms now})]
                        (and (= 1 (:pruned-tool-outputs rep))
-                            (not (fs/exists? old-f))))))))])
+                            (not (fs/exists? old-f))))))))
+   (run-probe :hashline-staleness-rejects-drift
+              #(let [orig "a\nb\nc\n"
+                     stale (str "2:" (hl/line-hash "x"))
+                     res (hl/apply-hashline-edit orig {:start_anchor stale :new_text "z"})]
+                 (and (string? (:error res))
+                      (str/includes? (:error res) (hl/line-hash "b")))))
+   (run-probe :outbox-dead-letter-ttl-prune
+              #(let [h (temp-dir "obdlq")
+                     day-ms (* 24 3600 1000)
+                     now (* 40 day-ms)
+                     cfg {:outbox-root (str h "/ob")}
+                     d (fs/path h "ob" "dead")]
+                 (fs/create-dirs d)
+                 (let [old-f (str (fs/path d "old.edn"))]
+                   (spit old-f "{:id \"old\"}")
+                   (fs/set-last-modified-time old-f (- now (* 20 day-ms)))
+                   (let [res (outbox/prune-dead! cfg {:apply? true :now-ms now})]
+                     (and (= 1 (:pruned res)) (not (fs/exists? old-f)))))))])
 
 (defn run-all-probes
   "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."

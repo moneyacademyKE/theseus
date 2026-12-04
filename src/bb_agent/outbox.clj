@@ -87,6 +87,30 @@
   [cfg]
   (str (root-for cfg) "/dead"))
 
+(def default-dead-ttl-ms (* 14 24 3600 1000))
+
+(defn prune-dead!
+  "Expire dead-letter files older than `:max-age-ms` (default 14 days).
+   Dry-run when `:apply?` is false. Returns {:expired N :pruned N :remaining M}."
+  ([cfg] (prune-dead! cfg {}))
+  ([cfg {:keys [apply? max-age-ms now-ms]
+         :or {apply? true
+              max-age-ms default-dead-ttl-ms
+              now-ms (System/currentTimeMillis)}}]
+   (let [d (dead-dir cfg)]
+     (if-not (fs/directory? d)
+       {:expired 0 :pruned 0 :remaining 0}
+       (let [files (vec (filter fs/regular-file? (fs/glob d "*.edn")))
+             expired (filterv #(> (- (long now-ms) (.toMillis (fs/last-modified-time %)))
+                                  (long max-age-ms))
+                              files)
+             pruned (if apply?
+                      (count (keep (fn [f] (when (fs/delete-if-exists f) f)) expired))
+                      0)]
+         {:expired (count expired)
+          :pruned pruned
+          :remaining (- (count files) pruned)})))))
+
 (defn dead-count
   "Cheap probe for health reporting: dead-letter files, no parsing."
   [cfg]

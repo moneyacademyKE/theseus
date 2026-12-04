@@ -74,6 +74,7 @@
    "src/bb_agent/autonomy_wiring.clj"
    "src/bb_agent/doom_loop.clj"
    "src/bb_agent/cost_guard.clj"
+   "src/bb_agent/hashline.clj"
    "web/js/agent-canvas.js"])
 
 (defn certify!
