@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.38.0 - 2026-12-04
+
+### Added & Fixed — Episodic Jaccard Consolidation, Self-Heal Hygiene & Live Recall Injection Fix (ADR `0054`)
+
+- **Fixed Live Episodic Recall Injection (`bb-agent.autonomy-wiring`):**
+  - Fixed a silent bug in `enrich-turn-context` where `(:text ep-packed)` evaluated to `nil` on the string returned by `episodic/pack-context`. Live non-shared turns now properly inject recalled episodic memories (omitting bare header-only `"[Episodic Memory]"` when empty) into `:extra-system` and `:memory` slot telemetry (`:budget-chars 2400`).
+- **Episodic Jaccard Near-Duplicate Consolidation & Sleep-Like Self-Heal (`bb-agent.episodic`, `bb-agent.self-heal`):**
+  - Added pure `episodic/jaccard-similarity` and `episodic/consolidate!` (archives stale 14d+ unpinned `:working` memories to `:archival`, supersedes older near-duplicate active memories with Jaccard ≥ `0.8` in the same tier while merging `:tags` and `:access-count`, and short-circuits cleanly with zero writes when the store is empty).
+  - Wired `episodic/consolidate!` into `self_heal/heal! {:apply? true}` (`:episodic-consolidated`) so daemon boots and `bb heal --apply` automatically maintain episodic memory hygiene.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v138_episodic_hygiene_test.clj`):**
+  - Expanded deterministic chaos suite from 43 to **45 probes** (`episodic-jaccard-consolidation`, `autonomy-episodic-recall-injection`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`197/197`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`45/45 probes passed`), `bb test:bb-agent` (`680` tests / `3458` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `27/27` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.37.0 - 2026-12-04
 
 ### Added — Post-Tool Output Secret Scrubber Middleware & Web Deck Live Tool-Breaker Pill (ADR `0053`)
