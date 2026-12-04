@@ -154,12 +154,28 @@
                              :else nil)
                      raw (when k (get result k))]
                  (if (and raw (> (count raw) thresh))
-                   (let [comp (aci/compress-tool-output raw {:max-chars (long (or (:aci/max-chars cfg) 3200))})]
-                     (assoc result k (:output comp)
-                            :aci/compressed? true
-                            :aci/ratio (:ratio comp)))
+                   (let [comp (aci/compress-tool-output raw {:max-chars (long (or (:aci/max-chars cfg) 3200))})
+                         offload-path (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
+                                        (try (aci/offload-output! (:session/id cfg) tname raw)
+                                             (catch Throwable t (log-err "aci-offload" t) nil)))
+                         out-str (if offload-path
+                                   (str (:output comp)
+                                        "\n[Full output saved: " offload-path " (" (count raw) " chars) — use read_file to inspect omitted middle]")
+                                   (:output comp))]
+                     (cond-> (assoc result k out-str
+                                    :aci/compressed? true
+                                    :aci/ratio (:ratio comp))
+                       offload-path (assoc :aci/offload-path offload-path)))
                    result))
                result)
+        res* (if (and (= "shell" tname)
+                      (integer? (:exit/code res*))
+                      (not (zero? (:exit/code res*))))
+               (if-let [hint (aci/diagnose-exit (:exit/code res*)
+                                                (str (or (:stderr res*) "") "\n" (or (:stdout res*) "")))]
+                 (assoc res* :aci/exit-hint hint)
+                 res*)
+               res*)
         res** (if (and (= :ok (:status res*))
                        (contains? write-tools tname)
                        (or (:path args) (:file args)))

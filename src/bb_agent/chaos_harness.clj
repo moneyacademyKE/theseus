@@ -10,6 +10,8 @@
             [bb-agent.blackboard :as bb]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
+            [bb-agent.cost-guard :as cg]
+            [bb-agent.doom-loop :as dl]
             [bb-agent.episodic :as ep]
             [bb-agent.eval-harness :as eh]
             [bb-agent.hooks :as hooks]
@@ -261,7 +263,29 @@
                      (let [rep (heal/heal! {:apply? true})]
                        (and (true? (:applied? rep))
                             (= 1 (count (:quarantined rep)))
-                            (= [] (edn/read-string (slurp f)))))))))])
+                            (= [] (edn/read-string (slurp f)))))))))
+   (run-probe :aci-offload-and-exit-repair
+              #(let [h (temp-dir "acioff")]
+                 (with-redefs [config/home (constantly h)]
+                   (let [p (aci/offload-output! "s1" "shell" "raw-middle-payload")
+                         hint (aci/diagnose-exit 127 "command not found")]
+                     (and (fs/regular-file? p)
+                          (= "raw-middle-payload" (slurp p))
+                          (string? hint))))))
+   (run-probe :doom-loop-failure-signature-trip
+              #(let [t0 (dl/new-tracker)
+                     r1 (dl/observe-results t0 [{:tool/name "shell" :status :error :error/message "err at /a/1.clj"}])
+                     r2 (dl/observe-results (:tracker r1) [{:tool/name "shell" :status :error :error/message "err at /b/2.clj"}])
+                     r3 (dl/observe-results (:tracker r2) [{:tool/name "shell" :status :error :error/message "err at /c/3.clj"}])]
+                 (and (= :nudge (:verdict r2)) (= :trip (:verdict r3)))))
+   (run-probe :cost-guard-budget-halt
+              #(let [h (temp-dir "cghalt")]
+                 (with-redefs [config/home (constantly h)]
+                   (fs/create-dirs (fs/path h "state"))
+                   (spit (str (fs/path h "state" "usage.edn"))
+                         (pr-str [{:usage/event :turn :session/id "s1" :cost/usd 3.5 :tokens/total 1000
+                                   :timestamp (str (java.time.Instant/now))}]))
+                   (= :halt (:status (cg/evaluate {:cost-guard/daily-usd 2.0 :session/id "s1"}))))))])
 
 (defn run-all-probes
   "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."

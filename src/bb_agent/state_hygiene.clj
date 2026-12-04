@@ -48,7 +48,7 @@
     "skill-research" "subagents.edn" "subagents.edn.lock"
     "session-compaction" "plans" "receipts" "checklists" "checkpoints"
     ;; v1.10-v1.30 autonomy & guard durable stores/dirs.
-    "timelines" "evals" "recipe-runs"
+    "timelines" "evals" "recipe-runs" "tool-outputs"
     "review-queue.edn" "review-queue.edn.lock"
     "blackboard.edn" "blackboard.edn.lock"
     "episodic.edn" "episodic.edn.lock"

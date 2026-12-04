@@ -21,6 +21,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADRs 0036–0045 — Lifecycle Hooks, Permission Policy/Secret Firewall, Glob Rules, 7-Slot Context/Cache/Rot, Eval Harness, Multi-Lens Review Queue, Typed Recipes, Swarm Blackboard/TTL Leases, Agent Canvas & Self-Heal Certification v2 (`v1.20.0`–`v1.29.0`)](adr/0045-v1-29-0-self-healing-chaos-30-and-certification-v2.md)
 - [ADR 0046 — Full Autonomy Nervous System: Live Spine Wiring (`v1.30.0`)](adr/0046-v1-30-0-full-autonomy-nervous-system.md)
 - [ADR 0047 — Deadcode Prune & Remaining Autonomy Wiring (`v1.31.0`)](adr/0047-v1-31-0-deadcode-prune-and-autonomy-wiring.md)
+- [ADR 0048 — Zero-Loss Tool Offload, Failure-Signature Doom-Loop Breaker & Live Cost Guard (`v1.32.0`)](adr/0048-v1-32-0-cost-guard-doom-loop-and-tool-offload.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

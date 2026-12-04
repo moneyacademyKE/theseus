@@ -72,6 +72,8 @@
    "src/bb_agent/blackboard.clj"
    "src/bb_agent/self_heal.clj"
    "src/bb_agent/autonomy_wiring.clj"
+   "src/bb_agent/doom_loop.clj"
+   "src/bb_agent/cost_guard.clj"
    "web/js/agent-canvas.js"])
 
 (defn certify!

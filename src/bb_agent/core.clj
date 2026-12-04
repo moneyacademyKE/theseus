@@ -3,6 +3,8 @@
             [bb-agent.brain :as brain]
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.compression :as compression]
+            [bb-agent.cost-guard :as cost-guard]
+            [bb-agent.doom-loop :as doom-loop]
             [bb-agent.error-classifier :as ec]
             [bb-agent.fallback :as fallback]
             [bb-agent.gaslighting :as gas]
@@ -477,11 +479,27 @@
         heartbeat (atom (System/currentTimeMillis))
         skill-seen (or (:skill/seen cfg) (atom #{}))
         repl-evals (or (:repl/evals cfg) (atom 0))
-        repl-enforce? (if (contains? cfg :repl/enforce) (:repl/enforce cfg) true)]
-    (ti/with-stall-watchdog
-     cfg heartbeat
-     (fn []
-       (loop [messages init-messages
+        repl-enforce? (if (contains? cfg :repl/enforce) (:repl/enforce cfg) true)
+        doom-tracker (atom (doom-loop/new-tracker))
+        cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
+    (if (= :halt (:status cg-eval))
+      (finish-turn id cfg prompt memory-matches semantic-ctx
+                   {:tool/requests []
+                    :tool/results []
+                    :turn/ok false
+                    :turn/cost-halted? true
+                    :cost-guard cg-eval}
+                   (str "🛑 " (:reason cg-eval))
+                   nil)
+      (do
+        (when (= :warn (:status cg-eval))
+          (safe-emit cfg {:status :cost-guard/warn :reason (:reason cg-eval)}))
+        (ti/with-stall-watchdog
+         cfg heartbeat
+         (fn []
+           (loop [messages (cond-> init-messages
+                             (= :warn (:status cg-eval))
+                             (conj {:role :system :content (str "[System: " (:reason cg-eval) "]")}))
               turn {:tool/requests []
                     :tool/results []}
               rounds-left max-rounds
@@ -753,38 +771,47 @@
                    (if (seq tool-requests)
                      (if (awaiting-human? tool-results)
                        (finish-turn id active-cfg prompt memory-matches semantic-ctx turn* (tool-results-summary tool-results) (:usage response))
-                       (let [steer-msg (when-let [drain (:turn/drain-steer active-cfg)]
-                                         (drain))
-                             steered? (and (string? steer-msg) (not (str/blank? steer-msg)))
-                             turn** (cond-> turn* steered? (assoc :turn/steered? true))
-                             rounds-next (dec rounds-left)
-                             extend? (and (neg? rounds-next)
-                                          (pos? nudge-final-rounds)
-                                          (not final-nudge-used?))]
-                         (recur (cond-> (continue-messages messages response tool-results)
-                                  steered? (conj {:role :user
-                                                  :content (str "[User steer mid-turn]: " steer-msg)})
-                                  (and truncated? (zero? truncation-nudges))
-                                  (conj {:role :user :content (ti/truncation-recovery-prompt tool-requests)})
-                                  extend? (conj {:role :user
-                                                 :content (final-nudge-message nudge-final-rounds)}))
-                                turn**
-                                (if extend? nudge-final-rounds rounds-next)
-                                seen-calls*
-                                read-cache*
-                                exposure*
-                                discovered-tools*
-                                (or extend? final-nudge-used?)
-                                0
-                                0
-                                (if (and truncated? (zero? truncation-nudges))
-                                  (inc truncation-nudges)
-                                  truncation-nudges)
-                                execute-nudges
-                                active-cfg
-                                loop-tried-providers
-                                eos-attempts
-                                nil)))
+                       (let [doom-res (doom-loop/observe-results @doom-tracker tool-results)
+                             _ (reset! doom-tracker (:tracker doom-res))]
+                         (if (= :trip (:verdict doom-res))
+                           (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                                        (assoc turn* :turn/ok false :turn/doom-loop? true
+                                               :doom-loop/failure-key (:failure-key doom-res))
+                                        (:message doom-res) (:usage response))
+                           (let [steer-msg (when-let [drain (:turn/drain-steer active-cfg)]
+                                             (drain))
+                                 steered? (and (string? steer-msg) (not (str/blank? steer-msg)))
+                                 turn** (cond-> turn* steered? (assoc :turn/steered? true))
+                                 rounds-next (dec rounds-left)
+                                 extend? (and (neg? rounds-next)
+                                              (pos? nudge-final-rounds)
+                                              (not final-nudge-used?))]
+                             (recur (cond-> (continue-messages messages response tool-results)
+                                      (= :nudge (:verdict doom-res))
+                                      (conj {:role :user :content (:nudge doom-res)})
+                                      steered? (conj {:role :user
+                                                      :content (str "[User steer mid-turn]: " steer-msg)})
+                                      (and truncated? (zero? truncation-nudges))
+                                      (conj {:role :user :content (ti/truncation-recovery-prompt tool-requests)})
+                                      extend? (conj {:role :user
+                                                     :content (final-nudge-message nudge-final-rounds)}))
+                                    turn**
+                                    (if extend? nudge-final-rounds rounds-next)
+                                    seen-calls*
+                                    read-cache*
+                                    exposure*
+                                    discovered-tools*
+                                    (or extend? final-nudge-used?)
+                                    0
+                                    0
+                                    (if (and truncated? (zero? truncation-nudges))
+                                      (inc truncation-nudges)
+                                      truncation-nudges)
+                                    execute-nudges
+                                    active-cfg
+                                    loop-tried-providers
+                                    eos-attempts
+                                    nil)))))
                      (if-let [content (:content response)]
                        (let [phantom (phantom-tool-text content)
                              pthreshold (or (:phantom-nudge-threshold active-cfg)
@@ -1040,4 +1067,4 @@
                                           receipt (:usage response))
                              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false)
-                                          (reasoning-death-message streak) (:usage response)))))))))))))))))
+                                          (reasoning-death-message streak) (:usage response)))))))))))))))))))

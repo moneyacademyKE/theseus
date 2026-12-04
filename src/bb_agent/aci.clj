@@ -8,7 +8,10 @@
      preserving failure details verbatim while collapsing passing chatter.
    - Compresses compiler diagnostics, stack traces, unified diffs, JSON/EDN,
      and grep hits, plus provides actionable exit-code recovery hints."
-  (:require [cheshire.core :as json]
+  (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
+            [bb-agent.config :as config]
+            [cheshire.core :as json]
             [clojure.string :as str]))
 
 (def default-max-chars 6000)
@@ -228,6 +231,17 @@
       :orig-chars (count orig)
       :compressed-chars comp-n
       :ratio ratio})))
+
+(defn offload-output!
+  "Persist full raw verbose tool output under `<home>/state/tool-outputs/` (0600)
+   so compressed summaries never lose middle lines. Returns saved file path."
+  [session-id tool-name raw]
+  (let [sid (str/replace (str (or session-id "anon")) #"[^A-Za-z0-9_.-]" "_")
+        tname (str/replace (str (or tool-name "tool")) #"[^A-Za-z0-9_.-]" "_")
+        fname (str sid "-" tname "-" (System/currentTimeMillis) "-" (subs (str (random-uuid)) 0 8) ".txt")
+        p (fs/path (config/home) "state" "tool-outputs" fname)]
+    (aio/write-private-file! p (str (or raw "")))
+    (str p)))
 
 (defn -main [& args]
   (let [raw (if (seq args) (slurp (first args)) (slurp *in*))

@@ -405,6 +405,9 @@
         (and (= :get request-method) (= "/api/health" uri))
         (routes/handle-health req)
 
+        (and (= :get request-method) (= "/api/cost-guard" uri))
+        (routes/handle-cost-guard req)
+
         (and (= :post request-method) (= "/api/outbox/replay" uri))
         (routes/handle-outbox-replay req)
 

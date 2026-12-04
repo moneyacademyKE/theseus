@@ -12,6 +12,7 @@
             [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
+            [bb-agent.cost-guard :as cost-guard]
             [bb-agent.cron :as cron]
             [bb-agent.doctor :as doctor]
             [bb-agent.episodic :as episodic]
@@ -573,3 +574,13 @@
      (let [p (or (http/parse-json-body req) {})]
        (self-heal/heal! {:apply? (boolean (or (:apply p) (:apply? p)))
                          :replay-dead? (boolean (or (:replay_dead p) (:replay-dead? p)))})))))
+
+(defn handle-cost-guard
+  "GET /api/cost-guard?session=<id> — real-time 24h and session spend vs configured caps."
+  [req]
+  (http/guarded
+   req
+   (fn []
+     (let [sid (get (http/query-params req) :session)
+           cfg (merge (config/load-config) (when sid {:session/id sid}))]
+       (cost-guard/evaluate cfg)))))

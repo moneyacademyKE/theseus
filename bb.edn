@@ -60,6 +60,9 @@
      heal {:doc "Diagnose & optionally auto-repair runtime state. Usage: bb heal [--apply] [--replay-dead]"
            :requires ([bb-agent.self-heal :as heal])
            :task (apply heal/-main *command-line-args*)}
+     cost-guard {:doc "Inspect real-time 24h/session USD spend vs configured Cost Guard budgets. Usage: bb cost-guard"
+                 :requires ([bb-agent.cost-guard :as cg])
+                 :task (apply cg/-main *command-line-args*)}
      lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
@@ -216,7 +219,8 @@
                                [bb-agent.recipes-test]
                                [bb-agent.blackboard-test]
                                [bb-agent.self-heal-test]
-                               [bb-agent.full-autonomy-wiring-test])
+                               [bb-agent.full-autonomy-wiring-test]
+                               [bb-agent.v132-guardrails-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -319,7 +323,8 @@
                                              'bb-agent.recipes-test
                                              'bb-agent.blackboard-test
                                              'bb-agent.self-heal-test
-                                             'bb-agent.full-autonomy-wiring-test)]
+                                             'bb-agent.full-autonomy-wiring-test
+                                             'bb-agent.v132-guardrails-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

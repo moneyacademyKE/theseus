@@ -13,6 +13,7 @@
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.core :as core]
+            [bb-agent.cost-guard :as cost-guard]
             [bb-agent.doctor :as doctor]
             [bb-agent.episodic :as episodic]
             [bb-agent.goal-bridge :as goal-bridge]
@@ -226,6 +227,10 @@
     :heal
 
     (and text (let [t (str/trim text)]
+                (or (= "/cost" t) (= "/cost-guard" t))))
+    :cost-guard
+
+    (and text (let [t (str/trim text)]
                 (or (= "/models" t)
                     (str/starts-with? t "/models "))))
     :models
@@ -385,6 +390,8 @@
     :heal (let [arg (str/trim (str/replace (str (or text "")) #"^/heal(?:@\S+)?\s*" ""))
                 apply? (= "apply" (str/lower-case arg))]
             (self-heal/format-heal-report (self-heal/heal! {:apply? apply?})))
+    :cost-guard (cost-guard/format-report
+                 (cost-guard/evaluate (assoc (config/load-config) :session/id session-id)))
     :outbox (let [arg (str/trim (str/replace (str (or text "")) #"^/outbox(?:@\S+)?\s*" ""))]
               (if (= "replay" (str/lower-case arg))
                 (let [{:keys [replayed skipped-poison]} (outbox/replay-dead! {})]
