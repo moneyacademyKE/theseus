@@ -10,7 +10,44 @@
             [bb-agent.repl :as repl]
             [bb-agent.session :as session]
             [bb-agent.tool.path :as path]
-            [clojure.string :as str]))
+            [cheshire.core :as json]
+            [clojure.edn :as edn]
+            [clojure.string :as str])
+  (:import [java.io PushbackReader StringReader]))
+
+(defn syntax-check-content
+  "Check-first pure syntax validator for structured files (.clj/.cljs/.cljc/.bb,
+   .json, .edn) before atomic disk writes. Returns {:ok? true} or
+   {:ok? false :kind str :error str}."
+  [path content]
+  (let [p (str/lower-case (str (or path "")))
+        s (str (or content ""))]
+    (cond
+      (repl/clojure-file? p)
+      (let [chk (repl/parse-check-clojure s)]
+        (if (:ok? chk) {:ok? true} {:ok? false :kind "Clojure" :error (:error chk)}))
+
+      (str/ends-with? p ".json")
+      (if (str/blank? s)
+        {:ok? false :kind "JSON" :error "empty JSON document"}
+        (try
+          (json/parse-string s)
+          {:ok? true}
+          (catch Throwable t
+            {:ok? false :kind "JSON" :error (.getMessage t)})))
+
+      (str/ends-with? p ".edn")
+      (try
+        (with-open [r (PushbackReader. (StringReader. s))]
+          (loop []
+            (when-not (identical? ::eof (edn/read {:eof ::eof :default tagged-literal} r))
+              (recur))))
+        {:ok? true}
+        (catch Throwable t
+          {:ok? false :kind "EDN" :error (.getMessage t)}))
+
+      :else
+      {:ok? true})))
 
 (defn- parse-opt-long [v]
   (cond
@@ -174,12 +211,12 @@
                            (str "Content too large for write_file: " path)
                            {:path path :max/bytes common/max-write-bytes :bytes bytes})
 
-      (and (not append?) (repl/clojure-file? path)
-           (not (:ok? (repl/parse-check-clojure content))))
-      (common/error-result "write_file"
-                           (str "Refused: invalid Clojure syntax in " path ": "
-                                (:error (repl/parse-check-clojure content)))
-                           {:path path :executed? false})
+      (and (not append?)
+           (not (:ok? (syntax-check-content path content))))
+      (let [{:keys [kind error]} (syntax-check-content path content)]
+        (common/error-result "write_file"
+                             (str "Refused: invalid " kind " syntax in " path ": " error)
+                             {:path path :executed? false}))
 
       :else
       (let [guard (knowledge/guard-write! path)]
@@ -323,12 +360,11 @@
                                    (str "Result too large for edit_file: " path)
                                    {:path path :max/bytes common/max-write-bytes :bytes bytes})
 
-              (and (repl/clojure-file? path)
-                   (not (:ok? (repl/parse-check-clojure updated))))
-              (common/error-result "edit_file"
-                                   (str "Refused: invalid Clojure syntax after edit in " path ": "
-                                        (:error (repl/parse-check-clojure updated)))
-                                   {:path path :executed? false})
+              (not (:ok? (syntax-check-content path updated)))
+              (let [{:keys [kind error]} (syntax-check-content path updated)]
+                (common/error-result "edit_file"
+                                     (str "Refused: invalid " kind " syntax after edit in " path ": " error)
+                                     {:path path :executed? false}))
 
               :else
               (let [guard (knowledge/guard-write! path)]

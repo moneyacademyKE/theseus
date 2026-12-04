@@ -8,6 +8,7 @@
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as bb]
+            [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.cost-guard :as cg]
@@ -30,6 +31,7 @@
             [bb-agent.session-lane :as lane]
             [bb-agent.telegram-rich :as tr]
             [bb-agent.time-travel :as tt]
+            [bb-agent.tool.file :as tfile]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -324,7 +326,23 @@
                    (spit old-f "{:id \"old\"}")
                    (fs/set-last-modified-time old-f (- now (* 20 day-ms)))
                    (let [res (outbox/prune-dead! cfg {:apply? true :now-ms now})]
-                     (and (= 1 (:pruned res)) (not (fs/exists? old-f)))))))])
+                     (and (= 1 (:pruned res)) (not (fs/exists? old-f)))))))
+   (run-probe :write-file-json-edn-syntax-guard
+              #(and (false? (:ok? (tfile/syntax-check-content "cfg.json" "{\"a\":1,}")))
+                    (true? (:ok? (tfile/syntax-check-content "cfg.json" "{\"a\":1}")))
+                    (false? (:ok? (tfile/syntax-check-content "cfg.edn" "{:a [1 2")))
+                    (true? (:ok? (tfile/syntax-check-content "cfg.edn" "{:t #inst \"2026-12-04T00:00:00Z\"}")))))
+   (run-probe :compaction-preserves-offload-handle
+              #(let [p "/tmp/offload-chaos.txt"
+                     msgs [{:role :user :content "go"}
+                           {:role :tool :tool/results [{:tool/name "shell" :status :error :stdout "boom"
+                                                        :aci/offload-path p :aci/exit-hint "Exit 127: missing"}]}
+                           {:role :tool :tool/results [{:tool/name "read_file" :status :ok :content "ok"}]}]
+                     pruned (compression/prune-old-tool-results msgs 1)
+                     crumb (:content (nth pruned 1))]
+                 (and (string? crumb)
+                      (str/includes? crumb p)
+                      (str/includes? crumb "Exit 127"))))])
 
 (defn run-all-probes
   "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."

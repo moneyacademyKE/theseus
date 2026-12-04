@@ -24,6 +24,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0048 — Zero-Loss Tool Offload, Failure-Signature Doom-Loop Breaker & Live Cost Guard (`v1.32.0`)](adr/0048-v1-32-0-cost-guard-doom-loop-and-tool-offload.md)
 - [ADR 0049 — Active Unicode Smuggling Sanitizer, Offload GC & Web Deck Cost Pill (`v1.33.0`)](adr/0049-v1-33-0-unicode-sanitizer-offload-gc-and-cost-pill.md)
 - [ADR 0050 — Hashline Content-Addressable Editing & Outbox DLQ TTL GC (`v1.34.0`)](adr/0050-v1-34-0-hashline-editing-and-outbox-dlq-gc.md)
+- [ADR 0051 — Check-First JSON/EDN Syntax Guard, Offload-Preserving Compaction & FRED+CNBC Macro Stress (`v1.35.0`)](adr/0051-v1-35-0-check-first-syntax-guard-and-lossless-compaction.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

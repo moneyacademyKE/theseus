@@ -120,9 +120,15 @@
         body (or (:output entry) (:content entry) (:stdout entry)
                  (:error/message entry) (pr-str entry))
         body-str (str body)
-        preview (one-line-preview body-str 80)]
+        preview (one-line-preview body-str 80)
+        offload (:aci/offload-path entry)
+        hint (:aci/exit-hint entry)]
     (str tname " " status " (" (count body-str) " chars)"
-         (when (seq preview) (str ": " preview)))))
+         (when (seq preview) (str ": " preview))
+         (when (and (string? offload) (not (str/blank? offload)))
+           (str " [saved: " offload "]"))
+         (when (and (string? hint) (not (str/blank? hint)))
+           (str " [hint: " (one-line-preview hint 80) "]")))))
 
 (defn- tool-breadcrumb [msg]
   (if (seq (:tool/results msg))

@@ -3,20 +3,15 @@
 
    Three tripwires, evaluated once per weekday morning after the US close:
      - ICE BofA US High Yield OAS above 4.5%   (FRED BAMLH0A0HYM2)
-     - VIX close above 30                      (CBOE ^VIX via Yahoo)
-     - S&P 500 more than 15% below its record daily close (^GSPC, full history)
+     - VIX close above 30                      (FRED VIXCLS; CNBC .VIX if newer)
+     - S&P 500 more than 15% below the high of the published window
+       (FRED SP500 from 2016; CNBC .SPX if it prints a newer close)
 
-   Silence is the normal outcome: this ns prints a one-line status to stdout
-   and enqueues a Telegram alert ONLY when a tripwire fires. A fetch failure is
-   not silence — it exits non-zero so the schedule lane posts one line naming
-   the broken series.
-
-   VIX3M is fetched and reported as context (backward curve vs one-day spike)
+   VIX3M is fetched and named in the alert so a backward curve is visible,
    but is deliberately NOT a tripwire: the owner named three, not four."
   (:require [babashka.process :as p]
             [cheshire.core :as json]
-            [clojure.string :as str])
-  (:import [java.time Instant LocalDate ZoneId ZonedDateTime]))
+            [clojure.string :as str]))
 
 ;; ---------------------------------------------------------------- thresholds
 
@@ -25,19 +20,30 @@
    :vix-close 30.0
    :spx-drawdown-pct 15.0})
 
-(def fred-url
-  "https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2")
+(def fred-base
+  "https://fred.stlouisfed.org/graph/fredgraph.csv?id=")
 
-(defn yahoo-url [symbol]
-  (str "https://query1.finance.yahoo.com/v8/finance/chart/"
-       symbol "?range=max&interval=1d"))
+;; FRED's graph endpoint silently caps SP500 at ~10 years unless asked.
+(def fred-ids
+  {:hy "BAMLH0A0HYM2"
+   :vix "VIXCLS"
+   :spx "SP500&cosd=1900-01-01"})
 
-(def ua "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+(def cnbc-url
+  "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol")
+
+(def ua
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+;; Named in the test so a future edit cannot quietly put Yahoo back under
+;; the fetch that already failed once in production.
+(def source-plan
+  "hy=FRED:BAMLH0A0HYM2 vix=FRED:VIXCLS|CNBC:.VIX vix3m=CNBC:.VIX3M spx=FRED:SP500|CNBC:.SPX")
 
 ;; ------------------------------------------------------------------- parsing
 
 (defn- parse-num [s]
-  (try (parse-double s) (catch Exception _ nil)))
+  (when (string? s) (parse-double (str/trim s))))
 
 (defn fred-rows
   "FRED CSV -> [{:date \"yyyy-mm-dd\" :value n}]. '.' is a gap, never a zero."
@@ -52,58 +58,33 @@
                    {:date (str/replace d "\uFEFF" "") :value n}))))
        vec))
 
-(defn yahoo-closes
-  "Yahoo chart JSON -> [{:date :close}], dropping sessions with a null close.
-   `date` is the session date in the chart's own exchange zone. A UTC label is
-   wrong here: a 15:00 America/Chicago bar is already the next day in UTC, and
-   the morning check would then report a session that has not closed."
-  [body]
-  (let [parsed (if (map? body) body (json/parse-string body true))
-        result (-> parsed :chart :result first)]
-    (when-not result
-      (throw (ex-info "yahoo returned no result" {:body (subs (str body) 0 (min 200 (count (str body))))})))
-    (let [zone (ZoneId/of (or (-> result :meta :exchangeTimezoneName) "America/New_York"))
-          stamps (:timestamp result)
-          closes (-> result :indicators :quote first :close)]
-      (->> (map-indexed (fn [i c]
-                          (when c
-                            {:date (str (.toLocalDate
-                                         (ZonedDateTime/ofInstant
-                                          (Instant/ofEpochSecond (long (nth stamps i))) zone)))
-                             :close (double c)}))
-                        closes)
-           (remove nil?)
-           vec))))
-
-(defn closes-by-day [rows]
-  (mapv (fn [{:keys [date close]}] {:date (subs date 0 10) :close close}) rows))
-
-(defn completed-close
-  "The latest close whose session is actually over. Yahoo's last daily bar is
-   the session still forming until the cash close, and a forming bar is not a
-   close — reading it as one reports an intraday print as if it were settled.
-   `today` is the exchange-local date the bars are stamped in."
-  [rows today session-complete?]
-  (->> rows
-       (remove (fn [{:keys [date]}]
-                 (and (not session-complete?)
-                      (not (.isBefore (LocalDate/parse date) today)))))
-       last))
-
 ;; ---------------------------------------------------------------- assessment
 
 (defn spx-drawdown
-  "Record close over the whole series vs the latest close, in percent."
-  [closes]
-  (when (empty? closes) (throw (ex-info "no S&P closes" {})))
-  (let [high (apply max-key :close closes)
-        last-bar (last closes)
-        pct (-> (- (:close high) (:close last-bar))
-                (/ (:close high))
-                (* 100.0))]
-    {:high-date (:date high) :high (:close high)
-     :last-date (:date last-bar) :last (:close last-bar)
-     :pct-below (-> pct (* 100) Math/round (/ 100.0))}))
+  "High close inside the supplied series vs the latest close, in percent.
+   The series is whatever the public source actually publishes — FRED's SP500
+   CSV starts 2016-12-05, not 1927 — so this is a window high, not a claim of
+   the all-time record."
+  ([closes]
+   (when (empty? closes) (throw (ex-info "no S&P closes" {})))
+   (let [norm (mapv (fn [r] {:date (:date r) :close (double (or (:close r) (:value r)))}) closes)
+         high (apply max-key :close norm)
+         last-bar (last norm)
+         pct (-> (- (:close high) (:close last-bar))
+                 (/ (:close high))
+                 (* 100.0))]
+     {:high-date (:date high) :high (:close high)
+      :last-date (:date last-bar) :date (:date last-bar) :last (:close last-bar)
+      :pct-below (-> pct (* 100) Math/round (/ 100.0))}))
+  ([rows live-quote]
+   (let [base (mapv (fn [r] {:date (:date r) :close (double (or (:close r) (:value r)))}) rows)
+         last-date (:date (last base))
+         series (if (and live-quote (:date live-quote) (or (:last live-quote) (:close live-quote))
+                         (or (nil? last-date) (pos? (compare (:date live-quote) last-date))))
+                  (conj base {:date (:date live-quote)
+                              :close (double (or (:last live-quote) (:close live-quote)))})
+                  base)]
+     (spx-drawdown series))))
 
 (defn tripped
   "Which wires fired. Data in, data out — no printing, no I/O."
@@ -151,9 +132,9 @@
   "One line naming what could not be fetched."
   [missing]
   (let [label {:hy "US high-yield OAS (FRED BAMLH0A0HYM2)"
-               :vix "VIX (Yahoo ^VIX)"
-               :vix3m "VIX3M (Yahoo ^VIX3M)"
-               :spx "S&P 500 (Yahoo ^GSPC)"}]
+               :vix "VIX (FRED VIXCLS / CNBC .VIX)"
+               :vix3m "VIX3M (CNBC .VIX3M)"
+               :spx "S&P 500 (FRED SP500 / CNBC .SPX)"}]
     (str "Macro stress check: could not fetch "
          (str/join ", " (map #(get label % (name %)) missing))
          " — no verdict this morning.")))
@@ -182,81 +163,89 @@
        (throw (ex-info (str "curl failed for " url ": " (str/trim (str err))) {:url url})))
      out)))
 
-(defn- quote-meta!
-  "The live regular-market quote. The chart endpoint's daily bars stop at 1984
-   for ^GSPC and its meta reports a 52-week high below the actual record, so
-   neither can answer 'distance from the record close'."
-  [symbol]
-  (let [body (curl (str "https://query1.finance.yahoo.com/v7/finance/quote?symbols=" symbol) ua)
-        q (-> (json/parse-string body true) :quoteResponse :result first)]
-    (when-not q (throw (ex-info "yahoo returned no quote" {:symbol symbol})))
-    q))
+(defn parse-cnbc-number
+  "CNBC prints US quotes with thousands separators. A bare Double parse of
+   \"7,405.98\" is nil, which would drop a live S&P print on the floor."
+  [s]
+  (when s (parse-num (str/replace (str s) "," ""))))
 
-(defn- session-complete?
-  "The settled close exists only after the cash session leaves REGULAR. PRE is
-   the next morning; POST and CLOSED are the settled print. REGULAR during the
-   session is not, unless the last regular print is an earlier date."
-  [quote today]
-  (let [state (some-> (:marketState quote) str/upper-case)
-        regular-date (some-> (:regularMarketTime quote)
-                             (Instant/ofEpochSecond)
-                             (.atZone (ZoneId/of (or (:exchangeTimezoneName quote) "America/New_York")))
-                             (.toLocalDate))]
-    (boolean (or (contains? #{"POST" "POSTPOST" "CLOSED"} state)
-                 (and regular-date (.isBefore regular-date today))))))
+(defn cnbc-quotes
+  "CNBC quote JSON -> {symbol {:date :close :last :previous-close}}. last_time is the session date."
+  [body]
+  (let [parsed (if (map? body) body (json/parse-string body true))
+        quotes (-> parsed :FormattedQuoteResult :FormattedQuote)]
+    (when-not (seq quotes)
+      (throw (ex-info "cnbc returned no quotes" {:body (subs (str body) 0 (min 180 (count (str body))))})))
+    (into {}
+          (keep (fn [q]
+                  (let [close (parse-cnbc-number (:last q))
+                        prev (parse-cnbc-number (:previous_day_closing q))
+                        date (:last_time q)]
+                    (when (and close date (re-matches #"\d{4}-\d{2}-\d{2}" date))
+                      [(:symbol q) (cond-> {:date date :close close :last close}
+                                     prev (assoc :previous-close prev))]))))
+          quotes)))
 
-(defn- quote-close [quote today session-complete?]
-  (when session-complete?
-    {:date (str today)
-     :close (double (:regularMarketPrice quote))}))
+(defn cnbc-quote
+  "Convenience single-quote parser returning the first parsed quote map."
+  [body]
+  (val (first (cnbc-quotes body))))
+
+(defn- cnbc!
+  [symbols]
+  (-> (curl (str cnbc-url "?symbols=" symbols
+                 "&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json")
+            ua)
+      cnbc-quotes))
+
+(defn- fred-series!
+  "Every real observation, oldest first. HTML means FRED blocked the series
+   (VIX3MCLS does this) and must not be parsed as an empty calm."
+  [id]
+  (let [body (curl (str fred-base id))
+        rows (fred-rows body)]
+    (when (str/includes? body "<html")
+      (throw (ex-info "fred returned html, not csv" {:id id})))
+    (when (empty? rows) (throw (ex-info "fred returned no rows" {:id id})))
+    rows))
+
+(defn- fred-last! [id]
+  (last (fred-series! id)))
 
 (defn snapshot!
-  "Fetch all four series. Returns [snapshot missing-keys]; never throws for a
-   single dead series — a partial read is reported, not silently swallowed.
+  "Fetch the three wires plus VIX3M context. Returns [snapshot missing-keys];
+   a single dead series is reported, not swallowed.
 
-   The volatility close is the settled one: today's session is excluded until
-   the cash market leaves REGULAR. The S&P record is the full daily history
-   back to 1970, and the latest close comes from the quote endpoint because the
-   chart endpoint's last bar is the session still forming."
+   FRED is the settled close (one business day behind, no key). CNBC's last
+   print is used only when it is a newer session than FRED, so a holiday or a
+   live session cannot invent a close FRED has not published. The S&P high is
+   the max of FRED's published window (2016-12-05 onward on the public CSV)
+   and that newer CNBC close."
   []
   (let [attempt (fn [k f]
                   (try [k (f)] (catch Exception _ [k nil])))
-        vix-quote (attempt :vix-quote #(quote-meta! "%5EVIX"))
-        spx-quote (attempt :spx-quote #(quote-meta! "%5EGSPC"))
-        today (some-> (or (second spx-quote) (second vix-quote))
-                      :exchangeTimezoneName
-                      (ZoneId/of)
-                      (LocalDate/now)
-                      (str)
-                      (LocalDate/parse))
-        settled (fn [rows quote]
-                  (when (and rows quote today)
-                    (completed-close rows today (session-complete? quote today))))
-        spx-history (attempt :spx-history
-                             #(-> (curl (str (yahoo-url "%5EGSPC") "&period1=0") ua)
-                                  yahoo-closes closes-by-day))
-        results (into {}
-                      [vix-quote spx-quote
-                       (attempt :hy #(-> (curl fred-url) fred-rows last))
-                       (attempt :vix #(settled (-> (curl (yahoo-url "%5EVIX") ua) yahoo-closes closes-by-day)
-                                               (second vix-quote)))
-                       (attempt :vix3m #(settled (-> (curl (yahoo-url "%5EVIX3M") ua) yahoo-closes closes-by-day)
-                                                 (second vix-quote)))
-                       (attempt :spx (fn []
-                                       (let [history (second spx-history)
-                                             quote (second spx-quote)
-                                             done? (and quote today (session-complete? quote today))
-                                             last-close (or (when done?
-                                                              (quote-close quote today done?))
-                                                            (when (and history today)
-                                                              (completed-close history today done?)))]
-                                         (when last-close
-                                           (spx-drawdown
-                                            (conj (vec (remove #(= (:date %) (:date last-close)) history))
-                                                  last-close))))))])
-        missing (->> [:hy :vix :vix3m :spx] (remove #(get results %)) vec)]
-    [(into {} (map (fn [[k v]] [k (when (map? v) v)])) results)
-     missing]))
+        hy (second (attempt :hy #(fred-last! (:hy fred-ids))))
+        vix-fred (second (attempt :vix-fred #(fred-last! (:vix fred-ids))))
+        spx-rows (second (attempt :spx-fred #(fred-series! (:spx fred-ids))))
+        spx-fred (last spx-rows)
+        quotes (second (attempt :quotes #(cnbc! ".VIX,.VIX3M,.SPX")))
+        newer (fn [fred-row quote]
+                (when (and quote fred-row
+                           (pos? (compare (:date quote) (:date fred-row))))
+                  quote))
+        vix (or (newer vix-fred (get quotes ".VIX"))
+                (when vix-fred {:date (:date vix-fred) :close (:value vix-fred)}))
+        vix3m (get quotes ".VIX3M")
+        spx-close (or (newer spx-fred (get quotes ".SPX"))
+                      (when spx-fred {:date (:date spx-fred) :close (:value spx-fred)}))
+        spx (when (and (seq spx-rows) spx-close)
+              (spx-drawdown
+               (conj (mapv (fn [{:keys [date value]}] {:date date :close value})
+                           spx-rows)
+                     spx-close)))
+        snap {:hy hy :vix vix :vix3m vix3m :spx spx}
+        missing (->> [:hy :vix :vix3m :spx] (remove #(get snap %)) vec)]
+    [snap missing]))
 
 (defn report
   "Pure decision: what to print and which exit code to use.

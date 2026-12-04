@@ -222,7 +222,8 @@
                                [bb-agent.full-autonomy-wiring-test]
                                [bb-agent.v132-guardrails-test]
                                [bb-agent.v133-hardening-test]
-                               [bb-agent.v134-hashline-dlq-test])
+                               [bb-agent.v134-hashline-dlq-test]
+                              [bb-agent.v135-check-first-compaction-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -328,7 +329,8 @@
                                              'bb-agent.full-autonomy-wiring-test
                                              'bb-agent.v132-guardrails-test
                                              'bb-agent.v133-hardening-test
-                                             'bb-agent.v134-hashline-dlq-test)]
+                                             'bb-agent.v134-hashline-dlq-test
+                                            'bb-agent.v135-check-first-compaction-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

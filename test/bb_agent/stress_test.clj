@@ -1,7 +1,7 @@
 (ns bb-agent.stress-test
   (:require [bb-agent.stress :as stress]
-            [clojure.test :refer [deftest is testing]])
-  (:import [java.time LocalDate]))
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
 
 (defn fired? [snap] (:any? (stress/tripped snap)))
 
@@ -32,29 +32,11 @@
     (is (not (fired? (assoc-in calm [:spx :pct-below] 15.0))))
     (is (not (fired? (assoc-in calm [:spx :pct-below] 9.9))))))
 
-(deftest yahoo-session-dates-are-exchange-local
-  (testing "a timestamp stamped in the chart's exchange zone, not UTC"
-    ;; 2026-12-01 15:00 CST is already 2026-12-02 in UTC. Labeling it by the
-    ;; UTC date would invent a session that has not closed.
-    (let [rows (stress/yahoo-closes
-                {:chart {:result [{:meta {:exchangeTimezoneName "America/Chicago"}
-                                   :timestamp [1796166000]
-                                   :indicators {:quote [{:close [19.47]}]}}]}})]
-      (is (= "2026-12-01" (:date (first rows)))))))
-
-(deftest completed-close-never-reads-the-session-still-open
-  (testing "before the cash close, today's forming bar is not a close"
-    (let [rows [{:date "2026-12-01" :close 19.47}
-                {:date "2026-12-02" :close 16.20}]]
-      (is (= "2026-12-01" (:date (stress/completed-close rows (LocalDate/of 2026 12 2) false))))
-      (is (= "2026-12-02" (:date (stress/completed-close rows (LocalDate/of 2026 12 2) true))))
-      (is (= "2026-12-02" (:date (stress/completed-close rows (LocalDate/of 2026 12 6) false)))))))
-
 (deftest drawdown-measures-from-the-record-close
   (let [rows [{:date "2026-01-02" :close 100.0}
               {:date "2026-06-01" :close 200.0}
               {:date "2026-07-01" :close 170.0}]
-        dd (stress/spx-drawdown (stress/closes-by-day rows))]
+        dd (stress/spx-drawdown rows)]
     (is (= 200.0 (:high dd)))
     (is (= "2026-06-01" (:high-date dd)))
     (is (= 170.0 (:last dd)))
@@ -83,3 +65,35 @@
         rows (stress/fred-rows csv)]
     (is (= 2 (count rows)))
     (is (= {:date "2026-11-30" :value 3.60} (last rows)))))
+
+;; Yahoo chart/quote (the original source) 429s from this host as of
+;; 2026-12-04, which is why the morning job posted "could not fetch VIX,
+;; S&P 500". FRED's CSV is the durable close source; CNBC's quote service
+;; covers the same-morning close FRED has not published yet, plus VIX3M
+;; which FRED's graph endpoint refuses to serve.
+(deftest cnbc-quote-parser
+  (let [q (stress/cnbc-quote
+           "{\"FormattedQuoteResult\":{\"FormattedQuote\":[{\"symbol\":\".SPX\",
+             \"last\":\"7,405.98\",\"last_time\":\"2026-12-03\",
+             \"previous_day_closing\":\"7,401.26\"}]}}")]
+    (is (= 7405.98 (:last q)))
+    (is (= "2026-12-03" (:date q)))
+    (is (= 7401.26 (:previous-close q)))))
+
+(deftest spx-drawdown-uses-window-high-and-live-close
+  (testing "FRED's public CSV is a ~10-year window, so the record is the
+            max inside that window — and today's close can arrive from the
+            quote source before FRED prints it"
+    (let [rows [{:date "2016-12-05" :value 2204.71}
+                {:date "2026-10-06" :value 7818.93}
+                {:date "2026-12-02" :value 7401.26}]
+          spx (stress/spx-drawdown rows {:last 7405.98 :date "2026-12-03"})]
+      (is (= 7818.93 (:high spx)))
+      (is (= "2026-10-06" (:high-date spx)))
+      (is (= 7405.98 (:last spx)))
+      (is (= "2026-12-03" (:date spx)))
+      (is (= 5.28 (:pct-below spx))))))
+
+(deftest sources-no-longer-depend-on-yahoo
+  (testing "the fetch that failed this morning must not name Yahoo anymore"
+    (is (not (re-find #"yahoo" (str/lower-case stress/source-plan))))))
