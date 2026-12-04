@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v1.33.0 - 2026-12-04
+
+### Added — Active Unicode Smuggling Sanitizer, Offload GC & Web Deck Cost Pill (ADR `0049`)
+
+- **Active Unicode Smuggling Sanitizer & Data-Taint Envelopes (`bb-agent.security`, `bb-agent.autonomy-wiring`):**
+  - Extended `security/zero-width-re` to catch Bidi isolates (`U+2066–U+2069`) and supplementary Unicode Tag smuggling characters (`U+E0000–U+E007F`) alongside zero-width & Bidi override controls.
+  - Added `security/sanitize-untrusted-text` and wired it into `autonomy_wiring/post-tool-pipeline` for `security/external-source-tools` (`web_search`, `browser_read`, `a2a_task`), stripping invisible smuggled bytes, attaching `:security/stripped-chars` + `:security/signals`, and wrapping external payloads in `<untrusted_tool_output tool="...">...</untrusted_tool_output>` while leaving local file reads byte-exact.
+- **Self-Healing Tool-Outputs TTL GC (`bb-agent.self-heal`):**
+  - Added `"state/tool-outputs"` to `required-runtime-dirs`, `:stale-tool-outputs` to `diagnose` (7-day default `tool-output-ttl-ms`), and automatic stale-file deletion (`:pruned-tool-outputs`) in `heal! {:apply? true}`.
+- **Web Deck Live Cost-Guard Pill (`web/js/agent-canvas.js`, `test/web/shell.test.mjs`):**
+  - Added pure DOM `formatCostGuardPill` (`ok`/`warn`/`halt` tones, 24h USD spend, cap utilization %, unpriced token count) and wired live `GET /api/cost-guard` polling into the Agent Canvas Context & Budget tab with zero `innerHTML`.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/v133_hardening_test.clj`):**
+  - Expanded deterministic chaos suite from 33 to **35 probes** (`unicode-smuggling-neutralized`, `self-heal-tool-outputs-ttl-gc`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`192/192`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`35/35 probes passed`), `bb test:bb-agent` (`670` tests / `3375` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `26/26` Node web tests), AST deadcode check (`184` src namespaces, `0` orphans, `0` dead private/public vars, sole test-only ns `bb-agent.state-hygiene`), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.32.0 - 2026-12-04
 
 ### Added — Zero-Loss Tool Offload, Failure-Signature Doom-Loop Breaker & Live Cost Guard (ADR `0048`)
