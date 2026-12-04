@@ -29,6 +29,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0053 — Post-Tool Output Secret Scrubber Middleware & Web Deck Live Tool-Breaker Pill (`v1.37.0`)](adr/0053-v1-37-0-output-secret-scrubber-and-web-breaker-pill.md)
 - [ADR 0054 — Episodic Jaccard Consolidation, Sleep-Like Self-Heal Hygiene & Live Recall Injection Fix (`v1.38.0`)](adr/0054-v1-38-0-episodic-jaccard-consolidation-and-recall-fix.md)
 - [ADR 0055 — Bounded-Concurrency Beads DAG Wave Planner & Mobile/Web Circuit-Breaker Control (`v1.39.0`)](adr/0055-v1-39-0-bounded-wave-dag-and-mobile-breaker-control.md)
+- [ADR 0056 — Golden-Preserving Trajectory TTL GC & Web Deck Interactive Breaker Reset (`v1.40.0`)](adr/0056-v1-40-0-golden-trajectory-gc-and-web-breaker-reset.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

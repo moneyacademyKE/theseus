@@ -321,3 +321,10 @@ test('v1.37.0 Web Deck Tool-Breakers Pill formatting & /api/tool-breakers wiring
     globalThis.localStorage = prevLS;
   }
 });
+
+test('v1.40.0 Web Deck interactive Reset Breakers control & aria-live telemetry pills', () => {
+  const canvas = readFileSync(join(here, '../../web/js/agent-canvas.js'), 'utf8');
+  assert.ok(canvas.includes('/api/tool-breakers/reset'), 'agent-canvas.js wires POST /api/tool-breakers/reset');
+  assert.ok(canvas.includes('aria-live'), 'agent-canvas.js marks live telemetry pills with aria-live');
+  assert.ok(canvas.includes('Reset Breakers'), 'agent-canvas.js exposes interactive Reset Breakers button');
+});

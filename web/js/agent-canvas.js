@@ -126,17 +126,38 @@ function renderKanbanTab(pane, data, refresh) {
   pane.appendChild(grid);
 }
 
-function renderContextTab(pane, budget, costGuard, toolBreakers) {
+function renderContextTab(pane, budget, costGuard, toolBreakers, refresh) {
   pane.replaceChildren();
   const card = el('section', 'ops-card');
   card.appendChild(el('h3', null, '7-Slot Context & Prompt-Cache Telemetry'));
   if (costGuard) {
     const pill = formatCostGuardPill(costGuard);
-    card.appendChild(el('div', `ops-pill cost-pill-${pill.tone}`, pill.text));
+    const pillEl = el('div', `ops-pill cost-pill-${pill.tone}`, pill.text);
+    pillEl.setAttribute('role', 'status');
+    pillEl.setAttribute('aria-live', 'polite');
+    card.appendChild(pillEl);
   }
   if (toolBreakers) {
     const bPill = formatToolBreakersPill(toolBreakers);
-    card.appendChild(el('div', `ops-pill cost-pill-${bPill.tone}`, bPill.text));
+    const row = el('div', 'ops-pill-row');
+    const bEl = el('div', `ops-pill cost-pill-${bPill.tone}`, bPill.text);
+    bEl.setAttribute('role', 'status');
+    bEl.setAttribute('aria-live', 'polite');
+    row.appendChild(bEl);
+    if (bPill.tone !== 'ok') {
+      const resetBtn = el('button', null, 'Reset Breakers');
+      resetBtn.type = 'button';
+      resetBtn.setAttribute('aria-label', 'Reset tool circuit breakers');
+      resetBtn.addEventListener('click', async () => {
+        try {
+          await post('/api/tool-breakers/reset', {});
+          showToast('Tool circuit breakers reset', 'ok');
+          if (refresh) refresh();
+        } catch (ex) { showToast(`Reset failed: ${ex.message}`, 'err'); }
+      });
+      row.appendChild(resetBtn);
+    }
+    card.appendChild(row);
   }
   if (!budget) {
     card.appendChild(el('p', 'dim', 'Context budget unavailable.'));
@@ -304,7 +325,7 @@ export function bootAgentCanvas() {
     ]);
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
     if (activeTab === 'kanban') renderKanbanTab(body, val(beadsRes), () => refresh());
-    else if (activeTab === 'context') renderContextTab(body, val(budgetRes), val(costRes), val(breakersRes));
+    else if (activeTab === 'context') renderContextTab(body, val(budgetRes), val(costRes), val(breakersRes), () => refresh());
     else if (activeTab === 'reviews') renderReviewsTab(body, val(reviewsRes), () => refresh());
     else renderControlTab(body, val(hooksRes), val(policyRes), val(recipesRes), val(bbRes), () => refresh());
   };

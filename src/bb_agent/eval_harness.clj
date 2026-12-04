@@ -80,6 +80,47 @@
   [path]
   (edn/read-string (slurp (str path))))
 
+(def default-trajectory-ttl-ms
+  "Default 30-day retention window for non-golden trajectory files."
+  (* 30 24 3600 1000))
+
+(defn- golden-trajectory? [p]
+  (or (str/includes? (str/lower-case (str (fs/file-name p))) "golden")
+      (try
+        (boolean (get-in (load-trajectory p) [:metadata :golden?]))
+        (catch Exception e
+          (binding [*out* *err*]
+            (println (str "[eval-harness] unreadable trajectory during GC: " (.getMessage e))))
+          false))))
+
+(defn prune-trajectories!
+  "Expire non-golden `.traj.edn` files older than `:ttl-ms` (default 30d).
+   Dry-run by default; pass `{:apply? true}` to delete. Always preserves golden trajectories."
+  ([] (prune-trajectories! {}))
+  ([{:keys [ttl-ms now-ms apply?]
+     :or {ttl-ms default-trajectory-ttl-ms
+          now-ms (System/currentTimeMillis)
+          apply? false}}]
+   (let [dir (fs/path (evals-dir) "trajectories")
+         cutoff (- (long now-ms) (long ttl-ms))
+         files (if (fs/directory? dir)
+                 (filter #(and (fs/regular-file? %)
+                               (str/ends-with? (str (fs/file-name %)) ".traj.edn"))
+                         (fs/list-dir dir))
+                 [])
+         expired (->> files
+                      (filter (fn [p]
+                                (and (< (.toMillis (fs/last-modified-time p)) cutoff)
+                                     (not (golden-trajectory? p)))))
+                      vec)
+         pruned (if apply?
+                  (count (keep (fn [p] (when (fs/delete-if-exists p) p)) expired))
+                  0)]
+     {:expired (count expired)
+      :pruned pruned
+      :remaining (- (count files) pruned)
+      :applied? (boolean apply?)})))
+
 (defn replay-trajectory
   "Deterministically replay `traj` against `handlers` map (tool-name -> (fn [args] output))."
   [traj handlers]

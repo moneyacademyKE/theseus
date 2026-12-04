@@ -418,7 +418,27 @@
                        (tb/reset!)
                        (and (str/includes? rep "web_search")
                             (empty? (tb/snapshot))))
-                     (finally (tb/reset!)))))])
+                     (finally (tb/reset!)))))
+   (run-probe :eval-trajectory-ttl-gc-preserves-golden
+              #(let [h (temp-dir "trajgc")
+                     day-ms (* 24 3600 1000)
+                     now (* 60 day-ms)]
+                 (with-redefs [config/home (constantly h)]
+                   (let [old-r (eh/save-trajectory! (eh/new-trajectory "old-t" {}))
+                         gold-r (eh/save-trajectory! (eh/new-trajectory "gold-t" {:golden? true}))]
+                     (fs/set-last-modified-time (:path old-r) (- now (* 45 day-ms)))
+                     (fs/set-last-modified-time (:path gold-r) (- now (* 45 day-ms)))
+                     (let [res (eh/prune-trajectories! {:apply? true :now-ms now})]
+                       (and (= 1 (:pruned res))
+                            (not (fs/exists? (:path old-r)))
+                            (fs/exists? (:path gold-r))))))))
+   (run-probe :eval-trajectory-scrubs-secrets-on-record
+              #(let [raw (str "sk-" "live-secret1234567890abcdef123456")
+                     t (-> (eh/new-trajectory "sec-t" {})
+                           (eh/record-step! {:tool "shell" :args {:cmd raw} :output (str "out=" raw)}))
+                     s (first (:steps t))]
+                 (and (not (str/includes? (str (:output s)) raw))
+                      (not (str/includes? (pr-str (:args s)) raw)))))])
 
 (defn run-all-probes
   "Execute all fault-injection chaos probes and return summary + per-probe receipts."

@@ -11,6 +11,7 @@
             [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
             [bb-agent.episodic :as episodic]
+            [bb-agent.eval-harness :as eval-harness]
             [bb-agent.outbox :as outbox]
             [bb-agent.retention :as retention]
             [clojure.edn :as edn]))
@@ -108,7 +109,8 @@
                           (long (:records-dropped ret-plan 0)))
                        0)
          stale-outs (stale-tool-outputs home now-ms tool-output-ttl-ms)
-         stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))]
+         stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
+         stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
@@ -116,6 +118,7 @@
       :expired-leases expired-leases
       :dead-letters (outbox/dead-count {})
       :stale-dead-letters stale-dead
+      :stale-trajectories stale-trajs
       :retention-reclaimable reclaimable
       :stale-tool-outputs stale-outs
       :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
@@ -153,6 +156,7 @@
                                     :when (fs/exists? f)]
                                 (do (fs/delete f) f)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
+             pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)
              ret-plan (policy-audit-retention home now-ms retention-policy)
              ret-summary (when (and ret-plan
@@ -172,6 +176,7 @@
                   :removed-locks removed-locks
                   :pruned-tool-outputs (count pruned-outs)
                   :pruned-dead-letters pruned-dead
+                  :pruned-trajectories pruned-trajs
                   :swept-leases (long (:swept lease-sweep))
                   :episodic-consolidated ep-cons
                   :replayed-dead replayed
