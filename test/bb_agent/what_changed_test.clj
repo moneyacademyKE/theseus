@@ -76,3 +76,51 @@
                                     {:path changelog
                                      :stamp-path (str dir "/other.edn")})))
       (is (not (fs/exists? (str dir "/other.edn")))))))
+
+(deftest announces-to-the-real-config-shape
+  ;; Regression: production config.edn has no :chat-id / :owner-chat-id /
+  ;; :notify under :telegram — only :allowed-chat-ids. The resolver missed it,
+  ;; so every boot silently returned nil and moe never got a note.
+  (let [dir (fs/create-temp-dir)
+        changelog (str dir "/CHANGELOG.md")
+        stamp (str dir "/what-changed.edn")
+        sent (atom [])]
+    (spit changelog sample)
+    (testing "allowed-chat-ids is enough to find the owner's chat"
+      (let [res (wc/maybe-announce! {:allowed-chat-ids [1608111860 293040805]}
+                                    (fn [chat text] (swap! sent conj [chat text]))
+                                    {:path changelog :stamp-path stamp})]
+        (is (= "v1.43.0" (:version res)))
+        (is (= [[1608111860]] (map (comp vector first) @sent)))))
+    (testing "an explicit :chat-id still wins over the allowed list"
+      (let [other (str dir "/other.edn")
+            sent2 (atom [])]
+        (wc/maybe-announce! {:chat-id 42 :allowed-chat-ids [1608111860]}
+                             (fn [chat _] (swap! sent2 conj chat))
+                             {:path changelog :stamp-path other})
+        (is (= [42] @sent2))))))
+
+;; 2026-12-04 — the boot call site uses the 2-arity (no opts map). It must work
+;; with the real stamp path; a destructured local named `stamp-path` used to
+;; shadow the fn of the same name and NPE on every boot, so no note ever sent.
+(deftest default-arity-uses-the-real-stamp-path
+  (let [dir (fs/create-temp-dir {:prefix "what-changed-default-"})
+        stamp (str dir "/what-changed.edn")
+        changelog (str dir "/CHANGELOG.md")
+        sent (atom [])]
+    (spit changelog sample)
+    (with-redefs [wc/stamp-path (fn [] stamp)
+                  wc/changelog-path (fn [] changelog)]
+      (testing "2-arity sends and stamps instead of throwing"
+        (is (= {:version "v1.43.0"}
+               (wc/maybe-announce! {:allowed-chat-ids [1608111860]}
+                                   (fn [chat-id text]
+                                     (swap! sent conj [chat-id text])))))
+        (is (= 1 (count @sent)))
+        (is (= 1608111860 (ffirst @sent)))
+        (is (= "v1.43.0" (wc/last-announced stamp))))
+      (testing "second boot of the same version stays quiet"
+        (is (nil? (wc/maybe-announce! {:allowed-chat-ids [1608111860]}
+                                      (fn [chat-id text]
+                                        (swap! sent conj [chat-id text])))))
+        (is (= 1 (count @sent)))))))

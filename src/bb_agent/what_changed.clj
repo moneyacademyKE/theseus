@@ -187,9 +187,13 @@
 ;; --------------------------------------------------------------- announce
 
 (defn- notify-chat-id [telegram-cfg]
+  ;; Production config carries only :allowed-chat-ids (owner DMs), so an
+  ;; explicit :chat-id wins but the allow-list is the real-world fallback.
   (or (:chat-id telegram-cfg)
       (:owner-chat-id telegram-cfg)
-      (get-in telegram-cfg [:notify :chat-id])))
+      (get-in telegram-cfg [:notify :chat-id])
+      (first (or (:allowed-chat-ids telegram-cfg)
+                 (:allowed-user-ids telegram-cfg)))))
 
 (defn maybe-announce!
   "Tell the owner once per new version. Returns the announced version, or nil
@@ -197,12 +201,15 @@
    stamp untouched so the next boot retries. Callers wrap this in try/catch:
    an announcement failure must never take the poller down."
   ([telegram-cfg send!] (maybe-announce! telegram-cfg send! {}))
-  ([telegram-cfg send! {:keys [path stamp-path chat-id]}]
+  ([telegram-cfg send! {:keys [path chat-id] stamp-file :stamp-path}]
    (let [release (latest (read-releases (or path (changelog-path))))
-         stamp (or stamp-path (stamp-path))
-         seen (when stamp (last-announced stamp))
+         ;; NB: binding the opts key as `stamp-path` used to shadow the fn of the
+         ;; same name, so the 2-arity boot announce NPE'd and no note ever
+         ;; shipped. Keep the fn name free; bind the option as `stamp-file`.
+         stamp (or stamp-file (stamp-path))
+         seen (last-announced stamp)
          target (or chat-id (notify-chat-id telegram-cfg))]
-     (when (and stamp release target (not= (:version release) seen))
+     (when (and release target (not= (:version release) seen))
        (send! target (render release))
        (mark-announced! (:version release) stamp)
        {:version (:version release)}))))

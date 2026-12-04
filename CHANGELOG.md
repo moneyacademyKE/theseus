@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed — "What changed" notes actually reach the owner
+
+- **Announce resolver (`bb-agent.what-changed`):** `notify-chat-id` looked for `:chat-id`, `:owner-chat-id`, then `[:notify :chat-id]` inside `:telegram` — but production `config.edn` keeps `:notify` at the config root and `:telegram` carries only `:allowed-chat-ids`. Every boot resolved `nil` and `maybe-announce!` returned silently, so the plain-English release note never arrived. It now falls back to the first allowed chat/user id.
+- **Stamp-path shadowing:** the 3-arity destructured its opts key as `stamp-path`, which shadowed the `stamp-path` fn of the same name — so the 2-arity (the one boot actually calls) threw a `NullPointerException` instead of writing the "already announced" stamp. Renamed the binding to `stamp-file`.
+- **Regression tests:** `announces-to-the-real-config-shape` pins the real config shape and explicit-`:chat-id` precedence; `default-arity-uses-the-real-stamp-path` pins the boot path that was NPE-ing.
+- **Verified receipts:** `bb test:bb-agent` (`705` tests / `3617` assertions, `0` failures, `0` errors); `bb what-changed` renders `v1.46.0` in plain English; a live boot-arity call against the real `config.edn` resolved chat `1608111860` and sent a 527-char note.
+
 ## v1.46.0 - 2026-12-04
 
 ### Fixed & Added — Outbox Terminal Fast-DLQ, Self-Heal Log Rotation, Clean Auto-Resume & Async Flow Test Isolation (ADR `0062`)
