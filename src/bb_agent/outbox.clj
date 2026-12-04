@@ -212,6 +212,17 @@
     (aio/write-private-file! (str file) (pr-str updated))
     attempts))
 
+(defn terminal-error?
+  "True when a delivery exception represents a permanent/terminal failure
+   (e.g., invalid chat_id, 400/403) that will never succeed on retry."
+  [^Throwable e]
+  (let [d (ex-data e)
+        msg (str/lower-case (str (or (.getMessage e) "")))]
+    (boolean
+     (or (= :terminal (:kind d))
+         (:terminal? d)
+         (str/includes? msg "terminal")))))
+
 (defn drain!
   "Attempt every pending intent (oldest first, capped per call) through the
    injected `attempt-fn` — a fn of one record that returns on success and
@@ -249,22 +260,26 @@
                    (fs/delete-if-exists file)
                    (update acc :sent inc)
                    (catch Exception e
-                     (let [attempts (mark-file-attempt! cfg file record now-ms)
-                           next-acc (if (>= attempts max-attempts)
-                                      (do (dead! cfg file record
-                                                 (str "gave up after " max-attempts " attempts"))
-                                          (update acc :dead inc))
-                                      (do (println (str "outbox: deferred " (:method record)
-                                                        " (attempt " attempts "/" max-attempts
-                                                        "): " (.getMessage e)
-                                                        " @ " (java.time.Instant/now)))
-                                          (flush)
-                                          (update acc :deferred inc)))]
-                       (if (:outbox-backoff-ms cfg)
-                         ;; Circuit-break the rest of this drain tick so a
-                         ;; dead API doesn't multiply timeout latency by batch size.
-                         (reduced (assoc next-acc :circuit-broken? true))
-                         next-acc))))))
+                     (if (terminal-error? e)
+                       (do
+                         (dead! cfg file record (str "terminal error: " (.getMessage e)))
+                         (update acc :dead inc))
+                       (let [attempts (mark-file-attempt! cfg file record now-ms)
+                             next-acc (if (>= attempts max-attempts)
+                                        (do (dead! cfg file record
+                                                   (str "gave up after " max-attempts " attempts"))
+                                            (update acc :dead inc))
+                                        (do (println (str "outbox: deferred " (:method record)
+                                                          " (attempt " attempts "/" max-attempts
+                                                          "): " (.getMessage e)
+                                                          " @ " (java.time.Instant/now)))
+                                            (flush)
+                                            (update acc :deferred inc)))]
+                         (if (:outbox-backoff-ms cfg)
+                           ;; Circuit-break the rest of this drain tick so a
+                           ;; dead API doesn't multiply timeout latency by batch size.
+                           (reduced (assoc next-acc :circuit-broken? true))
+                           next-acc)))))))
              {:sent 0 :deferred 0 :dead 0 :poison 0}
              batch)]
     res))

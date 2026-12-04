@@ -615,7 +615,9 @@
   (let [chat-id (get-in input-message [:chat :id])
         thread-id (group/topic-id input-message)
         session-id (group/session-id input-message)
-        prompt-str (group/agent-input bot input-message)
+        prompt-str (if (:theseus/auto-resume? input-message)
+                     (or (:text input-message) "")
+                     (group/agent-input bot input-message))
         cancel-atom (register-turn-cancel! session-id (atom false))
         existing-resumes (or (:resume-count (pending-turns/get-entry session-id)) 0)
         _ (try
@@ -698,6 +700,7 @@
             synthetic-msg (cond-> {:chat {:id chat-id
                                           :type (if (:group? bumped) "supergroup" "private")}
                                    :message_id (or reply-to-id 0)
+                                   :theseus/auto-resume? true
                                    :theseus/update-ids (:update-ids bumped)
                                    :text (pending-turns/continuation-prompt bumped)}
                             thread-id (assoc :message_thread_id thread-id))]

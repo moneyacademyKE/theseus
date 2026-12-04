@@ -238,7 +238,8 @@
                               [bb-agent.v143-schedule-json-heal-test]
                               [bb-agent.v144-cyclic-loop-guard-test]
                               [bb-agent.v145-session-stability-test]
-                              [bb-agent.v145-infered-router-test])
+                              [bb-agent.v145-infered-router-test]
+                              [bb-agent.v146-friction-fixes-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -357,7 +358,8 @@
                                             'bb-agent.v143-schedule-json-heal-test
                                             'bb-agent.v144-cyclic-loop-guard-test
                                             'bb-agent.v145-session-stability-test
-                                            'bb-agent.v145-infered-router-test)]
+                                            'bb-agent.v145-infered-router-test
+                                            'bb-agent.v146-friction-fixes-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

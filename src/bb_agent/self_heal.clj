@@ -34,6 +34,35 @@
    "state/tool-outputs"])
 
 (def ^:private default-tool-output-ttl-ms (* 7 24 3600 1000))
+(def default-max-log-bytes (* 2 1024 1024))
+(def default-keep-log-bytes (* 256 1024))
+
+(defn- oversized-logs [home max-bytes]
+  (let [d (fs/path home "state")]
+    (if (fs/directory? d)
+      (->> (fs/glob d "*.log")
+           (filter #(> (long (fs/size %)) (long max-bytes)))
+           (mapv str)
+           sort
+           vec)
+      [])))
+
+(defn- trim-log-tail! [path keep-bytes]
+  (let [f (java.io.File. (str path))
+        len (.length f)
+        keep (long keep-bytes)]
+    (when (> len keep)
+      (let [buf (byte-array keep)]
+        (with-open [raf (java.io.RandomAccessFile. f "r")]
+          (.seek raf (- len keep))
+          (.readFully raf buf))
+        (let [s (String. buf "UTF-8")
+              nl (.indexOf s "\n")
+              clean (if (and (>= nl 0) (< (inc nl) (count s)))
+                      (subs s (inc nl))
+                      s)]
+          (spit f clean)
+          true)))))
 
 (defn- valid-edn-file? [path]
   (try
@@ -73,9 +102,10 @@
 (defn diagnose
   "Inspect ~/.theseus runtime state without mutating disk."
   ([] (diagnose {}))
-  ([{:keys [stale-lock-ms tool-output-ttl-ms now-ms retention-policy]
+  ([{:keys [stale-lock-ms tool-output-ttl-ms max-log-bytes now-ms retention-policy]
      :or {stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
+          max-log-bytes default-max-log-bytes
           now-ms (System/currentTimeMillis)}}]
    (let [home (config/home)
          corrupt (vec (for [[rel _] known-edn-schemas
@@ -110,7 +140,8 @@
                        0)
          stale-outs (stale-tool-outputs home now-ms tool-output-ttl-ms)
          stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
-         stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))]
+         stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))
+         big-logs (oversized-logs home max-log-bytes)]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
@@ -119,6 +150,7 @@
       :dead-letters (outbox/dead-count {})
       :stale-dead-letters stale-dead
       :stale-trajectories stale-trajs
+      :oversized-logs big-logs
       :retention-reclaimable reclaimable
       :stale-tool-outputs stale-outs
       :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
@@ -126,14 +158,17 @@
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
-  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms now-ms replay-dead? retention-policy]
+  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? retention-policy]
      :or {apply? false
           stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
+          max-log-bytes default-max-log-bytes
+          keep-log-bytes default-keep-log-bytes
           now-ms (System/currentTimeMillis)
           replay-dead? false}}]
    (let [diag (diagnose {:stale-lock-ms stale-lock-ms
                          :tool-output-ttl-ms tool-output-ttl-ms
+                         :max-log-bytes max-log-bytes
                          :now-ms now-ms
                          :retention-policy retention-policy})]
      (if-not apply?
@@ -157,6 +192,8 @@
                                 (do (fs/delete f) f)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
+             trimmed-logs (count (keep #(when (fs/exists? %) (trim-log-tail! % keep-log-bytes))
+                                       (:oversized-logs diag)))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)
              ret-plan (policy-audit-retention home now-ms retention-policy)
              ret-summary (when (and ret-plan
@@ -177,6 +214,7 @@
                   :pruned-tool-outputs (count pruned-outs)
                   :pruned-dead-letters pruned-dead
                   :pruned-trajectories pruned-trajs
+                  :trimmed-logs trimmed-logs
                   :swept-leases (long (:swept lease-sweep))
                   :episodic-consolidated ep-cons
                   :replayed-dead replayed

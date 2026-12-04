@@ -124,7 +124,10 @@
         (dotimes [i 10]
           (emit {:status :tool/call :tool "read_file" :args {:path (str "f" i ".clj")}}))
         (let [elapsed (- (System/currentTimeMillis) t0)]
-          (is (< elapsed 100) (str "async flow-emit must not block turn thread, took " elapsed "ms")))))))
+          (is (< elapsed 100) (str "async flow-emit must not block turn thread, took " elapsed "ms")))
+        ;; Settle while still inside with-redefs so the background worker never
+        ;; falls through to unstubbed delivery/outbox on live ~/.theseus/state/outbox.
+        (flow/settle! f {:token "t"} 123 true)))))
 
 (deftest flow-backoff-skips-hammering-unreachable-telegram
   (let [attempts (atom 0)]

@@ -7,9 +7,11 @@
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
             [bb-agent.eval-harness :as eh]
+            [bb-agent.outbox :as outbox]
             [bb-agent.provider :as prov]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
+            [bb-agent.self-heal :as heal]
             [bb-agent.tool :as tool]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool-name-heal :as tnh]
@@ -99,4 +101,20 @@
               #(let [ws (temp-dir "relcwd")]
                  (spit (str ws "/p.txt") "ok")
                  (= "ok" (:content (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "p.txt"}}
-                                                             {:cwd ws :approval/mode :auto-all})))))])
+                                                             {:cwd ws :approval/mode :auto-all})))))
+   (run-probe :outbox-terminal-error-fast-dlq-no-head-of-line-block
+              #(let [d (temp-dir "obterm")
+                     cfg {:outbox-root d :outbox-backoff-ms [5000]}
+                     _ (outbox/enqueue! cfg {:method "sendMessage" :params {:chat_id 1} :routing {:chat-id 1}})
+                     _ (outbox/enqueue! cfg {:method "sendMessage" :params {:chat_id 2} :routing {:chat-id 2}})
+                     res (outbox/drain! cfg (fn [r] (when (= 1 (get-in r [:params :chat_id]))
+                                                      (throw (ex-info "terminal" {:kind :terminal})))))]
+                 (and (= 1 (:dead res)) (= 1 (:sent res)) (not (:circuit-broken? res)))))
+   (run-probe :self-heal-trims-oversized-logs
+              #(let [h (temp-dir "shlog")
+                     lp (str (fs/path h "state" "schedule-tick.log"))]
+                 (fs/create-dirs (fs/path h "state"))
+                 (spit lp (apply str (repeat 200 "daemon-cycles=1 daemon-ran=0\n")))
+                 (with-redefs [config/home (constantly h)]
+                   (let [r (heal/heal! {:apply? true :max-log-bytes 512 :keep-log-bytes 128})]
+                     (and (= 1 (:trimmed-logs r)) (<= (fs/size lp) 128))))))])
