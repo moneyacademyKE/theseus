@@ -398,8 +398,10 @@
                    (ep/remember! "Always use Babashka for scripting" {:tier :core :pinned? true})
                    (let [prep (aw/enrich-turn-context {:session/id "c-ep" :hooks/enabled? false} "script" [])]
                      (and (string? (:extra-system prep))
-                          (str/includes? (:extra-system prep) "Babashka"))))))
-   (run-probe :beads-wave-planner-bounded-and-blocked
+                          (str/includes? (:extra-system prep) "Babashka"))))))])
+
+(defn- ops-security-probes []
+  [(run-probe :beads-wave-planner-bounded-and-blocked
               #(let [ws (temp-dir "bdwaves")
                      a (beads/add-bead! ws {:title "A" :priority :p1})
                      _ (beads/add-bead! ws {:title "B" :priority :p1})
@@ -438,7 +440,20 @@
                            (eh/record-step! {:tool "shell" :args {:cmd raw} :output (str "out=" raw)}))
                      s (first (:steps t))]
                  (and (not (str/includes? (str (:output s)) raw))
-                      (not (str/includes? (pr-str (:args s)) raw)))))])
+                      (not (str/includes? (pr-str (:args s)) raw)))))
+   (run-probe :ssrf-guard-blocks-metadata-and-private-ips
+              #(and (false? (:allowed? (sec/check-url-ssrf "http://169.254.169.254/latest/meta-data/")))
+                    (false? (:allowed? (sec/check-url-ssrf "http://metadata.google.internal/")))
+                    (false? (:allowed? (sec/check-url-ssrf "http://10.0.0.1/")))
+                    (false? (:allowed? (sec/check-url-ssrf "http://192.168.1.1/")))
+                    (false? (:allowed? (sec/check-url-ssrf "file:///etc/passwd")))
+                    (true? (:allowed? (sec/check-url-ssrf "https://example.com")))))
+   (run-probe :pre-tool-gate-blocks-ssrf-browser-read
+              #(let [g (aw/pre-tool-gate {:tool/name "browser_read"
+                                          :tool/args {:url "http://169.254.169.254/latest/meta-data/"}}
+                                         {:session/id "c-ssrf" :hooks/enabled? false})]
+                 (and (true? (:blocked? g))
+                      (= :ssrf-guard (:source g)))))])
 
 (defn run-all-probes
   "Execute all fault-injection chaos probes and return summary + per-probe receipts."
@@ -450,7 +465,8 @@
                              (governance-probes)
                              (quality-probes)
                              (swarm-heal-probes)
-                             (hardening-probes)))
+                             (hardening-probes)
+                             (ops-security-probes)))
         passed (count (filter :ok? results))
         failed (- (count results) passed)]
     {:passed passed

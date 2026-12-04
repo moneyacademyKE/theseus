@@ -30,6 +30,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0054 — Episodic Jaccard Consolidation, Sleep-Like Self-Heal Hygiene & Live Recall Injection Fix (`v1.38.0`)](adr/0054-v1-38-0-episodic-jaccard-consolidation-and-recall-fix.md)
 - [ADR 0055 — Bounded-Concurrency Beads DAG Wave Planner & Mobile/Web Circuit-Breaker Control (`v1.39.0`)](adr/0055-v1-39-0-bounded-wave-dag-and-mobile-breaker-control.md)
 - [ADR 0056 — Golden-Preserving Trajectory TTL GC & Web Deck Interactive Breaker Reset (`v1.40.0`)](adr/0056-v1-40-0-golden-trajectory-gc-and-web-breaker-reset.md)
+- [ADR 0057 — Deterministic SSRF & URL Egress Guard in `pre-tool-gate` + 51-Probe Chaos Suite (`v1.41.0`)](adr/0057-v1-41-0-ssrf-url-egress-guard-and-51-chaos-probes.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

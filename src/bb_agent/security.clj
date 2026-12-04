@@ -112,6 +112,67 @@
        distinct
        vec))
 
+(defn- private-ipv4? [host]
+  (when-let [[_ a b] (re-matches #"^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$" host)]
+    (let [o1 (parse-long a)
+          o2 (parse-long b)]
+      (or (= o1 10)
+          (= o1 0)
+          (and (= o1 192) (= o2 168))
+          (and (= o1 172) (<= 16 o2 31))))))
+
+(defn- metadata-or-link-local? [host]
+  (or (= host "metadata.google.internal")
+      (= host "metadata.goog")
+      (str/starts-with? host "169.254.")
+      (str/starts-with? host "fe80:")
+      (str/starts-with? host "fd00:")))
+
+(defn- loopback-host? [host]
+  (or (= host "localhost")
+      (str/ends-with? host ".localhost")
+      (= host "::1")
+      (str/starts-with? host "127.")))
+
+(defn check-url-ssrf
+  "Deterministic zero-DNS SSRF & URL scheme guard. Allows only http/https and
+   blocks cloud metadata, link-local, RFC 1918 private subnets, 0.0.0.0, and
+   loopback (unless `:allow-localhost? true`)."
+  ([url] (check-url-ssrf url {}))
+  ([url {:keys [allow-localhost?] :or {allow-localhost? false}}]
+   (let [raw (str/trim (str (or url "")))]
+     (if (str/blank? raw)
+       {:allowed? false :reason :empty-url :detail "Empty URL"}
+       (try
+         (let [uri (java.net.URI. raw)
+               scheme (some-> (.getScheme uri) str/lower-case)
+               raw-host (some-> (.getHost uri) str/lower-case)
+               host (when raw-host (str/replace raw-host #"^\[|\]$" ""))]
+           (cond
+             (not (#{"http" "https"} scheme))
+             {:allowed? false :reason :disallowed-scheme
+              :detail (str "Disallowed URL scheme `" (or scheme "none") "` — only http/https permitted")}
+
+             (str/blank? host)
+             {:allowed? false :reason :missing-host :detail "URL is missing a host"}
+
+             (metadata-or-link-local? host)
+             {:allowed? false :reason :metadata-or-link-local
+              :detail (str "Blocked cloud metadata / link-local host `" host "`")}
+
+             (and (not allow-localhost?) (loopback-host? host))
+             {:allowed? false :reason :loopback-host
+              :detail (str "Blocked loopback host `" host "`")}
+
+             (private-ipv4? host)
+             {:allowed? false :reason :private-network
+              :detail (str "Blocked private network host `" host "`")}
+
+             :else
+             {:allowed? true :host host :scheme scheme}))
+         (catch Exception e
+           {:allowed? false :reason :malformed-url :detail (.getMessage e)}))))))
+
 (defn shannon-entropy
   "Shannon entropy (bits/char) of string s."
   [s]

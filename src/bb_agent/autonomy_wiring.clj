@@ -111,6 +111,24 @@
         {:blocked? true :source :secret-firewall :request request
          :reason (str "Secret Firewall blocked `" tname "` — remove raw API keys/credentials from tool arguments.")})
 
+      (and (not (false? (:ssrf/enabled? cfg)))
+           (contains? #{"browser_read" "a2a_task"} tname)
+           (when-let [u (or (:url args) (:endpoint args) (:target_url args))]
+             (let [allow-local? (if (contains? cfg :ssrf/allow-localhost?)
+                                  (boolean (:ssrf/allow-localhost? cfg))
+                                  (= "a2a_task" tname))]
+               (not (:allowed? (security/check-url-ssrf u {:allow-localhost? allow-local?}))))))
+      (let [u (or (:url args) (:endpoint args) (:target_url args))
+            allow-local? (if (contains? cfg :ssrf/allow-localhost?)
+                           (boolean (:ssrf/allow-localhost? cfg))
+                           (= "a2a_task" tname))
+            chk (security/check-url-ssrf u {:allow-localhost? allow-local?})]
+        (try (policy/record-audit! {:session sid :tool tname :decision :deny
+                                    :reason (str "ssrf-guard:" (name (or (:reason chk) :blocked)))})
+             (catch Throwable t (log-err "ssrf-audit" t)))
+        {:blocked? true :source :ssrf-guard :request request
+         :reason (str "SSRF guard blocked `" tname "`: " (:detail chk))})
+
       (and (or (:policy/profile cfg) (:policy/enforce? cfg))
            (= :deny (:decision (policy/evaluate-profile
                                 (or (:policy/profile cfg) (policy/get-profile (or sid "default")))
