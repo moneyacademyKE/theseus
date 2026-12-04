@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.37.0 - 2026-12-04
+
+### Added — Post-Tool Output Secret Scrubber Middleware & Web Deck Live Tool-Breaker Pill (ADR `0053`)
+
+- **Post-Tool Output Secret Scrubbing Middleware (`bb-agent.autonomy-wiring`):**
+  - Added `scrub-output-secrets` at the top of `post-tool-pipeline` (running *before* ACI compression & disk offload to `state/tool-outputs/*.txt` and *before* LLM prompt ingestion) over `:stdout`, `:stderr`, `:output`, `:text`, and `:content` for `shell`, `search`, `web_search`, `browser_read`, and `a2a_task`.
+  - Redacts leaked API keys / AWS / GitHub / Slack tokens via `policy/scan-secrets` and attaches `:security/redacted-secrets` so credentials printed to stdout/stderr never land in offload files, trajectories, episodic memory, or upstream LLM contexts.
+- **Web Deck Live Tool-Breaker Status Pill (`web/js/agent-canvas.js`, `test/web/shell.test.mjs`):**
+  - Exported pure zero-`innerHTML` `formatToolBreakersPill` (`ok`/`warn`/`halt` tones) and wired live `GET /api/tool-breakers` polling into the Agent Canvas Context & Budget tab right beside the Cost-Guard Pill (`27/27` Node web tests).
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v137_output_scrub_test.clj`):**
+  - Split `hardening-probes` cleanly (keeping `anti-slop` at `0/100`) and expanded deterministic chaos suite from 41 to **43 probes** (`post-tool-output-secret-scrub`, `policy-secret-firewall-redacts-multi`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`196/196`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`43/43 probes passed`), `bb test:bb-agent` (`678` tests / `3447` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `27/27` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.36.0 - 2026-12-04
 
 ### Added — Per-Tool Runtime Circuit Breaker & Cost-Guard Velocity Enforcement (ADR `0052`)
