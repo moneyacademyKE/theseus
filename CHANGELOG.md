@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.41.0 - 2026-12-04
+
+### Added — Deterministic SSRF & URL Egress Guard + 51-Probe Chaos Suite (ADR `0057`)
+
+- **Deterministic SSRF & URL Egress Guard (`bb-agent.security`, `bb-agent.autonomy-wiring`):**
+  - Added pure 0ms `security/check-url-ssrf` (using `java.net.URI`, zero new deps) enforcing `http`/`https` scheme allowlist and blocking cloud metadata (`169.254.*`, `metadata.google.internal`, `metadata.goog`, `fe80:*`, `fd00:*`), RFC 1918 private subnets (`10/8`, `172.16/12`, `192.168/16`), `0.0.0.0`, and loopback (`localhost`, `127.*`, `::1`) unless `:allow-localhost? true`.
+  - Wired into `autonomy_wiring/pre-tool-gate` for `browser_read` (default blocks loopback + private + metadata) and `a2a_task` (blocks metadata + private + non-HTTP while permitting local `127.0.0.1` A2A sidecars unless `:ssrf/allow-localhost? false`), emitting `:source :ssrf-guard` and recording deny audits via `policy/record-audit!`.
+- **51-Probe Chaos Milestone & 200-File Test Roster (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v141_ssrf_guard_test.clj`):**
+  - Split `ops-security-probes` cleanly (maintaining `0/100` anti-slop and `<500` LOC) and expanded deterministic chaos suite from 49 to **51 probes** (`ssrf-guard-blocks-metadata-and-private-ips`, `pre-tool-gate-blocks-ssrf-browser-read`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`200/200`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`51/51 probes passed`), `bb test:bb-agent` (`685` tests / `3502` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.40.0 - 2026-12-04
 
 ### Added — Golden-Preserving Trajectory TTL GC & Web Deck Interactive Breaker Reset (ADR `0056`)
