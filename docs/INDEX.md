@@ -27,6 +27,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0051 — Check-First JSON/EDN Syntax Guard, Offload-Preserving Compaction & FRED+CNBC Macro Stress (`v1.35.0`)](adr/0051-v1-35-0-check-first-syntax-guard-and-lossless-compaction.md)
 - [ADR 0052 — Per-Tool Runtime Circuit Breaker & Cost-Guard Velocity Enforcement (`v1.36.0`)](adr/0052-v1-36-0-tool-circuit-breaker-and-cost-velocity.md)
 - [ADR 0053 — Post-Tool Output Secret Scrubber Middleware & Web Deck Live Tool-Breaker Pill (`v1.37.0`)](adr/0053-v1-37-0-output-secret-scrubber-and-web-breaker-pill.md)
+- [ADR 0054 — Episodic Jaccard Consolidation, Sleep-Like Self-Heal Hygiene & Live Recall Injection Fix (`v1.38.0`)](adr/0054-v1-38-0-episodic-jaccard-consolidation-and-recall-fix.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

@@ -225,7 +225,8 @@
                                [bb-agent.v134-hashline-dlq-test]
                               [bb-agent.v135-check-first-compaction-test]
                               [bb-agent.v136-breaker-velocity-test]
-                              [bb-agent.v137-output-scrub-test])
+                              [bb-agent.v137-output-scrub-test]
+                              [bb-agent.v138-episodic-hygiene-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -334,7 +335,8 @@
                                              'bb-agent.v134-hashline-dlq-test
                                             'bb-agent.v135-check-first-compaction-test
                                             'bb-agent.v136-breaker-velocity-test
-                                            'bb-agent.v137-output-scrub-test)]
+                                            'bb-agent.v137-output-scrub-test
+                                            'bb-agent.v138-episodic-hygiene-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

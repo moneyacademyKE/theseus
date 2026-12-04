@@ -345,19 +345,25 @@
         filtered-tools (modes/filter-tools-for-mode mode active-tools)
         rules-bundle (when (and cwd (fs/directory? cwd))
                        (rules/compile-rules-for-files cwd [] {:max-tokens 1200}))
-        ep-packed (when-not (:session/shared? cfg)
-                    (try (episodic/pack-context prompt {:max-tokens 600})
-                         (catch Throwable t (log-err "episodic-pack" t) nil)))
+        ep-raw (when-not (:session/shared? cfg)
+                 (try (episodic/pack-context prompt {:budget-chars 2400})
+                      (catch Throwable t (log-err "episodic-pack" t) nil)))
+        ep-text (let [s (cond (map? ep-raw) (:text ep-raw)
+                              (string? ep-raw) ep-raw
+                              :else nil)
+                      t (some-> s str/trim)]
+                  (when (and t (not (str/blank? t)) (not= "[Episodic Memory]" t))
+                    t))
         parts (cond-> []
                 (not= :code mode) (conj mode-addendum)
                 (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
-                (and ep-packed (not (str/blank? (:text ep-packed)))) (conj (str "## Episodic Recall\n" (:text ep-packed))))
+                ep-text (conj (str "## Episodic Recall\n" ep-text)))
         extra-system (when (seq parts) (str/join "\n\n" parts))
         slots {:system (str (or extra-system ""))
                :rules (str (or (:text rules-bundle) ""))
                :tools (count filtered-tools)
                :repo-map ""
-               :memory (str (or (:text ep-packed) ""))
+               :memory (str (or ep-text ""))
                :history ""
                :scratchpad ""}
         acct (cb/account-slots slots {})

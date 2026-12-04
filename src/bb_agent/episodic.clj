@@ -225,6 +225,58 @@
          (:memories st))))
      {:archived @moved})))
 
+(defn jaccard-similarity
+  "Lexical token Jaccard similarity in [0.0..1.0] between two strings."
+  [a b]
+  (let [ta (tokenize a)
+        tb (tokenize b)
+        u (cset/union ta tb)]
+    (if (empty? u)
+      0.0
+      (/ (double (count (cset/intersection ta tb)))
+         (double (count u))))))
+
+(defn consolidate!
+  "Sleep-like episodic hygiene: archive stale :working memories and supersede
+   older near-duplicate active memories (Jaccard >= `:threshold`, default 0.8)
+   in the same tier while merging tags and access counts."
+  ([] (consolidate! {}))
+  ([{:keys [max-age-days threshold now-ms]
+     :or {max-age-days 14 threshold 0.8 now-ms (System/currentTimeMillis)}}]
+   (if (empty? (:memories (load-store)))
+     {:archived 0 :deduplicated 0}
+     (let [{:keys [archived]} (archive-stale! {:max-age-days max-age-days :now-ms now-ms})
+           deduped (volatile! 0)]
+       (mutate!
+        (fn [st]
+          (let [active (->> (vals (:memories st))
+                            (remove :superseded-by)
+                            (sort-by (fn [m] [(- (long (or (:last-accessed-ms m) (:created/at-ms m) 0)))
+                                              (:id m)])))]
+            (loop [rem active kept [] state st]
+              (if (empty? rem)
+                state
+                (let [m (first rem)
+                      dup (when-not (:pinned? m)
+                            (first (filter (fn [k]
+                                             (and (= (:tier k) (:tier m))
+                                                  (>= (jaccard-similarity (:text k) (:text m))
+                                                      (double threshold))))
+                                           kept)))]
+                  (if dup
+                    (do
+                      (vswap! deduped inc)
+                      (recur (rest rem)
+                             kept
+                             (-> state
+                                 (assoc-in [:memories (:id m) :superseded-by] (:id dup))
+                                 (update-in [:memories (:id dup) :tags]
+                                            #(vec (distinct (concat % (:tags m)))))
+                                 (update-in [:memories (:id dup) :access-count]
+                                            (fnil + 0) (long (or (:access-count m) 1))))))
+                    (recur (rest rem) (conj kept m) state))))))))
+       {:archived archived :deduplicated @deduped}))))
+
 (defn promote! [id new-tier]
   (mutate!
    (fn [st]

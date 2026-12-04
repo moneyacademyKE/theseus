@@ -10,6 +10,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
+            [bb-agent.episodic :as episodic]
             [bb-agent.outbox :as outbox]
             [bb-agent.retention :as retention]
             [clojure.edn :as edn]))
@@ -162,7 +163,8 @@
                             :records-dropped (:records-dropped ret-plan)})
              replayed (if (and replay-dead? (pos? (long (:dead-letters diag))))
                         (:replayed (outbox/replay-dead! {}))
-                        0)]
+                        0)
+             ep-cons (episodic/consolidate! {:now-ms now-ms})]
          (cond-> {:applied? true
                   :dry-run? false
                   :created-dirs (:missing-dirs diag)
@@ -171,6 +173,7 @@
                   :pruned-tool-outputs (count pruned-outs)
                   :pruned-dead-letters pruned-dead
                   :swept-leases (long (:swept lease-sweep))
+                  :episodic-consolidated ep-cons
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}
            ret-summary (assoc :retention ret-summary)))))))

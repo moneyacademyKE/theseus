@@ -382,7 +382,23 @@
                  (and (:blocked? scan)
                       (>= (count (:findings scan)) 2)
                       (not (str/includes? (:redacted scan) k1))
-                      (not (str/includes? (:redacted scan) k2)))))])
+                      (not (str/includes? (:redacted scan) k2)))))
+   (run-probe :episodic-jaccard-consolidation
+              #(let [h (temp-dir "epjac")
+                     now (* 40 86400000)]
+                 (with-redefs [config/home (constantly h)]
+                   (let [m1 (ep/remember! "Use Babashka for scripting instead of Python" {:tier :working :now-ms (- now 172800000)})
+                         m2 (ep/remember! "Use Babashka for scripting instead of Python always" {:tier :working :now-ms (- now 86400000)})
+                         res (ep/consolidate! {:now-ms now})]
+                     (and (= 1 (:deduplicated res))
+                          (= (:id m2) (:superseded-by (ep/get-memory (:id m1)))))))))
+   (run-probe :autonomy-episodic-recall-injection
+              #(let [h (temp-dir "epinj")]
+                 (with-redefs [config/home (constantly h)]
+                   (ep/remember! "Always use Babashka for scripting" {:tier :core :pinned? true})
+                   (let [prep (aw/enrich-turn-context {:session/id "c-ep" :hooks/enabled? false} "script" [])]
+                     (and (string? (:extra-system prep))
+                          (str/includes? (:extra-system prep) "Babashka"))))))])
 
 (defn run-all-probes
   "Execute all fault-injection chaos probes and return summary + per-probe receipts."
