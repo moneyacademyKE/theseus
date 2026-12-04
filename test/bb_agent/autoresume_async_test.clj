@@ -163,9 +163,19 @@
                                      :edit false
                                      :submitted-at 1000}}
                      :uploads {}}))
-      (let [report (web-turn/recover-lane! {:auto-resume? true})]
-        (is (= ["job-1"] (vec (:resumed report))))
-        (is (= "finish the report" (deref resumed 3000 :timeout)))))))
+      (try
+        (let [report (web-turn/recover-lane! {:auto-resume? true})]
+          (is (= ["job-1"] (vec (:resumed report))))
+          (is (= "finish the report" (deref resumed 3000 :timeout)))
+          ;; Wait for the background worker to finish persisting inside with-redefs
+          ;; so it never leaks into the live ~/.theseus/state/web-lane.edn.
+          (loop [tries 60]
+            (when (and (pos? tries)
+                       (not= :done (:status (web-turn/job-view "job-1"))))
+              (Thread/sleep 25)
+              (recur (dec tries)))))
+        (finally
+          (web-turn/reset-lane!))))))
 
 ;; ── 6. Polish: update-id dedupe, stale GC, outbox circuit-breaker, web running resume ──
 

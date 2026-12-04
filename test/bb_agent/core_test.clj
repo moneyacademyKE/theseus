@@ -248,19 +248,21 @@
 (defn- drive-phantom-turn!
   "Model answers with `script` contents in order; returns [turn requests]."
   [script]
-  (let [requests (atom [])
-        rounds (atom 0)]
-    (with-redefs [provider/complete
-                  (fn [_provider request]
-                    (swap! requests conj (:messages request))
-                    {:content (nth script (min @rounds (dec (count script))))
-                     :round (swap! rounds inc)})]
-      [(core/run-turn! {:provider :fake
-                        :model "m"
-                        :session/id (str "phantom-test-" (rand-int 1000000))
-                        :react-ack false}
-                       "test prompt")
-       @requests])))
+  (with-temp-home
+    (fn []
+      (let [requests (atom [])
+            rounds (atom 0)]
+        (with-redefs [provider/complete
+                      (fn [_provider request]
+                        (swap! requests conj (:messages request))
+                        {:content (nth script (min @rounds (dec (count script))))
+                         :round (swap! rounds inc)})]
+          [(core/run-turn! {:provider :fake
+                            :model "m"
+                            :session/id (str "phantom-test-" (rand-int 1000000))
+                            :react-ack false}
+                           "test prompt")
+           @requests])))))
 
 (deftest phantom-text-call-gets-nudged-then-answered
   (let [[turn requests] (drive-phantom-turn! ["write_file" "here is the real answer"])]

@@ -1,5 +1,7 @@
 (ns bb-agent.truncation-test
-  (:require [bb-agent.core :as core]
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.core :as core]
             [bb-agent.provider :as provider]
             [bb-agent.rsi :as rsi]
             [bb-agent.truncation :as trunc]
@@ -77,32 +79,37 @@
       (is (not (:stream/cut-off? res))))))
 
 (deftest core-conversation-self-healing-with-increasing-backoff-test
-  (let [calls (atom 0)
+  (let [tmp (str (fs/create-temp-dir {:prefix "trunc-self-heal-"}))
+        calls (atom 0)
         sleeps (atom [])
         events (atom [])
         replies [{:role :assistant :content "Step one: prepare the table " :stream/cut-off? true :stream/cut-reason "eof"}
                  {:role :assistant :content "and wire the plunger, " :finish/reason "length"}
                  {:role :assistant :content "then pull to fire." :finish/reason "stop"}]]
-    (with-redefs [provider/complete
-                  (fn [_ _req]
-                    (let [idx (dec (swap! calls inc))]
-                      (nth replies idx)))]
-      (let [turn (core/run-turn!
-                  {:provider :fake
-                   :model "fake-self-heal"
-                   :session/id "test-self-heal"
-                   :self-heal {:base-ms 100 :max-ms 1000 :max-attempts 3
-                               :sleep #(swap! sleeps conj %)}
-                   :status/emit #(swap! events conj %)}
-                  "Explain how to fire the plunger.")]
-        (is (= 3 @calls) "resumed twice after premature cutoffs until clean stop")
-        (is (= [100 200] @sleeps) "backoff strictly increased across self-heal attempts")
-        (is (= 2 (count (filter #(= :turn/self-heal (:status %)) @events)))
-            "emitted :turn/self-heal liveness events")
-        (is (= "Step one: prepare the table and wire the plunger, then pull to fire."
-               (:assistant/final turn)))
-        (is (true? (:turn/self-healed? turn)))
-        (is (= 2 (:turn/self-heal-attempts turn)))))))
+    (try
+      (with-redefs [config/home (constantly tmp)
+                    provider/complete
+                    (fn [_ _req]
+                      (let [idx (dec (swap! calls inc))]
+                        (nth replies idx)))]
+        (let [turn (core/run-turn!
+                    {:provider :fake
+                     :model "fake-self-heal"
+                     :session/id "test-self-heal"
+                     :self-heal {:base-ms 100 :max-ms 1000 :max-attempts 3
+                                 :sleep #(swap! sleeps conj %)}
+                     :status/emit #(swap! events conj %)}
+                    "Explain how to fire the plunger.")]
+          (is (= 3 @calls) "resumed twice after premature cutoffs until clean stop")
+          (is (= [100 200] @sleeps) "backoff strictly increased across self-heal attempts")
+          (is (= 2 (count (filter #(= :turn/self-heal (:status %)) @events)))
+              "emitted :turn/self-heal liveness events")
+          (is (= "Step one: prepare the table and wire the plunger, then pull to fire."
+                 (:assistant/final turn)))
+          (is (true? (:turn/self-healed? turn)))
+          (is (= 2 (:turn/self-heal-attempts turn)))))
+      (finally
+        (fs/delete-tree tmp)))))
 
 (deftest usage-event-records-self-heal
   (testing "usage/event preserves self-heal metadata for stats/RSI"

@@ -767,10 +767,21 @@
                                (assoc :provider (:fallback/served-by response)
                                       :fallback/served-by (:fallback/served-by response)
                                       :fallback/model (:fallback/model response)))
+                       mutated? (some (fn [r]
+                                        (and (= :ok (:status r))
+                                             (contains? #{"write_file" "edit_file" "hashline_edit" "patch_file"}
+                                                        (:tool/name r))))
+                                      (or tool-results []))
+                       _ (when mutated? (tool-repeat/reset! repeat-tracker))
+                       base-seen (if mutated?
+                                   (select-keys seen-calls
+                                                (map (fn [req] [(:tool/name req) (canonical-args (:tool/args req))])
+                                                     (or tool-requests [])))
+                                   seen-calls)
                        seen-calls* (reduce (fn [m req]
                                              (update m [(:tool/name req) (canonical-args (:tool/args req))]
                                                      (fnil inc 0)))
-                                           seen-calls (or tool-requests []))]
+                                           base-seen (or tool-requests []))]
                    (if (seq tool-requests)
                      (if (awaiting-human? tool-results)
                        (finish-turn id active-cfg prompt memory-matches semantic-ctx turn* (tool-results-summary tool-results) (:usage response))
