@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v1.44.0 - 2026-12-04
+
+### Added — Cyclic Ping-Pong Loop Guard, Read-Resilient Doom-Loop Breaker & Plain-English Release Notes (ADR `0060`)
+
+- **Read-Resilient Doom-Loop Breaker (`bb-agent.doom-loop`):**
+  - Added `read-only-tools` allowlist (`read_file`, `list_files`, `grep`, `glob`, `find_files`, `search`, `search_files`, `read_memory`, `search_memory`, `web_search`, `browser_read`) so pure inspection `:ok` rounds preserve an active failure streak instead of resetting it to `0`, catching `fail -> read_file -> fail -> read_file -> fail` zombie loops while still resetting immediately on any mutating `:ok` tool (`edit_file`, `write_file`, `shell`).
+- **Period-2 Cyclic Tool-Loop Guard (`bb-agent.tool-repeat`, `bb-agent.core`):**
+  - Extended `tool-repeat/observe!` with a bounded sliding history window (`cycle-history-cap` `8`) detecting period-2 alternating ping-pong cycles (`A -> B -> A -> B -> A -> B`, `cycle-nudge-at` `3` full cycles) and emitting `{:verdict :nudge-now :pattern :cycle-2 :count 3 :nudge ...}` once per cycle run.
+  - Wired a per-turn `tool-repeat/create-tracker` live into `core/run-turn!` so alternating cycle nudges are injected into the next round's `messages` and reset on fallback promotion.
+- **Plain-English Release Notes & Boot Announcement (`bb-agent.what-changed`, `bb-agent.cli`, `bb-agent.telegram-intake`, `bb-agent.telegram-lifecycle`, `bb-agent.state-hygiene`):**
+  - Absorbed, verified, and hardened `bb what-changed`, `/what_changed`, and idempotent once-per-version boot announcement (`maybe-announce!`), fixing duplicate `plain-lead`, removing `empty-catch`, and registering `"what-changed.edn"` in `state-hygiene/durable-entries`.
+- **Modular Chaos Harness & 57-Probe Milestone (`bb-agent.chaos-probes-ops`, `bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v144_cyclic_loop_guard_test.clj`):**
+  - Extracted `ops-security-probes` into `bb-agent.chaos-probes-ops` (keeping `chaos_harness.clj` well under 500 LOC) and expanded the deterministic chaos suite from 55 to **57 probes** (`:doom-loop-survives-read-only-interleaving`, `:tool-repeat-detects-period-2-cycle`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`204/204`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`57/57 probes passed`), `bb test:bb-agent` (`697` tests / `3571` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), AST deadcode check (`188` src namespaces, `0` dead private vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.43.0 - 2026-12-04
 
 ### Added — Bounded Schedule Run-Log Retention, Cron Missed-Run Grace Window & Malformed JSON Tool-Args Healer (ADR `0059`)
