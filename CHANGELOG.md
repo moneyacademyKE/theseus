@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.39.0 - 2026-12-04
+
+### Added — Bounded-Concurrency Beads DAG Wave Planner & Mobile/Web Circuit-Breaker Control (ADR `0055`)
+
+- **Bounded-Concurrency Beads DAG Wave Planner (`bb-agent.beads`):**
+  - Added `beads/plan-waves-report [ws {:keys [max-parallel]}]` capping parallel wave widths cleanly and separating unmet/missing-dependency beads into `:blocked` instead of silently scheduling them.
+  - Added `/beads waves` command in `beads/handle-command!` so Telegram and CLI operators can preview parallel execution waves and blocked tasks before dispatch.
+- **Mobile & Web Circuit-Breaker Control Plane (`bb-agent.tool-breaker`, `bb-agent.telegram-intake`, `bb-agent.web-routes`, `bb-agent.web`):**
+  - Added `tool-breaker/format-report`, Telegram `/breakers` and `/breakers reset` commands, and owner-guarded `POST /api/tool-breakers/reset` (`http/guarded-owner`) so operators can inspect and clear tripped circuits from mobile or Web Deck.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v139_waves_breakers_test.clj`):**
+  - Expanded deterministic chaos suite from 45 to **47 probes** (`beads-wave-planner-bounded-and-blocked`, `tool-breaker-report-and-operator-reset`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`198/198`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`47/47 probes passed`), `bb test:bb-agent` (`682` tests / `3475` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `27/27` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.38.0 - 2026-12-04
 
 ### Added & Fixed — Episodic Jaccard Consolidation, Self-Heal Hygiene & Live Recall Injection Fix (ADR `0054`)
