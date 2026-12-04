@@ -34,6 +34,7 @@
             [bb-agent.time-travel :as tt]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool.file :as tfile]
+            [bb-agent.tool.process :as tproc]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -449,11 +450,14 @@
                     (false? (:allowed? (sec/check-url-ssrf "file:///etc/passwd")))
                     (true? (:allowed? (sec/check-url-ssrf "https://example.com")))))
    (run-probe :pre-tool-gate-blocks-ssrf-browser-read
-              #(let [g (aw/pre-tool-gate {:tool/name "browser_read"
-                                          :tool/args {:url "http://169.254.169.254/latest/meta-data/"}}
-                                         {:session/id "c-ssrf" :hooks/enabled? false})]
-                 (and (true? (:blocked? g))
-                      (= :ssrf-guard (:source g)))))])
+              #(let [g (aw/pre-tool-gate {:tool/name "browser_read" :tool/args {:url "http://169.254.169.254/latest/meta-data/"}} {:session/id "c-ssrf" :hooks/enabled? false})]
+                 (and (true? (:blocked? g)) (= :ssrf-guard (:source g)))))
+   (run-probe :shell-env-strips-daemon-secrets
+              #(let [c (tproc/sanitized-shell-env {"PATH" "/bin" "OPENAI_API_KEY" "x" "TELEGRAM_BOT_TOKEN" "y" "AWS_SECRET_ACCESS_KEY" "z"})]
+                 (and (= "/bin" (get c "PATH")) (not (contains? c "OPENAI_API_KEY")) (not (contains? c "TELEGRAM_BOT_TOKEN")) (not (contains? c "AWS_SECRET_ACCESS_KEY")))))
+   (run-probe :pre-tool-gate-blocks-ssrf-browser-cli
+              #(let [g (aw/pre-tool-gate {:tool/name "browser_cli" :tool/args {:url "http://169.254.169.254/latest/meta-data/"}} {:session/id "c-bcli" :hooks/enabled? false})]
+                 (and (true? (:blocked? g)) (= :ssrf-guard (:source g)))))])
 
 (defn run-all-probes
   "Execute all fault-injection chaos probes and return summary + per-probe receipts."

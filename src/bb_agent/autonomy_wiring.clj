@@ -112,7 +112,7 @@
          :reason (str "Secret Firewall blocked `" tname "` — remove raw API keys/credentials from tool arguments.")})
 
       (and (not (false? (:ssrf/enabled? cfg)))
-           (contains? #{"browser_read" "a2a_task"} tname)
+           (contains? #{"browser_read" "browser_cli" "a2a_task"} tname)
            (when-let [u (or (:url args) (:endpoint args) (:target_url args))]
              (let [allow-local? (if (contains? cfg :ssrf/allow-localhost?)
                                   (boolean (:ssrf/allow-localhost? cfg))

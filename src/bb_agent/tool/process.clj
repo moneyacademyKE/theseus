@@ -40,6 +40,25 @@
     (path/checked-read-path tool-name cwd)
     (path/checked-read-path tool-name (config/home))))
 
+(def ^:private stripped-secret-env-keys
+  #{"OPENAI_API_KEY" "ANTHROPIC_API_KEY" "GEMINI_API_KEY" "GOOGLE_API_KEY"
+    "OPENROUTER_API_KEY" "DEEPSEEK_API_KEY" "TELEGRAM_BOT_TOKEN"
+    "AWS_SECRET_ACCESS_KEY" "AWS_SESSION_TOKEN"
+    "THESEUS_WEB_PASSWORD" "THESEUS_AUTH_TOKEN"})
+
+(defn- secret-env-key? [k]
+  (let [s (str (or k ""))]
+    (or (contains? stripped-secret-env-keys s)
+        (boolean (re-find #"(?i)(?:_SECRET|_API_KEY|_BOT_TOKEN|_PASSWORD)$" s)))))
+
+(defn sanitized-shell-env
+  "Strip daemon LLM/bot/cloud secret env vars before spawning child shell processes
+   while preserving PATH, HOME, LANG, TMPDIR, GIT_*, and other safe runtime vars."
+  [env-map]
+  (into {}
+        (remove (fn [[k _]] (secret-env-key? k)))
+        env-map))
+
 (defn- run-shell! [{:keys [cmd cwd timeout-ms]}]
   (if (never-auto-shell-command? cmd)
     (common/error-result "shell"
@@ -54,22 +73,28 @@
                                  {:out :string
                                   :err :string
                                   :continue true
+                                  :env (sanitized-shell-env (System/getenv))
                                   :dir (str cwd*)})
-              result (deref process timeout ::timeout)
-              body {:stdout (:out result)
-                    :stderr (:err result)
-                    :exit/code (:exit result)
-                    :cwd (str cwd*)
-                    :timeout-ms timeout}]
+              result (deref process timeout ::timeout)]
           (if (= ::timeout result)
             (do
               (p/destroy-tree process)
               (common/error-result "shell"
                                    "Timed out shell command"
-                                   (assoc body :stdout "" :stderr "" :exit/code nil)))
-            (if (zero? (:exit result))
-              (common/ok-result "shell" body)
-              (common/error-result "shell" "Shell command failed" body))))))))
+                                   {:stdout ""
+                                    :stderr ""
+                                    :exit/code nil
+                                    :timed-out? true
+                                    :cwd (str cwd*)
+                                    :timeout-ms timeout}))
+            (let [body {:stdout (:out result)
+                        :stderr (:err result)
+                        :exit/code (:exit result)
+                        :cwd (str cwd*)
+                        :timeout-ms timeout}]
+              (if (zero? (:exit result))
+                (common/ok-result "shell" body)
+                (common/error-result "shell" "Shell command failed" body)))))))))
 
 (defn- git-status! [{:keys [cwd]}]
   (let [cwd* (checked-cwd "git_status" cwd)]
