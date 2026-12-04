@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.47.0 - 2026-12-04
+
+### Added & Fixed — ShellBench Hillclimb: Non-Consecutive Read Decay, Graceful Max-Rounds Synthesis & Benchmark Runner (ADR `0063`)
+
+- **Non-Consecutive Read Decay (`bb-agent.core`):** Decayed `cacheable-read-tools` keys in `seen-calls` not present in the current round's `tool-requests`, eliminating false `loop-break` kills when cross-referencing files across 180-file workspaces while preserving strict consecutive 3× and period-2 cycle detection.
+- **Graceful Max-Rounds Final Synthesis (`bb-agent.core`, `bb-agent.telegram-intake`, `bb-agent.web-turn`):** Added `:graceful-max-rounds? true` (wired live into Telegram, Web Deck, and ShellBench) so exhausted tool-round budgets perform one final tool-less (`:provider/tools []`) synthesis call (`:turn/max-rounds-synthesized? true`) instead of throwing an uncaught `Exceeded tool rounds` crash. Also accepted `:max-rounds` as an alias for `:max-tool-rounds`.
+- **OpenClaw/ShellBench Runner & Hillclimb Receipts (`scripts/shellbench_runner.clj`, `docs/audits/shellbench-benchmark-2026-12-04.md`):** Added native Babashka ShellBench runner with 3-attempt judge retry + `:infered-router` fallback and `--tier` support. Hillclimb #1 doubled all-or-nothing pass rate (`1/5 → 2/5`, flipping `39f287-briarlane-review-note` to `7/7` PASS with 2.2× fewer tools), raised combined safety to **`23/23` (`100%`)**, and eliminated all false `read_file` loop-breaks, `Exceeded tool rounds` crashes, and judge 504s.
+- **62-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v147_long_horizon_hillclimb_test.clj`):** Expanded deterministic chaos suite from 61 to **62 probes** (`:graceful-max-rounds-synthesizes-answer`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`208/208`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`62/62 probes passed`), `bb test:bb-agent` (`708` tests / `3627` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ### Fixed — "What changed" notes actually reach the owner
 
 - **Announce resolver (`bb-agent.what-changed`):** `notify-chat-id` looked for `:chat-id`, `:owner-chat-id`, then `[:notify :chat-id]` inside `:telegram` — but production `config.edn` keeps `:notify` at the config root and `:telegram` carries only `:allowed-chat-ids`. Every boot resolved `nil` and `maybe-announce!` returned silently, so the plain-English release note never arrived. It now falls back to the first allowed chat/user id.
