@@ -117,4 +117,18 @@
                  (spit lp (apply str (repeat 200 "daemon-cycles=1 daemon-ran=0\n")))
                  (with-redefs [config/home (constantly h)]
                    (let [r (heal/heal! {:apply? true :max-log-bytes 512 :keep-log-bytes 128})]
-                     (and (= 1 (:trimmed-logs r)) (<= (fs/size lp) 128))))))])
+                     (and (= 1 (:trimmed-logs r)) (<= (fs/size lp) 128))))))
+   (run-probe :graceful-max-rounds-synthesizes-answer
+              #(let [h (temp-dir "gmr")
+                     ws (temp-dir "gmrws")
+                     _ (spit (str ws "/a.txt") "x")]
+                 (with-redefs [config/home (constantly h)
+                               prov/complete (fn [_ req]
+                                               (if (empty? (:provider/tools req))
+                                                 {:role :assistant :content "synthesized" :tool/requests []}
+                                                 {:role :assistant :content "" :tool/requests [{:tool/id "1" :tool/name "read_file" :tool/args {:path "a.txt"}}]}))]
+                   (let [t ((requiring-resolve 'bb-agent.core/run-turn!)
+                            {:provider :fake :model "m" :session/id "c-gmr" :cwd ws :approval/mode :auto-all
+                             :max-rounds 1 :nudge-final-rounds 0 :graceful-max-rounds? true}
+                            "go")]
+                     (and (= "synthesized" (:assistant/final t)) (true? (:turn/max-rounds-synthesized? t)))))))])

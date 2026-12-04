@@ -640,6 +640,7 @@
                    (assoc cfg
                           :session/id session-id
                           :session/shared? (group/group-chat? input-message)
+                          :graceful-max-rounds? true
                           :turn/cancel? cancel-atom
                           :status/emit (wrap-turn-emit
                                         session-id

@@ -249,6 +249,7 @@
                                         (assoc cfg
                                                :session/id sid
                                                :session/shared? false
+                                               :graceful-max-rounds? true
                                                :web/job-id id
                                                :stream/enabled? true
                                                :status/emit (web-emit id sid)

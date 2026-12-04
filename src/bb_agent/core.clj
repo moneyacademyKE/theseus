@@ -428,7 +428,7 @@
         cfg (vision-chain-cfg cfg)
         saver-state (saver/evaluate cfg)
         cfg (saver/apply-cfg cfg saver-state)
-        max-rounds (or (:max-tool-rounds cfg) default-max-tool-rounds)
+        max-rounds (or (:max-tool-rounds cfg) (:max-rounds cfg) default-max-tool-rounds)
         nudge-interval (:nudge-interval cfg)
         nudge-final-rounds (or (:nudge-final-rounds cfg) default-nudge-final-rounds)
         id (:session/id cfg)
@@ -519,15 +519,46 @@
               eos-attempts 0
               eos-partial nil]
          (reset! heartbeat (System/currentTimeMillis))
-         (if (turn-cancelled? active-cfg)
+         (cond
+           (turn-cancelled? active-cfg)
            (finish-turn id active-cfg prompt memory-matches semantic-ctx
                         (assoc turn :turn/ok true :turn/cancelled? true)
                         "🛑 Stopped." nil)
-           (do
-             (when (neg? rounds-left)
-               (throw (ex-info "Exceeded tool rounds" {:rounds max-rounds
-                                                       :final-nudge-used? final-nudge-used?})))
-             (let [active-provider (:provider active-cfg)
+
+           (and (neg? rounds-left) (:graceful-max-rounds? active-cfg))
+           (let [active-provider (:provider active-cfg)
+                 active-model (:model active-cfg)
+                 synth-msgs (conj (if (> (compression/count-chars messages) live-budget)
+                                    (compression/prune-old-tool-results messages live-tool-keep-recent)
+                                    messages)
+                                  {:role :user
+                                   :content (str "[System: Tool round limit (" max-rounds ") reached. "
+                                                 "Do NOT call any more tools. Write your complete final answer now "
+                                                 "using everything you have already gathered and written.]")})
+                 synth-req (cond-> {:provider active-provider
+                                    :model active-model
+                                    :session/id id
+                                    :messages synth-msgs
+                                    :memory/matches memory-matches
+                                    :provider/config (provider-config-for active-cfg active-provider)
+                                    :provider/tools []}
+                             @infered-tier (assoc :infered/tier @infered-tier))
+                 synth-resp (try (complete-chain active-cfg synth-req)
+                                 (catch Exception e
+                                   {:content (str "⚠️ Reached tool round limit (" max-rounds
+                                                  ") and synthesis failed: " (ex-message e))}))
+                 final-txt (or (not-empty (str/trim (str (:content synth-resp))))
+                               (str "⚠️ Reached tool round limit (" max-rounds ")."))]
+             (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                          (assoc turn :turn/max-rounds-synthesized? true)
+                          final-txt (:usage synth-resp)))
+
+           (neg? rounds-left)
+           (throw (ex-info "Exceeded tool rounds" {:rounds max-rounds
+                                                   :final-nudge-used? final-nudge-used?}))
+
+           :else
+           (let [active-provider (:provider active-cfg)
                    active-model (:model active-cfg)
                    consumed (max 0 (- max-rounds rounds-left))
                    nudge-msg (when (and nudge-interval
@@ -788,11 +819,17 @@
                                                         (:tool/name r))))
                                       (or tool-results []))
                        _ (when mutated? (tool-repeat/reset! repeat-tracker))
-                       base-seen (if mutated?
-                                   (select-keys seen-calls
-                                                (map (fn [req] [(:tool/name req) (canonical-args (:tool/args req))])
-                                                     (or tool-requests [])))
-                                   seen-calls)
+                       current-keys (set (map (fn [req] [(:tool/name req) (canonical-args (:tool/args req))])
+                                              (or tool-requests [])))
+                       base-seen (cond
+                                   mutated? (select-keys seen-calls current-keys)
+                                   (seq current-keys)
+                                   (into {}
+                                         (remove (fn [[k _]]
+                                                   (and (contains? cacheable-read-tools (first k))
+                                                        (not (contains? current-keys k)))))
+                                         seen-calls)
+                                   :else seen-calls)
                        seen-calls* (reduce (fn [m req]
                                              (update m [(:tool/name req) (canonical-args (:tool/args req))]
                                                      (fnil inc 0)))
@@ -1113,4 +1150,4 @@
                                           receipt (:usage response))
                              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false)
-                                          (reasoning-death-message streak) (:usage response)))))))))))))))))))
+                                          (reasoning-death-message streak) (:usage response))))))))))))))))))
