@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.44.1 - 2026-12-04
+
+### Fixed — Session Stability, Loop-Guard False Kills & Live-State Test Isolation
+
+- **Mutating-Tool Loop-Guard Reset (`bb-agent.core`):** Cleared stale `seen-calls` counts and `repeat-tracker` history whenever a workspace-mutating file tool (`write_file`, `edit_file`, `hashline_edit`, `patch_file`) succeeds with `:status :ok`, fixing false-positive loop-guard kills on normal `read_file -> edit_file -> read_file` and `repl_eval -> edit_file -> repl_eval` TDD cycles while preserving strict detection of unedited repeated calls.
+- **Test Isolation (`test/bb_agent/core_test.clj`, `test/bb_agent/truncation_test.clj`, `test/bb_agent/autoresume_async_test.clj`):** Wrapped `drive-phantom-turn!` and `self-healing-resume-on-cutoff` in isolated temp `config/home` dirs, and awaited async `web-turn/recover-lane!` worker completion inside `with-redefs` so tests never write `phantom-test-*`, `test-self-heal.edn`, or `job-1` into live `state/`.
+- **Live Runtime Hygiene:** Added `30000ms` `:timeout-ms` to `:infered-local` in live `config.edn` for fast failover to `:infered-router` if local Wrangler wedges, and purged 6,146 leaked test session files + test `job-1` from live `state/`.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`205/205`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb test:bb-agent` (`698` tests / `3576` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.44.0 - 2026-12-04
 
 ### Added — Cyclic Ping-Pong Loop Guard, Read-Resilient Doom-Loop Breaker & Plain-English Release Notes (ADR `0060`)
