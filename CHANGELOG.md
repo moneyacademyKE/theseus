@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.43.0 - 2026-12-04
+
+### Added — Bounded Schedule Run-Log Retention, Cron Missed-Run Grace Window & Malformed JSON Tool-Args Healer (ADR `0059`)
+
+- **Bounded Schedule Run-Log Retention & Cron Grace Window (`bb-agent.schedule`):**
+  - Added pure `trim-run-log` and `max-run-log-entries` (`500`), wired into `append-run-log!`, capping `schedule-runs.edn` while preserving the latest per-schedule cursor entry for every active `:schedule/id` (preventing unbounded log growth without losing idempotency cursors for rare/weekly schedules).
+  - Added 4-arity `(cron-due? expr now-ms last-run-ms {:keys [grace-minutes]})` (default `grace-minutes` `0`) and wired `:schedule/grace-minutes` into `due-schedules`, enabling missed-run catch-up within a bounded grace window after daemon sleep/restart without double-firing.
+- **Malformed JSON Tool-Args Auto-Healer (`bb-agent.tool-name-heal`, `bb-agent.tool`):**
+  - Added pure 0ms `repair-json-args` stripping markdown code fences (`` ```json ... ``` ``) and trailing commas before `}`/`]` prior to `cheshire.core/parse-string` (preserving strict map-only JSON output and returning `nil` on irrecoverable input).
+  - Wired into `tool/heal-tool-request` so stringified/fenced LLM tool arguments self-heal transparently before schema validation and execution.
+- **Chaos & Tests (`bb-agent.chaos-harness`, `test/bb_agent/chaos_certification_test.clj`, `test/bb_agent/v143_schedule_json_heal_test.clj`):**
+  - Expanded deterministic chaos suite from 53 to **55 probes** (`:schedule-run-log-trim-preserves-cursors`, `:tool-json-args-auto-heal`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`202/202`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`55/55 probes passed`), `bb test:bb-agent` (`689` tests / `3526` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), AST deadcode check (`186` src namespaces, `0` dead private/public vars), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.42.0 - 2026-12-04
 
 ### Added — Shell Child-Process Secret Env Isolation, Timeout Provenance & `browser_cli` SSRF Parity (ADR `0058`)
