@@ -301,3 +301,23 @@ test('v1.33.0 Web Deck Cost-Guard Pill formatting & /api/cost-guard wiring', asy
     globalThis.localStorage = prevLS;
   }
 });
+
+test('v1.37.0 Web Deck Tool-Breakers Pill formatting & /api/tool-breakers wiring', async () => {
+  const canvas = readFileSync(join(here, '../../web/js/agent-canvas.js'), 'utf8');
+  assert.ok(canvas.includes('/api/tool-breakers'), 'agent-canvas.js fetches live /api/tool-breakers telemetry');
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  try {
+    const { formatToolBreakersPill } = await import('../../web/js/agent-canvas.js');
+    const okPill = formatToolBreakersPill({ breakers: {} });
+    assert.equal(okPill.tone, 'ok');
+    assert.ok(okPill.text.toLowerCase().includes('closed'));
+    const openPill = formatToolBreakersPill({
+      breakers: { web_search: { state: 'open', failures: 3 } },
+    });
+    assert.equal(openPill.tone, 'halt');
+    assert.ok(openPill.text.includes('web_search'));
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+});

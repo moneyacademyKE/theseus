@@ -42,6 +42,20 @@ export function formatCostGuardPill(cg) {
   };
 }
 
+export function formatToolBreakersPill(data) {
+  const breakers = (data && data.breakers) || {};
+  const entries = Object.entries(breakers);
+  const open = entries.filter(([, v]) => String(v?.state || '').toLowerCase() === 'open').map(([k]) => k);
+  const half = entries.filter(([, v]) => String(v?.state || '').toLowerCase() === 'half-open').map(([k]) => k);
+  if (open.length > 0) {
+    return { tone: 'halt', text: `Tool Breakers [OPEN] · ${open.length} open (${open.join(', ')})` };
+  }
+  if (half.length > 0) {
+    return { tone: 'warn', text: `Tool Breakers [PROBING] · ${half.length} half-open (${half.join(', ')})` };
+  }
+  return { tone: 'ok', text: 'Tool Breakers [OK] · all closed' };
+}
+
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -112,13 +126,17 @@ function renderKanbanTab(pane, data, refresh) {
   pane.appendChild(grid);
 }
 
-function renderContextTab(pane, budget, costGuard) {
+function renderContextTab(pane, budget, costGuard, toolBreakers) {
   pane.replaceChildren();
   const card = el('section', 'ops-card');
   card.appendChild(el('h3', null, '7-Slot Context & Prompt-Cache Telemetry'));
   if (costGuard) {
     const pill = formatCostGuardPill(costGuard);
     card.appendChild(el('div', `ops-pill cost-pill-${pill.tone}`, pill.text));
+  }
+  if (toolBreakers) {
+    const bPill = formatToolBreakersPill(toolBreakers);
+    card.appendChild(el('div', `ops-pill cost-pill-${bPill.tone}`, bPill.text));
   }
   if (!budget) {
     card.appendChild(el('p', 'dim', 'Context budget unavailable.'));
@@ -273,10 +291,11 @@ export function bootAgentCanvas() {
   const refresh = async () => {
     setActiveTabUi();
     const session = getActiveSession ? (getActiveSession() || 'web') : 'web';
-    const [beadsRes, budgetRes, costRes, reviewsRes, hooksRes, policyRes, recipesRes, bbRes] = await Promise.allSettled([
+    const [beadsRes, budgetRes, costRes, breakersRes, reviewsRes, hooksRes, policyRes, recipesRes, bbRes] = await Promise.allSettled([
       get('/api/beads'),
       get('/api/context-budget'),
       get('/api/cost-guard?session=' + encodeURIComponent(session)),
+      get('/api/tool-breakers'),
       get('/api/reviews'),
       get('/api/hooks'),
       get('/api/policy?session=' + encodeURIComponent(session)),
@@ -285,7 +304,7 @@ export function bootAgentCanvas() {
     ]);
     const val = (r) => (r.status === 'fulfilled' ? r.value : null);
     if (activeTab === 'kanban') renderKanbanTab(body, val(beadsRes), () => refresh());
-    else if (activeTab === 'context') renderContextTab(body, val(budgetRes), val(costRes));
+    else if (activeTab === 'context') renderContextTab(body, val(budgetRes), val(costRes), val(breakersRes));
     else if (activeTab === 'reviews') renderReviewsTab(body, val(reviewsRes), () => refresh());
     else renderControlTab(body, val(hooksRes), val(policyRes), val(recipesRes), val(bbRes), () => refresh());
   };

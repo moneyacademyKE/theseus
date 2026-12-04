@@ -156,12 +156,35 @@
 
 ;; ── Post-Tool Compression, Anti-Slop Advisory & Hooks ────────────────────────
 
+(def ^:private output-scrub-tools #{"shell" "search" "web_search" "browser_read" "a2a_task"})
+
+(defn- scrub-output-secrets
+  "Redact raw credentials from tool outputs before ACI offload and LLM ingestion."
+  [tname result cfg]
+  (if (or (false? (:policy/secret-firewall? cfg))
+          (not (contains? output-scrub-tools tname)))
+    result
+    (reduce
+     (fn [acc k]
+       (let [v (get acc k)]
+         (if (and (string? v) (not (str/blank? v)))
+           (let [scan (policy/scan-secrets v)]
+             (if (:blocked? scan)
+               (-> acc
+                   (assoc k (:redacted scan))
+                   (update :security/redacted-secrets (fnil + 0) (count (:findings scan))))
+               acc))
+           acc)))
+     result
+     [:stdout :stderr :output :text :content])))
+
 (defn post-tool-pipeline
-  "Apply ACI semantic compression on verbose outputs, post-write anti-slop advisories,
-   and :post-tool-use hooks cleanly."
+  "Apply secret scrubbing, ACI semantic compression on verbose outputs, post-write
+   anti-slop advisories, and :post-tool-use hooks cleanly."
   [request result cfg]
   (let [tname (str (:tool/name request))
         args (:tool/args request)
+        result (scrub-output-secrets tname result cfg)
         thresh (long (or (:aci/threshold cfg) 4000))
         res* (if (and (= :ok (:status result))
                       (contains? #{"shell" "search" "repo_map"} tname))

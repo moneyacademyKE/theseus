@@ -6,6 +6,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
             [bb-agent.anti-slop :as anti-slop]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as bb]
             [bb-agent.compression :as compression]
@@ -327,8 +328,10 @@
                    (spit old-f "{:id \"old\"}")
                    (fs/set-last-modified-time old-f (- now (* 20 day-ms)))
                    (let [res (outbox/prune-dead! cfg {:apply? true :now-ms now})]
-                     (and (= 1 (:pruned res)) (not (fs/exists? old-f)))))))
-   (run-probe :write-file-json-edn-syntax-guard
+                     (and (= 1 (:pruned res)) (not (fs/exists? old-f)))))))])
+
+(defn- hardening-probes []
+  [(run-probe :write-file-json-edn-syntax-guard
               #(and (false? (:ok? (tfile/syntax-check-content "cfg.json" "{\"a\":1,}")))
                     (true? (:ok? (tfile/syntax-check-content "cfg.json" "{\"a\":1}")))
                     (false? (:ok? (tfile/syntax-check-content "cfg.edn" "{:a [1 2")))
@@ -363,10 +366,26 @@
                      evs [{:usage/event :turn :session/id "c" :timestamp (ts -60000) :cost/usd 3.0}]
                      sum (cg/summarize-spend evs {:now-ms now})]
                  (and (= 1 (:velocity-turns sum))
-                      (>= (:velocity-usd sum) 3.0))))])
+                      (>= (:velocity-usd sum) 3.0))))
+   (run-probe :post-tool-output-secret-scrub
+              #(let [raw (str "sk-" "live-secret1234567890abcdef123456")
+                     res (aw/post-tool-pipeline
+                          {:tool/name "shell" :tool/args {:cmd "env"}}
+                          {:status :ok :stdout (str "TOKEN=" raw)}
+                          {:session/id "c-scrub" :hooks/enabled? false})]
+                 (and (pos? (long (or (:security/redacted-secrets res) 0)))
+                      (not (str/includes? (:stdout res) raw)))))
+   (run-probe :policy-secret-firewall-redacts-multi
+              #(let [k1 (str "AKIA" "IOSFODNN7EXAMPLE")
+                     k2 (str "ghp_" "1234567890abcdefghijklmnopqrstuvwxyz")
+                     scan (policy/scan-secrets (str "a=" k1 " b=" k2))]
+                 (and (:blocked? scan)
+                      (>= (count (:findings scan)) 2)
+                      (not (str/includes? (:redacted scan) k1))
+                      (not (str/includes? (:redacted scan) k2)))))])
 
 (defn run-all-probes
-  "Execute all 30 fault-injection chaos probes and return summary + per-probe receipts."
+  "Execute all fault-injection chaos probes and return summary + per-probe receipts."
   []
   (let [t0 (System/nanoTime)
         results (vec (concat (storage-probes)
@@ -374,7 +393,8 @@
                              (subsystem-probes)
                              (governance-probes)
                              (quality-probes)
-                             (swarm-heal-probes)))
+                             (swarm-heal-probes)
+                             (hardening-probes)))
         passed (count (filter :ok? results))
         failed (- (count results) passed)]
     {:passed passed
