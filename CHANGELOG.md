@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.54.0 - 2026-12-06
+
+### Added & Hardened — CVE-2026-26268 `.git`/Hooks Write Protection & Subagent Depth Cap + Read-Only Mode (ADR `0070`)
+
+- **Symlink-Resolved `.git`/Hooks Write Guard (`bb-agent.tool.path`):** Extended `protected-write-path?` with `git-control-write-path?` (blocking `.git/config` and `.git/hooks/*` writes/edits) and `hook-config-write-path?` (blocking project `.theseus/hooks.edn` and global `<home>/hooks.edn` tampering), neutralizing the CVE-2026-26268 / GitSpawn workspace control-file RCE vector across both `write_file` and `edit_file` (including symlinks pointing to them) while keeping normal source files writable.
+- **Subagent Max-Depth Ceiling & Read-Only Explore Mode (`bb-agent.subagent`):** Added `default-max-depth` (`3`) and enforced `(>= depth max-depth)` even when `:subagent/allow-nesting true` is set, preventing unbounded recursive fan-out. Added `:read_only true` support to `run-subagent!` (propagating `:mode :plan` to the child turn and returning `:read-only? true`) so coordinators can spawn safe read-only Explore subagents fenced by `modes/tool-allowed?`.
+- **76-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v154_git_control_write_guard_and_subagent_bounds_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 74 to **76 probes** (`:write-and-edit-block-git-hooks-config-and-hook-tampering`, `:subagent-enforces-max-depth-and-read-only-mode`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`215/215`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`76/76 probes passed`), `bb test:bb-agent` (`726` tests / `3777` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.53.0 - 2026-12-06
 
 ### Added & Hardened — Fail-Fast `:billing` Error Classification & Cross-Harness `camelCase` Tool Parameter Aliases (ADR `0069`)
