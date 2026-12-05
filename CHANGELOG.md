@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.48.0 - 2026-12-05
+
+### Added & Fixed — 2026 Model Context Windows (`infered/*`), Target-Preserving Observation Masking & Canonical Tool Schema Order (ADR `0064`)
+
+- **2026 & Infered Router Context Windows (`bb-agent.compression`):** Extended `model-token-prefixes` with `gemini-4`/`gpt-6`/`grok-4` (`256k`) and `infered/`/`glm-5`/`kimi-k`/`minimax-m`/`muse-spark` (`128k`), unlocking 72k–96k-char working memory on `infered/auto` turns instead of falling back to 32k tokens (8k-char history clamp). Also eliminated 2 pre-existing `empty-catch` findings and kept `compression.clj` at 500 LOC (`PASS 0/100` anti-slop).
+- **Target-Preserving Observation Masking (`bb-agent.compression`):** Enriched `summarize-tool-entry` with `[path=...]`, `[cmd=...]`, `[query=...]`, and `[url=...]` target locators so pruned tool breadcrumbs preserve file/command provenance across long-horizon runs.
+- **Canonical Tool Schema Ordering (`bb-agent.tools`):** Sorted `active-definitions` canonically by `:function :name` so dynamic tool enabling/discovery never shuffles schema byte order and preserves KV prefix-cache stability.
+- **64-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v148_context_cache_test.clj`):** Expanded deterministic chaos suite from 62 to **64 probes** (`:infered-context-window-and-target-masking`, `:tools-active-definitions-canonical-order`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`209/209`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`64/64 probes passed`), `bb test:bb-agent` (`711` tests / `3641` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.47.0 - 2026-12-04
 
 ### Added & Fixed — ShellBench Hillclimb: Non-Consecutive Read Decay, Graceful Max-Rounds Synthesis & Benchmark Runner (ADR `0063`)
