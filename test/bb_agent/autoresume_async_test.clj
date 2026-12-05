@@ -167,11 +167,12 @@
         (let [report (web-turn/recover-lane! {:auto-resume? true})]
           (is (= ["job-1"] (vec (:resumed report))))
           (is (= "finish the report" (deref resumed 3000 :timeout)))
-          ;; Wait for the background worker to finish persisting inside with-redefs
-          ;; so it never leaks into the live ~/.theseus/state/web-lane.edn.
+          ;; Wait for the background worker (including its finally pending-turns/complete!)
+          ;; to finish inside with-redefs so it never races the next test or leaks to live state.
           (loop [tries 60]
             (when (and (pos? tries)
-                       (not= :done (:status (web-turn/job-view "job-1"))))
+                       (or (not= :done (:status (web-turn/job-view "job-1")))
+                           (some? (pending-turns/get-entry "web-s1"))))
               (Thread/sleep 25)
               (recur (dec tries)))))
         (finally
@@ -248,10 +249,19 @@
                                      :edit false
                                      :submitted-at 1000}}
                      :uploads {}}))
-      (let [report (web-turn/recover-lane! {:auto-resume? true})
-            prompt (deref resumed-prompt 3000 :timeout)
-            view (web-turn/job-view "job-2")]
-        (is (= ["job-2"] (vec (:resumed report))))
-        (is (str/includes? (str prompt) "refactor auth module"))
-        (is (str/includes? (str prompt) "auth.clj"))
-        (is (some #(= "auto-resume" (:kind %)) (:events view)))))))
+      (try
+        (let [report (web-turn/recover-lane! {:auto-resume? true})
+              prompt (deref resumed-prompt 3000 :timeout)
+              view (web-turn/job-view "job-2")]
+          (is (= ["job-2"] (vec (:resumed report))))
+          (is (str/includes? (str prompt) "refactor auth module"))
+          (is (str/includes? (str prompt) "auth.clj"))
+          (is (some #(= "auto-resume" (:kind %)) (:events view)))
+          (loop [tries 60]
+            (when (and (pos? tries)
+                       (or (not= :done (:status (web-turn/job-view "job-2")))
+                           (some? (pending-turns/get-entry "web-s2"))))
+              (Thread/sleep 25)
+              (recur (dec tries)))))
+        (finally
+          (web-turn/reset-lane!))))))

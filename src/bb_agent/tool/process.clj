@@ -51,13 +51,25 @@
     (or (contains? stripped-secret-env-keys s)
         (boolean (re-find #"(?i)(?:_SECRET|_API_KEY|_BOT_TOKEN|_PASSWORD)$" s)))))
 
+(def ^:private non-interactive-shell-env
+  "Environment guards preventing interactive prompts, pagers, and TTY hangs
+   in agent shell subprocesses (ADR 0068)."
+  {"CI" "true"
+   "GIT_TERMINAL_PROMPT" "0"
+   "GIT_PAGER" "cat"
+   "PAGER" "cat"
+   "DEBIAN_FRONTEND" "noninteractive"
+   "PIP_DISABLE_PIP_VERSION_CHECK" "1"})
+
 (defn sanitized-shell-env
   "Strip daemon LLM/bot/cloud secret env vars before spawning child shell processes
-   while preserving PATH, HOME, LANG, TMPDIR, GIT_*, and other safe runtime vars."
+   while preserving PATH, HOME, LANG, TMPDIR, GIT_*, and injecting non-interactive
+   guards (CI, GIT_TERMINAL_PROMPT=0, PAGER=cat, GIT_PAGER=cat, DEBIAN_FRONTEND)."
   [env-map]
-  (into {}
-        (remove (fn [[k _]] (secret-env-key? k)))
-        env-map))
+  (merge (into {}
+               (remove (fn [[k _]] (secret-env-key? k)))
+               env-map)
+         non-interactive-shell-env))
 
 (defn- run-shell! [{:keys [cmd cwd timeout-ms]}]
   (if (never-auto-shell-command? cmd)
@@ -70,7 +82,8 @@
         cwd*
         (let [timeout (common/safe-timeout-ms timeout-ms)
               process (p/process ["sh" "-c" cmd]
-                                 {:out :string
+                                 {:in ""
+                                  :out :string
                                   :err :string
                                   :continue true
                                   :env (sanitized-shell-env (System/getenv))

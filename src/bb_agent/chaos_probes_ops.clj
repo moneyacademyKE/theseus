@@ -205,4 +205,29 @@
                      cfg {:cwd ws :approval/mode :auto-all :hooks/enabled? false}]
                  (spit f (str/join "\n" (map (fn [i] (str "CAP_HIT_" i)) (range 120))))
                  (let [r (tool/handle-tool-request {:tool/name "search" :tool/args {:path f :query "CAP_HIT_"}} cfg)]
-                   (and (= :ok (:status r)) (true? (:truncated? r))))))])
+                   (and (= :ok (:status r)) (true? (:truncated? r))))))
+   (run-probe :shell-closes-stdin-and-sets-noninteractive-env
+              #(let [ws (temp-dir "shstdin")
+                     env (tproc/sanitized-shell-env {"PAGER" "less" "OPENAI_API_KEY" "sk-x"})
+                     r (tool/handle-tool-request
+                        {:tool/name "shell" :tool/args {:cmd "cat" :cwd ws :timeout-ms 1000}}
+                        {:cwd ws :approval/mode :auto-all :hooks/enabled? false})]
+                 (and (= :ok (:status r))
+                      (nil? (:timed-out? r))
+                      (= "0" (get env "GIT_TERMINAL_PROMPT"))
+                      (= "cat" (get env "PAGER"))
+                      (= "true" (get env "CI"))
+                      (not (contains? env "OPENAI_API_KEY")))))
+   (run-probe :core-recovers-from-blank-assistant-reply
+              #(let [h (temp-dir "blankr")
+                     ws (temp-dir "blankws")
+                     calls (atom 0)]
+                 (with-redefs [config/home (constantly h)
+                               prov/complete (fn [_ _]
+                                               (if (= 1 (swap! calls inc))
+                                                 {:role :assistant :content "" :tool/requests []}
+                                                 {:role :assistant :content "recovered" :tool/requests []}))]
+                   (let [t ((requiring-resolve 'bb-agent.core/run-turn!)
+                            {:provider :fake :model "m" :session/id "c-blank" :cwd ws :approval/mode :auto-all :max-rounds 4}
+                            "go")]
+                     (and (= 2 @calls) (= "recovered" (:assistant/final t)))))))])

@@ -895,7 +895,8 @@
                                     loop-tried-providers
                                     eos-attempts
                                     nil)))))
-                     (if-let [content (:content response)]
+                     (if-let [content (when-not (str/blank? (:content response))
+                                        (:content response))]
                        (let [phantom (phantom-tool-text content)
                              pthreshold (or (:phantom-nudge-threshold active-cfg)
                                             default-phantom-nudge-threshold)
