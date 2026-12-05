@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.50.0 - 2026-12-05
+
+### Added & Hardened — Failing-Command ACI Spillover (`stdout`/`stderr`) & `edit_file` SHA-256 Stale-Read Guard (ADR `0066`)
+
+- **Status-Agnostic ACI Compression & `:stderr` Spillover (`bb-agent.autonomy-wiring`):** Extracted `compress-tool-field` and decoupled ACI compression/file offloading from `(= :ok (:status result))`. Oversized `:stdout`, `:output`, and `:stderr` on both `:ok` and `:error` results for `shell`, `search`, and `repo_map` now trigger semantic distillation (`clojure.test`, `node:test`, `pytest`, `cargo`, `go`, stack-trace frame dedupe) and disk spillover (`:aci/offload-path`, `:aci/stderr-offload-path`), while running `aci/diagnose-exit` *before* compression so exit-code hints always see raw scrubbed output.
+- **`edit_file` SHA-256 Stale-Read Guard (`bb-agent.tool.file`):** Closed the symmetry gap from ADR `0065` by enforcing `(externally-modified? sid target)` in `edit-file!`. When a file read earlier in the session is modified externally on disk, `edit_file` now refuses fail-closed (`:status :error`, `:executed? false`, `:stale-read? true`) instead of silently shifting line ranges or patching stale snapshots, while remaining immune to identical-byte `mtime` touches and preserving zero-read surgical edits.
+- **68-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v150_error_spillover_and_edit_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 66 to **68 probes** (`:post-tool-compresses-and-offloads-error-shell-output`, `:edit-file-blocks-external-modification-sha256`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`211/211`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`68/68 probes passed`), `bb test:bb-agent` (`715` tests / `3685` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.49.0 - 2026-12-05
 
 ### Added & Hardened — SHA-256 External Modification & Stale-Read Guard on `write_file` (ADR `0065`)
