@@ -156,7 +156,7 @@
 
 (defn poll-once!
   ([] (poll-once! {}))
-  ([{:keys [async?]}]
+  ([{:keys [async? announce?]}]
    (let [cfg (config/load-config)
          telegram-cfg (:telegram cfg)
          _ (let [problems (config/validate-telegram telegram-cfg)]
@@ -287,13 +287,18 @@
           {:today (str (java.time.LocalDate/now))
            :hour (.getHour (java.time.LocalTime/now))})
          (catch Exception _ nil))
-     ;; Announce a new Theseus version exactly once. A failed send must not
-     ;; stall polling; the stamp stays put so the next cycle retries.
-     (try (what-changed/maybe-announce!
-           telegram-cfg
-           (fn [chat-id text]
-             (delivery/send-message! telegram-cfg chat-id text)))
-          (catch Exception _ nil))
+     ;; Announce a new Theseus version exactly once — a poll-LOOP concern, so
+     ;; the loop opts in (:announce? true) and a single cycle does not. A
+     ;; one-shot cycle is a diagnostic (or a test): emitting an unsolicited
+     ;; changelog there put an unexpected sendMessage into every deny-list and
+     ;; "no reply for a non-mention" assertion. A failed send must not stall
+     ;; polling; the stamp stays put so the next cycle retries.
+     (when announce?
+       (try (what-changed/maybe-announce!
+             telegram-cfg
+             (fn [chat-id text]
+               (delivery/send-message! telegram-cfg chat-id text)))
+            (catch Exception _ nil)))
      {:updates @processed :conflict? conflict?})))
 
 (declare release-instance-lock!)
@@ -522,4 +527,4 @@
   (let [lifecycle (install-shutdown-hook!
                    (atom {:running? true :in-cycle? false}) 10000)]
     (run-poll-cycles! lifecycle interval-ms
-                      (fn [] (poll-once! {:async? true})))))
+                      (fn [] (poll-once! {:async? true :announce? true})))))
