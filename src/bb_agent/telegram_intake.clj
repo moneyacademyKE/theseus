@@ -98,13 +98,20 @@
                         (str "[Telegram reaction from " sender ": " emojis
                              " on message #" (:message_id reaction) "]"))))))
 
-(defn- edit-notes-context
-  "Consume pending edit notes for a session; include the newest three."
+(defn- session-context-notes
+  "Everything recorded since the last reply that the next turn should see,
+   consumed exactly once: edit notes AND reaction notes. Both live in the
+   same per-session note file; dropping the reaction lines here made a 👍
+   invisible to the following turn."
   [session-id]
-  (let [taken (notes/take! (config/home) session-id)]
-    (when (seq taken)
-      (str "\n[Context: the sender edited earlier messages since your last reply]\n"
-           (str/join "\n" (->> taken reverse (take 3) reverse))))))
+  (let [taken (notes/take! (config/home) session-id)
+        edits (remove #(str/starts-with? % "[Telegram reaction") taken)
+        reactions (filter #(str/starts-with? % "[Telegram reaction") taken)]
+    (str (when (seq edits)
+           (str "\n[Context: the sender edited earlier messages since your last reply]\n"
+                (str/join "\n" (->> edits reverse (take 3) reverse))))
+         (when (seq reactions)
+           (str "\n" (str/join "\n" reactions) "\n")))))
 
 (defn chat-command
   "Session-level commands answered without an LLM turn. /goal (with args)
@@ -779,7 +786,7 @@
                                :created/at (str (java.time.Instant/now))})))
               sent)
           (let [composed-text (or (skill-command text) text)
-                edit-context (or (edit-notes-context session-id) "")
+                edit-context (or (session-context-notes session-id) "")
                 history-context (if (and (:group-context telegram-cfg true)
                                          (group/group-chat? message))
                                   (or (gctx/history-block chat-id (:message_id message)
@@ -826,7 +833,7 @@
                (group/should-respond? cfg bot (assoc primary :text text)))
       (let [chat-id (get-in primary [:chat :id])
             session-id (group/session-id primary)
-            edit-context (or (edit-notes-context session-id) "")
+            edit-context (or (session-context-notes session-id) "")
             history-context (if (:group-context telegram-cfg true)
                               (or (gctx/history-block chat-id (:message_id primary)
                                                       :size (or (:group-context-size telegram-cfg) 30)
