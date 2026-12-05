@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.51.0 - 2026-12-05
+
+### Added & Hardened — `search` Build/Vendor Directory Pruning, Minified-Line Clipping & Explicit Truncation Signal (ADR `0067`)
+
+- **Relative-Path Build/Vendor Directory Pruning (`bb-agent.tool.file`):** Added `default-ignored-search-dirs` (`node_modules`, `target`, `dist`, `build`, `.next`, `.nuxt`, `.venv`, `venv`, `__pycache__`, `.clj-kondo`, `.cpcache`, `.lsp`, `.cache`, `.gradle`, `.terraform`, `coverage`) and `ignored-relative-dir?` so root `search` automatically skips noisy build/vendor trees while explicit searches targeting e.g. `path="dist"` still work seamlessly.
+- **Match-Centered Minified-Line Clipping (`bb-agent.tool.file`):** Bounded `grep-line` `:line/text` to `500` chars (`max-search-line-chars`) centered around the literal or regex hit (`clip-search-line`, `:line/truncated? true`), preventing 100 KB+ minified JS/CSS/JSON lines from bypassing ACI compression and blowing up turn context windows.
+- **Explicit `:truncated?` Cap Signal (`bb-agent.tool.file`):** Updated `search!` to take `(inc cap)` matches lazily and emit `:truncated? true` when additional matches exist beyond `max-search-results`, eliminating silent completeness illusions.
+- **70-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v151_search_hygiene_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 68 to **70 probes** (`:search-prunes-vendor-dirs-and-clips-minified-lines`, `:search-signals-truncated-when-match-cap-exceeded`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`212/212`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`70/70 probes passed`), `bb test:bb-agent` (`718` tests / `3704` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.50.0 - 2026-12-05
 
 ### Added & Hardened — Failing-Command ACI Spillover (`stdout`/`stderr`) & `edit_file` SHA-256 Stale-Read Guard (ADR `0066`)
