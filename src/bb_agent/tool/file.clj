@@ -370,7 +370,8 @@
       {:error "edit_file requires either (old_text + new_text) or (start_line + end_line + new_text)"})))
 
 (defn- edit-file! [{:keys [path] :as args}]
-  (let [target (path/checked-write-path "edit_file" path)]
+  (let [sid (:session/id args)
+        target (path/checked-write-path "edit_file" path)]
     (cond
       (= :error (:status target)) target
 
@@ -388,6 +389,12 @@
       (path/file-too-large? target common/max-read-bytes)
       (common/error-result "edit_file" (str "File too large: " path)
                            {:path path :max/bytes common/max-read-bytes})
+
+      (and sid (externally-modified? sid target))
+      (common/error-result "edit_file"
+                           (str "Refused: file was modified externally since your last read_file (" path
+                                "). Re-read the file first before editing.")
+                           {:path path :executed? false :stale-read? true})
 
       :else
       (let [original (slurp (str target))

@@ -160,4 +160,26 @@
                  (spit f "v1\n")
                  (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "doc.txt"}} cfg)
                  (fs/set-last-modified-time f (+ (System/currentTimeMillis) 60000))
-                 (= :ok (:status (tool/handle-tool-request {:tool/name "write_file" :tool/args {:path "doc.txt" :content "v2\n"}} cfg)))))])
+                 (= :ok (:status (tool/handle-tool-request {:tool/name "write_file" :tool/args {:path "doc.txt" :content "v2\n"}} cfg)))))
+   (run-probe :post-tool-compresses-and-offloads-error-shell-output
+              #(let [h (temp-dir "errspill")
+                     big (str (str/join "\n" (repeat 200 "PASS ok")) "\nFAIL in (t)\nRan 201 tests containing 201 assertions.\n")]
+                 (with-redefs [config/home (constantly h)]
+                   (let [out (aw/post-tool-pipeline
+                              {:tool/name "shell" :tool/args {:cmd "bb test"}}
+                              {:tool/name "shell" :status :error :executed? true :exit/code 1 :stdout big :stderr big}
+                              {:session/id "c-errspill" :hooks/enabled? false :aci/threshold 400 :aci/max-chars 500 :autonomy/record-in-tests? true})]
+                     (and (true? (:aci/compressed? out))
+                          (< (count (:stdout out)) (count big))
+                          (< (count (:stderr out)) (count big))
+                          (fs/regular-file? (:aci/offload-path out))
+                          (fs/regular-file? (:aci/stderr-offload-path out)))))))
+   (run-probe :edit-file-blocks-external-modification-sha256
+              #(let [ws (temp-dir "staleed")
+                     f (str ws "/doc.txt")
+                     cfg {:session/id (str "c-staleed-" (random-uuid)) :cwd ws :approval/mode :auto-all :repl/enforce false}]
+                 (spit f "a\nb\nc\n")
+                 (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "doc.txt"}} cfg)
+                 (spit f "hdr\na\nb\nc\n")
+                 (let [e (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path "doc.txt" :start_line 2 :end_line 2 :new_text "x"}} cfg)]
+                   (and (= :error (:status e)) (true? (:stale-read? e)) (= "hdr\na\nb\nc\n" (slurp f))))))])

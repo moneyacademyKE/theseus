@@ -196,43 +196,51 @@
      result
      [:stdout :stderr :output :text :content])))
 
+(defn- compress-tool-field
+  "Semantically compress and optionally file-offload one oversized string field
+   (`:stdout`, `:output`, or `:stderr`) on a tool result."
+  [result field tname thresh max-chars cfg offload-key]
+  (let [raw (get result field)]
+    (if (and (string? raw) (> (count raw) thresh))
+      (let [comp (aci/compress-tool-output raw {:max-chars max-chars})
+            offload-tag (if (= :stderr field) (str tname "-stderr") tname)
+            offload-path (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
+                           (try (aci/offload-output! (:session/id cfg) offload-tag raw)
+                                (catch Throwable t (log-err "aci-offload" t) nil)))
+            out-str (if offload-path
+                      (str (:output comp)
+                           "\n[Full output saved: " offload-path " (" (count raw) " chars) — use read_file to inspect omitted middle]")
+                      (:output comp))]
+        (cond-> (assoc result field out-str
+                       :aci/compressed? true
+                       :aci/ratio (or (:aci/ratio result) (:ratio comp)))
+          offload-path (assoc offload-key offload-path)
+          (and offload-path (nil? (:aci/offload-path result))) (assoc :aci/offload-path offload-path)))
+      result)))
+
 (defn post-tool-pipeline
-  "Apply secret scrubbing, ACI semantic compression on verbose outputs, post-write
-   anti-slop advisories, and :post-tool-use hooks cleanly."
+  "Apply secret scrubbing, exit-code diagnosis, status-agnostic ACI semantic
+   compression & file spillover on verbose outputs (stdout/stderr/output),
+   post-write anti-slop advisories, and :post-tool-use hooks cleanly."
   [request result cfg]
   (let [tname (str (:tool/name request))
         args (:tool/args request)
         result (scrub-output-secrets tname result cfg)
+        hint (when (and (= "shell" tname)
+                        (integer? (:exit/code result))
+                        (not (zero? (:exit/code result))))
+               (aci/diagnose-exit (:exit/code result)
+                                  (str (or (:stderr result) "") "\n" (or (:stdout result) ""))))
+        result (cond-> result hint (assoc :aci/exit-hint hint))
         thresh (long (or (:aci/threshold cfg) 4000))
-        res* (if (and (= :ok (:status result))
+        max-chars (long (or (:aci/max-chars cfg) 3200))
+        res* (if (and (contains? #{:ok :error} (:status result))
                       (contains? #{"shell" "search" "repo_map"} tname))
-               (let [k (cond (string? (:stdout result)) :stdout
-                             (string? (:output result)) :output
-                             :else nil)
-                     raw (when k (get result k))]
-                 (if (and raw (> (count raw) thresh))
-                   (let [comp (aci/compress-tool-output raw {:max-chars (long (or (:aci/max-chars cfg) 3200))})
-                         offload-path (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
-                                        (try (aci/offload-output! (:session/id cfg) tname raw)
-                                             (catch Throwable t (log-err "aci-offload" t) nil)))
-                         out-str (if offload-path
-                                   (str (:output comp)
-                                        "\n[Full output saved: " offload-path " (" (count raw) " chars) — use read_file to inspect omitted middle]")
-                                   (:output comp))]
-                     (cond-> (assoc result k out-str
-                                    :aci/compressed? true
-                                    :aci/ratio (:ratio comp))
-                       offload-path (assoc :aci/offload-path offload-path)))
-                   result))
+               (-> result
+                   (compress-tool-field :stdout tname thresh max-chars cfg :aci/offload-path)
+                   (compress-tool-field :output tname thresh max-chars cfg :aci/offload-path)
+                   (compress-tool-field :stderr tname thresh max-chars cfg :aci/stderr-offload-path))
                result)
-        res* (if (and (= "shell" tname)
-                      (integer? (:exit/code res*))
-                      (not (zero? (:exit/code res*))))
-               (if-let [hint (aci/diagnose-exit (:exit/code res*)
-                                                (str (or (:stderr res*) "") "\n" (or (:stdout res*) "")))]
-                 (assoc res* :aci/exit-hint hint)
-                 res*)
-               res*)
         res* (if (and (= :ok (:status res*))
                       (contains? security/external-source-tools tname))
                (let [k (some #(when (string? (get res* %)) %) [:output :text :content :stdout])]
