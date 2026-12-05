@@ -60,7 +60,7 @@
 
 ;; ---------- Session-scoped fully-read path tracking (OpenCrabs read_state.rs) ----------
 
-(def ^:private fully-read-paths (atom #{}))
+(def ^:private fully-read-paths (atom {}))
 
 (defn- canonical-key-path [p]
   (try
@@ -68,12 +68,31 @@
     (catch Exception _
       (str (fs/absolutize p)))))
 
+(defn content-sha256
+  "Return lowercase hex SHA-256 digest of string `s` (UTF-8)."
+  [^String s]
+  (let [md (java.security.MessageDigest/getInstance "SHA-256")
+        digest (.digest md (.getBytes (str (or s "")) "UTF-8"))]
+    (apply str (map #(format "%02x" (bit-and % 0xff)) digest))))
+
+(defn- file-sha256 [path]
+  (when (and path (fs/regular-file? path))
+    (try
+      (content-sha256 (slurp (str path)))
+      (catch Exception _ ::read-error))))
+
 (defn mark-fully-read!
-  "Record that `session-id` has been shown the full contents of `path`."
-  [session-id path]
-  (when (and session-id path)
-    (swap! fully-read-paths conj [(str session-id) (canonical-key-path path)]))
-  nil)
+  "Record that `session-id` has been shown the full contents of `path`,
+   capturing its SHA-256 content hash for external-modification detection (ADR 0065)."
+  ([session-id path]
+   (mark-fully-read! session-id path (when (and path (fs/regular-file? path))
+                                       (try (slurp (str path))
+                                            (catch Exception _ ::read-error)))))
+  ([session-id path content]
+   (when (and session-id path)
+     (let [h (if (string? content) (content-sha256 content) :recorded)]
+       (swap! fully-read-paths assoc [(str session-id) (canonical-key-path path)] h)))
+   nil))
 
 (defn was-fully-read?
   "True when `session-id` was shown the full contents of `path` this run."
@@ -81,6 +100,17 @@
   (boolean
    (and session-id path
         (contains? @fully-read-paths [(str session-id) (canonical-key-path path)]))))
+
+(defn externally-modified?
+  "True when `path` was previously read in `session-id` with a recorded SHA-256
+   hash and its current on-disk bytes differ (immune to identical-byte mtime bumps)."
+  [session-id path]
+  (boolean
+   (when (and session-id path (fs/regular-file? path))
+     (let [recorded (get @fully-read-paths [(str session-id) (canonical-key-path path)])]
+       (and (string? recorded)
+            (let [current (file-sha256 path)]
+              (and (string? current) (not= recorded current))))))))
 
 (defn- read-file! [{:keys [path start_line end_line hashlines] :as args}]
   (let [sid (:session/id args)
@@ -158,7 +188,7 @@
                                   hashlines (assoc :hashlines? true)
                                   conflicts (assoc :conflict/blocks conflicts)))))
           (do
-            (when sid (mark-fully-read! sid target))
+            (when sid (mark-fully-read! sid target full))
             (let [out-str (if hashlines (hashline/annotate-lines full 1) full)]
               (common/ok-result "read_file"
                                 (cond-> {:path tstr
@@ -206,6 +236,15 @@
                                 "). Call read_file for the full file first, or use edit_file / append?=true.")
                            {:path path :executed? false})
 
+      (and sid
+           (not append?)
+           (fs/exists? target)
+           (externally-modified? sid target))
+      (common/error-result "write_file"
+                           (str "Refused: file was modified externally since your last read_file (" path
+                                "). Re-read the file first before overwriting.")
+                           {:path path :executed? false :stale-read? true})
+
       (> bytes common/max-write-bytes)
       (common/error-result "write_file"
                            (str "Content too large for write_file: " path)
@@ -225,8 +264,11 @@
                                (str "write refused by protection tier ("
                                     (name (:tier guard)) "): " path)
                                {:path path :tier (:tier guard)})
-          (write-file-unguarded target content bytes append? create-dirs?
-                                (:snapshot guard)))))))
+          (let [res (write-file-unguarded target content bytes append? create-dirs?
+                                          (:snapshot guard))]
+            (when (and sid (not append?) (= :ok (:status res)))
+              (mark-fully-read! sid target content))
+            res))))))
 
 ;; ---------- surgical edit_file ----------
 
@@ -377,6 +419,9 @@
                     (path-lock/with-path-lock
                       (str target)
                       (fn [_] (aio/write-atomic-file! target updated)))
+                    (when-let [sid (:session/id args)]
+                      (when (was-fully-read? sid target)
+                        (mark-fully-read! sid target updated)))
                     (merge (common/ok-result "edit_file"
                                              {:path (str target)
                                               :bytes bytes

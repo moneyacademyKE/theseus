@@ -135,7 +135,7 @@
                         (= "web_send_file" (:tool/name request)))
                    (assoc-in [:tool/args :web-job-id] (get cfg :web/job-id))
                    (and (:session/id cfg)
-                        (contains? #{"read_session_turns" "read_file" "write_file"}
+                        (contains? #{"read_session_turns" "read_file" "write_file" "edit_file"}
                                    (:tool/name request)))
                    (assoc-in [:tool/args :session/id] (:session/id cfg))
                    (and (map? (:telegram/send-context cfg))

@@ -38,6 +38,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0062 — Outbox Terminal Fast-DLQ, Self-Heal Log Rotation, Clean Auto-Resume & Async Flow Test Isolation (`v1.46.0`)](adr/0062-v1-46-0-outbox-terminal-fast-dlq-log-rotation-and-resume-hygiene.md)
 - [ADR 0063 — ShellBench Hillclimb: Non-Consecutive Read Decay & Graceful Max-Rounds Synthesis (`v1.47.0`)](adr/0063-v1-47-0-shellbench-hillclimb-read-decay-and-graceful-synthesis.md)
 - [ADR 0064 — 2026 Model Context Windows (`infered/*`), Target-Preserving Observation Masking & Canonical Tool Schema Order (`v1.48.0`)](adr/0064-v1-48-0-infered-context-windows-observation-masking-and-canonical-tool-order.md)
+- [ADR 0065 — SHA-256 External Modification & Stale-Read Guard on `write_file` (`v1.49.0`)](adr/0065-v1-49-0-sha256-external-modification-guard.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

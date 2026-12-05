@@ -143,4 +143,21 @@
                       (str/includes? (:content (first pruned)) "path=a.clj"))))
    (run-probe :tools-active-definitions-canonical-order
               #(let [ns (mapv (fn [d] (get-in d [:function :name])) (tools/active-definitions nil))]
-                 (= (vec (sort ns)) ns)))])
+                 (= (vec (sort ns)) ns)))
+   (run-probe :write-file-blocks-external-modification-sha256
+              #(let [ws (temp-dir "stalew")
+                     f (str ws "/doc.txt")
+                     cfg {:session/id (str "c-stale-" (random-uuid)) :cwd ws :approval/mode :auto-all :repl/enforce false}]
+                 (spit f "v1\n")
+                 (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "doc.txt"}} cfg)
+                 (spit f "v2-ext\n")
+                 (let [w (tool/handle-tool-request {:tool/name "write_file" :tool/args {:path "doc.txt" :content "clobber\n"}} cfg)]
+                   (and (= :error (:status w)) (true? (:stale-read? w)) (= "v2-ext\n" (slurp f))))))
+   (run-probe :write-file-allows-identical-byte-mtime-touch
+              #(let [ws (temp-dir "mtw")
+                     f (str ws "/doc.txt")
+                     cfg {:session/id (str "c-mt-" (random-uuid)) :cwd ws :approval/mode :auto-all :repl/enforce false}]
+                 (spit f "v1\n")
+                 (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "doc.txt"}} cfg)
+                 (fs/set-last-modified-time f (+ (System/currentTimeMillis) 60000))
+                 (= :ok (:status (tool/handle-tool-request {:tool/name "write_file" :tool/args {:path "doc.txt" :content "v2\n"}} cfg)))))])
