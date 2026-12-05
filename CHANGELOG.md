@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.52.0 - 2026-12-06
+
+### Added & Hardened — Non-Interactive Shell Hang Prevention, Blank-Reply Loop Recovery & Async Test Isolation (ADR `0068`)
+
+- **Closed Stdin & Non-Interactive Shell Env Guards (`bb-agent.tool.process`):** Passed `:in ""` to `p/process` in `run-shell!` (giving instant EOF to commands that attempt to read stdin instead of stalling for 30–120s until timeout, while preserving internal shell pipes/heredocs) and injected `non-interactive-shell-env` (`CI=true`, `GIT_TERMINAL_PROMPT=0`, `GIT_PAGER=cat`, `PAGER=cat`, `DEBIAN_FRONTEND=noninteractive`, `PIP_DISABLE_PIP_VERSION_CHECK=1`) in `sanitized-shell-env` alongside existing secret-env scrubbing.
+- **Blank-String Empty-Reply Recovery (`bb-agent.core`):** Fixed `(if-let [content (:content response)] ...)` (where `""` and `"   \n"` are truthy in Clojure) to `(when-not (str/blank? (:content response)) (:content response))`, activating the built-in `reasoning-nudge-message` and `ti/synthesize-silent-receipt` recovery pipeline whenever a router or reasoning model returns a blank assistant turn with zero tool calls.
+- **Async Worker Teardown Isolation (`test/bb_agent/autoresume_async_test.clj`):** Waited for `pending-turns/get-entry` cleanup inside `with-redefs` (and added `try/finally` `web-turn/reset-lane!` on `job-2`), eliminating a flaky background-worker `finally` race between adjacent tests.
+- **72-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v152_noninteractive_shell_and_blank_reply_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 70 to **72 probes** (`:shell-closes-stdin-and-sets-noninteractive-env`, `:core-recovers-from-blank-assistant-reply`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`213/213`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`72/72 probes passed`), `bb test:bb-agent` (`721` tests / `3718` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.51.0 - 2026-12-05
 
 ### Added & Hardened — `search` Build/Vendor Directory Pruning, Minified-Line Clipping & Explicit Truncation Signal (ADR `0067`)
