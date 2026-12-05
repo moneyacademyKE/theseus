@@ -336,9 +336,10 @@
                                     (or (not (contains? enabled n))
                                         (and defer? (not (contains? discovered n))))))))
                    definitions)]
-    (if (and defer? (seq (deferred-definitions cfg)))
-      (conj base discover-tools-definition)
-      base)))
+    (vec (sort-by #(get-in % [:function :name])
+                  (if (and defer? (seq (deferred-definitions cfg)))
+                    (conj base discover-tools-definition)
+                    base)))))
 
 (defn dormant?
   "True when `name` is an optional tool cfg has NOT opted into (or is still

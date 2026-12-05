@@ -28,18 +28,11 @@
 (def max-ancient-chars 2400)
 
 (def ^:private model-token-prefixes
-  [["gemini-2" 256000]
-   ["gemini-3" 256000]
-   ["gemini-1.5" 256000]
-   ["claude-" 200000]
-   ["gpt-5" 128000]
-   ["gpt-4.1" 128000]
-   ["gpt-4o" 128000]
-   ["o3" 128000]
-   ["o4" 128000]
-   ["deepseek" 64000]
-   ["qwen" 64000]
-   ["llama" 64000]])
+  [["gemini-4" 256000] ["gemini-3" 256000] ["gemini-2" 256000] ["gemini-1.5" 256000]
+   ["gpt-6" 256000] ["grok-4" 256000] ["claude-" 200000]
+   ["infered/" 128000] ["gpt-5" 128000] ["gpt-4.1" 128000] ["gpt-4o" 128000] ["o3" 128000] ["o4" 128000]
+   ["glm-5" 128000] ["kimi-k" 128000] ["minimax-m" 128000] ["muse-spark" 128000]
+   ["deepseek" 64000] ["qwen" 64000] ["llama" 64000]])
 
 (defn model-context-tokens
   "Approximate context window in tokens for a model identifier."
@@ -117,13 +110,19 @@
 (defn- summarize-tool-entry [entry]
   (let [tname (or (:tool/name entry) (:name entry) "tool")
         status (some-> (or (:status entry) :ok) name)
+        target (or (when-let [p (:path entry)] (str "path=" (one-line-preview p 80)))
+                   (when-let [c (:cmd entry)] (str "cmd=" (one-line-preview c 80)))
+                   (when-let [q (:query entry)] (str "query=" (one-line-preview q 80)))
+                   (when-let [u (:url entry)] (str "url=" (one-line-preview u 80))))
         body (or (:output entry) (:content entry) (:stdout entry)
                  (:error/message entry) (pr-str entry))
         body-str (str body)
         preview (one-line-preview body-str 80)
         offload (:aci/offload-path entry)
         hint (:aci/exit-hint entry)]
-    (str tname " " status " (" (count body-str) " chars)"
+    (str tname " " status
+         (when target (str " [" target "]"))
+         " (" (count body-str) " chars)"
          (when (seq preview) (str ": " preview))
          (when (and (string? offload) (not (str/blank? offload)))
            (str " [saved: " offload "]"))
@@ -278,8 +277,8 @@
         parsed (try
                  (let [v (edn/read-string text)]
                    (when (and (map? v) (string? (:summary v))) v))
-                 (catch Exception _ nil))]
-    (if parsed
+                 (catch Exception _ {:parse-fallback? true}))]
+    (if (and parsed (not (:parse-fallback? parsed)))
       {:summary (str/trim (:summary parsed))
        :facts (normalize-items (:facts parsed))
        :decisions (normalize-items (:decisions parsed))
@@ -443,9 +442,10 @@
                               parsed (parse-summary-response raw)]
                           (when-not (str/blank? (:summary parsed))
                             (:summary parsed)))
-                        (catch Exception _ nil))]
-        (or condensed
-            (str (subs combined 0 (- max-ancient-chars 14)) "\n[truncated]"))))))
+                        (catch Exception _ ::condense-failed))]
+        (if (and (string? condensed) (not= ::condense-failed condensed))
+          condensed
+          (str (subs combined 0 (- max-ancient-chars 14)) "\n[truncated]"))))) )
 
 (defn- fold-tiers [tiers call-llm-fn]
   (if (<= (count tiers) max-tiers)

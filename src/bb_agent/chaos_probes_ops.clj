@@ -4,6 +4,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
+            [bb-agent.compression :as comp]
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
             [bb-agent.eval-harness :as eh]
@@ -13,6 +14,7 @@
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
             [bb-agent.tool :as tool]
+            [bb-agent.tools :as tools]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool-name-heal :as tnh]
             [bb-agent.tool-repeat :as trep]
@@ -131,4 +133,14 @@
                             {:provider :fake :model "m" :session/id "c-gmr" :cwd ws :approval/mode :auto-all
                              :max-rounds 1 :nudge-final-rounds 0 :graceful-max-rounds? true}
                             "go")]
-                     (and (= "synthesized" (:assistant/final t)) (true? (:turn/max-rounds-synthesized? t)))))))])
+                     (and (= "synthesized" (:assistant/final t)) (true? (:turn/max-rounds-synthesized? t)))))))
+   (run-probe :infered-context-window-and-target-masking
+              #(let [pruned (comp/prune-old-tool-results
+                             [{:role :tool :tool/results [{:tool/name "read_file" :status :ok :path "a.clj" :content "xyz"}]}
+                              {:role :tool :tool/results [{:tool/name "read_file" :status :ok :path "b.clj" :content "ok"}]}]
+                             1)]
+                 (and (= 128000 (comp/model-context-tokens "infered/auto"))
+                      (str/includes? (:content (first pruned)) "path=a.clj"))))
+   (run-probe :tools-active-definitions-canonical-order
+              #(let [ns (mapv (fn [d] (get-in d [:function :name])) (tools/active-definitions nil))]
+                 (= (vec (sort ns)) ns)))])
