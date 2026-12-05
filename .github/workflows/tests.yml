@@ -46,7 +46,7 @@ jobs:
           ok=0
           for i in 1 2 3; do
             if curl -s https://raw.githubusercontent.com/babashka/babashka/master/install \
-                 | sudo bash -s -- --version 1.13.222; then ok=1; break; fi
+                 | sudo bash -s -- --version 1.13.230; then ok=1; break; fi
             echo "babashka install attempt $i failed; retrying in 5s"
             sleep 5
           done
