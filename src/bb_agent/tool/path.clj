@@ -63,10 +63,29 @@
            (fs/starts-with? canon gnupg)
            (ssh-private-key? canon user-home))))))
 
+(defn- path-has-adjacent-components? [canon a b]
+  (let [parts (mapv str (fs/components canon))]
+    (boolean
+     (some (fn [[x y]] (and (= a x) (= b y)))
+           (partition 2 1 parts)))))
+
+(defn- git-control-write-path?
+  "True when canonical path targets .git/config or .git/hooks/* (CVE-2026-26268 / GitSpawn)."
+  [canon]
+  (or (path-has-adjacent-components? canon ".git" "config")
+      (path-has-adjacent-components? canon ".git" "hooks")))
+
+(defn- hook-config-write-path?
+  "True when canonical path targets project .theseus/hooks.edn or global <home>/hooks.edn."
+  [canon]
+  (or (path-has-adjacent-components? canon ".theseus" "hooks.edn")
+      (= canon (safe-canonical (fs/path (config/home) "hooks.edn")))))
+
 (defn protected-write-path?
-  "True when p (after symlink resolution) is a protected secret path or a
-  high-impact SSH control file (~/.ssh/authorized_keys, ~/.ssh/config) that
-  write_file must never overwrite."
+  "True when p (after symlink resolution) is a protected secret path, a
+  high-impact SSH control file (~/.ssh/authorized_keys, ~/.ssh/config),
+  a Git control/hook target (.git/config, .git/hooks/*), or a Theseus
+  deterministic hooks config (.theseus/hooks.edn, <home>/hooks.edn)."
   [p]
   (when-not (str/blank? (or (some-> p str) ""))
     (let [canon (safe-canonical p)
@@ -74,6 +93,8 @@
           ssh-dir (safe-canonical (fs/path user-home ".ssh"))]
       (boolean
        (or (protected-secret-path? p)
+           (git-control-write-path? canon)
+           (hook-config-write-path? canon)
            (and (fs/starts-with? canon ssh-dir)
                 (contains? #{"authorized_keys" "config"}
                            (str (fs/file-name canon)))))))))

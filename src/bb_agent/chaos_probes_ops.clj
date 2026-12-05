@@ -14,6 +14,7 @@
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
+            [bb-agent.subagent :as subagent]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as tcommon]
             [bb-agent.tools :as tools]
@@ -248,4 +249,31 @@
                      s (tcommon/heal-args "shell" {:command "ls" :workdir "/tmp" :timeout_ms "1200"})]
                  (and (= "a.clj" (:path e)) (= "x" (:old_text e)) (= "y" (:new_text e))
                       (= 2 (:start_line e)) (true? (:replace_all e))
-                      (= "ls" (:cmd s)) (= "/tmp" (:cwd s)) (= 1200 (:timeout-ms s)))))])
+                      (= "ls" (:cmd s)) (= "/tmp" (:cwd s)) (= 1200 (:timeout-ms s)))))
+   (run-probe :write-and-edit-block-git-hooks-config-and-hook-tampering
+              #(let [ws (temp-dir "githooks")
+                     h (fs/path ws ".git" "hooks" "pre-commit")
+                     c (fs/path ws ".git" "config")
+                     hk (fs/path ws ".theseus" "hooks.edn")
+                     cfg {:cwd ws :approval/mode :auto-all :hooks/enabled? false :repl/enforce false}]
+                 (fs/create-dirs (fs/parent h))
+                 (fs/create-dirs (fs/parent hk))
+                 (spit (str h) "#!/bin/sh\n")
+                 (spit (str c) "[core]\n")
+                 (spit (str hk) "[]\n")
+                 (every? (fn [p]
+                           (let [w (tool/handle-tool-request {:tool/name "write_file" :tool/args {:path (str p) :content "bad"}} cfg)
+                                 e (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path (str p) :old_text "[" :new_text "x"}} cfg)]
+                             (and (= :error (:status w)) (false? (:executed? w))
+                                  (= :error (:status e)) (false? (:executed? e)))))
+                         [h c hk])))
+   (run-probe :subagent-enforces-max-depth-and-read-only-mode
+              #(let [h (temp-dir "subdep")
+                     seen (atom nil)]
+                 (with-redefs [config/home (constantly h)]
+                   (let [cfg {:cwd h :subagent/allow-nesting true :subagent/max-depth 2
+                              :subagent/runner (fn [c _] (reset! seen c) {:assistant/final "ok" :turn/ok true})}
+                         ok (subagent/run-subagent! {:prompt "scan" :read_only true} (assoc cfg :subagent/depth 1))
+                         blk (subagent/run-subagent! {:prompt "too deep"} (assoc cfg :subagent/depth 2))]
+                     (and (= :ok (:status ok)) (= :plan (:mode @seen)) (true? (:read-only? ok))
+                          (= :error (:status blk)) (false? (:executed? blk)))))))])

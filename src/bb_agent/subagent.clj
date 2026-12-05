@@ -136,14 +136,19 @@
   (when (fs/exists? wt-dir)
     (try (fs/delete-tree wt-dir) (catch Exception _ nil))))
 
+(def default-max-depth 3)
+
 (defn run-subagent!
   "Spawn, claim, execute, and record a child turn in-process.
    Supports optional detached git worktree isolation (:worktree true),
-   inherits parent :security/exposure taint, and enforces :subagent/max-concurrent."
-  [{:keys [prompt worktree max_rounds]} cfg]
+   read-only Explore mode (:read_only true -> :mode :plan), inherits parent
+   :security/exposure taint, and enforces :subagent/max-depth & :subagent/max-concurrent."
+  [{:keys [prompt worktree max_rounds read_only]} cfg]
   (let [prompt-s (str/trim (str (or prompt "")))
         depth (long (or (:subagent/depth cfg) 0))
         allow-nesting? (boolean (:subagent/allow-nesting cfg))
+        max-depth (max 1 (long (or (:subagent/max-depth cfg) default-max-depth)))
+        read-only? (boolean read_only)
         cap (long (or (:subagent/max-concurrent cfg) 2))]
     (cond
       (str/blank? prompt-s)
@@ -153,6 +158,10 @@
       (and (pos? depth) (not allow-nesting?))
       {:tool/name "spawn_subagent" :status :error :executed? false
        :error/message "Nested spawn_subagent is disabled"}
+
+      (and allow-nesting? (>= depth max-depth))
+      {:tool/name "spawn_subagent" :status :error :executed? false
+       :error/message (str "Subagent max recursion depth reached (" max-depth ")")}
 
       :else
       (let [id (str "sub-" (subs (str (java.util.UUID/randomUUID)) 0 8))
@@ -172,6 +181,7 @@
                                         :cwd child-cwd
                                         :subagent/depth (inc depth)
                                         :max-tool-rounds (min 12 (max 1 (long (or max_rounds 8)))))
+                            read-only? (assoc :mode :plan)
                             parent-exp (assoc :security/exposure parent-exp))]
             (spawn! id prompt-s (when parent-exp {:exposure parent-exp}))
             (claim! id (str "worker-" id) (System/currentTimeMillis))
@@ -189,13 +199,14 @@
                                                    (subs final-text 0 (min 120 (count final-text)))))
                        (catch Exception e
                          (binding [*out* *err*] (println (str "[subagent] mail: " (.getMessage e))))))
-                  {:tool/name "spawn_subagent"
-                   :status :ok
-                   :executed? true
-                   :subagent/id id
-                   :worktree? use-wt?
-                   :assistant/final final-text
-                   :turn/ok (not (false? (:turn/ok turn)))})
+                  (cond-> {:tool/name "spawn_subagent"
+                           :status :ok
+                           :executed? true
+                           :subagent/id id
+                           :worktree? use-wt?
+                           :assistant/final final-text
+                           :turn/ok (not (false? (:turn/ok turn)))}
+                    read-only? (assoc :read-only? true)))
                 (catch Exception e
                   (fail! id (or (ex-message e) (str (class e))))
                   {:tool/name "spawn_subagent"
