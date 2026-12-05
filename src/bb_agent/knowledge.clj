@@ -535,7 +535,13 @@
                                {:title t :file (str f)})))
                      (group-by :title)
                      (filter #(> (count (val %)) 1))
-                     (map (fn [[t fs]] {:title t :files (mapv :file fs)})))]
+                     (map (fn [[t fs]]
+                            {:title t
+                             ;; glob order is filesystem order, not a contract —
+                             ;; the test asserts the set, so the report sorts
+                             ;; and stops failing on whichever file readdir
+                             ;; returned first.
+                             :files (vec (sort (map :file fs)))})))]
      (cond-> {:problems problems :duplicate-titles (vec titles)}
        (seq (:ledger-paths opts))
        (-> (assoc :never-fired (never-fired dir (:ledger-paths opts)))
