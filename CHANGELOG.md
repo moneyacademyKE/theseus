@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.49.0 - 2026-12-05
+
+### Added & Hardened — SHA-256 External Modification & Stale-Read Guard on `write_file` (ADR `0065`)
+
+- **Content-Hash Stale-Read Protection (`bb-agent.tool.file`):** Upgraded per-session `fully-read-paths` tracking from a bare canonical-path set to a `[session-id canonical-path] -> sha256-hex` snapshot map (`content-sha256`, `file-sha256`, `externally-modified?`). When an existing file's on-disk SHA-256 diverges from what the session last read, `write-file!` refuses fail-closed (`:status :error`, `:executed? false`, `:stale-read? true`) and instructs the agent to re-read before overwriting — preventing silent clobbering of concurrent human/daemon/parallel-agent edits while remaining immune to identical-byte IDE-autosave `mtime` bumps.
+- **Self-Write & Edit Snapshot Refresh (`bb-agent.tool.file`, `bb-agent.tool`):** Refreshed the session's recorded SHA-256 snapshot after its own `write-file!` and `edit-file!` operations (and wired `:session/id` into `"edit_file"` dispatch in `tool.clj`) so multi-step edits by the same agent never trip the guard.
+- **66-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v149_stale_read_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 64 to **66 probes** (`:write-file-blocks-external-modification-sha256`, `:write-file-allows-identical-byte-mtime-touch`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`210/210`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`66/66 probes passed`), `bb test:bb-agent` (`712` tests / `3659` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.48.0 - 2026-12-05
 
 ### Added & Fixed — 2026 Model Context Windows (`infered/*`), Target-Preserving Observation Masking & Canonical Tool Schema Order (ADR `0064`)
