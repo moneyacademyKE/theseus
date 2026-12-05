@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.53.0 - 2026-12-06
+
+### Added & Hardened — Fail-Fast `:billing` Error Classification & Cross-Harness `camelCase` Tool Parameter Aliases (ADR `0069`)
+
+- **Fail-Fast `:billing` Classification (`bb-agent.error-classifier`):** Added a dedicated non-retryable `:billing` category (`402`, `insufficient_quota`, `billing_hard_limit`, `spend_limit_exceeded`, `credit balance is too low`, `out of credits`, `payment required`) prioritized ahead of `:rate-limit`. Terminal quota/billing walls now fail fast on attempt 1 with zero wasted backoff sleeps so `fallback/try-chain` rescues immediately on backup providers while stamping `:fallback/kind :billing`, whereas transient `429` rate limits remain retryable `:rate-limit`.
+- **Cross-Harness `camelCase` & Shell Parameter Aliases (`bb-agent.tool.common`):** Expanded schema-gated `param-aliases` with `:filePath`, `:oldText`, `:newText`, `:replaceAll`, `:startLine`, `:endLine`, `:workdir`, `:working_dir`, `:timeout`, and `:timeout_ms`, chaining seamlessly with type coercion (`"5"` → `5`, `"true"` → `true`) without overriding explicit canonical keys. Also replaced `edn/read-string` + `try/catch` in `parse-literal` with pure `parse-long`/`parse-double` (`PASS 0/100` anti-slop).
+- **74-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v153_billing_fast_fail_and_param_aliases_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 72 to **74 probes** (`:billing-quota-error-fails-fast-without-retry`, `:tool-heal-maps-camelcase-and-shell-param-aliases`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`214/214`, `0` never-run), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`74/74 probes passed`), `bb test:bb-agent` (`724` tests / `3750` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.52.0 - 2026-12-06
 
 ### Added & Hardened — Non-Interactive Shell Hang Prevention, Blank-Reply Loop Recovery & Async Test Isolation (ADR `0068`)
