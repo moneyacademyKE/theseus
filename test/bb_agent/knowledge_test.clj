@@ -889,8 +889,11 @@
           "a bare marker is not re-listed either")
       (is (= 1 (count (re-seq #"(?im)^- last-reviewed:" (slurp dashed))))
           "exactly one dashed mark, so the read-back count is meaningful")
-      (is (= :fresh (:status (k/page-status dashed))))
-      (is (= :fresh (:status (k/page-status bare)))))))
+      ;; The mark is stamped 2026-11-04; pin `:today` to it or the assertion
+      ;; rots into :stale 31 days later and the test starts failing on the
+      ;; clock rather than on the code (it did, 2026-12-05).
+      (is (= :fresh (:status (k/page-status dashed {:today (java.time.LocalDate/parse "2026-11-04")}))))
+      (is (= :fresh (:status (k/page-status bare {:today (java.time.LocalDate/parse "2026-11-04")})))))))
 
 ;; ---------------------------------------------------------------------
 ;; 2026-11-07 — the integrity report's own reference is writable by the same
