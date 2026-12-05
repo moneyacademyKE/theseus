@@ -45,8 +45,7 @@
    (:refer-clojure :exclude [bounded-count])
   (:require [bb-agent.aci :as aci]
             [bb-agent.tools :as tools]
-            [clojure.string :as str]
-            [clojure.edn :as edn]))
+            [clojure.string :as str]))
 
 (def default-shell-timeout-ms 5000)
 (def max-read-bytes 1000000)
@@ -70,13 +69,11 @@
         tools/definitions))
 
 (defn- parse-literal
-  "JSON-parse a string that may be an encoded literal; nil when it is not one.
-   `read-string` over a bare token is enough here — we only accept boolean and
-   integer shapes, and anything else returns nil or throws into nil."
+  "Parse a string that may be a numeric literal (integer or double); nil otherwise.
+   Booleans are matched explicitly in `heal-one` so no exception-driven parsing is needed."
   [s]
-  (try
-    (edn/read-string s)
-    (catch Exception _ nil)))
+  (or (parse-long s)
+      (parse-double s)))
 
 (defn- heal-one
   "The mechanically recognizable part only: a string carrying an encoded value of
@@ -132,12 +129,22 @@
 (def ^:private param-aliases
   {:file_path :path
    :filepath :path
+   :filePath :path
    :file :path
    :old_string :old_text
+   :oldText :old_text
    :old :old_text
    :new_string :new_text
+   :newText :new_text
    :new :new_text
+   :replaceAll :replace_all
+   :startLine :start_line
+   :endLine :end_line
    :command :cmd
+   :workdir :cwd
+   :working_dir :cwd
+   :timeout :timeout-ms
+   :timeout_ms :timeout-ms
    :pattern :query})
 
 (defn- levenshtein-1?

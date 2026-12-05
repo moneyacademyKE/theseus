@@ -10,10 +10,12 @@
             [bb-agent.eval-harness :as eh]
             [bb-agent.outbox :as outbox]
             [bb-agent.provider :as prov]
+            [bb-agent.retry :as retry]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
             [bb-agent.tool :as tool]
+            [bb-agent.tool.common :as tcommon]
             [bb-agent.tools :as tools]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool-name-heal :as tnh]
@@ -230,4 +232,20 @@
                    (let [t ((requiring-resolve 'bb-agent.core/run-turn!)
                             {:provider :fake :model "m" :session/id "c-blank" :cwd ws :approval/mode :auto-all :max-rounds 4}
                             "go")]
-                     (and (= 2 @calls) (= "recovered" (:assistant/final t)))))))])
+                     (and (= 2 @calls) (= "recovered" (:assistant/final t)))))))
+   (run-probe :billing-quota-error-fails-fast-without-retry
+              #(let [calls (atom 0)
+                     r (retry/with-retries
+                         {:max-attempts 3 :sleep (fn [_] nil)}
+                         (fn []
+                           (swap! calls inc)
+                           (throw (ex-info "HTTP 429: insufficient_quota" {:status 429}))))]
+                 (and (= :non-retryable (:outcome r))
+                      (= :billing (:kind r))
+                      (= 1 @calls))))
+   (run-probe :tool-heal-maps-camelcase-and-shell-param-aliases
+              #(let [e (tcommon/heal-args "edit_file" {:filePath "a.clj" :oldText "x" :newText "y" :startLine "2" :replaceAll "true"})
+                     s (tcommon/heal-args "shell" {:command "ls" :workdir "/tmp" :timeout_ms "1200"})]
+                 (and (= "a.clj" (:path e)) (= "x" (:old_text e)) (= "y" (:new_text e))
+                      (= 2 (:start_line e)) (true? (:replace_all e))
+                      (= "ls" (:cmd s)) (= "/tmp" (:cwd s)) (= 1200 (:timeout-ms s)))))])

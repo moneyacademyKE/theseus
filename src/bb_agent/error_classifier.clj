@@ -13,11 +13,15 @@
   (:require [clojure.string :as str]))
 
 (def ^:private patterns
-  "First category whose pattern matches wins: auth over rate over
-  infra over logic, matching hermes-beam's precedence."
+  "First category whose pattern matches wins: auth over billing over rate over
+  infra over logic. Terminal billing/quota exhaustion fails fast (non-retryable)
+  so fallback chains advance immediately instead of burning backoff sleeps."
   [[:auth ["401" "403" "invalid api key" "unauthorized"
            "authentication" "forbidden"]]
-   [:rate-limit ["429" "402" "rate limit" "quota" "too many requests"]]
+   [:billing ["402" "insufficient_quota" "insufficient quota" "billing_hard_limit"
+              "spend_limit_exceeded" "spend limit" "credit balance is too low"
+              "out of credits" "payment required"]]
+   [:rate-limit ["429" "rate limit" "too many requests"]]
    ;; "timed out" beside "timeout": that is the wording the JVM and
    ;; http-client actually emit, and missing it filed real provider
    ;; timeouts as :unknown — unretryable, and invisible to rsi as infra.
