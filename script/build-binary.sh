@@ -107,6 +107,7 @@ fi
 rm -f "$APP.list"
 
 cp "$BB_BIN" "$EXE"
+chmod u+w "$EXE"
 cat "$APP" >> "$EXE"
 chmod +x "$EXE"
 # Re-sign ad-hoc. codesign exits 1 on post-sign strict validation (trailing
