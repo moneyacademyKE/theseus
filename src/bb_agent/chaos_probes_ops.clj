@@ -182,4 +182,27 @@
                  (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path "doc.txt"}} cfg)
                  (spit f "hdr\na\nb\nc\n")
                  (let [e (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path "doc.txt" :start_line 2 :end_line 2 :new_text "x"}} cfg)]
-                   (and (= :error (:status e)) (true? (:stale-read? e)) (= "hdr\na\nb\nc\n" (slurp f))))))])
+                   (and (= :error (:status e)) (true? (:stale-read? e)) (= "hdr\na\nb\nc\n" (slurp f))))))
+   (run-probe :search-prunes-vendor-dirs-and-clips-minified-lines
+              #(let [ws (temp-dir "srchprn")
+                     cfg {:cwd ws :approval/mode :auto-all :hooks/enabled? false}
+                     nm (fs/path ws "node_modules" "a.js")
+                     src (fs/path ws "src" "min.js")]
+                 (fs/create-dirs (fs/parent nm))
+                 (fs/create-dirs (fs/parent src))
+                 (spit (str nm) "NEEDLE_V151\n")
+                 (spit (str src) (str (apply str (repeat 2000 "x")) "NEEDLE_V151" (apply str (repeat 2000 "y")) "\n"))
+                 (let [r (tool/handle-tool-request {:tool/name "search" :tool/args {:path ws :query "NEEDLE_V151"}} cfg)
+                       m (first (:matches r))]
+                   (and (= :ok (:status r))
+                        (= 1 (count (:matches r)))
+                        (true? (:line/truncated? m))
+                        (<= (count (:line/text m)) 560)
+                        (str/includes? (:line/text m) "NEEDLE_V151")))))
+   (run-probe :search-signals-truncated-when-match-cap-exceeded
+              #(let [ws (temp-dir "srchcap")
+                     f (str (fs/path ws "many.txt"))
+                     cfg {:cwd ws :approval/mode :auto-all :hooks/enabled? false}]
+                 (spit f (str/join "\n" (map (fn [i] (str "CAP_HIT_" i)) (range 120))))
+                 (let [r (tool/handle-tool-request {:tool/name "search" :tool/args {:path f :query "CAP_HIT_"}} cfg)]
+                   (and (= :ok (:status r)) (true? (:truncated? r))))))])

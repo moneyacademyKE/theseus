@@ -40,6 +40,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0064 — 2026 Model Context Windows (`infered/*`), Target-Preserving Observation Masking & Canonical Tool Schema Order (`v1.48.0`)](adr/0064-v1-48-0-infered-context-windows-observation-masking-and-canonical-tool-order.md)
 - [ADR 0065 — SHA-256 External Modification & Stale-Read Guard on `write_file` (`v1.49.0`)](adr/0065-v1-49-0-sha256-external-modification-guard.md)
 - [ADR 0066 — Failing-Command ACI Spillover (`stdout`/`stderr`) & `edit_file` SHA-256 Stale-Read Guard (`v1.50.0`)](adr/0066-v1-50-0-error-spillover-and-edit-stale-guard.md)
+- [ADR 0067 — `search` Build/Vendor Directory Pruning, Minified-Line Clipping & Explicit Truncation Signal (`v1.51.0`)](adr/0067-v1-51-0-search-noise-pruning-and-minified-line-clipping.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

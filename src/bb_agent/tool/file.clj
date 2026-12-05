@@ -440,10 +440,39 @@
 
 ;; ---------- search (literal + regex + glob) ----------
 
-(defn- grep-line [query line-number line]
-  {:line/number line-number
-   :line/text line
-   :match query})
+(def ^:private max-search-line-chars 500)
+
+(def ^:private default-ignored-search-dirs
+  #{"node_modules" "target" "dist" "build" ".next" ".nuxt"
+    ".venv" "venv" "__pycache__" ".clj-kondo" ".cpcache"
+    ".lsp" ".cache" ".gradle" ".terraform" "coverage"})
+
+(defn- match-offset [line query compiled-re]
+  (if compiled-re
+    (let [m (re-matcher compiled-re line)]
+      (if (.find m) (.start m) 0))
+    (let [idx (str/index-of line query)]
+      (if (and idx (not (neg? idx))) idx 0))))
+
+(defn- clip-search-line [line query compiled-re]
+  (let [len (count line)]
+    (if (<= len max-search-line-chars)
+      {:text line :truncated? false}
+      (let [hit (match-offset line query compiled-re)
+            half (quot max-search-line-chars 2)
+            start (max 0 (min (- len max-search-line-chars) (- hit half)))
+            end (min len (+ start max-search-line-chars))
+            omitted (- len (- end start))
+            prefix (if (pos? start) "..." "")
+            snippet (str prefix (subs line start end) " ... [truncated " omitted " chars]")]
+        {:text snippet :truncated? true}))))
+
+(defn- grep-line [query compiled-re line-number line]
+  (let [{:keys [text truncated?]} (clip-search-line line query compiled-re)]
+    (cond-> {:line/number line-number
+             :line/text text
+             :match query}
+      truncated? (assoc :line/truncated? true))))
 
 (defn- binary-file?
   "Check first 512 bytes for a NUL byte so binary blobs are skipped before slurp."
@@ -460,21 +489,38 @@
 (defn- git-internal-path? [file]
   (some #(= ".git" (str %)) (fs/components file)))
 
-(defn- searchable-file? [file]
-  (and (fs/regular-file? file)
-       (not (git-internal-path? file))
-       (not (path/protected-secret-path? file))
-       (not (path/file-too-large? file common/max-read-bytes))
-       (not (binary-file? file))))
+(defn- ignored-relative-dir?
+  "True when `file`'s path relative to `base` traverses a noisy build/vendor
+   directory (e.g. node_modules, target, dist, .venv). Explicit searches whose
+   `base` is already inside such a directory remain allowed."
+  [base file]
+  (when (and base (fs/directory? base))
+    (try
+      (let [rel (fs/relativize base file)
+            parent (fs/parent rel)]
+        (when parent
+          (boolean (some #(contains? default-ignored-search-dirs (str %))
+                         (fs/components parent)))))
+      (catch Exception _ false))))
 
-(defn- search-file [file query matcher]
+(defn- searchable-file?
+  ([file] (searchable-file? nil file))
+  ([base file]
+   (and (fs/regular-file? file)
+        (not (git-internal-path? file))
+        (not (ignored-relative-dir? base file))
+        (not (path/protected-secret-path? file))
+        (not (path/file-too-large? file common/max-read-bytes))
+        (not (binary-file? file)))))
+
+(defn- search-file [file query compiled-re matcher]
   (let [checked (path/checked-read-path "search" (str file))]
     (if (= :error (:status checked))
       []
       (->> (str/split-lines (slurp (str checked)))
            (map-indexed (fn [idx line]
                           (when (matcher line)
-                            (grep-line query (inc idx) line))))
+                            (grep-line query compiled-re (inc idx) line))))
            (remove nil?)))))
 
 (defn- glob-files [base glob-pat]
@@ -487,9 +533,9 @@
         (->> patterns
              (mapcat #(fs/glob base %))
              distinct
-             (filter searchable-file?)))
+             (filter #(searchable-file? base %))))
       (->> (fs/glob base "**")
-           (filter searchable-file?)))))
+           (filter #(searchable-file? base %))))))
 
 (defn- search! [{:keys [path query regex glob]}]
   (let [base (path/checked-read-path "search" path)
@@ -515,21 +561,26 @@
                            {:path path :executed? false})
 
       :else
-      (let [matcher (if-let [re (:re compiled)]
-                      #(boolean (re-find re %))
+      (let [compiled-re (:re compiled)
+            matcher (if compiled-re
+                      #(boolean (re-find compiled-re %))
                       #(str/includes? % query))
             files (if (fs/directory? base)
                     (glob-files base glob)
-                    (if (searchable-file? base) [base] []))
-            matches (->> files
-                         (mapcat (fn [file]
-                                   (map #(assoc % :path (str file))
-                                        (search-file file query matcher))))
-                         (take (common/bounded-count nil common/max-search-results))
-                         vec)]
+                    (if (searchable-file? nil base) [base] []))
+            cap (common/bounded-count nil common/max-search-results)
+            raw-matches (->> files
+                             (mapcat (fn [file]
+                                       (map #(assoc % :path (str file))
+                                            (search-file file query compiled-re matcher))))
+                             (take (inc cap))
+                             vec)
+            truncated? (> (count raw-matches) cap)
+            matches (if truncated? (subvec raw-matches 0 cap) raw-matches)]
         (common/ok-result "search" (cond-> {:path (str base)
                                             :query query
                                             :matches matches}
+                                     truncated? (assoc :truncated? true)
                                      regex (assoc :regex true)
                                      glob (assoc :glob glob)))))))
 
