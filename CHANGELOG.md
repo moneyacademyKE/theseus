@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.58.0 - 2026-12-06
+
+### Added & Hardened — SSRF IPv4-Mapped IPv6 / Non-Standard IPv4 Hardening, Multi-Level Symlink Ancestor Canonicalization & `browser_cli` Security Parity (ADR `0074`)
+
+- **Hardened Zero-DNS SSRF Guard (`bb-agent.security`):** Upgraded `check-url-ssrf` with pure-data IPv4/IPv6 parsers blocking IPv4-mapped IPv6 (`[::ffff:127.0.0.1]`, `[::ffff:169.254.169.254]`, `[::ffff:7f00:1]`, `[::ffff:a9fe:a9fe]`), unspecified/expanded IPv6 (`[::]`, `[0:0:0:0:0:0:0:1]`), full IPv6 Unique Local (`fc00::/7`) & link-local (`fe80::/10`), Carrier-Grade NAT (`100.64.0.0/10`, including Alibaba metadata `100.100.100.200` and Tailscale subnets), non-standard IPv4 encodings (decimal `2130706433`, hex `0x7f000001`, octal `0177.0.0.1`, shorthand `127.1` / `10.1` / `0`), URL userinfo smuggling (`user:pass@host`), and trailing-dot FQDN bypasses (`localhost.`, `metadata.google.internal.`).
+- **Multi-Level Non-Existent Ancestor Symlink Canonicalization (`bb-agent.tool.path`):** Upgraded `safe-canonical` to walk up to the nearest existing ancestor directory, canonicalize it, and re-append non-existent tail segments — closing arbitrary-depth symlink escapes past `protected-write-path?` and `protected-secret-path?` (e.g. `symlink-to-.git/hooks/deep/pre-commit`).
+- **Full `browser_cli` Security Parity (`bb-agent.security`, `bb-agent.autonomy-wiring`):** Added `"browser_cli"` to `source-tools`, `external-source-tools`, `outbound-tools`, `exfil-risk`, `firewall-tools`, and `output-scrub-tools`, giving `browser_cli` identical prompt-injection taint tracking, `<untrusted_tool_output>` wrapping, Unicode sanitization, secret firewalling, and outbound URL exfiltration protection as `browser_read`.
+- **84-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v158_ssrf_symlink_and_browser_cli_security_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 82 to **84 probes** (`:ssrf-blocks-ipv4-mapped-ipv6-decimal-cgnat-and-userinfo`, `:symlink-ancestor-and-browser-cli-security-parity`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`84/84 probes passed`), `bb test:bb-agent` (`737` tests / `3900` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.57.0 - 2026-12-06
 
 ### Added & Hardened — MCP Result Truncation Transparency, `_meta.progressToken` & `browser_cli` Circuit-Breaker Parity (ADR `0073`)
