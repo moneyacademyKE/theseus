@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.67.0 - 2026-12-06
+
+### Added & Hardened — MCP No-Redirect SSRF Guard, Cloud/CLI Credential & Dangling-Symlink Protection, `write-atomic-file!` `fsync` & Zero-Orphan Test Roster (ADR `0083`)
+
+- **MCP HTTP Redirect Refusal (`bb-agent.mcp-client`):** Added `no-redirect-client` (`{:follow-redirects :never}`) to `transport` (exact parity with `bb-agent.a2a-client`) and explicit `"MCP HTTP redirect refused (status N)"` errors on 3xx responses so compromised MCP endpoints cannot bounce requests or `Mcp-Session-Id`/`Authorization` headers into internal hosts or metadata services.
+- **Cloud/CLI Credential Stores & Dangling-Symlink Canonicalization (`bb-agent.tool.path`):** Expanded `protected-secret-path?` (which also governs `protected-write-path?` across `read_file`, `write_file`, `edit_file`, `document_read`, `search`, and export tools) to protect `~/.kube/config`, `~/.docker/config.json`, `~/.npmrc`, `~/.pypirc`, `~/.config/gh/hosts.yml`, `~/.config/gcloud/credentials.db`, and `~/.config/gcloud/application_default_credentials.json`, and fixed `safe-canonical` to resolve dangling symlinks via bounded `fs/read-link` so symlinks pointing to non-existent protected targets cannot bypass path guards.
+- **Crash-Safe `fsync` on `write-atomic-file!` (`bb-agent.atomic-io`):** Upgraded `write-atomic-file!` (backing `write_file` and `edit_file`) to use `write-and-fsync!` (`FileChannel.force(true)`) before `Files/move`, matching `write-private-file!` and clearing an `empty-catch` + unused private var (`PASS 0/100` anti-slop).
+- **102-Probe Chaos Suite & Zero-Orphan Roster (`bb-agent.chaos-probes-hardening`, `bb.edn`):** Expanded deterministic chaos suite from 100 to **102 probes** (`:mcp-client-refuses-http-redirects-without-following`, `:protected-secret-path-blocks-kube-docker-gh-gcloud-creds`) and registered `compression-prune-test` + `provider-max-tokens-test` in `bb.edn` so `bb test-roster` reports `230/230` (`never-run: 0`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`230/230`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`102/102 probes passed`), `bb test:bb-agent` (`766` tests / `4148` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.66.0 - 2026-12-06
 
 ### Added & Hardened — Reverse-Shell Safety Floor (`shell_lexer`), MCP Invisible-Unicode Sanitization (`mcp_client`) & 100-Probe Chaos Milestone (ADR `0082`)
