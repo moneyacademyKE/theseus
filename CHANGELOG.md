@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.60.0 - 2026-12-06
+
+### Added & Hardened — Lifecycle Hook Secret-Env Isolation & Shared Binary-File Guard Parity (ADR `0076`)
+
+- **Lifecycle Hook Secret-Env Scrubbing (`bb-agent.hooks`):** Wired `bb-agent.tool.process/sanitized-shell-env` into `eval-hook-process` so every project/global/preset lifecycle hook runs with daemon API keys/tokens stripped (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `THESEUS_WEB_PASSWORD`, `*_SECRET`, etc.) and non-interactive guards (`CI=true`, `GIT_TERMINAL_PROMPT=0`, `PAGER=cat`) injected.
+- **Unified Binary-File Guard Parity (`bb-agent.tool.path`, `bb-agent.tool.file`, `bb-agent.tool.process`):** Promoted `binary-file?` (512-byte NUL probe) to `bb-agent.tool.path/binary-file?` and enforced it uniformly across `read_file`, `edit_file`, `document_read`, and `search` with `:binary? true` + `:executed? false`, fixing `read_file`'s previously misleading `use document_read` hint and preventing binary mojibake token burn.
+- **Timeout Stream-Drain Fix (`bb-agent.tool.process`):** Added `(deref proc 200 nil)` after `(p/destroy-tree proc)` in `run-bounded-process!` so `babashka.process` stream-copier threads flush buffered partial stdout/stderr before reading under CPU contention.
+- **88-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v160_hook_env_and_binary_guard_parity_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 86 to **88 probes** (`:hook-subprocess-sanitizes-env-and-injects-noninteractive-guards`, `:binary-file-guard-parity-across-read-edit-and-document-read`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`88/88 probes passed`), `bb test:bb-agent` (`743` tests / `3943` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.59.0 - 2026-12-06
 
 ### Added & Hardened — Timeout Partial-Output Preservation (`exit 124`), `browser_cli` Process-Tree Isolation & Actionable `edit_file` Match Diagnostics (ADR `0075`)
