@@ -57,7 +57,7 @@
    {:type "function"
     :function
     {:name "search"
-     :description "Search a file or directory for a query string or regex; returns matching lines with line numbers and optional surrounding context lines."
+     :description "Search a file or directory for a query string or regex; returns matching lines with line numbers and optional surrounding context lines, or distinct file paths when files_only=true."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "File or directory path to search"}
@@ -65,8 +65,20 @@
                    "regex" {:type "boolean" :description "Treat query as a regular expression (default false)"}
                    "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\")"}
                    "context_lines" {:type "integer" :description "Optional surrounding lines before/after each match (0-10, default 0)"}
-                   "case_insensitive" {:type "boolean" :description "Match case-insensitively for both literal and regex queries (default false)"}}
+                   "case_insensitive" {:type "boolean" :description "Match case-insensitively for both literal and regex queries (default false)"}
+                   "files_only" {:type "boolean" :description "Return only distinct matching file paths instead of line matches (default false)"}}
       :required ["path" "query"]}}}
+   {:type "function"
+    :function
+    {:name "list_files"
+     :description "List files under a directory with automatic .git/vendor pruning, secret filtering, bounded depth (default 3), and optional glob filter. Prefer over shell ls/find."
+     :parameters
+     {:type "object"
+      :properties {"path" {:type "string" :description "Directory path to list (default \".\")"}
+                   "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\", \"src/**/*.js\")"}
+                   "max_depth" {:type "integer" :description "Maximum traversal depth (1-20, default 3)"}
+                   "max_results" {:type "integer" :description "Maximum files to return (1-500, default 100)"}}
+      :required []}}}
    {:type "function"
     :function
     {:name "git_status"

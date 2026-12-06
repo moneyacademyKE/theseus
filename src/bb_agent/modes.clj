@@ -20,7 +20,7 @@
                :reasoning-effort :high
                :max-rounds 10
                :next-mode :code
-               :allowed-tools #{"read_file" "search" "git_status" "repo_map" "query_graph" "plan"}
+               :allowed-tools #{"read_file" "search" "list_files" "git_status" "repo_map" "query_graph" "plan"}
                :overlay "Mode: Architect — inspect structure, perform Rich Hickey gap analysis, design cleanly before editing."}
    :code {:label "Code"
           :read-only? false
@@ -44,7 +44,7 @@
             :reasoning-effort :high
             :max-rounds 8
             :next-mode :code
-            :allowed-tools #{"read_file" "search" "git_status" "repo_map" "query_graph"}
+            :allowed-tools #{"read_file" "search" "list_files" "git_status" "repo_map" "query_graph"}
             :overlay "Mode: Review — audit diffs for correctness, anti-slop, security, and edge cases; never mutate."}
    :research {:label "Research"
               :read-only? true
@@ -52,7 +52,7 @@
               :reasoning-effort :medium
               :max-rounds 10
               :next-mode :architect
-              :allowed-tools #{"read_file" "search" "web_search" "browser_read" "repo_map" "query_graph"}
+              :allowed-tools #{"read_file" "search" "list_files" "web_search" "browser_read" "repo_map" "query_graph"}
               :overlay "Mode: Research — gather cited primary facts across repo and web without mutating files."}
    :ask {:label "Ask"
          :read-only? true
@@ -60,7 +60,7 @@
          :reasoning-effort :low
          :max-rounds 4
          :next-mode :code
-         :allowed-tools #{"read_file" "search" "repo_map" "query_graph"}
+         :allowed-tools #{"read_file" "search" "list_files" "repo_map" "query_graph"}
          :overlay "Mode: Ask — answer concisely from verified context in plain language."}
    :ops {:label "Ops"
          :read-only? false

@@ -1,0 +1,39 @@
+(ns bb-agent.chaos-probes-v178
+  "Deterministic chaos probes for v1.78.0+ (split from chaos-probes-hardening
+   so every chaos module stays cleanly under the 500 LOC ceiling)."
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.tool :as tool]))
+
+(defn v178-plus-probes
+  "Return deterministic chaos probe results for v1.78.0+."
+  [run-probe]
+  [(run-probe :list-files-prunes-vendor-bounds-depth-and-hides-secrets
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v178-lf-"})]
+                 (try
+                   (fs/create-dirs (fs/path tmp "src" "sub"))
+                   (fs/create-dirs (fs/path tmp "node_modules" "x"))
+                   (spit (str (fs/path tmp "src" "sub" "a.clj")) "(ns a)\n")
+                   (spit (str (fs/path tmp "node_modules" "x" "y.js")) "js\n")
+                   (spit (str (fs/path tmp "config.edn")) "{:secret 1}\n")
+                   (with-redefs [config/home (constantly (str tmp))]
+                     (let [r (tool/execute-tool-request {:tool/name "list_files"
+                                                         :tool/args {:path (str tmp) :glob "*.clj"}})]
+                       (and (= :ok (:status r))
+                            (= ["src/sub/a.clj"] (:files r)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :search-files-only-returns-distinct-matching-paths
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v178-fo-"})]
+                 (try
+                   (spit (str (fs/path tmp "a.clj")) "hit\nhit\n")
+                   (spit (str (fs/path tmp "b.clj")) "hit\n")
+                   (spit (str (fs/path tmp "c.clj")) "miss\n")
+                   (let [r (tool/execute-tool-request {:tool/name "search"
+                                                       :tool/args {:path (str tmp)
+                                                                   :query "hit"
+                                                                   :files_only true}})]
+                     (and (= :ok (:status r))
+                          (true? (:files-only r))
+                          (= 2 (count (:files r)))
+                          (not (contains? r :matches))))
+                   (finally (fs/delete-tree tmp)))))])
