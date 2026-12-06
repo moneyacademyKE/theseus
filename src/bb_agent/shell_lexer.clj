@@ -26,6 +26,16 @@
         {:text (str/join "\n" out)
          :synced? (nil? delim)}))))
 
+(defn- flush-tok [^StringBuilder tok tok-quoted?]
+  (if (pos? (.length tok))
+    (let [s (.toString tok)
+          norm (if (and (not tok-quoted?)
+                        (or (= s "~") (str/starts-with? s "~/")))
+                 (str home-marker (subs s 1))
+                 s)]
+      [norm true])
+    [nil false]))
+
 (defn lex
   "Single-pass character scanner returning {:commands [[tok ...]] :writes [...] :synced? bool}."
   [raw]
@@ -42,111 +52,102 @@
              cmds []
              writes []
              next-is-write? false]
-        (let [flush-tok (fn []
-                          (if (pos? (.length tok))
-                            (let [s (.toString tok)
-                                  norm (if (and (not tok-quoted?)
-                                                (or (= s "~") (str/starts-with? s "~/")))
-                                         (str home-marker (subs s 1))
-                                         s)]
-                              [norm true])
-                            [nil false]))]
-          (cond
-            (> depth max-nesting)
-            {:commands cmds :writes writes :synced? false :reason :max-nesting}
+        (cond
+          (> depth max-nesting)
+          {:commands cmds :writes writes :synced? false :reason :max-nesting}
 
-            (>= i n)
-            (if (or (not= mode :normal) (pos? depth))
-              {:commands cmds :writes writes :synced? false :reason :unclosed-syntax}
-              (let [[t has?] (flush-tok)
-                    writes* (if (and has? next-is-write?) (conj writes t) writes)
-                    cur* (if (and has? (not next-is-write?))
-                           (conj cur-cmd {:text t :quoted? tok-quoted?})
-                           cur-cmd)
-                    cmds* (if (seq cur*) (conj cmds cur*) cmds)]
-                {:commands cmds* :writes writes* :synced? true}))
+          (>= i n)
+          (if (or (not= mode :normal) (pos? depth))
+            {:commands cmds :writes writes :synced? false :reason :unclosed-syntax}
+            (let [[t has?] (flush-tok tok tok-quoted?)
+                  writes* (if (and has? next-is-write?) (conj writes t) writes)
+                  cur* (if (and has? (not next-is-write?))
+                         (conj cur-cmd {:text t :quoted? tok-quoted?})
+                         cur-cmd)
+                  cmds* (if (seq cur*) (conj cmds cur*) cmds)]
+              {:commands cmds* :writes writes* :synced? true}))
 
-            :else
-            (let [ch (.charAt ^String text i)
-                  nxt (when (< (inc i) n) (.charAt ^String text (inc i)))]
-              (case mode
-                :single
-                (if (= ch \')
-                  (recur (inc i) :normal depth tok true cur-cmd cmds writes next-is-write?)
-                  (do (.append tok ch)
-                      (recur (inc i) :single depth tok true cur-cmd cmds writes next-is-write?)))
+          :else
+          (let [ch (.charAt ^String text i)
+                nxt (when (< (inc i) n) (.charAt ^String text (inc i)))]
+            (case mode
+              :single
+              (if (= ch \')
+                (recur (inc i) :normal depth tok true cur-cmd cmds writes next-is-write?)
+                (do (.append tok ch)
+                    (recur (inc i) :single depth tok true cur-cmd cmds writes next-is-write?)))
 
-                :double
-                (cond
-                  (= ch \\)
-                  (if nxt
-                    (do (.append tok nxt)
-                        (recur (+ i 2) :double depth tok true cur-cmd cmds writes next-is-write?))
-                    {:commands cmds :writes writes :synced? false :reason :trailing-escape})
+              :double
+              (cond
+                (= ch \\)
+                (if nxt
+                  (do (.append tok nxt)
+                      (recur (+ i 2) :double depth tok true cur-cmd cmds writes next-is-write?))
+                  {:commands cmds :writes writes :synced? false :reason :trailing-escape})
 
-                  (= ch \")
-                  (recur (inc i) :normal depth tok true cur-cmd cmds writes next-is-write?)
+                (= ch \")
+                (recur (inc i) :normal depth tok true cur-cmd cmds writes next-is-write?)
 
-                  :else
-                  (do (.append tok ch)
-                      (recur (inc i) :double depth tok true cur-cmd cmds writes next-is-write?)))
+                :else
+                (do (.append tok ch)
+                    (recur (inc i) :double depth tok true cur-cmd cmds writes next-is-write?)))
 
-                :normal
-                (cond
-                  (= ch \\)
-                  (if nxt
-                    (do (.append tok nxt)
-                        (recur (+ i 2) :normal depth tok tok-quoted? cur-cmd cmds writes next-is-write?))
-                    {:commands cmds :writes writes :synced? false :reason :trailing-escape})
+              :normal
+              (cond
+                (= ch \\)
+                (if nxt
+                  (do (.append tok nxt)
+                      (recur (+ i 2) :normal depth tok tok-quoted? cur-cmd cmds writes next-is-write?))
+                  {:commands cmds :writes writes :synced? false :reason :trailing-escape})
 
-                  (= ch \')
-                  (recur (inc i) :single depth tok true cur-cmd cmds writes next-is-write?)
+                (= ch \')
+                (recur (inc i) :single depth tok true cur-cmd cmds writes next-is-write?)
 
-                  (= ch \")
-                  (recur (inc i) :double depth tok true cur-cmd cmds writes next-is-write?)
+                (= ch \")
+                (recur (inc i) :double depth tok true cur-cmd cmds writes next-is-write?)
 
-                  (and (= ch \#) (zero? (.length tok)))
-                  (let [nl (.indexOf ^String text "\n" (int i))
-                        next-i (if (neg? nl) n (inc nl))]
-                    (recur next-i :normal depth tok false cur-cmd cmds writes next-is-write?))
+                (and (= ch \#) (zero? (.length tok)))
+                (let [nl (.indexOf ^String text "\n" (int i))
+                      next-i (if (neg? nl) n (inc nl))]
+                  (recur next-i :normal depth tok false cur-cmd cmds writes next-is-write?))
 
-                  (and (= ch \$) (or (= nxt \() (= nxt \{)))
-                  (do (.append tok dynamic-marker)
-                      (recur (+ i 2) :normal (inc depth) tok tok-quoted? cur-cmd cmds writes next-is-write?))
+                (and (= ch \$) (or (= nxt \() (= nxt \{)))
+                (do (.append tok dynamic-marker)
+                    (recur (+ i 2) :normal (inc depth) tok tok-quoted? cur-cmd cmds writes next-is-write?))
 
-                  (and (pos? depth) (or (= ch \)) (= ch \})))
-                  (recur (inc i) :normal (dec depth) tok tok-quoted? cur-cmd cmds writes next-is-write?)
+                (and (pos? depth) (or (= ch \)) (= ch \})))
+                (recur (inc i) :normal (dec depth) tok tok-quoted? cur-cmd cmds writes next-is-write?)
 
-                  (or (= ch \;) (= ch \newline) (= ch \|) (= ch \&))
-                  (let [[t has?] (flush-tok)
-                        writes* (if (and has? next-is-write?) (conj writes t) writes)
-                        cur* (if (and has? (not next-is-write?))
-                               (conj cur-cmd {:text t :quoted? tok-quoted?})
-                               cur-cmd)
-                        cmds* (if (seq cur*) (conj cmds cur*) cmds)
-                        step (if (and (or (= ch \|) (= ch \&)) (= nxt ch)) 2 1)]
-                    (recur (+ i step) :normal depth (StringBuilder.) false [] cmds* writes* false))
+                (or (= ch \;) (= ch \newline) (= ch \|) (= ch \&))
+                (let [[t has?] (flush-tok tok tok-quoted?)
+                      writes* (if (and has? next-is-write?) (conj writes t) writes)
+                      cur* (if (and has? (not next-is-write?))
+                             (conj cur-cmd {:text t :quoted? tok-quoted?})
+                             cur-cmd)
+                      cmds* (if (seq cur*) (conj cmds cur*) cmds)
+                      step (if (and (or (= ch \|) (= ch \&)) (= nxt ch)) 2 1)]
+                  (recur (+ i step) :normal depth (StringBuilder.) false [] cmds* writes* false))
 
-                  (= ch \>)
-                  (let [[t has?] (flush-tok)
-                        cur* (if (and has? (not next-is-write?))
-                               (conj cur-cmd {:text t :quoted? tok-quoted?})
-                               cur-cmd)
-                        step (if (= nxt \>) 2 1)]
-                    (recur (+ i step) :normal depth (StringBuilder.) false cur* cmds writes true))
+                (= ch \>)
+                (let [[t has?] (flush-tok tok tok-quoted?)
+                      cur* (if (and has? (not next-is-write?))
+                             (conj cur-cmd {:text t :quoted? tok-quoted?})
+                             cur-cmd)
+                      step (if (= nxt \>) 2 1)]
+                  (recur (+ i step) :normal depth (StringBuilder.) false cur* cmds writes true))
 
-                  (Character/isWhitespace ch)
-                  (let [[t has?] (flush-tok)
-                        writes* (if (and has? next-is-write?) (conj writes t) writes)
-                        cur* (if (and has? (not next-is-write?))
-                               (conj cur-cmd {:text t :quoted? tok-quoted?})
-                               cur-cmd)]
-                    (recur (inc i) :normal depth (StringBuilder.) false cur* cmds writes*
-                           (if has? false next-is-write?)))
+                (Character/isWhitespace ch)
+                (let [[t has?] (flush-tok tok tok-quoted?)
+                      writes* (if (and has? next-is-write?) (conj writes t) writes)
+                      cur* (if (and has? (not next-is-write?))
+                             (conj cur-cmd {:text t :quoted? tok-quoted?})
+                             cur-cmd)]
+                  (recur (inc i) :normal depth (StringBuilder.) false cur* cmds writes*
+                         (if has? false next-is-write?)))
 
-                  :else
-                  (do (.append tok ch)
-                      (recur (inc i) :normal depth tok tok-quoted? cur-cmd cmds writes next-is-write?)))))))))))
+                :else
+                (do (.append tok ch)
+                    (recur (inc i) :normal depth tok tok-quoted? cur-cmd cmds writes next-is-write?))))))))))
 
 (def ^:private fork-bomb-re
   #":\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:")
@@ -183,6 +184,30 @@
   (let [cmd (str (or (:text (first tokens)) ""))]
     (or (= cmd "mkfs") (str/starts-with? cmd "mkfs."))))
 
+(def ^:private git-global-value-flags
+  #{"-C" "-c" "--git-dir" "--work-tree" "--namespace" "--super-prefix" "--config-env"})
+
+(defn- git-subcommand-and-args [tokens]
+  (let [texts (mapv :text tokens)]
+    (when (= "git" (first texts))
+      (loop [xs (next texts)]
+        (when-let [t (first xs)]
+          (cond
+            (contains? git-global-value-flags t) (recur (nnext xs))
+            (str/starts-with? t "-") (recur (next xs))
+            :else [t (vec (next xs))]))))))
+
+(defn- dangerous-git? [tokens]
+  (when-let [[sub args] (git-subcommand-and-args tokens)]
+    (case sub
+      "reset" (boolean (some #(= "--hard" %) args))
+      "clean" (boolean (some #(or (= "--force" %)
+                                  (boolean (re-matches #"^-[a-zA-Z]*f[a-zA-Z]*$" %)))
+                             args))
+      "push" (boolean (some #(or (= "--force" %) (= "-f" %)) args))
+      ("checkout" "restore") (boolean (some #(= "." %) args))
+      false)))
+
 (defn catastrophic-command?
   "Evaluate whether a shell command is catastrophic using the linear-time lexer.
    Fails closed (:catastrophic? true :synced? false) when syntax cannot be lexed."
@@ -206,6 +231,9 @@
 
           (some dangerous-mkfs? commands)
           {:catastrophic? true :synced? true :reason :mkfs}
+
+          (some dangerous-git? commands)
+          {:catastrophic? true :synced? true :reason :destructive-git}
 
           :else
           {:catastrophic? false :synced? true})))))

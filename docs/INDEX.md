@@ -44,6 +44,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0068 — Non-Interactive Shell Hang Prevention (`:in ""` + Env Guards) & Blank-Reply Loop Recovery (`v1.52.0`)](adr/0068-v1-52-0-noninteractive-shell-and-blank-reply-recovery.md)
 - [ADR 0069 — Fail-Fast `:billing` Error Classification & Cross-Harness `camelCase` Tool Parameter Aliases (`v1.53.0`)](adr/0069-v1-53-0-billing-fast-fail-and-camelcase-tool-aliases.md)
 - [ADR 0070 — CVE-2026-26268 `.git`/Hooks Write Protection & Subagent Depth Cap + Read-Only Explore Mode (`v1.54.0`)](adr/0070-v1-54-0-git-hooks-write-guard-and-subagent-depth-readonly.md)
+- [ADR 0071 — Token-Aware Destructive-Git Shell Guard & CRLF/UTF-8-BOM `edit_file` Fidelity (`v1.55.0`)](adr/0071-v1-55-0-destructive-git-lexer-guard-and-crlf-bom-fidelity.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

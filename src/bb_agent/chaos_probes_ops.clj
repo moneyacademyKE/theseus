@@ -14,6 +14,7 @@
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
+            [bb-agent.shell-lexer :as sl]
             [bb-agent.subagent :as subagent]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as tcommon]
@@ -276,4 +277,17 @@
                          ok (subagent/run-subagent! {:prompt "scan" :read_only true} (assoc cfg :subagent/depth 1))
                          blk (subagent/run-subagent! {:prompt "too deep"} (assoc cfg :subagent/depth 2))]
                      (and (= :ok (:status ok)) (= :plan (:mode @seen)) (true? (:read-only? ok))
-                          (= :error (:status blk)) (false? (:executed? blk)))))))])
+                          (= :error (:status blk)) (false? (:executed? blk)))))))
+   (run-probe :shell-lexer-blocks-destructive-git-allows-quoted-and-lease
+              #(and (every? (fn [c] (let [v (sl/catastrophic-command? c)]
+                                      (and (:catastrophic? v) (= :destructive-git (:reason v)))))
+                            ["git reset --hard" "git clean -fdx" "git push -f" "git checkout -- ." "git restore ."])
+                    (every? (fn [c] (false? (:catastrophic? (sl/catastrophic-command? c))))
+                            ["git push --force-with-lease" "echo \"git reset --hard\""])))
+   (run-probe :edit-file-preserves-crlf-and-utf8-bom
+              #(let [ws (temp-dir "crlfbom")
+                     f (str (fs/path ws "win.txt"))
+                     cfg {:cwd ws :approval/mode :auto-all :hooks/enabled? false :repl/enforce false}]
+                 (spit f "\uFEFFa\r\nb\r\n")
+                 (let [r (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path f :old_text "a\nb" :new_text "a\nb2"}} cfg)]
+                   (and (= :ok (:status r)) (= "\uFEFFa\r\nb2\r\n" (slurp f))))))])

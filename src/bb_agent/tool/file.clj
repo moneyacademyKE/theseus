@@ -398,10 +398,23 @@
 
       :else
       (let [original (slurp (str target))
-            tx (apply-edit-transform original args)]
+            bom? (str/starts-with? original "\uFEFF")
+            crlf? (str/includes? original "\r\n")
+            norm-lf (fn [s] (if (string? s) (str/replace s "\r\n" "\n") s))
+            stripped (cond-> original
+                       bom? (subs 1)
+                       crlf? norm-lf)
+            norm-args (if (or crlf? bom?)
+                        (cond-> args
+                          (string? (:old_text args)) (update :old_text norm-lf)
+                          (string? (:new_text args)) (update :new_text norm-lf))
+                        args)
+            tx (apply-edit-transform stripped norm-args)]
         (if-let [err (:error tx)]
           (common/error-result "edit_file" err {:path path})
-          (let [updated (:content tx)
+          (let [updated (cond-> (:content tx)
+                          crlf? (str/replace "\n" "\r\n")
+                          bom? (->> (str "\uFEFF")))
                 bytes (count (.getBytes ^String updated "UTF-8"))]
             (cond
               (> bytes common/max-write-bytes)
