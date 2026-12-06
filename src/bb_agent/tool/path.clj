@@ -85,11 +85,18 @@
   (or (path-has-adjacent-components? canon ".theseus" "hooks.edn")
       (= canon (safe-canonical (fs/path (config/home) "hooks.edn")))))
 
+(defn- recipe-config-write-path?
+  "True when canonical path targets project .theseus/recipes/* or global <home>/recipes/* (ADR 0077)."
+  [canon]
+  (or (path-has-adjacent-components? canon ".theseus" "recipes")
+      (fs/starts-with? canon (safe-canonical (fs/path (config/home) "recipes")))))
+
 (defn protected-write-path?
   "True when p (after symlink resolution) is a protected secret path, a
   high-impact SSH control file (~/.ssh/authorized_keys, ~/.ssh/config),
   a Git control/hook target (.git/config, .git/hooks/*), or a Theseus
-  deterministic hooks config (.theseus/hooks.edn, <home>/hooks.edn)."
+  deterministic hooks/recipes config (.theseus/hooks.edn, <home>/hooks.edn,
+  .theseus/recipes/*, <home>/recipes/*)."
   [p]
   (when-not (str/blank? (or (some-> p str) ""))
     (let [canon (safe-canonical p)
@@ -99,6 +106,7 @@
        (or (protected-secret-path? p)
            (git-control-write-path? canon)
            (hook-config-write-path? canon)
+           (recipe-config-write-path? canon)
            (and (fs/starts-with? canon ssh-dir)
                 (contains? #{"authorized_keys" "config"}
                            (str (fs/file-name canon)))))))))

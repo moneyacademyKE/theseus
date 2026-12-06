@@ -9,6 +9,8 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.shell-lexer :as shell-lexer]
+            [bb-agent.tool.process :as tproc]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -161,17 +163,37 @@
     :else true))
 
 (defn- run-shell-step [{:keys [command timeout-ms]} cwd]
-  (let [ms (long (or timeout-ms 30000))
-        proc (p/process {:dir cwd :out :string :err :string} "sh" "-c" (str command))
-        res (deref proc ms ::timeout)]
-    (if (= res ::timeout)
-      (do (try (p/destroy-tree proc) (catch Exception e
-                                       (binding [*out* *err*]
-                                         (println (str "[recipes] destroy error: " (.getMessage e))))))
-          {:ok? false :error "step timeout"})
-      {:ok? (zero? (long (:exit res)))
-       :exit (long (:exit res))
-       :out (str/trim (str (:out res)))})))
+  (let [cmd (str command)
+        safety (shell-lexer/catastrophic-command? cmd)]
+    (if (:catastrophic? safety)
+      {:ok? false
+       :blocked? true
+       :error (str "Blocked unsafe recipe command (" (name (or (:reason safety) :catastrophic)) ")")}
+      (let [ms (long (or timeout-ms 30000))
+            out-sw (java.io.StringWriter.)
+            err-sw (java.io.StringWriter.)
+            proc (p/process {:in ""
+                             :dir cwd
+                             :out out-sw
+                             :err err-sw
+                             :env (tproc/sanitized-shell-env (System/getenv))}
+                            "sh" "-c" cmd)
+            res (deref proc ms ::timeout)]
+        (if (= res ::timeout)
+          (do (try (p/destroy-tree proc) (catch Exception e
+                                           (binding [*out* *err*]
+                                             (println (str "[recipes] destroy error: " (.getMessage e))))))
+              (deref proc 200 nil)
+              {:ok? false
+               :timed-out? true
+               :exit 124
+               :out (str/trim (.toString out-sw))
+               :err (str/trim (.toString err-sw))
+               :error "step timeout"})
+          {:ok? (zero? (long (:exit res)))
+           :exit (long (:exit res))
+           :out (str/trim (.toString out-sw))
+           :err (str/trim (.toString err-sw))})))))
 
 (defn- run-single-step [step params opts seen]
   (case (:kind step)
@@ -181,8 +203,15 @@
              {:status :failed :error "check predicate returned false"})
     :shell (let [res (run-shell-step step (or (:cwd opts) (System/getProperty "user.dir")))]
              (if (:ok? res)
-               {:status :passed :exit 0 :out (:out res)}
-               {:status :failed :exit (:exit res) :error (or (:error res) "shell failed")}))
+               (cond-> {:status :passed :exit 0 :out (:out res)}
+                 (not (str/blank? (:err res))) (assoc :err (:err res)))
+               (cond-> {:status :failed
+                        :exit (:exit res)
+                        :error (or (:error res) "shell failed")}
+                 (:blocked? res) (assoc :blocked? true)
+                 (:timed-out? res) (assoc :timed-out? true)
+                 (not (str/blank? (:out res))) (assoc :out (:out res))
+                 (not (str/blank? (:err res))) (assoc :err (:err res)))))
     :recipe (let [target-id (str (:recipe step))
                   child (or (get-in opts [:registry target-id])
                             (first (filter #(= target-id (:id %)) (discover-recipes))))]

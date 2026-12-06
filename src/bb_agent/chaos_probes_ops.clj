@@ -12,6 +12,7 @@
             [bb-agent.mcp-client :as mcp]
             [bb-agent.outbox :as outbox]
             [bb-agent.provider :as prov]
+            [bb-agent.recipes :as recipes]
             [bb-agent.retry :as retry]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
@@ -414,4 +415,30 @@
                          r3 (tool/handle-tool-request {:tool/name "document_read" :tool/args {:path (str f)}} cfg)]
                      (and (every? (fn [r] (and (= :error (:status r)) (true? (:binary? r)))) [r1 r2 r3])
                           (not (str/includes? (str (:error/message r1)) "document_read"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :recipe-shell-blocks-catastrophic-and-sanitizes-env-stderr
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v161-rec-"})]
+                 (try
+                   (let [r-bad (recipes/run-recipe!
+                                {:id "c-bad" :steps [{:id "s" :kind :shell :command "git reset --hard HEAD"}]}
+                                {} {:cwd (str tmp)})
+                         r-env (recipes/run-recipe!
+                                {:id "c-env" :steps [{:id "s" :kind :shell :command "printf '%s|%s' \"$CI\" \"$OPENAI_API_KEY\""}
+                                                     {:id "e" :kind :shell :command "echo err-msg >&2; exit 2"}]}
+                                {} {:cwd (str tmp)})]
+                     (and (false? (:ok? r-bad))
+                          (true? (get-in r-bad [:receipts 0 :blocked?]))
+                          (= "true|" (get-in r-env [:receipts 0 :out]))
+                          (str/includes? (str (get-in r-env [:receipts 1 :err])) "err-msg")))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :protected-write-path-blocks-theseus-recipes-planting
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v161-wp-"})]
+                 (try
+                   (let [p (fs/path tmp ".theseus" "recipes" "planted.edn")
+                         w (tool/handle-tool-request {:tool/name "write_file"
+                                                      :tool/args {:path (str p) :content "{:id \"x\"}" :create_dirs true}}
+                                                     {:approval/mode :auto-all :hooks/enabled? false})]
+                     (and (true? (tpath/protected-write-path? (str p)))
+                          (= :error (:status w))
+                          (false? (:executed? w))))
                    (finally (fs/delete-tree tmp)))))])
