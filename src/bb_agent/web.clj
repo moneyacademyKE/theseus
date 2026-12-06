@@ -139,6 +139,7 @@
 (def ^:private sse-pulse-ms 1000)
 (def ^:private sse-keepalive-ms 15000)
 (def ^:private job-grace-ms 30000)
+(def max-sse-clients 32)
 
 (def ^:private broadcaster
   (atom {:running false :last-ping 0}))
@@ -248,15 +249,20 @@
                  "Cache-Control" "no-cache, no-transform"
                  "X-Accel-Buffering" "no"}
         tok     (sse-token req)
-        live?   (auth/session-live? tok)]
-    (server/with-channel req ch
-      (server/send! ch {:status 200 :headers headers} false)
-      (sse-write! ch "retry: 2000\n\n")
-      (if-not live?
-        (do (sse-write! ch (sse-frame "unauthorized" "{}"))
-            (sse-close! ch))
-        (do (swap! sse-clients assoc ch {:token tok :fp-sent nil})
-            (server/on-close ch (fn [_] (swap! sse-clients dissoc ch))))))))
+        live?   (auth/session-live? tok)
+        cap     (max 1 (long (or max-sse-clients 32)))]
+    (if (and live? (>= (count @sse-clients) cap))
+      (assoc-in (http/json-res 503 {:error "too-many-sse-clients" :max cap})
+                [:headers "Retry-After"]
+                "5")
+      (server/with-channel req ch
+        (server/send! ch {:status 200 :headers headers} false)
+        (sse-write! ch "retry: 2000\n\n")
+        (if-not live?
+          (do (sse-write! ch (sse-frame "unauthorized" "{}"))
+              (sse-close! ch))
+          (do (swap! sse-clients assoc ch {:token tok :fp-sent nil})
+              (server/on-close ch (fn [_] (swap! sse-clients dissoc ch)))))))))
 
 (defn- handle-turn
   [req]

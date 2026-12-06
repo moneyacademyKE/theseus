@@ -268,4 +268,24 @@
                    (let [r (tool/execute-tool-request {:tool/name "read_file"
                                                        :tool/args {:path (str f) :offset 2 :limit 2}})]
                      (and (= :ok (:status r)) (= "l2\nl3" (:content r))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :edit-file-rejects-noop-edits-without-rewriting
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v170-noop-"})
+                     f (fs/path tmp "a.clj")]
+                 (try
+                   (spit (str f) "(def a 1)\n")
+                   (let [r (tool/execute-tool-request {:tool/name "edit_file"
+                                                       :tool/args {:path (str f) :old_text "(def a 1)" :new_text "(def a 1)"}})]
+                     (and (= :error (:status r)) (true? (:no-op? r))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :web-deck-enforces-sse-connection-cap-with-503
+              #(let [sse-atom @#'web/sse-clients
+                     saved @sse-atom]
+                 (try
+                   (reset! sse-atom {:c1 {:token "t1"} :c2 {:token "t2"}})
+                   (with-redefs [auth/session-live? (constantly true)
+                                 web/max-sse-clients 2]
+                     (let [r (web/app {:request-method :get :uri "/api/events"
+                                       :headers {"authorization" "Bearer live"}})]
+                       (and (= 503 (:status r)) (= "5" (get-in r [:headers "Retry-After"])))))
+                   (finally (reset! sse-atom saved)))))])

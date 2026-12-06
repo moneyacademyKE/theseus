@@ -517,11 +517,19 @@
                           (string? (:new_text args)) (update :new_text norm-lf))
                         args)
             tx (apply-edit-transform stripped norm-args)]
-        (if-let [err (:error tx)]
-          (common/error-result "edit_file" err
+        (cond
+          (:error tx)
+          (common/error-result "edit_file" (:error tx)
                                (cond-> {:path path}
                                  (:match-lines tx) (assoc :match-lines (:match-lines tx))
                                  (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))))
+
+          (= stripped (:content tx))
+          (common/error-result "edit_file"
+                               "No-op edit: new_text is identical to existing content — no changes made."
+                               {:path path :no-op? true :executed? false})
+
+          :else
           (let [updated (cond-> (:content tx)
                           crlf? (str/replace "\n" "\r\n")
                           bom? (->> (str "\uFEFF")))
