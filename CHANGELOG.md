@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.64.0 - 2026-12-06
+
+### Added & Hardened — Web Deck HTTP Security Headers & Secret Firewall Expansion (ADR `0080`)
+
+- **Web Deck Defense-in-Depth HTTP Headers (`bb-agent.web-http`, `bb-agent.web`):** Added `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer` to every response from `web-http/respond`, and added HTTP `Content-Security-Policy` (`default-src 'self'; script-src 'self'; ...; object-src 'none'; frame-ancestors 'none'`) on HTML shell responses (`/` and `/index.html`) so clickjacking and MIME-sniffing defenses are enforced at the HTTP layer. Also cleared a pre-existing `empty-catch` in `web_http/parse-json-body` (`PASS 0/100` anti-slop).
+- **Secret Firewall Expansion (`bb-agent.policy`):** Added `:google-api-key` (`AIza...`), `:telegram-bot-token` (`<id>:AA...`), and `:database-url-credential` (with dummy-placeholder exclusion for `password`, `changeme`, `example`, `secret`, `your-*`) to `secret-detectors`, immediately upgrading both `pre-tool-gate` argument blocking and `post-tool-pipeline` output redaction.
+- **96-Probe Chaos Milestone (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v164_web_headers_and_secret_firewall_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 94 to **96 probes** (`:web-deck-emits-http-csp-frame-ancestors-and-nosniff`, `:secret-firewall-redacts-google-telegram-and-db-url-creds`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`96/96 probes passed`), `bb test:bb-agent` (`753` tests / `4042` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.63.0 - 2026-12-06
 
 ### Added & Hardened — RFC 7231 `Retry-After` Parsing (Delta-Seconds & HTTP-Date) & `browser_read` SSRF Unification (ADR `0079`)
