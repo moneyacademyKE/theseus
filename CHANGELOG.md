@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.68.0 - 2026-12-06
+
+### Added & Hardened — Unconditional Shell ANSI CSI/OSC/C0 Sanitization & Web Deck Cross-Site `Origin`/`Sec-Fetch-Site` CSRF Guard (ADR `0084`)
+
+- **Unconditional Shell ANSI CSI/OSC/C0 Sanitization (`bb-agent.aci`, `bb-agent.autonomy-wiring`):** Upgraded `aci/strip-ansi` to strip ANSI OSC sequences (`\x1b]...\x07` / `\x1b]...\x1b\\` — neutralizing OSC-52 clipboard exfiltration, OSC-8 spoofed hyperlinks, and title hijacking), ANSI CSI sequences, and non-printable C0/DEL control bytes while preserving `\t`, `\n`, and `\r`, and wired unconditional sanitization of `shell` `:stdout`/`:stderr` into `autonomy_wiring/post-tool-pipeline` so short outputs (`< 4000` chars) are scrubbed on every turn.
+- **Web Deck Cross-Origin Mutation CSRF Guard (`bb-agent.web-http`, `bb-agent.web`):** Added `web-http/cross-origin-mutation?` and enforced it at the top of `web/app` — rejecting `POST`/`PUT`/`DELETE`/`PATCH` requests carrying `Sec-Fetch-Site: cross-site`, `Origin: null`, or an `Origin` host mismatching `Host` / `X-Forwarded-Host` with `403 {:error "cross-origin-forbidden"}` while preserving same-origin browsers, Cloudflare Tunnel sessions, `GET`s, and non-browser CLI/API clients.
+- **104-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v168_ansi_osc_sanitization_and_web_csrf_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 102 to **104 probes** (`:shell-post-tool-strips-ansi-osc-and-c0-on-short-output`, `:web-deck-rejects-cross-origin-and-cross-site-mutations`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`231/231`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`104/104 probes passed`), `bb test:bb-agent` (`768` tests / `4160` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.67.0 - 2026-12-06
 
 ### Added & Hardened — MCP No-Redirect SSRF Guard, Cloud/CLI Credential & Dangling-Symlink Protection, `write-atomic-file!` `fsync` & Zero-Orphan Test Roster (ADR `0083`)
