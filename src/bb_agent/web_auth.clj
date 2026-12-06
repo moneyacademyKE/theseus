@@ -19,6 +19,7 @@
 
 (def default-iterations 600000)
 (def session-ttl-ms (* 7 24 60 60 1000))
+(def max-active-sessions 16)
 
 ;; ---------- time + encoding utilities ----------
 
@@ -95,7 +96,9 @@
                                 v])))
                      @sessions)]
       (write-private-file! (sessions-file) (pr-str live)))
-    (catch Exception _ nil)))
+    (catch Exception _e
+      ;; Best-effort durability write: never fail a login on disk I/O error.
+      nil)))
 
 (defn reset-sessions! []
   (reset! sessions {}))
@@ -122,7 +125,9 @@
   (try
     (when (fs/exists? file)
       (fs/last-modified-time file))
-    (catch Exception _ nil)))
+    (catch Exception _e
+      ;; Missing or unreadable password record is treated as absent mtime.
+      nil)))
 
 (defn- revoke-ro-sessions!
   "Drop every :ro session while leaving :owner sessions untouched."
@@ -148,7 +153,9 @@
         (reset! ro-password-record-mtime ro-mtime)
         (when (some? prev-ro)
           (revoke-ro-sessions!))))
-    (catch Exception _ nil)))
+    (catch Exception _e
+      ;; Best-effort rotation check; never crash an active request.
+      nil)))
 
 (defn load-sessions!
   "Reload the durable session table (boot after a restart). Entries
@@ -157,7 +164,9 @@
   []
   (let [t (now)
         raw (try (edn/read-string (slurp (str (sessions-file))))
-                 (catch Exception _ {}))
+                 (catch Exception _e
+                   ;; Missing or corrupt sessions file starts from an empty table.
+                   {}))
         loaded (if (map? raw) raw {})]
     (reset! sessions
             (into {}
@@ -223,7 +232,9 @@
          (MessageDigest/isEqual
           (derive-key password (.decode (Base64/getDecoder) ^String salt) iterations)
           (.decode (Base64/getDecoder) ^String hash))
-         (catch Exception _ false))))
+         (catch Exception _e
+           ;; Malformed base64/salt fails closed as invalid password.
+           false))))
 
 ;; ---------- login ----------
 
@@ -251,12 +262,24 @@
     (reset-login-failures!)
     rec))
 
+(defn- cap-sessions
+  "Bound active session table to `max-active-sessions` by evicting the oldest
+   sessions (lowest :expires) first (FIFO, ADR 0085)."
+  [m]
+  (let [cap (max 1 (long (or max-active-sessions 16)))]
+    (if (<= (count m) cap)
+      m
+      (into {}
+            (take-last cap
+                       (sort-by (fn [[_ v]] (long (or (:expires v) 0))) m))))))
+
 (defn- mint-session!
-  "Register a token with a role and persist the table."
+  "Register a token with a role, enforce FIFO max-active-sessions cap, and
+   persist the table."
   [role]
   (let [token (new-token)
         expires (+ (now) session-ttl-ms)]
-    (swap! sessions assoc token {:expires expires :role role})
+    (swap! sessions #(cap-sessions (assoc % token {:expires expires :role role})))
     (persist-sessions!)
     {:token token :expires expires :role (name role)}))
 
@@ -277,7 +300,9 @@
 
 (defn- read-record [file]
   (try (edn/read-string (slurp (str file)))
-       (catch Exception _ nil)))
+       (catch Exception _e
+         ;; Missing or malformed password record fails closed as nil.
+         nil)))
 
 (defn login!
   "Verify the master password against the record on disk; mint a session

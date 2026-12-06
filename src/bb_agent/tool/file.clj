@@ -148,19 +148,27 @@
                     " (default cap: " default-max-read-lines " lines / " default-max-read-chars
                     " chars). Pass start_line=" (inc end-line) " and end_line to continue reading.")}))))
 
-(defn- read-file! [{:keys [path start_line end_line hashlines] :as args}]
+(defn- read-file! [{:keys [path start_line end_line offset limit hashlines] :as args}]
   (let [sid (:session/id args)
         target (path/checked-read-path "read_file" path)
-        s-line (parse-opt-long start_line)
-        e-line (parse-opt-long end_line)]
+        raw-s (if (some? start_line) start_line offset)
+        s-line (parse-opt-long raw-s)
+        lim (parse-opt-long limit)
+        e-line (cond
+                 (some? end_line) (parse-opt-long end_line)
+                 (and (integer? lim) (>= lim 1)) (+ (if (integer? s-line) s-line 1) (dec lim))
+                 :else nil)]
     (cond
       (= :error (:status target)) target
 
-      (or (= ::invalid s-line) (= ::invalid e-line))
-      (common/error-result "read_file" "start_line and end_line must be positive integers" {:path path})
+      (or (= ::invalid s-line) (= ::invalid e-line) (= ::invalid lim))
+      (common/error-result "read_file" "start_line, end_line, offset, and limit must be positive integers" {:path path})
+
+      (and lim (< lim 1))
+      (common/error-result "read_file" "limit must be >= 1" {:path path :limit lim})
 
       (and s-line (< s-line 1))
-      (common/error-result "read_file" "start_line must be >= 1" {:path path :start-line s-line})
+      (common/error-result "read_file" "start_line/offset must be >= 1" {:path path :start-line s-line})
 
       (and e-line (< e-line 1))
       (common/error-result "read_file" "end_line must be >= 1" {:path path :end-line e-line})

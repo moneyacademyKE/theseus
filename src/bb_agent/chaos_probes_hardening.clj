@@ -16,6 +16,7 @@
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [bb-agent.web :as web]
+            [bb-agent.web-auth :as auth]
             [cheshire.core :as json]
             [clojure.string :as str]
             [org.httpkit.server :as hk]))
@@ -230,4 +231,41 @@
                      r2 (web/app {:request-method :post :uri "/api/login"
                                   :headers {"host" "127.0.0.1:8787" "sec-fetch-site" "cross-site"}
                                   :body "{}"})]
-                 (and (= 403 (:status r1)) (= 403 (:status r2)))))])
+                 (and (= 403 (:status r1)) (= 403 (:status r2)))))
+   (run-probe :web-auth-fifo-session-cap-and-429-retry-after
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v169-auth-"})
+                     saved @auth/sessions]
+                 (try
+                   (with-redefs [config/home (constantly (str tmp))
+                                 auth/default-iterations 100
+                                 auth/max-active-sessions 2]
+                     (auth/reset-sessions!)
+                     (auth/reset-login-failures!)
+                     (auth/set-password! "c169")
+                     (let [t1 (:token (auth/login! "c169"))
+                           _ (Thread/sleep 2)
+                           t2 (:token (auth/login! "c169"))
+                           _ (Thread/sleep 2)
+                           t3 (:token (auth/login! "c169"))]
+                       (dotimes [_ 5]
+                         (web/app {:request-method :post :uri "/api/login" :body "{\"password\":\"bad\"}"}))
+                       (let [r429 (web/app {:request-method :post :uri "/api/login" :body "{\"password\":\"bad\"}"})]
+                         (and (= 2 (count @auth/sessions))
+                              (false? (auth/session-live? t1))
+                              (true? (auth/session-live? t2))
+                              (true? (auth/session-live? t3))
+                              (= 429 (:status r429))
+                              (pos? (long (or (parse-long (get-in r429 [:headers "Retry-After"])) 0)))))))
+                   (finally
+                     (reset! auth/sessions saved)
+                     (auth/reset-login-failures!)
+                     (fs/delete-tree tmp)))))
+   (run-probe :read-file-honors-offset-and-limit-pagination
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v169-read-"})
+                     f (fs/path tmp "a.txt")]
+                 (try
+                   (spit (str f) "l1\nl2\nl3\nl4\nl5\n")
+                   (let [r (tool/execute-tool-request {:tool/name "read_file"
+                                                       :tool/args {:path (str f) :offset 2 :limit 2}})]
+                     (and (= :ok (:status r)) (= "l2\nl3" (:content r))))
+                   (finally (fs/delete-tree tmp)))))])

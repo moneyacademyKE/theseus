@@ -120,8 +120,11 @@
           (let [session (auth/login! password)]
             (cond
               (:locked session)
-              (http/json-res 429 {:error "rate-limited"
-                                  :retry-ms (:retry-ms session)})
+              (let [retry-sec (max 1 (long (Math/ceil (/ (double (or (:retry-ms session) 1000)) 1000.0))))]
+                (assoc-in (http/json-res 429 {:error "rate-limited"
+                                              :retry-ms (:retry-ms session)})
+                          [:headers "Retry-After"]
+                          (str retry-sec)))
 
               session
               (http/json-res 200 session)
