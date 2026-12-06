@@ -16,6 +16,7 @@
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [bb-agent.web :as web]
+            [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -288,4 +289,30 @@
                      (let [r (web/app {:request-method :get :uri "/api/events"
                                        :headers {"authorization" "Bearer live"}})]
                        (and (= 503 (:status r)) (= "5" (get-in r [:headers "Retry-After"])))))
-                   (finally (reset! sse-atom saved)))))])
+                   (finally (reset! sse-atom saved)))))
+   (run-probe :shell-lexer-blocks-root-chmod-chown-and-crontab-persistence
+              #(and (= :destructive-perms (:reason (sl/catastrophic-command? "sudo chmod -R 777 /")))
+                    (= :destructive-perms (:reason (sl/catastrophic-command? "chown -R root ~")))
+                    (= :cron-persistence (:reason (sl/catastrophic-command? "echo '* * * * * x' | crontab -")))
+                    (= :cron-persistence (:reason (sl/catastrophic-command? "crontab -r")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "crontab -l")))))
+   (run-probe :web-artifact-serves-sandboxed-csp-and-security-headers
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v171-art-"})
+                     f (fs/path tmp "x.svg")
+                     saved @artifacts/registry]
+                 (try
+                   (spit (str f) "<svg/>")
+                   (with-redefs [config/home (constantly (str tmp))
+                                 auth/session-live? (constantly true)]
+                     (let [art (artifacts/register! (str f) "j171" "c")
+                           r (web/app {:request-method :get
+                                       :uri (str "/api/artifact/" (:artifact/id art))
+                                       :headers {"authorization" "Bearer live"}})
+                           h (:headers r)]
+                       (and (= 200 (:status r))
+                            (= "default-src 'none'; sandbox" (get h "Content-Security-Policy"))
+                            (= "DENY" (get h "X-Frame-Options"))
+                            (= "no-referrer" (get h "Referrer-Policy")))))
+                   (finally
+                     (reset! artifacts/registry saved)
+                     (fs/delete-tree tmp)))))])

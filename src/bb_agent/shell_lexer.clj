@@ -177,6 +177,14 @@
           :else (into [base] (next xs))))
       [])))
 
+(defn- root-or-home-target? [t]
+  (or (= t "/")
+      (= t "/*")
+      (= t home-marker)
+      (= t (str home-marker "/"))
+      (= t "$HOME")
+      (= t "${HOME}")))
+
 (defn- dangerous-rm? [tokens]
   (let [raw-texts (unwrap-cmd-texts tokens)
         cmd (first raw-texts)
@@ -185,14 +193,46 @@
         targets (remove #(str/starts-with? % "-") args)]
     (and (= "rm" cmd)
          recursive?
-         (some (fn [t]
-                 (or (= t "/")
-                     (= t "/*")
-                     (= t home-marker)
-                     (= t (str home-marker "/"))
-                     (= t "$HOME")
-                     (= t "${HOME}")))
-               targets))))
+         (boolean (some root-or-home-target? targets)))))
+
+(defn- dangerous-perms?
+  "True when recursive chmod/chown targets root (/, /*) or home (~, $HOME)."
+  [tokens]
+  (let [texts (unwrap-cmd-texts tokens)
+        cmd (first texts)
+        args (rest texts)
+        recursive? (some #(or (= % "--recursive")
+                              (boolean (re-matches #"^-[a-zA-Z]*R[a-zA-Z]*$" %)))
+                         args)
+        non-flags (remove #(str/starts-with? % "-") args)
+        targets (rest non-flags)]
+    (and (#{"chmod" "chown"} cmd)
+         recursive?
+         (boolean (some root-or-home-target? targets)))))
+
+(defn- dangerous-crontab?
+  "True when crontab wipes (-r) or installs from stdin (-) or a file path."
+  [tokens]
+  (let [texts (unwrap-cmd-texts tokens)
+        cmd (first texts)
+        args (rest texts)]
+    (and (= "crontab" cmd)
+         (boolean
+          (or (some #(= % "-") args)
+              (some #(re-matches #"^-[a-zA-Z]*r[a-zA-Z]*$" %) args)
+              (loop [xs args]
+                (when-let [a (first xs)]
+                  (cond
+                    (= "-u" a) (recur (nnext xs))
+                    (str/starts-with? a "-") (recur (next xs))
+                    :else true))))))))
+
+(defn- dangerous-pipe-to-crontab?
+  "True when a pipeline feeds output into crontab to install persistence."
+  [pipeline]
+  (and (> (count pipeline) 1)
+       (boolean (some #(= "crontab" (first (unwrap-cmd-texts %)))
+                      (subvec pipeline 1)))))
 
 (defn- dangerous-dd? [tokens]
   (let [texts (unwrap-cmd-texts tokens)]
@@ -298,6 +338,13 @@
 
           (some dangerous-rm? commands)
           {:catastrophic? true :synced? true :reason :destructive-rm}
+
+          (some dangerous-perms? commands)
+          {:catastrophic? true :synced? true :reason :destructive-perms}
+
+          (or (some dangerous-crontab? commands)
+              (some dangerous-pipe-to-crontab? pipelines))
+          {:catastrophic? true :synced? true :reason :cron-persistence}
 
           (some dangerous-dd? commands)
           {:catastrophic? true :synced? true :reason :disk-dd}

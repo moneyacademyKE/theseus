@@ -65,6 +65,9 @@
                        "Content-Disposition"
                        (str "attachment; filename=\"" (safe-disposition-name (:name art)) "\"")
                        "Cache-Control" "no-store"
+                       "Content-Security-Policy" "default-src 'none'; sandbox"
+                       "X-Frame-Options" "DENY"
+                       "Referrer-Policy" "no-referrer"
                        "X-Content-Type-Options" "nosniff"}
              :body bytes})
           (catch Exception _
