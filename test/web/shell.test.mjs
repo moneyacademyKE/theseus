@@ -328,3 +328,10 @@ test('v1.40.0 Web Deck interactive Reset Breakers control & aria-live telemetry 
   assert.ok(canvas.includes('aria-live'), 'agent-canvas.js marks live telemetry pills with aria-live');
   assert.ok(canvas.includes('Reset Breakers'), 'agent-canvas.js exposes interactive Reset Breakers button');
 });
+
+test('v1.75.0 Web Deck SSE lastEventId dedup & server_shutdown drain handling', () => {
+  const api = readFileSync(join(here, '../../web/js/api.js'), 'utf8');
+  assert.ok(api.includes('e.lastEventId'), 'api.js tracks EventSource lastEventId for gapless dedup');
+  assert.ok(api.includes("addEventListener('server_shutdown'"), 'api.js handles graceful server_shutdown SSE frames');
+  assert.ok(api.includes('restarting…'), 'api.js surfaces restarting status on graceful drain');
+});

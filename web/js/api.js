@@ -122,6 +122,7 @@ export function stream({ onState }) {
   }
 
   transportMachine.force('sse-connecting');
+  let lastEventId = 0;
   const es = new EventSource('/api/events?token=' + encodeURIComponent(getToken()));
   watchdogTimer = setInterval(() => {
     if (dead || fellBack) return;
@@ -135,12 +136,22 @@ export function stream({ onState }) {
     transportMachine.to('sse-open');
   };
   es.addEventListener('state', (e) => {
+    const seq = Number(e.lastEventId);
+    if (Number.isInteger(seq) && seq > 0) {
+      if (seq <= lastEventId) { markOk(); return; }
+      lastEventId = seq;
+    }
     markOk();
     transportMachine.to('sse-open');
     setConn('live · push');
     try { onState(JSON.parse(e.data)); } catch (_) { /* one bad frame never kills the deck */ }
   });
   es.addEventListener('ping', markOk);
+  es.addEventListener('server_shutdown', () => {
+    if (dead || fellBack) return;
+    transportMachine.to('sse-backoff');
+    setConn('restarting…');
+  });
   es.addEventListener('unauthorized', () => {
     stop();
     es.close();

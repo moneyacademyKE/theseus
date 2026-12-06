@@ -133,8 +133,18 @@
               (http/json-res 401 {:error "bad-password"}))))))))
 
 (def ^:private sse-clients
-  "Live SSE channels -> {:token bearer-token :fp last-snapshot-fingerprint}."
+  "Live SSE channels -> {:token bearer-token :fp-sent last-snapshot-fingerprint}."
   (atom {}))
+
+(def ^:private sse-seq
+  "Monotonic SSE event sequence ID for Last-Event-ID gapless replay (ADR 0091)."
+  (atom 0))
+
+(def ^:private sse-history-cap 16)
+
+(def ^:private sse-history
+  "Bounded ring buffer of recent {:id :fp :frame} SSE state snapshots."
+  (atom []))
 
 (def ^:private sse-pulse-ms 1000)
 (def ^:private sse-keepalive-ms 15000)
@@ -142,21 +152,75 @@
 (def max-sse-clients 32)
 
 (def ^:private broadcaster
-  (atom {:running false :last-ping 0}))
+  (atom {:running false :last-ping 0 :error-count 0 :last-error nil}))
 
 (defn- sse-token
   [req]
   (or (http/bearer req)
       (some-> (http/query-params req) :token not-empty)))
 
-(defn- sse-write! [ch chunk]
-  (try (server/send! ch chunk false) (catch Exception _ nil)))
+(defn- sse-write!
+  "Write one SSE chunk. Returns true on success, false if the channel errored."
+  [ch chunk]
+  (try
+    (server/send! ch chunk false)
+    true
+    (catch Exception _ false)))
 
 (defn- sse-close! [ch]
   (try (server/close ch) (catch Exception _ nil)))
 
-(defn- sse-frame [event payload]
-  (str "event: " event "\ndata: " payload "\n\n"))
+(defn- sse-frame
+  ([event payload]
+   (str "event: " event "\ndata: " payload "\n\n"))
+  ([id event payload]
+   (str "id: " id "\nevent: " event "\ndata: " payload "\n\n")))
+
+(defn- parse-last-event-id
+  "Extract positive integer Last-Event-ID from request headers or ?last_event_id=."
+  [req]
+  (let [hdrs (:headers req)
+        raw-hdr (when (map? hdrs)
+                  (some (fn [[k v]]
+                          (when (= "last-event-id" (str/lower-case (name k)))
+                            v))
+                        hdrs))
+        raw (or raw-hdr
+                (some-> (http/query-params req) :last_event_id))]
+    (when (and (string? raw) (not (str/blank? raw)))
+      (let [n (parse-long (str/trim raw))]
+        (when (and n (pos? n)) n)))))
+
+(defn- record-sse-history!
+  [entry]
+  (swap! sse-history
+         (fn [hist]
+           (let [next-hist (conj hist entry)]
+             (if (> (count next-hist) sse-history-cap)
+               (subvec next-hist (- (count next-hist) sse-history-cap))
+               next-hist)))))
+
+(defn- replay-entry-for
+  "Return the latest buffered SSE state entry newer than `last-id`, or nil."
+  [last-id]
+  (when (and last-id (pos? (long last-id)))
+    (let [latest (peek @sse-history)]
+      (when (and latest (> (:id latest) (long last-id)))
+        latest))))
+
+(defn- close-all-sse-clients!
+  "Broadcast a graceful `server_shutdown` frame to all open SSE clients before
+   closing channels and clearing the registry (ADR 0091)."
+  ([] (close-all-sse-clients! "restarting"))
+  ([reason]
+   (let [frame (sse-frame "server_shutdown"
+                          (json/generate-string {:reason (str (or reason "restarting"))}))
+         chs (keys @sse-clients)]
+     (doseq [ch chs]
+       (sse-write! ch frame)
+       (sse-close! ch))
+     (reset! sse-clients {})
+     (count chs))))
 
 (defn- check-sse-client!
   "Re-verify session liveness on an open SSE channel; revoke & close when dead."
@@ -214,15 +278,25 @@
 (defn- push-snapshot!
   [snap]
   (let [fp    (fingerprint snap)
-        frame (sse-frame "state" (json/generate-string snap))]
+        prev  (peek @sse-history)
+        entry (if (and prev (= (:fp prev) fp))
+                prev
+                (let [id (swap! sse-seq inc)
+                      frame (sse-frame id "state" (json/generate-string snap))
+                      e {:id id :fp fp :frame frame}]
+                  (record-sse-history! e)
+                  e))
+        frame (:frame entry)]
     (doseq [[ch {:keys [token fp-sent]}] @sse-clients]
       (when (and (check-sse-client! ch token)
                  (not= fp-sent fp))
-        (sse-write! ch frame)
-        (swap! sse-clients (fn [m]
-                             (if (contains? m ch)
-                               (assoc-in m [ch :fp-sent] fp)
-                               m)))))))
+        (if (sse-write! ch frame)
+          (swap! sse-clients (fn [m]
+                               (if (contains? m ch)
+                                 (assoc-in m [ch :fp-sent] fp)
+                                 m)))
+          (do (sse-close! ch)
+              (swap! sse-clients dissoc ch)))))))
 
 (defn- broadcaster-loop!
   []
@@ -238,8 +312,14 @@
             (swap! broadcaster assoc :last-ping now)
             (doseq [[ch {:keys [token]}] @sse-clients]
               (when (check-sse-client! ch token)
-                (sse-write! ch (sse-frame "ping" "{}"))))))
-        (catch Exception _ nil))
+                (when-not (sse-write! ch (sse-frame "ping" "{}"))
+                  (sse-close! ch)
+                  (swap! sse-clients dissoc ch))))))
+        (catch Exception e
+          (swap! broadcaster (fn [b]
+                               (assoc b
+                                      :error-count (inc (long (or (:error-count b) 0)))
+                                      :last-error (or (.getMessage e) (str (class e))))))))
       (Thread/sleep sse-pulse-ms)
       (recur))))
 
@@ -250,7 +330,8 @@
                  "X-Accel-Buffering" "no"}
         tok     (sse-token req)
         live?   (auth/session-live? tok)
-        cap     (max 1 (long (or max-sse-clients 32)))]
+        cap     (max 1 (long (or max-sse-clients 32)))
+        replay  (when live? (replay-entry-for (parse-last-event-id req)))]
     (if (and live? (>= (count @sse-clients) cap))
       (assoc-in (http/json-res 503 {:error "too-many-sse-clients" :max cap})
                 [:headers "Retry-After"]
@@ -261,8 +342,10 @@
         (if-not live?
           (do (sse-write! ch (sse-frame "unauthorized" "{}"))
               (sse-close! ch))
-          (do (swap! sse-clients assoc ch {:token tok :fp-sent nil})
-              (server/on-close ch (fn [_] (swap! sse-clients dissoc ch)))))))))
+          (let [replayed-fp (when (and replay (sse-write! ch (:frame replay)))
+                              (:fp replay))]
+            (swap! sse-clients assoc ch {:token tok :fp-sent replayed-fp})
+            (server/on-close ch (fn [_] (swap! sse-clients dissoc ch)))))))))
 
 (defn- handle-turn
   [req]
@@ -543,8 +626,7 @@
     (.start thread)
     (fn []
       (swap! broadcaster assoc :running false)
-      (doseq [ch (keys @sse-clients)] (sse-close! ch))
-      (reset! sse-clients {})
+      (close-all-sse-clients! "restarting")
       (stop-http))))
 
 (defn parse-port
@@ -565,6 +647,8 @@
    (Runtime/getRuntime)
    (Thread.
     (fn []
+      (swap! broadcaster assoc :running false)
+      (close-all-sse-clients! "restarting")
       (let [{:keys [flushed? remaining-lanes]}
             (turn/drain-and-shutdown! {:grace-ms grace-ms :shutdown-pool? true})]
         (println (str "web deck: graceful shutdown (flushed=" flushed?

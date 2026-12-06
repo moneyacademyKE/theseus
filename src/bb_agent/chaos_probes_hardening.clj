@@ -405,4 +405,52 @@
                           (= 3 (:line/number m))
                           (= 2 (count (:context/before m)))
                           (= 2 (count (:context/after m)))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :web-sse-replays-missed-state-on-last-event-id-and-caps-history
+              #(let [clients-atom @#'web/sse-clients
+                     history-atom @#'web/sse-history
+                     seq-atom @#'web/sse-seq
+                     orig-c @clients-atom
+                     orig-h @history-atom
+                     orig-s @seq-atom]
+                 (try
+                   (reset! clients-atom {:c1 {:token "t" :fp-sent nil}})
+                   (reset! history-atom [])
+                   (reset! seq-atom 0)
+                   (with-redefs [auth/session-live? (constantly true)
+                                 web/sse-write! (constantly true)]
+                     (dotimes [i 18]
+                       (#'web/push-snapshot! {:status {:now i} :turns [i]}))
+                     (and (= 18 @seq-atom)
+                          (= 16 (count @history-atom))
+                          (= 18 (:id (#'web/replay-entry-for 12)))
+                          (nil? (#'web/replay-entry-for 18))
+                          (= 12 (#'web/parse-last-event-id {:headers {"Last-Event-ID" "12"}}))))
+                   (finally
+                     (reset! clients-atom orig-c)
+                     (reset! history-atom orig-h)
+                     (reset! seq-atom orig-s)))))
+   (run-probe :web-sse-shutdown-broadcasts-drain-and-evicts-dead-channels
+              #(let [clients-atom @#'web/sse-clients
+                     orig-c @clients-atom
+                     frames (atom [])]
+                 (try
+                   (reset! clients-atom {:ok-ch {:token "t" :fp-sent nil}
+                                         :bad-ch {:token "t" :fp-sent nil}})
+                   (with-redefs [auth/session-live? (constantly true)
+                                 web/sse-write! (fn [ch chunk]
+                                                  (if (= ch :bad-ch)
+                                                    false
+                                                    (do (swap! frames conj chunk) true)))
+                                 web/sse-close! (constantly nil)]
+                     (#'web/push-snapshot! {:status {:now 99} :turns [:probe]})
+                     (let [evicted? (and (contains? @clients-atom :ok-ch)
+                                         (not (contains? @clients-atom :bad-ch)))
+                           _ (reset! frames [])
+                           drained (#'web/close-all-sse-clients! "restarting")]
+                       (and evicted?
+                            (= 1 drained)
+                            (empty? @clients-atom)
+                            (some (fn [f] (str/includes? f "event: server_shutdown")) @frames))))
+                   (finally
+                     (reset! clients-atom orig-c)))))])

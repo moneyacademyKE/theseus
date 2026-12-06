@@ -64,6 +64,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0088 — Regression Audit Remediation: Speed, Precision & Workflow Friction Fixes (`v1.72.0`)](adr/0088-v1-72-0-regression-audit-remediation-speed-and-precision.md)
 - [ADR 0089 — `search` Directory Subtree Pruning, `protected-secret-path?` Syscall Caching & Gate/Syntax-Check Deduplication (`v1.73.0`)](adr/0089-v1-73-0-search-tree-pruning-path-guard-cache-and-gate-dedup.md)
 - [ADR 0090 — Atomic Multi-Edit (`edit_file :edits`), `search` Context Lines & Case-Insensitive Matching (`v1.74.0`)](adr/0090-v1-74-0-atomic-multi-edit-and-search-context-ergonomics.md)
+- [ADR 0091 — Web Deck Gapless SSE (`id:` / `Last-Event-ID` Replay), Dead-Channel Pruning & Graceful `server_shutdown` Drain (`v1.75.0`)](adr/0091-v1-75-0-sse-last-event-id-replay-dead-channel-pruning-and-shutdown-drain.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
