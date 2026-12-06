@@ -18,18 +18,31 @@
 (use-fixtures :each tmp-home-fixture)
 
 (deftest append-turn-caps-fat-tool-results
-  (let [fat (apply str (repeat 20000 "x"))
+  (let [fat (apply str (repeat 40000 "x"))
         turn {:session/id "s1"
               :assistant/final "done"
               :tool/results [{:name "shell" :status :ok :stdout fat :stderr "tiny"}]}]
     (session/append-turn! "s1" turn)
     (let [persisted (first (session/load-turns "s1"))
           stdout (-> persisted :tool/results first :stdout)]
-      (is (<= (count stdout) 8400) "the fat field is capped at persistence")
+      (is (<= (count stdout) 33000) "the fat field is capped at persistence")
       (is (clojure.string/includes? stdout "truncated") "the marker keeps the cut visible")
-      (is (clojure.string/includes? stdout "11808") "the marker reports the dropped count")
+      (is (clojure.string/includes? stdout "7232") "the marker reports the dropped count")
       (is (= "tiny" (-> persisted :tool/results first :stderr)) "small fields pass through")
       (is (= "done" (:assistant/final persisted)) "non-result fields are untouched"))))
+
+(deftest medium-results-pass-through-untouched
+  ;; 20k chars used to be chopped at the old 8192 cap (the prime suspect in
+  ;; the 2026-12-06 truncation report); the cap is now 32768, so a 20k
+  ;; result must survive persistence byte-for-byte, no marker.
+  (let [body (apply str (repeat 20000 "y"))
+        turn {:session/id "s1b"
+              :tool/results [{:name "read_file" :status :ok :stdout body}]}]
+    (session/append-turn! "s1b" turn)
+    (let [persisted (first (session/load-turns "s1b"))
+          stdout (-> persisted :tool/results first :stdout)]
+      (is (= 20000 (count stdout)) "a 20k result is no longer capped")
+      (is (not (clojure.string/includes? stdout "truncated")) "no persistence marker on a 20k result"))))
 
 (deftest append-turn-leaves-small-results-alone
   (let [turn {:session/id "s2"

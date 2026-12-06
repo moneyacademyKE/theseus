@@ -1,6 +1,7 @@
 (ns e2e.telegram-delivery-test
   (:require [bb-agent.telegram-delivery :as delivery]
             [cheshire.core :as json]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (def telegram-config
@@ -154,3 +155,27 @@
       (catch Exception error
         (is (:telegram/delivery? (ex-data error)))))
     (is (= 1 (count @calls)))))
+
+(deftest editing-a-long-reply-delivers-the-overflow
+  (testing "an edit carries chunk one; the tail follows as messages, not vanishes"
+    (let [responses (atom [(response 200 {:ok true :result {:message_id 4242}})
+                           (response 200 {:ok true :result {:message_id 4243}})
+                           (response 200 {:ok true :result {:message_id 4244}})])
+          calls (atom [])
+          marks 900
+          html (apply str (repeat marks "overflow "))
+          delivered (delivery/edit-html-splitting!
+                     telegram-config -1001 4242 html
+                     {:transport (scripted-transport responses calls)
+                      :sleep-fn (fn [_])})
+          methods (mapv #(last (clojure.string/split (:url %) #"/")) @calls)
+          texts (mapv :text (request-bodies calls))]
+      (is (< 1 (count @calls)) "a body past one message needs more than one call")
+      (is (= "editMessageText" (first methods))
+          "chunk one replaces the stale reply in place")
+      (is (every? #(= "sendMessage" %) (rest methods))
+          "overflow chunks are sent as messages, never as further edits")
+      (is (= (count @calls) (count delivered))
+          "the return value counts every delivered chunk")
+      (is (= marks (count (re-seq #"overflow" (apply str texts))))
+          "every word survives — the tail is not dropped"))))

@@ -415,7 +415,10 @@
                                                include-usage?
                                                (assoc :stream_options {:include_usage true})
                                                (:reasoning-effort config)
-                                               (assoc :reasoning_effort (:reasoning-effort config))))}))
+                                               (assoc :reasoning_effort (:reasoning-effort config))
+                                               true
+                                               (assoc :max_tokens (compression/bounded-output-tokens
+                                                                   model (or (:max-tokens config) 65536)))))}))
             resp0 (post-stream (not= false (:stream-include-usage? config)))
             resp (if (and (= 400 (:status resp0))
                           (not= false (:stream-include-usage? config)))
@@ -471,8 +474,11 @@
                                                 :messages (openai-wire-messages
                                                            (vision/attach-to-first-user messages imgs :openai))
                                                 :tools advertised-tools}
-                                         (:reasoning-effort config)
-                                         (assoc :reasoning_effort (:reasoning-effort config))))}))
+                                          (:reasoning-effort config)
+                                          (assoc :reasoning_effort (:reasoning-effort config))
+                                          true
+                                          (assoc :max_tokens (compression/bounded-output-tokens
+                                                              model (or (:max-tokens config) 65536)))))}))
             [status body vision-degraded? resp-headers] (perform-with-vision-fallback post! images)
             _ (throw-if-body-error! body)
             inf-meta (extract-infered-meta resp-headers)

@@ -128,7 +128,7 @@
       (is (= :infra (:kind (first @switches)))))))
 
 (deftest pruned-tool-rounds-preserve-wire-ids-and-trim-fat-args
-  (let [fat (apply str (repeat 2000 "x"))
+  (let [fat (apply str (repeat 5000 "x"))
         msgs [{:role :user :content "build app"}
               {:role :assistant :tool/requests [{:tool/name "write_file" :tool/args {:path "a.clj" :content fat}}
                                                 {:tool/name "read_file" :tool/args {:path "b.clj"}}]}
@@ -155,7 +155,10 @@
         (is (not-any? #(= "tool" (:role %)) amsgs) "Anthropic payload must never contain role=tool")))
     (testing "old oversized tool_request args (e.g. write_file content) are compacted"
       (let [old-content (get-in pruned [1 :tool/requests 0 :tool/args :content])]
-        (is (< (count (str old-content)) 200))
+        ;; Bounded to the pruned-arg cap, not gutted to a bare stub: the model
+        ;; must still be able to read what it wrote on a long-horizon task.
+        (is (< (count (str old-content)) 1000))
+        (is (> (count (str old-content)) 150))
         (is (str/includes? (str old-content) "pruned"))))))
 
 (deftest chaos-stress-fixes-test

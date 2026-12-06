@@ -97,3 +97,10 @@
 (deftest sources-no-longer-depend-on-yahoo
   (testing "the fetch that failed this morning must not name Yahoo anymore"
     (is (not (re-find #"yahoo" (str/lower-case stress/source-plan))))))
+
+(deftest cnbc-quote-accepts-iso-timestamps
+  (testing "live CNBC :last_time is ISO with timezone, not a bare session date"
+    (let [q (stress/cnbc-quote
+             "{\"FormattedQuoteResult\":{\"FormattedQuote\":[{\"symbol\":\".VIX3M\",\"last\":\"22.11\",\"last_time\":\"2026-12-04T13:05:01.000-0500\"}]}}")]
+      (is (= 22.11 (:last q)))
+      (is (= "2026-12-04" (:date q))))))

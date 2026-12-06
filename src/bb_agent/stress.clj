@@ -170,7 +170,9 @@
   (when s (parse-num (str/replace (str s) "," ""))))
 
 (defn cnbc-quotes
-  "CNBC quote JSON -> {symbol {:date :close :last :previous-close}}. last_time is the session date."
+  "CNBC quote JSON -> {symbol {:date :close :last :previous-close}}.
+   last_time is either a bare session date or an ISO timestamp with offset;
+   the session date is the leading YYYY-MM-DD either way."
   [body]
   (let [parsed (if (map? body) body (json/parse-string body true))
         quotes (-> parsed :FormattedQuoteResult :FormattedQuote)]
@@ -180,8 +182,8 @@
           (keep (fn [q]
                   (let [close (parse-cnbc-number (:last q))
                         prev (parse-cnbc-number (:previous_day_closing q))
-                        date (:last_time q)]
-                    (when (and close date (re-matches #"\d{4}-\d{2}-\d{2}" date))
+                        date (second (re-find #"^(\d{4}-\d{2}-\d{2})" (str (:last_time q))))]
+                    (when (and close date)
                       [(:symbol q) (cond-> {:date date :close close :last close}
                                      prev (assoc :previous-close prev))]))))
           quotes)))
@@ -228,7 +230,7 @@
         vix-fred (second (attempt :vix-fred #(fred-last! (:vix fred-ids))))
         spx-rows (second (attempt :spx-fred #(fred-series! (:spx fred-ids))))
         spx-fred (last spx-rows)
-        quotes (second (attempt :quotes #(cnbc! ".VIX,.VIX3M,.SPX")))
+        quotes (second (attempt :quotes #(cnbc! ".VIX|.VIX3M|.SPX")))
         newer (fn [fred-row quote]
                 (when (and quote fred-row
                            (pos? (compare (:date quote) (:date fred-row))))

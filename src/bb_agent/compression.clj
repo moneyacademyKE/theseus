@@ -144,7 +144,12 @@
   (and (nil? (:tool/results msg))
        (str/starts-with? (str (or (:content msg) "")) "[tool pruned")))
 
-(def ^:private pruned-arg-cap 400)
+(def ^:private pruned-arg-cap 2000)
+;; Raised from 400: a 400-char cap gutted old write_file bodies to an 80-char
+;; stub plus a byte count, so on long-horizon tasks the model could no longer
+;; see what it had actually written. 2000 keeps a normal document edit readable
+;; while still bounding a pathological 15KB argument.
+(def ^:private pruned-arg-preview 200)
 
 (defn- prune-tool-request-args
   "Compact oversized string values inside :tool/requests arguments (such as old
@@ -160,8 +165,9 @@
                                 (fn [args]
                                   (into {}
                                         (map (fn [[k v]]
-                                               (if (and (string? v) (> (count v) pruned-arg-cap))
-                                                 [k (str (subs v 0 80) "… [arg pruned: " (count v) " chars]")]
+                                                (if (and (string? v) (> (count v) pruned-arg-cap))
+                                                  [k (str (subs v 0 pruned-arg-preview)
+                                                          "… [arg pruned: " (count v) " chars]")]
                                                  [k v])))
                                         args)))
                         req))

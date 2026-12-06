@@ -118,13 +118,15 @@
       (finally
         (.unlock jlock)))))
 
-(def ^:private tool-result-field-cap 8192)
+(def ^:private tool-result-field-cap 32768)
 ;; Tool stdout can run to hundreds of KB; a session file is re-parsed on
 ;; every poll cycle, so unbounded results are a tax every future turn pays.
 ;; Cap string fields inside :tool/results at persistence time — the marker
 ;; keeps the truncation visible to the model instead of silently lying.
 ;; In-flight results are untouched: the model still sees the full output
-;; for the turn that produced it.
+;; for the turn that produced it. 32768 (2026-12-06) — the old 8192 cap was
+;; chopping ~20k-char results that mattered mid-investigation; file reads
+;; and search hits below 32k now persist whole.
 
 (defn- cap-tool-results
   "Pure: turn -> turn with over-long string fields in :tool/results entries

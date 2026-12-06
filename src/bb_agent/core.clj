@@ -420,7 +420,11 @@
 (def ^:private cacheable-read-tools
   #{"read_file" "search" "git_status" "document_read" "read_session_turns" "query_graph" "repo_map"})
 
-(def ^:private live-tool-keep-recent 4)
+;; How many recent tool rounds stay verbatim in live context before older ones
+;; collapse to breadcrumbs. 4 was tight enough that a five-step investigation
+;; lost the output of its own first step; 6 keeps a working set while still
+;; bounding the window.
+(def ^:private live-tool-keep-recent 6)
 
 (defn run-turn! [cfg prompt]
   (redact/register-config-secrets! cfg)

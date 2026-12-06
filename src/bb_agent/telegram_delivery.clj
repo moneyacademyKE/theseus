@@ -258,3 +258,34 @@
                        runtime)]
            (recur more (inc index) (conj delivered result)))
          delivered)))))
+
+(defn edit-html-splitting!
+  "Replace a sent message with the first chunk of `html`, then deliver every
+   remaining chunk as a follow-up message.
+
+   An edit alone can only carry one message's worth of text, so editing a long
+   reply silently drops everything past Telegram's per-chunk cap. Splitting
+   here keeps the stale-reply replacement honest and the tail visible.
+   Returns every delivered result in order."
+  ([cfg chat-id message-id html] (edit-html-splitting! cfg chat-id message-id html {}))
+  ([cfg chat-id message-id html opts]
+   (let [runtime (select-keys opts [:transport :sleep-fn :split-fn])
+         delivery-opts (apply dissoc opts (keys runtime))]
+     (edit-html-splitting! cfg chat-id message-id html delivery-opts runtime)))
+  ([cfg chat-id message-id html opts
+    {:keys [split-fn] :or {split-fn tr/split-message-html-safe} :as runtime}]
+   (let [runtime (dissoc (merge default-runtime runtime) :split-fn)
+         edit-opts (assoc opts
+                          :parse-mode "HTML"
+                          :transport (:transport runtime)
+                          :sleep-fn (:sleep-fn runtime))
+         [head & tail] (vec (split-fn html))]
+     (if-not head
+       []
+       (into [(edit-message-text! cfg chat-id message-id head edit-opts)]
+             (mapv (fn [chunk]
+                     (send-with-fallback
+                      cfg chat-id chunk
+                      (assoc opts :parse-mode "HTML" :reply-to-message-id nil)
+                      runtime))
+                   tail))))))

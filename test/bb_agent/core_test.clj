@@ -376,12 +376,16 @@
     (fn []
       (let [requests (atom [])
             rounds (atom 0)
-            fat-out (apply str (repeat 200 "z"))]
+            fat-out (apply str (repeat 200 "z"))
+            ;; Derive from the real retention window so retuning it can't silently
+            ;; turn this test into a no-op (0 pruned = still "passing").
+            keep (long (deref (ns-resolve 'bb-agent.core 'live-tool-keep-recent)))
+            rounds-n (+ keep 2)]
         (with-redefs [provider/complete
                       (fn [_provider request]
                         (swap! requests conj (:messages request))
                         (let [r (swap! rounds inc)]
-                          (if (<= r 6)
+                          (if (<= r rounds-n)
                             {:content nil
                              :tool/requests [{:tool/name "search"
                                               :approval/policy :auto-all
@@ -402,10 +406,10 @@
                 last-req (last @requests)
                 tool-msgs (filterv #(= :tool (:role %)) last-req)]
             (is (= "done" (:assistant/final turn)))
-            (is (= 6 (count tool-msgs)))
+            (is (= rounds-n (count tool-msgs)))
             (is (str/starts-with? (:content (first tool-msgs)) "[tool pruned:")
                 "oldest tool output is condensed to a 1-line breadcrumb mid-turn")
-            (is (str/includes? (:content (last tool-msgs)) "hit-q-6")
+            (is (str/includes? (:content (last tool-msgs)) (str "hit-q-" rounds-n))
                 "most recent tool output stays verbatim")))))))
 
 (deftest read-only-tool-cache-reuses-results-and-invalidates-on-write
