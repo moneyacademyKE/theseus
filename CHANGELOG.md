@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.57.0 - 2026-12-06
+
+### Added & Hardened — MCP Result Truncation Transparency, `_meta.progressToken` & `browser_cli` Circuit-Breaker Parity (ADR `0073`)
+
+- **MCP Result Bounding & `_meta.progressToken` (`bb-agent.mcp-client`):** Added `default-max-result-chars` (`50000`, configurable via `:max-result-chars` on `connect`) and `bound-tool-result` so oversized MCP `tools/call` text blocks truncate transparently with `"\n[MCP result truncated: N -> M chars]"` and `:truncated? true`. Added 4-arity `(call-tool client tool args {:progress-token tok})` attaching `:_meta {:progressToken tok}` per the 2026 MCP spec while preserving 3-arity wire compatibility. Also eliminated pre-existing `empty-catch` in `decode-messages` (`PASS 0/100` anti-slop).
+- **`browser_cli` Circuit-Breaker Parity (`bb-agent.tool-breaker`):** Added `"browser_cli"` to `guarded-external-tools` (`#{"web_search" "browser_read" "browser_cli" "a2a_task"}`), immediately wiring automatic 3-failure circuit-breaking, 60s cooldown, half-open recovery, and `/breakers` telemetry into `autonomy_wiring/pre-tool-gate`.
+- **82-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v157_mcp_truncation_and_browser_cli_breaker_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 80 to **82 probes** (`:mcp-call-tool-bounds-oversized-result-and-carries-progress-token`, `:tool-breaker-guards-browser-cli-in-pre-tool-gate`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`82/82 probes passed`), `bb test:bb-agent` (`733` tests / `3847` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.56.0 - 2026-12-06
 
 ### Added & Hardened — `read_file` Auto-Pagination Cap (2,000 Lines / 64 KB) & Leading UTF-8 BOM Taint Fix (ADR `0072`)
