@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.56.0 - 2026-12-06
+
+### Added & Hardened — `read_file` Auto-Pagination Cap (2,000 Lines / 64 KB) & Leading UTF-8 BOM Taint Fix (ADR `0072`)
+
+- **Default `read_file` Auto-Pagination (`bb-agent.tool.file`):** Added `auto-paginate-full-read` capping range-less `read_file` calls at `2000` lines / `65536` chars (`:truncated? true`, `:start-line 1`, `:end-line N`, `:total-lines`, `:pagination/hint`) so giant logs, lockfiles, and generated dumps cannot blow up a turn's context window in one call. Deliberately skips `mark-fully-read!` on auto-truncated reads so `write_file` refuses to silently overwrite unseen file tails, while keeping normal source files (`<= 2000` lines and `<= 64 KB`) completely unchanged.
+- **Leading Byte-0 UTF-8 BOM Exemption (`bb-agent.security`):** Updated `scan-injection` to ignore a single leading byte-0 UTF-8 BOM (`\uFEFF`) while continuing to catch mid-text `\uFEFF`, zero-width, Bidi, and Unicode Tag smuggling — preventing false-positive `:zero-width-chars` hard-blocks when coding on Windows/BOM files.
+- **80-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v156_read_pagination_and_bom_taint_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 78 to **80 probes** (`:read-file-auto-paginates-large-files-without-marking-fully-read`, `:security-allows-leading-utf8-bom-blocks-midtext-zero-width`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`80/80 probes passed`), `bb test:bb-agent` (`731` tests / `3835` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.55.0 - 2026-12-06
 
 ### Added & Hardened — Token-Aware Destructive-Git Shell Guard & CRLF/UTF-8-BOM `edit_file` Fidelity (ADR `0071`)
