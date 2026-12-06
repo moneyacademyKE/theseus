@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.61.0 - 2026-12-06
+
+### Added & Hardened — Recipe Shell Safety Floor, Secret-Env/Stdin Isolation, Stderr/Timeout Receipts & `.theseus/recipes/*` Write Protection (ADR `0077`)
+
+- **Hardened Recipe Shell Execution (`bb-agent.recipes`):** Wired `bb-agent.shell-lexer/catastrophic-command?` into `run-shell-step` before spawning so workspace recipes cannot bypass the destructive-command floor (`git reset --hard`, `git push --force`, `git clean -f`, `rm -rf /`, etc.). Added closed stdin (`:in ""`), `tproc/sanitized-shell-env`, `StringWriter` sinks preserving `:err` stderr diagnostics on failures, and POSIX `:exit 124` + `:timed-out? true` + drained partial `:out`/`:err` on step timeout.
+- **`.theseus/recipes/*` & `<home>/recipes/*` Write Protection (`bb-agent.tool.path`):** Added `recipe-config-write-path?` to `protected-write-path?` so prompt-injected `write_file`/`edit_file` calls cannot plant executable recipes (including through multi-level symlink ancestors).
+- **90-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v161_recipe_safety_and_write_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 88 to **90 probes** (`:recipe-shell-blocks-catastrophic-and-sanitizes-env-stderr`, `:protected-write-path-blocks-theseus-recipes-planting`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`90/90 probes passed`), `bb test:bb-agent` (`746` tests / `3968` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.60.0 - 2026-12-06
 
 ### Added & Hardened — Lifecycle Hook Secret-Env Isolation & Shared Binary-File Guard Parity (ADR `0076`)
