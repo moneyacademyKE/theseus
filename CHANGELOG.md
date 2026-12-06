@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.66.0 - 2026-12-06
+
+### Added & Hardened — Reverse-Shell Safety Floor (`shell_lexer`), MCP Invisible-Unicode Sanitization (`mcp_client`) & 100-Probe Chaos Milestone (ADR `0082`)
+
+- **Reverse-Shell Safety Floor & Compound Redirection Lexing (`bb-agent.shell-lexer`):** Fixed `lex` so compound `>&` and `&>` redirections capture their targets into `:writes` instead of splitting on `&`, and added `dangerous-reverse-shell?` + `/dev/tcp/` & `/dev/udp/` write blocking (`:reason :reverse-shell`) covering `bash -i >& /dev/tcp/...`, `sh -i &>/dev/udp/...`, `exec 3<>/dev/tcp/...`, `bash -c '.../dev/tcp/...'`, wrapper-unwrapped `nc`/`ncat`/`netcat` (`-e`, `-c`, `--exec`, `--sh-exec`, `--lua-exec`), and `socat` (`exec:`/`system:` + `tcp:`/`udp:`/`openssl:`) while allowing quoted strings and benign `nc -zv` / `2>&1` / `&> /tmp/test.log`.
+- **MCP Tool-Poisoning & Invisible-Unicode Sanitization (`bb-agent.mcp-client`):** Wired `security/sanitize-untrusted-text` into `list-tools` (sanitizing `:title` and `:description` on every advertised MCP tool) and `call-tool` (sanitizing `"text"` content blocks alongside bounded truncation), stripping Unicode Tags (`U+E0000–U+E007F`), zero-width chars, and Bidi overrides and surfacing `:security/stripped-chars` and `:security/signals` on the response map.
+- **100-Probe Chaos Milestone (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v166_reverse_shell_and_mcp_sanitization_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 98 to **100 probes** (`:shell-lexer-blocks-reverse-shells-and-dev-tcp`, `:mcp-client-sanitizes-invisible-unicode-in-tools-and-results`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`100/100 probes passed`), `bb test:bb-agent` (`758` tests / `4112` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.65.0 - 2026-12-06
 
 ### Added & Hardened — Shell Lexer Pipe-to-Shell & Wrapper-Prefix Floor & Atomic File `fsync` (ADR `0081`)
