@@ -329,7 +329,8 @@
                            {:path path :max/bytes common/max-write-bytes :bytes bytes})
 
       (and (not append?)
-           (not (:ok? (syntax-check-content path content))))
+           (let [chk (syntax-check-content path content)]
+             (when-not (:ok? chk) chk)))
       (let [{:keys [kind error]} (syntax-check-content path content)]
         (common/error-result "write_file"
                              (str "Refused: invalid " kind " syntax in " path ": " error)
@@ -665,25 +666,52 @@
   (let [checked (path/checked-read-path "search" (str file))]
     (if (= :error (:status checked))
       []
-      (->> (str/split-lines (slurp (str checked)))
-           (map-indexed (fn [idx line]
-                          (when (matcher line)
-                            (grep-line query compiled-re (inc idx) line))))
-           (remove nil?)))))
+      (let [raw (slurp (str checked))]
+        (if (and (nil? compiled-re) (not (str/includes? raw query)))
+          []
+          (->> (str/split-lines raw)
+               (map-indexed (fn [idx line]
+                              (when (matcher line)
+                                (grep-line query compiled-re (inc idx) line))))
+               (remove nil?)))))))
 
-(defn- glob-files [base glob-pat]
+(defn- compile-glob-matchers [glob-pat]
   (let [pat (when (and (string? glob-pat) (not (str/blank? glob-pat)))
               (str/trim glob-pat))]
-    (if pat
-      (let [patterns (if (str/includes? pat "/")
-                       [pat]
-                       [pat (str "**/" pat)])]
-        (->> patterns
-             (mapcat #(fs/glob base %))
-             distinct
-             (filter #(searchable-file? base %))))
-      (->> (fs/glob base "**")
-           (filter #(searchable-file? base %))))))
+    (when pat
+      (let [fs-def (java.nio.file.FileSystems/getDefault)
+            pats (if (str/includes? pat "/")
+                   [pat]
+                   [pat (str "**/" pat)])]
+        (mapv #(.getPathMatcher fs-def (str "glob:" %)) pats)))))
+
+(defn- glob-files
+  "Walk `base` pruning `.git` and `default-ignored-search-dirs` subtrees at
+   pre-visit-dir (never descending into .git/objects or node_modules, ADR 0089)."
+  [base glob-pat]
+  (let [base-p (fs/path base)
+        matchers (compile-glob-matchers glob-pat)
+        found (java.util.ArrayList.)]
+    (fs/walk-file-tree
+     base-p
+     {:pre-visit-dir
+      (fn [dir _attrs]
+        (let [dname (str (fs/file-name dir))]
+          (if (and (not= dir base-p)
+                   (or (= ".git" dname)
+                       (contains? default-ignored-search-dirs dname)))
+            :skip-subtree
+            :continue)))
+      :visit-file
+      (fn [file _attrs]
+        (when (and (or (nil? matchers)
+                       (let [rel (fs/relativize base-p file)]
+                         (some #(.matches ^java.nio.file.PathMatcher % rel) matchers)))
+                   (searchable-file? base-p file))
+          (.add found file))
+        :continue)
+      :visit-file-failed (fn [_ _] :continue)})
+    (vec found)))
 
 (defn- search! [{:keys [path query regex glob]}]
   (let [base (path/checked-read-path "search" path)

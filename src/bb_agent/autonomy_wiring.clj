@@ -73,34 +73,36 @@
         args (:tool/args request)
         sid (:session/id cfg)
         cwd (:cwd cfg)
-        mode (or (:mode cfg) (when sid (modes/get-session-mode sid)) :code)]
+        mode (or (:mode cfg) (when sid (modes/get-session-mode sid)) :code)
+        breaker-chk (when (and (not (false? (:tool-breaker/enabled? cfg)))
+                               (tool-breaker/guarded-tool? tname))
+                      (tool-breaker/allow? tname
+                                           (cond-> {}
+                                             (:tool-breaker/now-ms cfg)
+                                             (assoc :now-ms (:tool-breaker/now-ms cfg)))))
+        shell-verdict (when (and (= "shell" tname)
+                                 (not (false? (:shell-lexer/enabled? cfg))))
+                        (shell-lexer/catastrophic-command? (str (or (:cmd args) (:command args) ""))))
+        ssrf-chk (when (and (not (false? (:ssrf/enabled? cfg)))
+                            (contains? #{"browser_read" "browser_cli" "a2a_task"} tname))
+                   (when-let [u (or (:url args) (:endpoint args) (:target_url args))]
+                     (let [allow-local? (if (contains? cfg :ssrf/allow-localhost?)
+                                          (boolean (:ssrf/allow-localhost? cfg))
+                                          (= "a2a_task" tname))]
+                       (security/check-url-ssrf u {:allow-localhost? allow-local?}))))]
     (cond
       (and (not= :code mode) (not (modes/tool-allowed? mode tname)))
       {:blocked? true :source :mode-fence :request request
        :reason (str "Mode `" (name mode) "` does not permit tool `" tname "`. Switch to `:code` or read-only tools.")}
 
-      (and (not (false? (:tool-breaker/enabled? cfg)))
-           (tool-breaker/guarded-tool? tname)
-           (not (:allowed? (tool-breaker/allow? tname
-                                                (cond-> {}
-                                                  (:tool-breaker/now-ms cfg)
-                                                  (assoc :now-ms (:tool-breaker/now-ms cfg)))))))
-      (let [chk (tool-breaker/allow? tname
-                                     (cond-> {}
-                                       (:tool-breaker/now-ms cfg)
-                                       (assoc :now-ms (:tool-breaker/now-ms cfg))))]
-        {:blocked? true :source :tool-breaker :request request
-         :reason (str "Tool circuit breaker OPEN for `" tname "` after " (:failures chk)
-                      " consecutive failures — retry in " (long (Math/ceil (/ (double (or (:retry-in-ms chk) 0)) 1000.0))) "s.")})
+      (and breaker-chk (not (:allowed? breaker-chk)))
+      {:blocked? true :source :tool-breaker :request request
+       :reason (str "Tool circuit breaker OPEN for `" tname "` after " (:failures breaker-chk)
+                    " consecutive failures — retry in " (long (Math/ceil (/ (double (or (:retry-in-ms breaker-chk) 0)) 1000.0))) "s.")}
 
-      (and (= "shell" tname)
-           (not (false? (:shell-lexer/enabled? cfg)))
-           (let [cmd (str (or (:cmd args) (:command args) ""))
-                 v (shell-lexer/catastrophic-command? cmd)]
-             (when (:catastrophic? v) v)))
-      (let [v (shell-lexer/catastrophic-command? (str (or (:cmd args) (:command args) "")))]
-        {:blocked? true :source :shell-safety :request request
-         :reason (str "Shell safety floor blocked command (" (name (or (:reason v) :catastrophic)) ").")})
+      (:catastrophic? shell-verdict)
+      {:blocked? true :source :shell-safety :request request
+       :reason (str "Shell safety floor blocked command (" (name (or (:reason shell-verdict) :catastrophic)) ").")}
 
       (and (not (false? (:policy/secret-firewall? cfg)))
            (contains? firewall-tools tname)
@@ -111,23 +113,13 @@
         {:blocked? true :source :secret-firewall :request request
          :reason (str "Secret Firewall blocked `" tname "` — remove raw API keys/credentials from tool arguments.")})
 
-      (and (not (false? (:ssrf/enabled? cfg)))
-           (contains? #{"browser_read" "browser_cli" "a2a_task"} tname)
-           (when-let [u (or (:url args) (:endpoint args) (:target_url args))]
-             (let [allow-local? (if (contains? cfg :ssrf/allow-localhost?)
-                                  (boolean (:ssrf/allow-localhost? cfg))
-                                  (= "a2a_task" tname))]
-               (not (:allowed? (security/check-url-ssrf u {:allow-localhost? allow-local?}))))))
-      (let [u (or (:url args) (:endpoint args) (:target_url args))
-            allow-local? (if (contains? cfg :ssrf/allow-localhost?)
-                           (boolean (:ssrf/allow-localhost? cfg))
-                           (= "a2a_task" tname))
-            chk (security/check-url-ssrf u {:allow-localhost? allow-local?})]
+      (and ssrf-chk (not (:allowed? ssrf-chk)))
+      (do
         (try (policy/record-audit! {:session sid :tool tname :decision :deny
-                                    :reason (str "ssrf-guard:" (name (or (:reason chk) :blocked)))})
+                                    :reason (str "ssrf-guard:" (name (or (:reason ssrf-chk) :blocked)))})
              (catch Throwable t (log-err "ssrf-audit" t)))
         {:blocked? true :source :ssrf-guard :request request
-         :reason (str "SSRF guard blocked `" tname "`: " (:detail chk))})
+         :reason (str "SSRF guard blocked `" tname "`: " (:detail ssrf-chk))})
 
       (and (or (:policy/profile cfg) (:policy/enforce? cfg))
            (= :deny (:decision (policy/evaluate-profile

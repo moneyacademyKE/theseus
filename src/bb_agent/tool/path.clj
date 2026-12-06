@@ -53,17 +53,6 @@
            ["state" "a2a-token"]
            ["state" "a2a-opencrabs-token"]])))
 
-(defn- ssh-private-key? [canon user-home]
-  (let [ssh-dir (safe-canonical (fs/path user-home ".ssh"))]
-    (when (fs/starts-with? canon ssh-dir)
-      (let [fname (str (fs/file-name canon))]
-        (and (not (str/ends-with? fname ".pub"))
-             (not (contains? #{"known_hosts" "known_hosts.old" "authorized_keys" "config"}
-                             fname))
-             (or (str/starts-with? fname "id_")
-                 (boolean (re-matches #".*\.(pem|key)$" (str/lower-case fname)))
-                 (boolean (re-find #"_(rsa|ed25519|ecdsa|dsa)$" fname))))))))
-
 (defn- user-home-secret-paths [user-home]
   (mapv #(safe-canonical (apply fs/path user-home %))
         [[".aws" "credentials"]
@@ -76,19 +65,43 @@
          [".config" "gcloud" "credentials.db"]
          [".config" "gcloud" "application_default_credentials.json"]]))
 
+(def ^:private protected-roots-cache (atom {}))
+
+(defn- protected-roots-for [home-str user-home]
+  (let [k [home-str user-home]]
+    (or (get @protected-roots-cache k)
+        (let [entry {:exact-set (set (concat (theseus-protected-paths)
+                                             (user-home-secret-paths user-home)))
+                     :gnupg (safe-canonical (fs/path user-home ".gnupg"))
+                     :ssh-dir (safe-canonical (fs/path user-home ".ssh"))}]
+          (swap! protected-roots-cache
+                 (fn [m]
+                   (assoc (if (>= (count m) 64) {} m) k entry)))
+          entry))))
+
+(defn- ssh-private-key-in-dir? [canon ssh-dir]
+  (when (fs/starts-with? canon ssh-dir)
+    (let [fname (str (fs/file-name canon))]
+      (and (not (str/ends-with? fname ".pub"))
+           (not (contains? #{"known_hosts" "known_hosts.old" "authorized_keys" "config"}
+                           fname))
+           (or (str/starts-with? fname "id_")
+               (boolean (re-matches #".*\.(pem|key)$" (str/lower-case fname)))
+               (boolean (re-find #"_(rsa|ed25519|ecdsa|dsa)$" fname)))))))
+
 (defn protected-secret-path?
   "True when p (after symlink resolution) points to a Theseus secret/auth file
   or a standard user credential/private-key file."
   [p]
   (when-not (str/blank? (or (some-> p str) ""))
     (let [canon (safe-canonical p)
+          home-str (str (config/home))
           user-home (System/getProperty "user.home")
-          gnupg (safe-canonical (fs/path user-home ".gnupg"))]
+          {:keys [exact-set gnupg ssh-dir]} (protected-roots-for home-str user-home)]
       (boolean
-       (or (some #(= canon %) (theseus-protected-paths))
-           (some #(= canon %) (user-home-secret-paths user-home))
+       (or (contains? exact-set canon)
            (fs/starts-with? canon gnupg)
-           (ssh-private-key? canon user-home))))))
+           (ssh-private-key-in-dir? canon ssh-dir))))))
 
 (defn- path-has-adjacent-components? [canon a b]
   (let [parts (mapv str (fs/components canon))]

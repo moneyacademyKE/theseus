@@ -335,4 +335,33 @@
                      (and (= :ok (:status w))
                           (false? (:blocked? (policy/scan-secrets "postgres://u:localdevpass99@localhost:5432/db")))
                           (identical? clean (:redacted (policy/scan-secrets clean)))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :search-prunes-git-and-vendor-subtrees-without-descending
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v173-s-"})]
+                 (try
+                   (fs/create-dirs (fs/path tmp "src"))
+                   (fs/create-dirs (fs/path tmp ".git" "objects"))
+                   (fs/create-dirs (fs/path tmp "node_modules" "x"))
+                   (spit (str (fs/path tmp "src" "a.clj")) "v173-hit\n")
+                   (spit (str (fs/path tmp ".git" "objects" "o")) "v173-hit\n")
+                   (spit (str (fs/path tmp "node_modules" "x" "y.js")) "v173-hit\n")
+                   (let [r (tool/execute-tool-request {:tool/name "search" :tool/args {:path (str tmp) :query "v173-hit"}})]
+                     (and (= :ok (:status r))
+                          (= 1 (count (:matches r)))
+                          (= (str (fs/path tmp "src" "a.clj")) (:path (first (:matches r))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :protected-secret-path-cache-isolates-rebound-config-home
+              #(let [h1 (fs/create-temp-dir {:prefix "theseus-chaos-v173-h1-"})
+                     h2 (fs/create-temp-dir {:prefix "theseus-chaos-v173-h2-"})]
+                 (try
+                   (spit (str (fs/path h1 "config.edn")) "{}")
+                   (spit (str (fs/path h2 "config.edn")) "{}")
+                   (and (with-redefs [config/home (constantly (str h1))]
+                          (and (true? (tpath/protected-secret-path? (fs/path h1 "config.edn")))
+                               (false? (tpath/protected-secret-path? (fs/path h2 "config.edn")))))
+                        (with-redefs [config/home (constantly (str h2))]
+                          (and (false? (tpath/protected-secret-path? (fs/path h1 "config.edn")))
+                               (true? (tpath/protected-secret-path? (fs/path h2 "config.edn"))))))
+                   (finally
+                     (fs/delete-tree h1)
+                     (fs/delete-tree h2)))))])
