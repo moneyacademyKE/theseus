@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.76.0 - 2026-12-06
+
+### Hardened — Subprocess Linker/Startup Env Hijack Scrub (`sanitized-shell-env`) & MCP Config Write Protection (`protected-write-path?`) (Pillar D, ADR `0092`)
+
+- **Dynamic-Linker & Shell-Startup Env Scrub (`bb-agent.tool.process`):** Extended `sanitized-shell-env` (shared across `shell`, `git_status`, `hooks`, and `recipes`) to strip `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`, `DYLD_LIBRARY_PATH`, `DYLD_FRAMEWORK_PATH`, `DYLD_FORCE_FLAT_NAMESPACE`, `BASH_ENV`, `ENV`, `CDPATH`, `IFS`, `PROMPT_COMMAND`, `ZDOTDIR`, `GIT_SSH_COMMAND`, `GIT_PROXY_COMMAND`, `GIT_ASKPASS`, and `SSH_ASKPASS` while preserving all benign developer vars (`PATH`, `HOME`, `GOPATH`, `NODE_ENV`, `GIT_AUTHOR_NAME`, `GIT_COMMITTER_EMAIL`, etc.) at `0.0273 ms/op`.
+- **MCP & Agent Settings Config Write Protection (`bb-agent.tool.path`):** Extended `protected-write-path?` (with symlink resolution and cached `protected-roots-for` lookup at `0.0336 ms/op`) to block `write_file`/`edit_file` targeting `.mcp.json`, `.theseus/mcp.edn`, `<home>/mcp.edn`, `.cursor/mcp.json`, `.claude/settings.json`, and `.claude/settings.local.json`, while keeping them readable via `read_file` and keeping benign neighbors (`src/mcp_client.clj`, `docs/mcp.md`, `package.json`, root `settings.json`, `config.json`) writable.
+- **120-Probe Chaos Milestone (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v176_env_hijack_and_mcp_write_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 118 to **120 probes** (`:shell-env-strips-linker-and-startup-hijack-vars`, `:protected-write-path-blocks-mcp-configs-allows-benign-neighbors`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`239/239`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`120/120 probes passed`), `bb test:bb-agent` (`790` tests / `4369` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.75.0 - 2026-12-06
 
 ### Hardened & Added — Web Deck Gapless SSE (`id:` / `Last-Event-ID` Replay), Dead-Channel Pruning & Graceful `server_shutdown` Drain (Pillar C, ADR `0091`)
