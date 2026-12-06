@@ -9,20 +9,24 @@
 ;; stay off-limits to read/search/export tools even under :auto-safe or :auto-all.
 
 (defn- safe-canonical
-  "Resolve symlinks for p when possible, including canonicalizing an existing
-  parent directory when the leaf file itself does not yet exist."
+  "Resolve symlinks for p when possible, walking up to the nearest existing
+  ancestor directory when intermediate directories or the leaf file do not yet
+  exist so multi-level symlink escapes cannot bypass path guards."
   [p]
   (let [target (fs/path (str p))]
-    (cond
-      (fs/exists? target)
+    (if (fs/exists? target)
       (fs/canonicalize target)
+      (loop [cur (fs/absolutize target)
+             tail ()]
+        (cond
+          (nil? cur)
+          (fs/absolutize target)
 
-      :else
-      (let [abs (fs/absolutize target)
-            par (fs/parent abs)]
-        (if (and par (fs/exists? par))
-          (fs/path (fs/canonicalize par) (fs/file-name abs))
-          abs)))))
+          (fs/exists? cur)
+          (apply fs/path (fs/canonicalize cur) tail)
+
+          :else
+          (recur (fs/parent cur) (cons (fs/file-name cur) tail)))))))
 
 (defn- theseus-protected-paths []
   (let [home (config/home)]

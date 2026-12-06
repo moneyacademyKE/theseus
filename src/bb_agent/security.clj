@@ -11,11 +11,11 @@
 
 (def source-tools
   "Tools that ingest untrusted external or disk content."
-  #{"web_search" "browser_read" "a2a_task" "read_file" "document_read" "search" "shell"})
+  #{"web_search" "browser_read" "browser_cli" "a2a_task" "read_file" "document_read" "search" "shell"})
 
 (def external-source-tools
   "Tools whose output originates outside the local workspace."
-  #{"web_search" "browser_read" "a2a_task"})
+  #{"web_search" "browser_read" "browser_cli" "a2a_task"})
 
 (def control-tools
   "Tools that mutate local state or execute commands."
@@ -23,7 +23,7 @@
 
 (def outbound-tools
   "Tools that transmit data off-host or to external channels."
-  #{"telegram_send_file" "web_send_file" "browser_read" "web_search" "a2a_task"})
+  #{"telegram_send_file" "web_send_file" "browser_read" "browser_cli" "web_search" "a2a_task"})
 
 ;; ---------- Model strength tiering (#4) ----------
 
@@ -115,32 +115,106 @@
        distinct
        vec))
 
-(defn- private-ipv4? [host]
-  (when-let [[_ a b] (re-matches #"^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$" host)]
-    (let [o1 (parse-long a)
-          o2 (parse-long b)]
-      (or (= o1 10)
-          (= o1 0)
-          (and (= o1 192) (= o2 168))
-          (and (= o1 172) (<= 16 o2 31))))))
+(defn- parse-ipv4-part [s]
+  (cond
+    (re-matches #"^0[xX][0-9a-fA-F]+$" s) (Long/parseUnsignedLong (subs s 2) 16)
+    (re-matches #"^0[0-7]+$" s) (Long/parseUnsignedLong (subs s 1) 8)
+    (re-matches #"^\d+$" s) (Long/parseUnsignedLong s 10)
+    :else nil))
 
-(defn- metadata-or-link-local? [host]
-  (or (= host "metadata.google.internal")
-      (= host "metadata.goog")
-      (str/starts-with? host "169.254.")
-      (str/starts-with? host "fe80:")
-      (str/starts-with? host "fd00:")))
+(defn- parse-ipv4-octets
+  "Parse standard dotted-quad, shorthand (127.1), decimal (2130706433),
+   hex (0x7f000001), or octal (0177.0.0.1) IPv4 literals into [o1 o2 o3 o4]."
+  [host]
+  (let [parts (str/split host #"\." -1)]
+    (when (and (<= 1 (count parts) 4) (every? (complement str/blank?) parts))
+      (let [nums (mapv parse-ipv4-part parts)]
+        (when (every? some? nums)
+          (let [n (count nums)
+                v (peek nums)
+                max-v (dec (bit-shift-left 1 (* 8 (- 5 n))))
+                b #(bit-and (unsigned-bit-shift-right v %) 0xff)]
+            (when (and (<= 0 v max-v) (every? #(<= 0 % 255) (pop nums)))
+              (case n
+                1 [(b 24) (b 16) (b 8) (b 0)]
+                2 [(nums 0) (b 16) (b 8) (b 0)]
+                3 [(nums 0) (nums 1) (b 8) (b 0)]
+                4 nums))))))))
 
-(defn- loopback-host? [host]
-  (or (= host "localhost")
-      (str/ends-with? host ".localhost")
-      (= host "::1")
-      (str/starts-with? host "127.")))
+(defn- classify-ipv4 [[o1 o2 _ _]]
+  (cond
+    (= o1 127) :loopback-host
+    (and (= o1 169) (= o2 254)) :metadata-or-link-local
+    (or (= o1 10) (= o1 0)
+        (and (= o1 192) (= o2 168))
+        (and (= o1 172) (<= 16 o2 31))
+        (and (= o1 100) (<= 64 o2 127))) :private-network
+    :else nil))
+
+(defn- parse-hex16 [s]
+  (when (re-matches #"^[0-9a-fA-F]{1,4}$" s) (Long/parseLong s 16)))
+
+(defn- expand-ipv6-side [side]
+  (if (str/blank? side)
+    []
+    (let [toks (str/split side #":" -1)]
+      (if (and (seq toks) (str/includes? (peek toks) "."))
+        (when-let [[o1 o2 o3 o4] (parse-ipv4-octets (peek toks))]
+          (let [head (mapv parse-hex16 (pop toks))]
+            (when (every? some? head)
+              (conj head (bit-or (bit-shift-left o1 8) o2)
+                    (bit-or (bit-shift-left o3 8) o4)))))
+        (let [gs (mapv parse-hex16 toks)]
+          (when (every? some? gs) gs))))))
+
+(defn- expand-ipv6-groups [host]
+  (when (str/includes? host ":")
+    (let [halves (str/split (first (str/split host #"%" 2)) #"::" -1)]
+      (when (<= (count halves) 2)
+        (let [left (expand-ipv6-side (first halves))
+              right (if (= 2 (count halves)) (expand-ipv6-side (second halves)) [])]
+          (when (and left right)
+            (let [missing (- 8 (+ (count left) (count right)))]
+              (cond
+                (and (= 1 (count halves)) (zero? missing)) left
+                (and (= 2 (count halves)) (>= missing 0)) (vec (concat left (repeat missing 0) right))
+                :else nil))))))))
+
+(defn- classify-ipv6 [groups]
+  (let [g0 (groups 0)]
+    (cond
+      (= groups [0 0 0 0 0 0 0 0]) :private-network
+      (= groups [0 0 0 0 0 0 0 1]) :loopback-host
+      (and (= (subvec groups 0 5) [0 0 0 0 0]) (= (groups 5) 0xffff))
+      (let [g6 (groups 6) g7 (groups 7)]
+        (classify-ipv4 [(bit-shift-right g6 8) (bit-and g6 0xff)
+                        (bit-shift-right g7 8) (bit-and g7 0xff)]))
+      (= (bit-and g0 0xffc0) 0xfe80) :metadata-or-link-local
+      (= (bit-and g0 0xfe00) 0xfc00) :metadata-or-link-local
+      :else nil)))
+
+(defn- classify-host-ssrf [host]
+  (cond
+    (or (= host "metadata.google.internal")
+        (= host "metadata.goog"))
+    :metadata-or-link-local
+
+    (or (= host "localhost")
+        (str/ends-with? host ".localhost"))
+    :loopback-host
+
+    :else
+    (or (when-let [octets (parse-ipv4-octets host)]
+          (classify-ipv4 octets))
+        (when-let [groups (expand-ipv6-groups host)]
+          (classify-ipv6 groups)))))
 
 (defn check-url-ssrf
-  "Deterministic zero-DNS SSRF & URL scheme guard. Allows only http/https and
-   blocks cloud metadata, link-local, RFC 1918 private subnets, 0.0.0.0, and
-   loopback (unless `:allow-localhost? true`)."
+  "Deterministic zero-DNS SSRF & URL scheme guard. Allows only http/https
+   without userinfo and blocks cloud metadata, link-local, RFC 1918 & CGNAT
+   (100.64.0.0/10) subnets, IPv4-mapped/ULA/link-local IPv6, non-standard
+   decimal/hex/octal/shorthand IPv4, 0.0.0.0/::, and loopback (unless
+   `:allow-localhost? true`)."
   ([url] (check-url-ssrf url {}))
   ([url {:keys [allow-localhost?] :or {allow-localhost? false}}]
    (let [raw (str/trim (str (or url "")))]
@@ -149,25 +223,34 @@
        (try
          (let [uri (java.net.URI. raw)
                scheme (some-> (.getScheme uri) str/lower-case)
+               userinfo (.getRawUserInfo uri)
                raw-host (some-> (.getHost uri) str/lower-case)
-               host (when raw-host (str/replace raw-host #"^\[|\]$" ""))]
+               host (when raw-host
+                      (-> raw-host
+                          (str/replace #"^\[|\]$" "")
+                          (str/replace #"\.+$" "")))
+               classification (when-not (str/blank? host) (classify-host-ssrf host))]
            (cond
              (not (#{"http" "https"} scheme))
              {:allowed? false :reason :disallowed-scheme
               :detail (str "Disallowed URL scheme `" (or scheme "none") "` — only http/https permitted")}
 
+             (not (str/blank? userinfo))
+             {:allowed? false :reason :userinfo-not-allowed
+              :detail "Blocked URL containing userinfo credentials"}
+
              (str/blank? host)
              {:allowed? false :reason :missing-host :detail "URL is missing a host"}
 
-             (metadata-or-link-local? host)
+             (= :metadata-or-link-local classification)
              {:allowed? false :reason :metadata-or-link-local
               :detail (str "Blocked cloud metadata / link-local host `" host "`")}
 
-             (and (not allow-localhost?) (loopback-host? host))
+             (and (not allow-localhost?) (= :loopback-host classification))
              {:allowed? false :reason :loopback-host
               :detail (str "Blocked loopback host `" host "`")}
 
-             (private-ipv4? host)
+             (= :private-network classification)
              {:allowed? false :reason :private-network
               :detail (str "Blocked private network host `" host "`")}
 
@@ -235,8 +318,10 @@
   [tool-name args exposure]
   (let [seen (or (:seen-urls exposure) #{})]
     (case tool-name
-      ("browser_read" "a2a_task")
-      (let [url (or (:url args) (get args "url"))]
+      ("browser_read" "browser_cli" "a2a_task")
+      (let [url (or (:url args) (get args "url")
+                    (:endpoint args) (get args "endpoint")
+                    (:target_url args) (get args "target_url"))]
         (when (and (string? url) (url-carries-data? url seen))
           {:risk? true :reason (str "Outbound URL carries dense/secret data not seen in inputs: " url)}))
 

@@ -19,6 +19,7 @@
             [bb-agent.subagent :as subagent]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as tcommon]
+            [bb-agent.tool.path :as tpath]
             [bb-agent.tools :as tools]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool-name-heal :as tnh]
@@ -333,4 +334,33 @@
                  (let [g (aw/pre-tool-gate {:tool/name "browser_cli" :tool/args {:url "https://example.com"}}
                                            {:hooks/enabled? false :tool-breaker/now-ms 11000})]
                    (and (tb/guarded-tool? "browser_cli") (true? (:blocked? g)) (= :tool-breaker (:source g))))
-                 (finally (tb/reset!))))])
+                 (finally (tb/reset!))))
+   (run-probe :ssrf-blocks-ipv4-mapped-ipv6-decimal-cgnat-and-userinfo
+              #(and (every? (comp false? :allowed? sec/check-url-ssrf)
+                            ["http://[::ffff:127.0.0.1]/"
+                             "http://[::ffff:169.254.169.254]/"
+                             "http://2130706433/"
+                             "http://0x7f000001/"
+                             "http://100.100.100.200/"
+                             "http://user:pass@example.com/"
+                             "http://localhost./"])
+                    (true? (:allowed? (sec/check-url-ssrf "https://example.com/")))))
+   (run-probe :symlink-ancestor-and-browser-cli-security-parity
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v158-"})]
+                 (try
+                   (let [gdir (fs/path tmp "repo" ".git")
+                         link (fs/path tmp "ws" "lnk")]
+                     (fs/create-dirs gdir)
+                     (fs/create-dirs (fs/parent link))
+                     (fs/create-sym-link link gdir)
+                     (let [nested (fs/path link "hooks" "deep" "pre-commit")
+                           fake-ghp (str "ghp" "_" (apply str (repeat 36 "a")))
+                           res (aw/post-tool-pipeline
+                                {:tool/name "browser_cli" :tool/args {:url "https://example.com"}}
+                                {:status :ok :output (str "ok " fake-ghp)}
+                                {:session/id "c-v158" :hooks/enabled? false :tool-breaker/enabled? false})]
+                       (and (true? (tpath/protected-write-path? (str nested)))
+                            (contains? sec/external-source-tools "browser_cli")
+                            (str/includes? (:output res) "<untrusted_tool_output tool=\"browser_cli\">")
+                            (pos? (long (or (:security/redacted-secrets res) 0))))))
+                   (finally (fs/delete-tree tmp)))))])

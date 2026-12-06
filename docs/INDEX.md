@@ -47,6 +47,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0071 — Token-Aware Destructive-Git Shell Guard & CRLF/UTF-8-BOM `edit_file` Fidelity (`v1.55.0`)](adr/0071-v1-55-0-destructive-git-lexer-guard-and-crlf-bom-fidelity.md)
 - [ADR 0072 — `read_file` Auto-Pagination Cap (2,000 Lines / 64 KB) & Leading UTF-8 BOM Taint False-Positive Fix (`v1.56.0`)](adr/0072-v1-56-0-read-file-auto-pagination-and-bom-taint-fix.md)
 - [ADR 0073 — MCP Result Truncation Transparency, `_meta.progressToken` & `browser_cli` Circuit-Breaker Parity (`v1.57.0`)](adr/0073-v1-57-0-mcp-result-truncation-progress-token-and-browser-cli-breaker.md)
+- [ADR 0074 — SSRF IPv4-Mapped IPv6 / Non-Standard IPv4 Hardening, Multi-Level Symlink Ancestor Canonicalization & `browser_cli` Security Parity (`v1.58.0`)](adr/0074-v1-58-0-ssrf-ipv6-symlink-ancestor-and-browser-cli-security-parity.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

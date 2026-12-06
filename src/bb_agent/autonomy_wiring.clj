@@ -34,7 +34,7 @@
     (println (str "[autonomy:" ctx "] " (.getMessage t)))))
 
 (def ^:private write-tools #{"write_file" "edit_file"})
-(def ^:private firewall-tools #{"shell" "web_search" "browser_read" "a2a_task" "telegram_send_file" "web_send_file"})
+(def ^:private firewall-tools #{"shell" "web_search" "browser_read" "browser_cli" "a2a_task" "telegram_send_file" "web_send_file"})
 
 ;; ── Pre-Tool Execution Gate ──────────────────────────────────────────────────
 
@@ -174,7 +174,7 @@
 
 ;; ── Post-Tool Compression, Anti-Slop Advisory & Hooks ────────────────────────
 
-(def ^:private output-scrub-tools #{"shell" "search" "web_search" "browser_read" "a2a_task"})
+(def ^:private output-scrub-tools #{"shell" "search" "web_search" "browser_read" "browser_cli" "a2a_task"})
 
 (defn- scrub-output-secrets
   "Redact raw credentials from tool outputs before ACI offload and LLM ingestion."
