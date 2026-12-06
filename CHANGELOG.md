@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.63.0 - 2026-12-06
+
+### Added & Hardened — RFC 7231 `Retry-After` Parsing (Delta-Seconds & HTTP-Date) & `browser_read` SSRF Unification (ADR `0079`)
+
+- **RFC 7231 `Retry-After` Parsing (`bb-agent.retry`):** Added pure `parse-retry-after-ms` supporting numeric/string delta-seconds (`"4"`, `"1.5"`) and RFC 1123 HTTP-dates (`"Sun, 06 Dec 2026 08:00:07 GMT"`) clamped to `[1, 30000]` ms, wired into `with-retries` via `:retry-after-ms`, `:retry-after`, and case-insensitive `retry-after` in `:headers` using the injected `:clock`.
+- **`browser_read` SSRF Unification & Anti-Slop Cleanup (`bb-agent.browser-tool`):** Replaced duplicated SSRF regexes with `bb-agent.security/check-url-ssrf` (both static URL and DNS-resolved IP), closing decimal/hex/octal/shorthand IPv4, hex IPv4-mapped IPv6, and trailing-dot `localhost.` bypass drift while clearing two pre-existing `empty-catch` blocks (`PASS 0/100` anti-slop).
+- **94-Probe Chaos Milestone & Modular Split (`bb-agent.chaos-probes-hardening`, `bb-agent.chaos-harness`, `test/bb_agent/v163_retry_after_and_browser_ssrf_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Extracted v1.60.0+ chaos probes into `bb-agent.chaos-probes-hardening` to keep every chaos module well under 500 LOC (`PASS 0/100` anti-slop) and expanded the deterministic chaos suite to **94 probes** (`:retry-honors-rfc7231-retry-after-header-and-http-date`, `:browser-read-blocks-decimal-hex-and-ipv4-mapped-ssrf`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`94/94 probes passed`), `bb test:bb-agent` (`751` tests / `4017` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.62.0 - 2026-12-06
 
 ### Added & Hardened — Shadow-Git Checkpoint Build/Artifact Excludes & Self-Heal TTL Garbage Collection (ADR `0078`)
