@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.77.0 - 2026-12-07
+
+### Perf & Fixed — 52.7× Faster `web/deck-snapshot` via Stat-Keyed EDN/Git Caches & In-Process `ProcessHandle` Liveness (Pillar A, ADR `0093`)
+
+- **52.7× Faster Web Deck Snapshot (`bb-agent.web-data`):** Added bounded `[abs-path mtime-ms size-bytes]` caching (`edn-cache`, max 32; `tool-rows-cache`, max 8) for `usage.edn`, `session-summaries.edn`, `schedule-runs.edn`, and `schedules.edn`, replacing 3×/sec full EDN re-parses with O(1) stat hits that invalidate immediately on any append/edit and isolate rebound `config/home` paths. Replaced external `kill -0` subprocess forks in `pid-alive` with in-process `java.lang.ProcessHandle/of`, and cached `checkout-identity` by `[root .git/HEAD ref-value packed-refs-mtime]` (eliminating 2×/sec `git rev-parse` forks while refreshing immediately on commit/checkout).
+  - Measured receipts: `web/deck-snapshot` **`938.439 ms/op` → `17.796 ms/op` (`52.7×` faster)**; `data/status` `341.534` → `6.985 ms/op` (`48.9×`); `data/recent-turns` `268.583` → `0.914 ms/op` (`293.9×`); `data/tool-rows` `280.486` → `0.005 ms/op`; `data/goal-rows` `31.913` → `4.575 ms/op` (`7.0×`).
+- **Fixed Midnight Calendar-Rot in `e2e.web-test` (`test/e2e/web_test.clj`):** Replaced hardcoded `2026-11-07` usage fixture dates (which rolled out of the 30-day window on `2026-12-07`) with a dynamic 5-days-ago date.
+- **122-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v177_web_data_cache_and_processhandle_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 120 to **122 probes** (`:web-data-edn-cache-invalidates-on-append-and-isolates-homes`, `:web-data-processhandle-liveness-and-checkout-identity-freshness`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`240/240`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`122/122 probes passed`), `bb test:bb-agent` (`793` tests / `4384` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.76.0 - 2026-12-06
 
 ### Hardened — Subprocess Linker/Startup Env Hijack Scrub (`sanitized-shell-env`) & MCP Config Write Protection (`protected-write-path?`) (Pillar D, ADR `0092`)
