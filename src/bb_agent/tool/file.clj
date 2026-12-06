@@ -56,8 +56,6 @@
     (string? v) (or (parse-long (str/trim v)) ::invalid)
     :else ::invalid))
 
-(declare binary-file?)
-
 ;; ---------- Session-scoped fully-read path tracking (OpenCrabs read_state.rs) ----------
 
 (def ^:private fully-read-paths (atom {}))
@@ -187,10 +185,10 @@
                            (str "File too large: " path)
                            {:path path :max/bytes common/max-read-bytes})
 
-      (binary-file? target)
+      (path/binary-file? target)
       (common/error-result "read_file"
-                           (str "Refused: binary file (use document_read or shell): " path)
-                           {:path path :executed? false})
+                           (str "Refused: binary file (use shell tools like file/strings/hexdump): " path)
+                           {:path path :executed? false :binary? true})
 
       :else
       (let [full (slurp (str target))
@@ -486,6 +484,11 @@
       (common/error-result "edit_file" (str "File too large: " path)
                            {:path path :max/bytes common/max-read-bytes})
 
+      (path/binary-file? target)
+      (common/error-result "edit_file"
+                           (str "Refused: binary file cannot be text-edited: " path)
+                           {:path path :executed? false :binary? true})
+
       (and sid (externally-modified? sid target))
       (common/error-result "edit_file"
                            (str "Refused: file was modified externally since your last read_file (" path
@@ -586,18 +589,6 @@
              :match query}
       truncated? (assoc :line/truncated? true))))
 
-(defn- binary-file?
-  "Check first 512 bytes for a NUL byte so binary blobs are skipped before slurp."
-  [file]
-  (try
-    (with-open [is (java.io.FileInputStream. (fs/file file))]
-      (let [buf (byte-array 512)
-            n (.read is buf)]
-        (boolean
-         (and (pos? n)
-              (some #(zero? (aget buf %)) (range n))))))
-    (catch Exception _ true)))
-
 (defn- git-internal-path? [file]
   (some #(= ".git" (str %)) (fs/components file)))
 
@@ -623,7 +614,7 @@
         (not (ignored-relative-dir? base file))
         (not (path/protected-secret-path? file))
         (not (path/file-too-large? file common/max-read-bytes))
-        (not (binary-file? file)))))
+        (not (path/binary-file? file)))))
 
 (defn- search-file [file query compiled-re matcher]
   (let [checked (path/checked-read-path "search" (str file))]

@@ -8,6 +8,7 @@
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
             [bb-agent.eval-harness :as eh]
+            [bb-agent.hooks :as hooks]
             [bb-agent.mcp-client :as mcp]
             [bb-agent.outbox :as outbox]
             [bb-agent.provider :as prov]
@@ -391,4 +392,26 @@
                      (and (= [2 4] (:match-lines amb))
                           (= 3 (:nearest-line miss))
                           (str/includes? (str (:error/message miss)) "line 3")))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :hook-subprocess-sanitizes-env-and-injects-noninteractive-guards
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v160-hk-"})
+                     out-f (fs/path tmp "env.txt")]
+                 (try
+                   (let [h {:id "c-env" :event :pre-tool-use :tool "shell" :enabled? true
+                            :command ["sh" "-c" (str "printf '%s|%s' \"$CI\" \"$OPENAI_API_KEY\" > " out-f)]}
+                         r (hooks/run-hooks! [h] {:event :pre-tool-use :tool "shell" :cwd (str tmp) :input {:cmd "ls"}})]
+                     (and (true? (:allowed? r))
+                          (= "true|" (slurp (str out-f)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :binary-file-guard-parity-across-read-edit-and-document-read
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v160-bin-"})
+                     f (fs/path tmp "x.bin")
+                     cfg {:approval/mode :auto-all :hooks/enabled? false}]
+                 (try
+                   (fs/write-bytes f (byte-array [0x89 0x50 0x4E 0x47 0x00 0x01]))
+                   (let [r1 (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path (str f)}} cfg)
+                         r2 (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path (str f) :old_text "P" :new_text "Q"}} cfg)
+                         r3 (tool/handle-tool-request {:tool/name "document_read" :tool/args {:path (str f)}} cfg)]
+                     (and (every? (fn [r] (and (= :error (:status r)) (true? (:binary? r)))) [r1 r2 r3])
+                          (not (str/includes? (str (:error/message r1)) "document_read"))))
                    (finally (fs/delete-tree tmp)))))])

@@ -121,3 +121,16 @@
 
 (defn file-too-large? [path max-bytes]
   (> (fs/size path) max-bytes))
+
+(defn binary-file?
+  "Check first 512 bytes for a NUL byte so binary blobs are refused or skipped
+   uniformly across read_file, edit_file, document_read, and search (ADR 0076)."
+  [file]
+  (try
+    (with-open [is (java.io.FileInputStream. (fs/file file))]
+      (let [buf (byte-array 512)
+            n (.read is buf)]
+        (boolean
+         (and (pos? n)
+              (some #(zero? (aget buf %)) (range n))))))
+    (catch Exception _ true)))

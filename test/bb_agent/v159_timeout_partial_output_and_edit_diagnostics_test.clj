@@ -13,7 +13,7 @@
       (testing "Timed-out shell command preserves partial stdout/stderr and returns exit/code 124"
         (let [res (shell-fn {:cmd "echo progress-before-hang; echo err-before-hang >&2; sleep 10"
                              :cwd (str tmp)
-                             :timeout-ms 300})]
+                             :timeout-ms 500})]
           (is (= :error (:status res)))
           (is (true? (:timed-out? res)))
           (is (= 124 (:exit/code res)))
@@ -41,7 +41,7 @@
       (fs/set-posix-file-permissions env-script "rwxr-xr-x")
       (testing "browser_cli enforces timeout-ms, kills hung child tree, and returns exit 124 + partial output"
         (with-redefs [tproc/browser-command (fn [u] [(str hang-script) u])]
-          (let [res (bcli-fn {:url "https://example.com" :timeout-ms 300})]
+          (let [res (bcli-fn {:url "https://example.com" :timeout-ms 500})]
             (is (= :error (:status res)))
             (is (true? (:timed-out? res)))
             (is (= 124 (:exit/code res)))

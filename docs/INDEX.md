@@ -49,6 +49,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0073 — MCP Result Truncation Transparency, `_meta.progressToken` & `browser_cli` Circuit-Breaker Parity (`v1.57.0`)](adr/0073-v1-57-0-mcp-result-truncation-progress-token-and-browser-cli-breaker.md)
 - [ADR 0074 — SSRF IPv4-Mapped IPv6 / Non-Standard IPv4 Hardening, Multi-Level Symlink Ancestor Canonicalization & `browser_cli` Security Parity (`v1.58.0`)](adr/0074-v1-58-0-ssrf-ipv6-symlink-ancestor-and-browser-cli-security-parity.md)
 - [ADR 0075 — Shell/Browser-CLI Timeout Partial-Output Preservation (`exit 124`), `browser_cli` Process-Tree Isolation & Actionable `edit_file` Match Diagnostics (`v1.59.0`)](adr/0075-v1-59-0-timeout-partial-output-browser-cli-isolation-and-edit-diagnostics.md)
+- [ADR 0076 — Lifecycle Hook Secret-Env Isolation & Shared Binary-File Guard Parity Across `read_file`, `edit_file`, `document_read` and `search` (`v1.60.0`)](adr/0076-v1-60-0-hook-env-isolation-and-binary-file-guard-parity.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

@@ -98,6 +98,7 @@
     (if (= ::timeout res)
       (do
         (p/destroy-tree proc)
+        (deref proc 200 nil)
         {:timed-out? true
          :exit/code 124
          :stdout (bounded-writer-str out-sw)
@@ -205,6 +206,11 @@
       (common/error-result "document_read"
                            (str "File too large: " path)
                            {:path path :max/bytes common/max-read-bytes})
+
+      (path/binary-file? target)
+      (common/error-result "document_read"
+                           (str "Refused: binary file (use shell tools like file/strings/hexdump): " path)
+                           {:path path :executed? false :binary? true})
 
       :else
       (let [text (slurp (str target))
