@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.74.0 - 2026-12-06
+
+### Added — Atomic Multi-Edit (`edit_file :edits`), `search` Context Lines & Case-Insensitive Matching (Pillar B, ADR `0090`)
+
+- **Atomic Multi-Edit in `edit_file` (`bb-agent.tool.file`, `bb-agent.tools`):** Added optional `:edits` vector (`[{:old_text ... :new_text ... :replace_all? ...} ...]`) applied sequentially in memory as a single all-or-nothing transaction: on any failing hunk or syntax error, zero edits touch disk and the error pinpoints `:edit-index` (`"Edit #N failed: ..."`). Preserves BOM/CRLF normalization and no-op detection, deduplicates `syntax-check-content` in `write-file!` & `edit-file!`, and runs **`3.22×` faster** than 3 sequential `edit_file` calls (`1.417 ms/op` → `0.440 ms/op`, 1 disk write + 1 syntax check instead of 3).
+- **`search` Context Lines & Case-Insensitive Mode (`bb-agent.tool.file`, `bb-agent.tools`):** Added optional `:context_lines` (`0..10`, bounded & clipped, omitted when `0` so default output stays compact) returning `:context/before` and `:context/after` with 1-based `:line/number` + `:line/text`, and `:case_insensitive` (supporting both literal queries with regex metacharacters via lowercased whole-file fast-path and regex queries via `Pattern/CASE_INSENSITIVE`).
+- **116-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v174_multi_edit_and_search_context_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 114 to **116 probes** (`:edit-file-multi-edit-atomic-rollback-on-failure`, `:search-context-lines-and-case-insensitive-bounded`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`237/237`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS`, `0` findings on new/changed non-exempt files), `bb chaos` (`116/116 probes passed`), `bb test:bb-agent` (`785` tests / `4312` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.73.0 - 2026-12-06
 
 ### Perf & Hardened — Search Tree Pruning (`3.6×`), Protected Path Guard Cache (`27.6×`) & Single-Eval Pre-Tool Gate (ADR `0089`)
