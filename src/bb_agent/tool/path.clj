@@ -73,7 +73,10 @@
         (let [entry {:exact-set (set (concat (theseus-protected-paths)
                                              (user-home-secret-paths user-home)))
                      :gnupg (safe-canonical (fs/path user-home ".gnupg"))
-                     :ssh-dir (safe-canonical (fs/path user-home ".ssh"))}]
+                     :ssh-dir (safe-canonical (fs/path user-home ".ssh"))
+                     :hooks-edn (safe-canonical (fs/path home-str "hooks.edn"))
+                     :recipes-dir (safe-canonical (fs/path home-str "recipes"))
+                     :mcp-edn (safe-canonical (fs/path home-str "mcp.edn"))}]
           (swap! protected-roots-cache
                  (fn [m]
                    (assoc (if (>= (count m) 64) {} m) k entry)))
@@ -117,32 +120,48 @@
 
 (defn- hook-config-write-path?
   "True when canonical path targets project .theseus/hooks.edn or global <home>/hooks.edn."
-  [canon]
+  [canon hooks-edn]
   (or (path-has-adjacent-components? canon ".theseus" "hooks.edn")
-      (= canon (safe-canonical (fs/path (config/home) "hooks.edn")))))
+      (= canon hooks-edn)))
 
 (defn- recipe-config-write-path?
   "True when canonical path targets project .theseus/recipes/* or global <home>/recipes/* (ADR 0077)."
-  [canon]
+  [canon recipes-dir]
   (or (path-has-adjacent-components? canon ".theseus" "recipes")
-      (fs/starts-with? canon (safe-canonical (fs/path (config/home) "recipes")))))
+      (fs/starts-with? canon recipes-dir)))
+
+(defn- mcp-config-write-path?
+  "True when canonical path targets agent-executed MCP server or settings configs
+   (.mcp.json, .theseus/mcp.edn, <home>/mcp.edn, .cursor/mcp.json,
+   .claude/settings.json, .claude/settings.local.json) (ADR 0092)."
+  [canon mcp-edn]
+  (or (= ".mcp.json" (str (fs/file-name canon)))
+      (= canon mcp-edn)
+      (path-has-adjacent-components? canon ".theseus" "mcp.edn")
+      (path-has-adjacent-components? canon ".cursor" "mcp.json")
+      (path-has-adjacent-components? canon ".claude" "settings.json")
+      (path-has-adjacent-components? canon ".claude" "settings.local.json")))
 
 (defn protected-write-path?
   "True when p (after symlink resolution) is a protected secret path, a
   high-impact SSH control file (~/.ssh/authorized_keys, ~/.ssh/config),
-  a Git control/hook target (.git/config, .git/hooks/*), or a Theseus
-  deterministic hooks/recipes config (.theseus/hooks.edn, <home>/hooks.edn,
-  .theseus/recipes/*, <home>/recipes/*)."
+  a Git control/hook target (.git/config, .git/hooks/*), a Theseus
+  deterministic hooks/recipes config, or an agent-executed MCP/settings config."
   [p]
   (when-not (str/blank? (or (some-> p str) ""))
     (let [canon (safe-canonical p)
+          home-str (str (config/home))
           user-home (System/getProperty "user.home")
-          ssh-dir (safe-canonical (fs/path user-home ".ssh"))]
+          {:keys [exact-set gnupg ssh-dir hooks-edn recipes-dir mcp-edn]}
+          (protected-roots-for home-str user-home)]
       (boolean
-       (or (protected-secret-path? p)
+       (or (contains? exact-set canon)
+           (fs/starts-with? canon gnupg)
+           (ssh-private-key-in-dir? canon ssh-dir)
            (git-control-write-path? canon)
-           (hook-config-write-path? canon)
-           (recipe-config-write-path? canon)
+           (hook-config-write-path? canon hooks-edn)
+           (recipe-config-write-path? canon recipes-dir)
+           (mcp-config-write-path? canon mcp-edn)
            (and (fs/starts-with? canon ssh-dir)
                 (contains? #{"authorized_keys" "config"}
                            (str (fs/file-name canon)))))))))

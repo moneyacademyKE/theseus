@@ -46,9 +46,18 @@
     "AWS_SECRET_ACCESS_KEY" "AWS_SESSION_TOKEN"
     "THESEUS_WEB_PASSWORD" "THESEUS_AUTH_TOKEN"})
 
-(defn- secret-env-key? [k]
+(def ^:private stripped-injection-env-keys
+  "Dynamic-linker, shell-startup, and git-exec environment variables stripped
+   before spawning child processes to prevent library/startup hijacking (ADR 0092)."
+  #{"LD_PRELOAD" "LD_LIBRARY_PATH"
+    "DYLD_INSERT_LIBRARIES" "DYLD_LIBRARY_PATH" "DYLD_FRAMEWORK_PATH" "DYLD_FORCE_FLAT_NAMESPACE"
+    "BASH_ENV" "ENV" "CDPATH" "IFS" "PROMPT_COMMAND" "ZDOTDIR"
+    "GIT_SSH_COMMAND" "GIT_PROXY_COMMAND" "GIT_ASKPASS" "SSH_ASKPASS"})
+
+(defn- stripped-env-key? [k]
   (let [s (str (or k ""))]
     (or (contains? stripped-secret-env-keys s)
+        (contains? stripped-injection-env-keys s)
         (boolean (re-find #"(?i)(?:_SECRET|_API_KEY|_BOT_TOKEN|_PASSWORD)$" s)))))
 
 (def ^:private non-interactive-shell-env
@@ -62,12 +71,12 @@
    "PIP_DISABLE_PIP_VERSION_CHECK" "1"})
 
 (defn sanitized-shell-env
-  "Strip daemon LLM/bot/cloud secret env vars before spawning child shell processes
-   while preserving PATH, HOME, LANG, TMPDIR, GIT_*, and injecting non-interactive
-   guards (CI, GIT_TERMINAL_PROMPT=0, PAGER=cat, GIT_PAGER=cat, DEBIAN_FRONTEND)."
+  "Strip daemon LLM/bot/cloud secret env vars and linker/startup hijack vars
+   before spawning child shell processes while preserving PATH, HOME, LANG,
+   TMPDIR, benign GIT_* vars, and injecting non-interactive guards."
   [env-map]
   (merge (into {}
-               (remove (fn [[k _]] (secret-env-key? k)))
+               (remove (fn [[k _]] (stripped-env-key? k)))
                env-map)
          non-interactive-shell-env))
 

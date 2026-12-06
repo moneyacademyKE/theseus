@@ -15,6 +15,7 @@
             [bb-agent.shell-lexer :as sl]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
+            [bb-agent.tool.process :as tproc]
             [bb-agent.web :as web]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
@@ -453,4 +454,27 @@
                             (empty? @clients-atom)
                             (some (fn [f] (str/includes? f "event: server_shutdown")) @frames))))
                    (finally
-                     (reset! clients-atom orig-c)))))])
+                     (reset! clients-atom orig-c)))))
+   (run-probe :shell-env-strips-linker-and-startup-hijack-vars
+              #(let [clean (tproc/sanitized-shell-env
+                            {"PATH" "/usr/bin"
+                             "GIT_AUTHOR_NAME" "Theseus"
+                             "LD_PRELOAD" "/tmp/evil.so"
+                             "DYLD_INSERT_LIBRARIES" "/tmp/evil.dylib"
+                             "BASH_ENV" "/tmp/pwn.sh"
+                             "GIT_SSH_COMMAND" "sh -c pwn"})]
+                 (and (= "/usr/bin" (get clean "PATH"))
+                      (= "Theseus" (get clean "GIT_AUTHOR_NAME"))
+                      (not (contains? clean "LD_PRELOAD"))
+                      (not (contains? clean "DYLD_INSERT_LIBRARIES"))
+                      (not (contains? clean "BASH_ENV"))
+                      (not (contains? clean "GIT_SSH_COMMAND")))))
+   (run-probe :protected-write-path-blocks-mcp-configs-allows-benign-neighbors
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v176-mcp-"})]
+                 (try
+                   (and (true? (tpath/protected-write-path? (fs/path tmp ".mcp.json")))
+                        (true? (tpath/protected-write-path? (fs/path tmp ".theseus" "mcp.edn")))
+                        (true? (tpath/protected-write-path? (fs/path tmp ".claude" "settings.json")))
+                        (false? (tpath/protected-write-path? (fs/path tmp "src" "mcp_client.clj")))
+                        (false? (tpath/protected-write-path? (fs/path tmp "settings.json"))))
+                   (finally (fs/delete-tree tmp)))))])
