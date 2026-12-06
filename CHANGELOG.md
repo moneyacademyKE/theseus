@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.69.0 - 2026-12-06
+
+### Added & Hardened — Web Deck FIFO Active-Session Cap & `429 Retry-After` + `read_file` `:offset`/`:limit` Pagination Parity (ADR `0085`)
+
+- **Web Deck FIFO Active-Session Cap & `429 Retry-After` (`bb-agent.web-auth`, `bb-agent.web`):** Added `max-active-sessions` (default `16`) with FIFO eviction (`cap-sessions`, evicting oldest sessions by `:expires`) inside `mint-session!` so `@sessions` and `state/web-sessions.edn` stay bounded, attached standard RFC 7231 `Retry-After` HTTP headers (ceiling seconds `>= 1`) to `429` rate-limited login responses in `handle-login`, and cleared 6 pre-existing single-line `empty-catch` blocks in `web_auth.clj` (`PASS 0/100` anti-slop).
+- **Cross-Harness `read_file` `:offset` / `:limit` Pagination (`bb-agent.tool.file`):** Added support for Claude Code / OpenCode `:offset` (1-based start line) and `:limit` (line count → computes `end_line`) in `read-file!` with positive-integer validation (`>= 1`) while preserving precedence of explicit `:start_line` / `:end_line`.
+- **106-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v169_session_cap_retry_after_and_read_offset_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 104 to **106 probes** (`:web-auth-fifo-session-cap-and-429-retry-after`, `:read-file-honors-offset-and-limit-pagination`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`232/232`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`106/106 probes passed`), `bb test:bb-agent` (`770` tests / `4183` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.68.0 - 2026-12-06
 
 ### Added & Hardened — Unconditional Shell ANSI CSI/OSC/C0 Sanitization & Web Deck Cross-Site `Origin`/`Sec-Fetch-Site` CSRF Guard (ADR `0084`)
