@@ -27,6 +27,10 @@
 
 (def ^:private deck-pass "deckpass-9")
 
+(def ^:private fixture-day
+  "Dynamic recent date (5 days ago) so the 30-day usage bucket test never rots on the calendar."
+  (str (.minusDays (java.time.LocalDate/now) 5)))
+
 (defn- fixture-home!
   ([] (fixture-home! true))
   ([with-password?]
@@ -38,17 +42,17 @@
        (spit (str (fs/path home ".web-pass.edn"))
              (pr-str (auth/hash-password deck-pass 1000))))
      (spit (str (fs/path home "state" "usage.edn"))
-           (pr-str [{:usage/event :turn :created/at "2026-11-07T10:00:00Z"
+           (pr-str [{:usage/event :turn :created/at (str fixture-day "T10:00:00Z")
                      :model "m1" :ok true :session/id "s1" :provider :openai-compatible
                      :tokens/total 10 :cost/estimate-usd 0.0}
                     {:usage/event :tool :tool/name :shell
-                     :tool/status :ok :ok true :created/at "2026-11-07T10:01:00Z"}
-                    {:usage/event :turn :created/at "2026-11-07T10:02:00Z"
+                     :tool/status :ok :ok true :created/at (str fixture-day "T10:01:00Z")}
+                    {:usage/event :turn :created/at (str fixture-day "T10:02:00Z")
                      :model "m2" :ok false :session/id "s1" :provider :openai-compatible
                      :tokens/total 20 :cost/estimate-usd 0.0}]))
      (spit (str (fs/path home "state" "schedule-runs.edn"))
            (pr-str [{:schedule/id "sched-x" :status :ok
-                     :at "2026-11-07T09:00:00Z" :assistant/final "did the thing"}]))
+                     :at (str fixture-day "T09:00:00Z") :assistant/final "did the thing"}]))
      (spit (str (fs/path home "state" "rsi" "digest.md") ) "# digest\n\n| tool | calls |\n")
      (spit (str (fs/path home "state" "session-summaries.edn"))
            (pr-str {"s1" {:session/id "s1" :summary "hello  world"
@@ -215,7 +219,7 @@
           (is (false? (get-in st [:poller :alive])))
           (is (= 3 (:events st)))
           (is (= 1 (:tool-events st)))
-          (is (= "2026-11-07T10:02:00Z" (:last-event st)))))
+          (is (= (str fixture-day "T10:02:00Z") (:last-event st)))))
       (testing "state: the whole deck in one payload — poll-fallback surface"
         (let [st (body-json (web/app (authed "/api/state")))]
           (doseq [k [:status :turns :tools :rsi :sessions :goals

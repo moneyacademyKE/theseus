@@ -19,6 +19,7 @@
             [bb-agent.web :as web]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
+            [bb-agent.web-data :as wdata]
             [cheshire.core :as json]
             [clojure.string :as str]
             [org.httpkit.server :as hk]))
@@ -477,4 +478,23 @@
                         (true? (tpath/protected-write-path? (fs/path tmp ".claude" "settings.json")))
                         (false? (tpath/protected-write-path? (fs/path tmp "src" "mcp_client.clj")))
                         (false? (tpath/protected-write-path? (fs/path tmp "settings.json"))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :web-data-edn-cache-invalidates-on-append-and-isolates-homes
+              #(let [h1 (fs/create-temp-dir {:prefix "theseus-chaos-v177-h1-"})
+                     h2 (fs/create-temp-dir {:prefix "theseus-chaos-v177-h2-"})]
+                 (try
+                   (fs/create-dirs (fs/path h1 "state")) (fs/create-dirs (fs/path h2 "state"))
+                   (let [u1 (fs/path h1 "state" "usage.edn")]
+                     (spit (str u1) (pr-str [{:usage/event :tool :tool/name "read_file" :ok true}]))
+                     (let [c1 (with-redefs [config/home (constantly (str h1))] (count (wdata/tool-rows)))
+                           _ (spit (str u1) (pr-str [{:usage/event :tool :tool/name "read_file" :ok true}
+                                                     {:usage/event :tool :tool/name "edit_file" :ok true}]))
+                           c2 (with-redefs [config/home (constantly (str h1))] (count (wdata/tool-rows)))
+                           c3 (with-redefs [config/home (constantly (str h2))] (count (wdata/tool-rows)))]
+                       (and (= 1 c1) (= 2 c2) (= 0 c3))))
+                   (finally (fs/delete-tree h1) (fs/delete-tree h2)))))
+   (run-probe :web-data-processhandle-liveness-and-checkout-identity-freshness
+              #(let [my-pid (str (.pid (java.lang.ProcessHandle/current)))
+                     id (wdata/checkout-identity ".")]
+                 (and (true? (#'wdata/pid-alive my-pid)) (false? (#'wdata/pid-alive "99999999"))
+                      (false? (#'wdata/pid-alive "invalid")) (some? (:root id)) (some? (:git id)))))])

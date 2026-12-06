@@ -66,6 +66,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0090 — Atomic Multi-Edit (`edit_file :edits`), `search` Context Lines & Case-Insensitive Matching (`v1.74.0`)](adr/0090-v1-74-0-atomic-multi-edit-and-search-context-ergonomics.md)
 - [ADR 0091 — Web Deck Gapless SSE (`id:` / `Last-Event-ID` Replay), Dead-Channel Pruning & Graceful `server_shutdown` Drain (`v1.75.0`)](adr/0091-v1-75-0-sse-last-event-id-replay-dead-channel-pruning-and-shutdown-drain.md)
 - [ADR 0092 — Subprocess Linker/Startup Env Hijack Scrub (`sanitized-shell-env`) & MCP Config Write Protection (`protected-write-path?`) (`v1.76.0`)](adr/0092-v1-76-0-shell-env-loader-scrub-and-mcp-config-write-guard.md)
+- [ADR 0093 — Web Deck Snapshot Stat-Keyed Caching, In-Process `ProcessHandle` Liveness & Zero-Fork `checkout-identity` (`v1.77.0`)](adr/0093-v1-77-0-web-deck-snapshot-caching-and-processhandle-liveness.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

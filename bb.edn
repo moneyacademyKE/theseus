@@ -271,7 +271,8 @@
                               [bb-agent.v173-search-speed-path-cache-and-gate-dedup-test]
                              [bb-agent.v174-multi-edit-and-search-context-test]
                              [bb-agent.v175-sse-replay-and-shutdown-drain-test]
-                             [bb-agent.v176-env-hijack-and-mcp-write-guard-test])
+                             [bb-agent.v176-env-hijack-and-mcp-write-guard-test]
+                             [bb-agent.v177-web-data-cache-and-processhandle-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -423,7 +424,8 @@
                                             'bb-agent.v173-search-speed-path-cache-and-gate-dedup-test
                                            'bb-agent.v174-multi-edit-and-search-context-test
                                            'bb-agent.v175-sse-replay-and-shutdown-drain-test
-                                           'bb-agent.v176-env-hijack-and-mcp-write-guard-test)]
+                                           'bb-agent.v176-env-hijack-and-mcp-write-guard-test
+                                           'bb-agent.v177-web-data-cache-and-processhandle-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

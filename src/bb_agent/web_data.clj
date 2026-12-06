@@ -54,11 +54,44 @@
                      (not= canon-ws canon-root))
             canon-ws))))))
 
+(def ^:private edn-cache
+  "Bounded stat-keyed EDN cache: abs-path -> {:mtime ms :size bytes :val parsed} (ADR 0093)."
+  (atom {}))
+
+(def ^:private tool-rows-cache
+  "Bounded stat-keyed tool-rows aggregate cache keyed by usage.edn stat (ADR 0093)."
+  (atom {}))
+
+(def ^:private checkout-cache
+  "Bounded git-HEAD-stamped cache for checkout-identity (ADR 0093)."
+  (atom {}))
+
+(defn- file-stat [path]
+  (try
+    (let [f (java.io.File. (str path))]
+      (when (.isFile f)
+        {:abs (str (fs/absolutize path))
+         :mtime (.lastModified f)
+         :size (.length f)}))
+    (catch Exception _ nil)))
+
 (defn- read-edn [path]
   (try
     (when (fs/regular-file? path)
       (edn/read-string (slurp (str path))))
     (catch Exception _ nil)))
+
+(defn- read-edn-cached [path]
+  (when-let [{:keys [abs mtime size]} (file-stat path)]
+    (let [hit (get @edn-cache abs)]
+      (if (and hit (= mtime (:mtime hit)) (= size (:size hit)))
+        (:val hit)
+        (let [parsed (read-edn path)]
+          (when (some? parsed)
+            (swap! edn-cache (fn [m]
+                               (assoc (if (>= (count m) 32) {} m)
+                                      abs {:mtime mtime :size size :val parsed}))))
+          parsed)))))
 
 (defn- slurp-quiet [path]
   (try
@@ -77,12 +110,19 @@
     (if (> (count s) n) (subs s 0 n) s)))
 
 (defn- pid-alive [pid]
-  (when-let [pid (and pid (re-matches #"\d+" (str/trim (str pid))))]
-    (zero? (:exit (p/shell {:continue true :out :string :err :string}
-                           "kill" "-0" pid)))))
+  (boolean
+   (when-let [pid (and pid (re-matches #"\d+" (str/trim (str pid))))]
+     (try
+       (let [opt (java.lang.ProcessHandle/of (Long/parseLong pid))]
+         (and (.isPresent opt)
+              (.isAlive ^java.lang.ProcessHandle (.get opt))))
+       (catch Exception _ false)))))
+
+(defn- usage-path []
+  (fs/path (home) "state" "usage.edn"))
 
 (defn- events []
-  (or (read-edn (fs/path (home) "state" "usage.edn")) []))
+  (or (read-edn-cached (usage-path)) []))
 
 ;; ---------- columns ----------
 
@@ -102,12 +142,22 @@
 
 (defn tool-rows
   "Per-tool outcome rows via the RSI funnel aggregate (composition, not a
-  second implementation of the same fold)."
+  second implementation of the same fold), cached by usage.edn stat (ADR 0093)."
   []
-  (mapv (fn [[t m]]
-          (assoc (select-keys m [:calls :ok :fail :denied])
-                 :tool (name t)))
-        (rsi/tools-aggregate (events))))
+  (let [up (usage-path)]
+    (if-let [{:keys [abs mtime size]} (file-stat up)]
+      (let [hit (get @tool-rows-cache abs)]
+        (if (and hit (= mtime (:mtime hit)) (= size (:size hit)))
+          (:rows hit)
+          (let [rows (mapv (fn [[t m]]
+                             (assoc (select-keys m [:calls :ok :fail :denied])
+                                    :tool (name t)))
+                           (rsi/tools-aggregate (events)))]
+            (swap! tool-rows-cache (fn [m]
+                                     (assoc (if (>= (count m) 8) {} m)
+                                            abs {:mtime mtime :size size :rows rows})))
+            rows)))
+      [])))
 
 (defn rsi-snapshot
   []
@@ -118,7 +168,7 @@
 (defn session-rows
   "Recent session summaries, newest first."
   []
-  (->> (or (read-edn (fs/path (home) "state" "session-summaries.edn")) {})
+  (->> (or (read-edn-cached (fs/path (home) "state" "session-summaries.edn")) {})
        (vals)
        (sort-by :updated/at >)
        (mapv (fn [s] {:id      (:session/id s)
@@ -141,7 +191,7 @@
                                     (last))]
                  {:name    (or (:name proj) dir-name)
                   :dir     dir-name
-                  :active  (boolean (pid-alive (slurp-quiet (fs/path d "watcher.pid"))))
+                  :active  (pid-alive (slurp-quiet (fs/path d "watcher.pid")))
                   :updated (max (or (file-ms run-path) 0)
                                 (or (file-ms (fs/path d "watch.log")) 0))
                   :last    (trunc last-line 140)})))
@@ -175,7 +225,7 @@
 (defn schedule-rows
   "Recent schedule runs, newest first."
   [n]
-  (->> (or (read-edn (fs/path (home) "state" "schedule-runs.edn")) [])
+  (->> (or (read-edn-cached (fs/path (home) "state" "schedule-runs.edn")) [])
        (take-last n)
        (reverse)
        (mapv (fn [r] {:id     (str (:schedule/id r))
@@ -183,24 +233,45 @@
                       :at     (:at r)
                       :final  (trunc (:assistant/final r) 160)}))))
 
+(defn- git-head-stamp [root]
+  (let [git-dir (fs/path root ".git")]
+    (when (fs/directory? git-dir)
+      (let [head (some-> (slurp-quiet (fs/path git-dir "HEAD")) str/trim)
+            ref-rel (when (and head (str/starts-with? head "ref:"))
+                      (str/trim (subs head 4)))
+            ref-val (when ref-rel
+                      (some-> (slurp-quiet (fs/path git-dir ref-rel)) str/trim))
+            packed-ms (file-ms (fs/path git-dir "packed-refs"))]
+        [head ref-val packed-ms]))))
+
 (defn checkout-identity
   "Return the repository actually serving the deck, not the data home.
    `root` is injectable for tests; production uses THESEUS_REPO or the process
-   working directory supplied by launchd."
+   working directory supplied by launchd. Cached by .git/HEAD + ref stamp (ADR 0093)."
   ([] (checkout-identity (or (System/getenv "THESEUS_REPO")
                              (System/getProperty "user.dir"))))
   ([root]
-   (let [run (fn [& args]
-               (try
-                 (apply p/shell {:out :string :err :string :continue true :dir root}
-                        (into ["git" "rev-parse"] (remove nil? args)))
-                 (catch Exception _ nil)))
-         top (run "--show-toplevel")
-         head (run "--short" "HEAD")]
-     {:root (when (and top (zero? (:exit top)))
-              (str/trim (:out top)))
-      :git (when (and head (zero? (:exit head)))
-             (str/trim (:out head)))})))
+   (let [canon (str (try (fs/canonicalize root) (catch Exception _ (fs/absolutize root))))
+         stamp (git-head-stamp canon)
+         hit (when stamp (get @checkout-cache canon))]
+     (if (and hit (= stamp (:stamp hit)))
+       (:val hit)
+       (let [run (fn [& args]
+                   (try
+                     (apply p/shell {:out :string :err :string :continue true :dir root}
+                            (into ["git" "rev-parse"] (remove nil? args)))
+                     (catch Exception _ nil)))
+             top (run "--show-toplevel")
+             head (run "--short" "HEAD")
+             val {:root (when (and top (zero? (:exit top)))
+                          (str/trim (:out top)))
+                  :git (when (and head (zero? (:exit head)))
+                         (str/trim (:out head)))}]
+         (when stamp
+           (swap! checkout-cache (fn [m]
+                                   (assoc (if (>= (count m) 16) {} m)
+                                          canon {:stamp stamp :val val}))))
+         val)))))
 (defn status
   "System snapshot: poller liveness, ledger freshness, digest age, and runtime checkout identity."
   []
@@ -217,7 +288,7 @@
      :tool-events  (count (filter #(= :tool (:usage/event %)) evts))
      :last-event   last-ts
      :digest-ms    (file-ms (fs/path (home) "state" "rsi" "digest.md"))
-     :schedules    (count (or (read-edn (fs/path (home) "state" "schedules.edn")) []))
+     :schedules    (count (or (read-edn-cached (fs/path (home) "state" "schedules.edn")) []))
      :goal-count   (count (goal-rows))}))
 
 (defn usage-series
