@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.70.0 - 2026-12-06
+
+### Added & Hardened — `edit_file` No-Op Rejection & Web Deck SSE Concurrent Connection Cap (ADR `0086`)
+
+- **`edit_file` No-Op Rejection (`bb-agent.tool.file`):** Guarded `edit-file!` so any edit across exact, fuzzy-lines, line-range, or hashline modes that leaves content identical to the existing file returns an explicit error (`:no-op? true :executed? false`, `"No-op edit: new_text is identical to existing content — no changes made."`) without touching disk, stopping silent LLM no-op drift on long-horizon tasks.
+- **Web Deck SSE Concurrent Connection Cap (`bb-agent.web`):** Added `max-sse-clients` (`32`) in `handle-events`, returning `503 {:error "too-many-sse-clients" :max 32}` with `"Retry-After: 5"` before channel upgrade when the cap is reached so tab storms or reconnect loops cannot exhaust broadcaster memory/CPU.
+- **108-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v170_edit_noop_and_sse_cap_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 106 to **108 probes** (`:edit-file-rejects-noop-edits-without-rewriting`, `:web-deck-enforces-sse-connection-cap-with-503`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`233/233`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`108/108 probes passed`), `bb test:bb-agent` (`772` tests / `4193` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.69.0 - 2026-12-06
 
 ### Added & Hardened — Web Deck FIFO Active-Session Cap & `429 Retry-After` + `read_file` `:offset`/`:limit` Pagination Parity (ADR `0085`)
