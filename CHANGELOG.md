@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.71.0 - 2026-12-06
+
+### Added & Hardened — Shell Recursive-Perms & Crontab-Persistence Floor + Sandboxed Artifact CSP Headers (ADR `0087`)
+
+- **Shell Root/Home Recursive-Perms & Crontab Floor (`bb-agent.shell-lexer`):** Extracted `root-or-home-target?` and added `dangerous-perms?` (blocking recursive `chmod`/`chown` `-R`/`--recursive` targeting `/`, `/*`, `~`, `$HOME`, `${HOME}` with `:reason :destructive-perms`) and `dangerous-crontab?` + `dangerous-pipe-to-crontab?` (blocking `crontab -r`, `crontab -`, `crontab <file>`, and `... | crontab` with `:reason :cron-persistence`) across both interactive `shell` turns and headless `recipes`, while keeping benign project `chmod`/`chown`, `crontab -l`, and quoted strings allowed.
+- **Sandboxed Artifact CSP & Security Headers (`bb-agent.web-routes`):** Added `Content-Security-Policy: default-src 'none'; sandbox`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer` to `GET /api/artifact/<id>` responses for complete defense-in-depth parity with `web_http/respond`.
+- **110-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v171_perms_cron_floor_and_artifact_csp_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 108 to **110 probes** (`:shell-lexer-blocks-root-chmod-chown-and-crontab-persistence`, `:web-artifact-serves-sandboxed-csp-and-security-headers`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`234/234`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`110/110 probes passed`), `bb test:bb-agent` (`774` tests / `4224` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.70.0 - 2026-12-06
 
 ### Added & Hardened — `edit_file` No-Op Rejection & Web Deck SSE Concurrent Connection Cap (ADR `0086`)
