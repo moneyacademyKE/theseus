@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.78.0 - 2026-12-07
+
+### Added — Native Read-Only `list_files` Tool (Depth/Glob/Ignore-Pruned) & `search` `:files_only` Mode (Pillar B, ADR `0094`)
+
+- **Native Read-Only `list_files` Tool (`bb-agent.tool.file`, `bb-agent.tools`, `bb-agent.tool.common`, `bb-agent.modes`):** Implemented and advertised `list_files` with automatic `.git`/vendor subtree pruning, `protected-secret-path?` filtering, bounded `:max_depth` (`1..20`, default `3`), optional `:glob`, and bounded `:max_results` (`1..500`, default `100`, signaling `:truncated?` + `:total-seen`). Registered in `safe-auto-tools`, allowed across all read-only modes (`:architect`, `:review`, `:research`, `:ask`), and healed from `find_files`/`glob`/`listFiles` aliases (`18.35 ms/op` across the full repo with zero subprocess forks).
+- **`search` `:files_only` Mode (`bb-agent.tool.file`, `bb-agent.tools`):** Added optional `:files_only` boolean to `search` returning deduplicated matching file paths (`:files`, `:files-only true`) with early per-file exit (`32.33 ms/op` on `src/`), avoiding 50-line cap saturation on multi-file discovery.
+- **124-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `bb-agent.chaos-harness`, `test/bb_agent/v178_list_files_and_search_files_only_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Extracted `chaos_probes_v178.clj` (keeping all chaos modules under 500 LOC) and expanded deterministic chaos probes from 122 to **124 probes** (`:list-files-prunes-vendor-bounds-depth-and-hides-secrets`, `:search-files-only-returns-distinct-matching-paths`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`241/241`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`124/124 probes passed`), `bb test:bb-agent` (`796` tests / `4411` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.77.0 - 2026-12-07
 
 ### Perf & Fixed — 52.7× Faster `web/deck-snapshot` via Stat-Keyed EDN/Git Caches & In-Process `ProcessHandle` Liveness (Pillar A, ADR `0093`)
