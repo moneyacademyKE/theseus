@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.72.0 - 2026-12-06
+
+### Fixed — Empirical Regression Audit Remediation: Speed, Precision & Workflow Friction (`v1.52.0..v1.71.0`, ADR `0088`)
+
+- **Shell Lexer Precision Fixes (`bb-agent.shell-lexer`):** Allowed `git restore --staged .` / `-S` (without `--worktree`/`-W`) and `git clean -fdn` / `--dry-run`; replaced regex-only heredoc detection with quote-aware `find-heredoc-delim` so bash here-strings (`<<<`), bit-shifts (`1 << 4`), and quoted `<<` pass cleanly while real heredocs (`<<EOF`, `<<'EOF'`) still strip; narrowed `bash -c` `/dev/tcp/` check to actual redirections (`[<>]&?\s*/dev/(?:tcp|udp)/`) so `bash -c 'echo /dev/tcp/...'` is not falsely blocked.
+- **26.7× Faster Workspace Atomic Writes (`bb-agent.atomic-io`):** Kept `FileChannel.force(true)` (`fsync`) on durable auth/config/state writes (`write-private-file!`) while restoring fast `Files/write` + `ATOMIC_MOVE` on git/shadow-git-backed workspace edits (`write-atomic-file!`, measured `5.069 ms/op` → `0.190 ms/op` on APFS).
+- **2.0× Faster Secret Scanning & Localhost Dev DB Unblock (`bb-agent.policy`):** Short-circuited `scan-secrets` `str/replace` passes when `findings` is empty (measured `28.66 ms/op` → `14.44 ms/op` on 64 KB clean output) and excluded loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) from `:database-url-credential` while keeping remote DB credentials blocked & redacted.
+- **File Tool & Web Deck Precision Fixes (`bb-agent.tool.file`, `bb-agent.web-http`):** Switched `edit_file` CRLF preservation to majority-CRLF (`2 * crlf >= lf`) so mostly-LF mixed files are not rewritten to all-CRLF; tracked merged per-session `read_file` line intervals (`record-read-range!`) so paginated reads covering `1..total` unlock `write_file` (while keeping single-line char-truncated files un-marked); normalized default `:80`/`:443` ports in `web-http/cross-origin-mutation?`.
+- **112-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v172_regression_audit_fixes_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 110 to **112 probes** (`:shell-lexer-allows-staged-restore-dryrun-clean-and-herestrings`, `:policy-scan-and-file-tools-preserve-speed-and-paginated-writes`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`235/235`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`112/112 probes passed`), `bb test:bb-agent` (`778` tests / `4259` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.71.0 - 2026-12-06
 
 ### Added & Hardened — Shell Recursive-Perms & Crontab-Persistence Floor + Sandboxed Artifact CSP Headers (ADR `0087`)
