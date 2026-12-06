@@ -7,7 +7,8 @@
   (:require [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.string :as str])
-  (:import (java.nio.channels FileChannel)
+  (:import (java.nio ByteBuffer)
+           (java.nio.channels FileChannel)
            (java.nio.charset StandardCharsets)
            (java.nio.file FileAlreadyExistsException Files OpenOption Paths
                           StandardCopyOption StandardOpenOption)
@@ -55,9 +56,21 @@
         (create-private-file! p)
         (catch FileAlreadyExistsException _ nil)))))
 
+(def ^:private write-sync-opts
+  (into-array OpenOption
+              [StandardOpenOption/WRITE
+               StandardOpenOption/TRUNCATE_EXISTING]))
+
+(defn- write-and-fsync! [^java.nio.file.Path p ^bytes data]
+  (with-open [ch (FileChannel/open p write-sync-opts)]
+    (let [buf (ByteBuffer/wrap data)]
+      (while (.hasRemaining buf)
+        (.write ch buf))
+      (.force ch true))))
+
 (defn write-private-file!
   "Atomically write UTF-8 content to path with owner-only (0600) permissions
-   from birth. Cleans up the temp file on any error."
+   from birth and fsync before rename (ADR 0081). Cleans up temp file on error."
   [path content]
   (let [target (.toPath (java.io.File. (str path)))
         parent (.getParent target)]
@@ -70,14 +83,16 @@
           bytes (.getBytes (str content) StandardCharsets/UTF_8)]
       (try
         (create-private-file! tmp)
-        (Files/write tmp bytes empty-open-opts)
+        (write-and-fsync! tmp bytes)
         (try
           (Files/move tmp target atomic-move-opts)
           (catch Exception _
             (Files/move tmp target replace-move-opts)))
         (finally
           (try (Files/deleteIfExists tmp)
-               (catch Exception _ nil)))))))
+               (catch Exception _e
+                 ;; Best-effort temp cleanup after rename or failure.
+                 nil)))))))
 
 (defn write-atomic-file!
   "Atomically write UTF-8 content to path with default workspace permissions
