@@ -252,6 +252,48 @@
     (append-run-log! log-entry)
     turn))
 
+(defn- schedule-lock-file [schedule-id]
+  (let [safe (str/replace (str schedule-id) #"[^A-Za-z0-9._-]" "_")]
+    (fs/path (config/home) "state" "schedule-locks" (str safe ".lock"))))
+
+(defn- pid-alive? [pid]
+  (boolean
+   (when (integer? pid)
+     (try
+       (let [opt (java.lang.ProcessHandle/of (long pid))]
+         (and (.isPresent opt)
+              (.isAlive ^java.lang.ProcessHandle (.get opt))))
+       (catch Exception _ false)))))
+
+(defn- try-create-lock! [lock-path payload-str]
+  (fs/create-dirs (fs/parent lock-path))
+  (try
+    (java.nio.file.Files/write
+     (fs/path lock-path)
+     (.getBytes ^String payload-str "UTF-8")
+     (into-array java.nio.file.OpenOption
+                 [java.nio.file.StandardOpenOption/CREATE_NEW
+                  java.nio.file.StandardOpenOption/WRITE]))
+    true
+    (catch java.nio.file.FileAlreadyExistsException _ false)))
+
+(defn- acquire-schedule-lock!
+  "Acquire a cross-process lockfile for `schedule-id` via atomic CREATE_NEW.
+   Reclaims stale lockfiles whose owning PID is no longer alive (ADR 0095).
+   Returns lock-path when acquired, or nil when another live process holds it."
+  [schedule-id at]
+  (let [lock-path (schedule-lock-file schedule-id)
+        payload (pr-str {:pid (.pid (java.lang.ProcessHandle/current))
+                         :schedule/id schedule-id
+                         :at at})]
+    (if (try-create-lock! lock-path payload)
+      lock-path
+      (let [existing (aio/read-edn-safe lock-path nil)]
+        (when-not (pid-alive? (:pid existing))
+          (fs/delete-if-exists lock-path)
+          (when (try-create-lock! lock-path payload)
+            lock-path))))))
+
 (defn run-schedule!
   "Run one schedule by id and log it with an :at stamp — the
    wall-clock instant of the run, the hook the cron gate reads back.
@@ -268,31 +310,40 @@
         :schedule/id schedule-id
         :at at
         :reason "queue-depth brake active"}
-       (try
-         (cond
-           (:schedule/command schedule)
-           (run-command-lane! cfg schedule schedule-id at)
+       (let [lock-path (acquire-schedule-lock! schedule-id at)]
+         (if-not lock-path
+           (do
+             (queue-brake/release! schedule-brake schedule-id)
+             {:status :locked
+              :schedule/id schedule-id
+              :at at
+              :reason "schedule already running in another process"})
+           (try
+             (cond
+               (:schedule/command schedule)
+               (run-command-lane! cfg schedule schedule-id at)
 
-           (not (str/blank? (str (:schedule/probe schedule))))
-           (let [prev-hash (prev-probe-hash schedule-id)
-                 probe-res (schedule-probe/run-probe! (:schedule/probe schedule)
-                                                      {:prev-hash prev-hash})]
-             (if-not (:wake? probe-res)
-               (do
-                 (append-run-log! {:schedule/id schedule-id
-                                   :status :probe-skipped
-                                   :at at
-                                   :probe/hash (:hash probe-res)})
-                 {:status :probe-skipped
-                  :schedule/id schedule-id
-                  :at at
-                  :probe probe-res})
-               (run-llm-schedule! cfg schedule schedule-id at (:hash probe-res))))
+               (not (str/blank? (str (:schedule/probe schedule))))
+               (let [prev-hash (prev-probe-hash schedule-id)
+                     probe-res (schedule-probe/run-probe! (:schedule/probe schedule)
+                                                          {:prev-hash prev-hash})]
+                 (if-not (:wake? probe-res)
+                   (do
+                     (append-run-log! {:schedule/id schedule-id
+                                       :status :probe-skipped
+                                       :at at
+                                       :probe/hash (:hash probe-res)})
+                     {:status :probe-skipped
+                      :schedule/id schedule-id
+                      :at at
+                      :probe probe-res})
+                   (run-llm-schedule! cfg schedule schedule-id at (:hash probe-res))))
 
-           :else
-           (run-llm-schedule! cfg schedule schedule-id at nil))
-         (finally
-           (queue-brake/release! schedule-brake schedule-id))))
+               :else
+               (run-llm-schedule! cfg schedule schedule-id at nil))
+             (finally
+               (fs/delete-if-exists lock-path)
+               (queue-brake/release! schedule-brake schedule-id))))))
      (throw (ex-info (str "Unknown schedule: " schedule-id)
                      {:schedule/id schedule-id})))))
 
@@ -301,11 +352,21 @@
   config arg, wall-clock now. The 2-arity takes `now` explicitly so
   tests (and callers with their own clock) drive the tick. Either way
   cron entries fire only inside their (last-run, now] catch-up
-  window; free entries fire every tick. Returns the completed turns
-  of everything that fired, in file order — same shape the 1-arity
-  always returned."
+  window; free entries fire every tick. Each schedule is fault-isolated
+  so one throwing job never starves subsequent due jobs (ADR 0095)."
   ([cfg] (run-all-schedules! cfg (java.time.ZonedDateTime/now)))
   ([cfg now]
    (let [at (str (.toInstant now))]
      (->> (due-schedules (load-schedules) (last-run-times) now)
-          (mapv #(run-schedule! cfg (:schedule/id %) at))))))
+          (mapv (fn [{:schedule/keys [id]}]
+                  (try
+                    (run-schedule! cfg id at)
+                    (catch Exception e
+                      (let [msg (or (.getMessage e) (str (class e)))
+                            entry {:schedule/id id
+                                   :status :failed
+                                   :at at
+                                   :error msg
+                                   :assistant/final (str "❌ " id " errored: " msg)}]
+                        (append-run-log! entry)
+                        entry)))))))))

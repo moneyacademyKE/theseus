@@ -14,7 +14,7 @@
     ;; The scheduler shipped durable state (schedules.edn registry, its run
     ;; log, the launchd tick log) and ai-brief without touching the contract
     ;; test — a gate nobody updated reddens on the first honest run.
-    "schedules.edn" "schedule-runs.edn" "schedule-tick.log" "ai-brief"
+    "schedules.edn" "schedule-runs.edn" "schedule-locks" "schedule-tick.log" "ai-brief"
     ;; Per-session model selections, written by `bb model set` (model.clj).
     ;; Durable by design — a goal-authoring session pinned to a model must
     ;; survive a restart.

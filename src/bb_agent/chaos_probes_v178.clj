@@ -3,7 +3,10 @@
    so every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
-            [bb-agent.tool :as tool]))
+            [bb-agent.core :as core]
+            [bb-agent.schedule :as sched]
+            [bb-agent.tool :as tool]
+            [bb-agent.tool.path :as tpath]))
 
 (defn v178-plus-probes
   "Return deterministic chaos probe results for v1.78.0+."
@@ -36,4 +39,30 @@
                           (true? (:files-only r))
                           (= 2 (count (:files r)))
                           (not (contains? r :matches))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :tool-path-expands-tilde-and-guards-home-ssh-secrets
+              #(let [uh (System/getProperty "user.home")
+                     p (tpath/checked-write-path "write_file" "~/theseus/demo.txt")]
+                 (and (= (str (fs/path uh "theseus" "demo.txt")) (str p))
+                      (true? (tpath/protected-secret-path? "~/.ssh/id_ed25519"))
+                      (true? (tpath/protected-write-path? "~/.ssh/authorized_keys")))))
+   (run-probe :schedule-lock-reclaims-stale-pid-and-isolates-tick-faults
+              #(let [home (fs/create-temp-dir {:prefix "theseus-chaos-v179-sc-"})]
+                 (try
+                   (with-redefs [config/home (constantly (str home))
+                                 core/run-turn! (fn [_ prompt]
+                                                  (if (= prompt "boom")
+                                                    (throw (ex-info "boom" {}))
+                                                    {:assistant/final "ok"}))]
+                     (sched/save-schedules! [{:schedule/id "s1" :schedule/prompt "boom"}
+                                             {:schedule/id "s2" :schedule/prompt "go"}])
+                     (let [lock-dir (fs/path home "state" "schedule-locks")
+                           lock-file (fs/path lock-dir "s2.lock")]
+                       (fs/create-dirs lock-dir)
+                       (spit (str lock-file) (pr-str {:pid 99999999 :schedule/id "s2"}))
+                       (let [res (sched/run-all-schedules! {} (java.time.ZonedDateTime/now))]
+                         (and (= 2 (count res))
+                              (= :failed (:status (first res)))
+                              (= "ok" (:assistant/final (second res)))
+                              (not (fs/exists? lock-file))))))
+                   (finally (fs/delete-tree home)))))])

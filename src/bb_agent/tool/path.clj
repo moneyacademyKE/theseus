@@ -8,13 +8,22 @@
 ;; Protected secret paths (config, web auth records, tokens, private keys)
 ;; stay off-limits to read/search/export tools even under :auto-safe or :auto-all.
 
+(defn- expand-tilde
+  "Expand exact `~` or leading `~/` to user.home so file tools and path guards
+   never create literal `./~/` directories or miss `~/.ssh/*` checks (ADR 0095)."
+  [p]
+  (let [s (str p)]
+    (if (or (= s "~") (str/starts-with? s "~/"))
+      (fs/expand-home s)
+      (fs/path s))))
+
 (defn- safe-canonical
   "Resolve symlinks for p when possible, including dangling symlinks (via
   fs/read-link with bounded hop count) and non-existent intermediate
   directories (walking up to the nearest existing ancestor)."
   ([p] (safe-canonical p 0))
   ([p depth]
-   (let [target (fs/path (str p))]
+   (let [target (expand-tilde p)]
      (cond
        (>= depth 16)
        (fs/absolutize target)
@@ -172,7 +181,7 @@
     (common/error-result tool-name (str tool-name " requires :path") {})
 
     :else
-    (let [target (fs/path path)]
+    (let [target (expand-tilde path)]
       (if (fs/exists? target)
         target
         (common/error-result tool-name (str "File not found: " path) {:path path})))))
@@ -180,7 +189,7 @@
 (defn checked-write-path [tool-name path]
   (if (str/blank? (or path ""))
     (common/error-result tool-name (str tool-name " requires :path") {})
-    (fs/path path)))
+    (expand-tilde path)))
 
 (defn file-too-large? [path max-bytes]
   (> (fs/size path) max-bytes))
