@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.73.0 - 2026-12-06
+
+### Perf & Hardened — Search Tree Pruning (`3.6×`), Protected Path Guard Cache (`27.6×`) & Single-Eval Pre-Tool Gate (ADR `0089`)
+
+- **3.6× Faster `tool/search` via Directory Pruning & Whole-File Fast-Path (`bb-agent.tool.file`):** Replaced eager `(fs/glob base "**")` traversal in `glob-files` with `fs/walk-file-tree` returning `:skip-subtree` in `:pre-visit-dir` for `.git` and `default-ignored-search-dirs` (`node_modules`, `.venv`, `target`, `dist`, `build`, etc., while still allowing explicit searches rooted directly inside an ignored directory), compiled optional `:glob` filters via `FileSystems/getDefault().getPathMatcher`, and added a whole-file `(str/includes? raw query)` fast-path in `search-file` before `str/split-lines` — cutting `tool/search` latency on this repo from **`454.99 ms/op` → `126.94 ms/op` (`3.6×` faster, saving `328 ms/call`)**.
+- **27.6× Faster `protected-secret-path?` via Bounded Root Memoization (`bb-agent.tool.path`):** Cached canonicalized protected root directories + `~/.ssh` dir per `[home-str user-home]` pair in a bounded cache (`protected-roots-cache`, max 64 entries) with `ssh-private-key-in-dir?`, dropping `protected-secret-path?` from **19 `fs/canonicalize` syscalls/call → 1 syscall/call** (measured **`0.221 ms/op` → `0.008 ms/op`, `27.6×` faster**) while preserving strict isolation when `config/home` is rebound in tests.
+- **Single-Evaluation `pre-tool-gate` Guards (`bb-agent.autonomy-wiring`):** Bound `breaker-chk`, `shell-verdict`, and `ssrf-chk` once per invocation in `pre-tool-gate` so blocked calls never run `tool-breaker/allow?`, `shell-lexer/catastrophic-command?`, or `security/check-url-ssrf` twice.
+- **114-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v173_search_speed_path_cache_and_gate_dedup_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 112 to **114 probes** (`:search-prunes-git-and-vendor-subtrees-without-descending`, `:protected-secret-path-cache-isolates-rebound-config-home`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`236/236`, `never-run: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`114/114 probes passed`), `bb test:bb-agent` (`781` tests / `4278` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.72.0 - 2026-12-06
 
 ### Fixed — Empirical Regression Audit Remediation: Speed, Precision & Workflow Friction (`v1.52.0..v1.71.0`, ADR `0088`)
