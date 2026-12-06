@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.65.0 - 2026-12-06
+
+### Added & Hardened — Shell Lexer Pipe-to-Shell & Wrapper-Prefix Floor & Atomic File `fsync` (ADR `0081`)
+
+- **Shell Lexer Pipe-to-Shell & Wrapper Unwrapping (`bb-agent.shell-lexer`):** Extended `lex` to return `:pipelines` (preserving `:commands`, `:writes`, and `:synced?` while keeping `lex` concise via `append-flushed`/`commit-cmd`), added `unwrap-cmd-texts` (stripping `KEY=VAL` assignments, wrapper prefixes `sudo`/`env`/`command`/`nohup`/`nice`/`time`, and `/path/to/bin` → basename `bin`) across `dangerous-rm?`, `dangerous-dd?`, `dangerous-mkfs?`, `dangerous-git?`, and new `dangerous-pipe-to-shell?` — blocking `curl`/`wget` → shell and `base64 -d`/`--decode`/`-D` → shell with `:reason :pipe-to-shell` while ignoring quoted strings and benign pipelines (`curl | jq`, `base64 -d`).
+- **Crash-Safe `fsync` on Atomic Writes (`bb-agent.atomic-io`):** Added `write-and-fsync!` using `FileChannel` + `ByteBuffer/wrap` + `(.force ch true)` inside `write-private-file!` before `Files/move`, guaranteeing durable disk flushes before atomic rename for all state, session, schedule, and config writes.
+- **98-Probe Chaos Milestone (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v165_shell_pipe_wrappers_and_atomic_fsync_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 96 to **98 probes** (`:shell-lexer-blocks-curl-pipe-sh-and-base64-decode-sh`, `:shell-lexer-unwraps-sudo-env-and-abs-paths`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`98/98 probes passed`), `bb test:bb-agent` (`756` tests / `4070` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.64.0 - 2026-12-06
 
 ### Added & Hardened — Web Deck HTTP Security Headers & Secret Firewall Expansion (ADR `0080`)
