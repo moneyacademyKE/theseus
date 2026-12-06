@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.79.0 - 2026-12-07
+
+### Fixed & Hardened — Tilde (`~`) Path Expansion & Scheduler Cross-Process Overlap Lock + Fault Isolation (Pillar C, ADR `0095`)
+
+- **Fixed Live `~/` Path-Expansion Bug (`bb-agent.tool.path`):** Added `expand-tilde` (expanding exact `"~"` and leading `"~/"` via `fs/expand-home` while leaving non-leading `~` filenames untouched) across `checked-read-path`, `checked-write-path`, and `safe-canonical`. Stops `write_file` from creating literal `./~/` directories inside the repo and ensures `protected-secret-path?` / `protected-write-path?` accurately guard `"~/.ssh/id_ed25519"` and `"~/.ssh/authorized_keys"`.
+- **Cross-Process Schedule Overlap Lock & Fault Isolation (`bb-agent.schedule`, `bb-agent.state-hygiene`):** Added atomic `CREATE_NEW` per-schedule lockfiles under `<home>/state/schedule-locks/<safe-id>.lock` with `java.lang.ProcessHandle/of` liveness checks — preventing cross-process `launchd` double-fires (`:status :locked`) while automatically reclaiming stale locks from crashed PIDs and releasing locks in `finally`. Isolated each schedule in `run-all-schedules!` with `try`/`catch` so one throwing schedule records `:status :failed` and never starves subsequent due schedules in the same tick.
+- **126-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v179_tilde_expansion_and_schedule_lock_isolation_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 124 to **126 probes** (`:tool-path-expands-tilde-and-guards-home-ssh-secrets`, `:schedule-lock-reclaims-stale-pid-and-isolates-tick-faults`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`242/242`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`126/126 probes passed`), `bb test:bb-agent` (`799` tests / `4426` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.78.0 - 2026-12-07
 
 ### Added — Native Read-Only `list_files` Tool (Depth/Glob/Ignore-Pruned) & `search` `:files_only` Mode (Pillar B, ADR `0094`)
