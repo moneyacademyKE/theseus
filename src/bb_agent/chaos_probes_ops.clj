@@ -290,4 +290,19 @@
                      cfg {:cwd ws :approval/mode :auto-all :hooks/enabled? false :repl/enforce false}]
                  (spit f "\uFEFFa\r\nb\r\n")
                  (let [r (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path f :old_text "a\nb" :new_text "a\nb2"}} cfg)]
-                   (and (= :ok (:status r)) (= "\uFEFFa\r\nb2\r\n" (slurp f))))))])
+                   (and (= :ok (:status r)) (= "\uFEFFa\r\nb2\r\n" (slurp f))))))
+   (run-probe :read-file-auto-paginates-large-files-without-marking-fully-read
+              #(let [ws (temp-dir "readpag")
+                     f (str (fs/path ws "big.log"))
+                     cfg {:cwd ws :session/id (str "c-pag-" (random-uuid)) :approval/mode :auto-all :hooks/enabled? false :repl/enforce false}]
+                 (spit f (str/join "\n" (map (fn [i] (str "row-" i)) (range 2200))))
+                 (let [r (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path f}} cfg)
+                       w (tool/handle-tool-request {:tool/name "write_file" :tool/args {:path f :content "wipe"}} cfg)]
+                   (and (= :ok (:status r)) (true? (:truncated? r)) (= 2000 (:end-line r))
+                        (= :error (:status w)) (false? (:executed? w))))))
+   (run-probe :security-allows-leading-utf8-bom-blocks-midtext-zero-width
+              #(let [ok (sec/scan-injection "\uFEFF(ns bom.ok)\n")
+                     bad (sec/scan-injection "hi \uFEFF hidden")]
+                 (and (false? (:suspicious? ok))
+                      (true? (:suspicious? bad))
+                      (boolean (some #{:zero-width-chars} (:signals bad))))))])

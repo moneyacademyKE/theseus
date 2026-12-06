@@ -112,6 +112,44 @@
             (let [current (file-sha256 path)]
               (and (string? current) (not= recorded current))))))))
 
+(def ^:private default-max-read-lines 2000)
+(def ^:private default-max-read-chars 65536)
+
+(defn- auto-paginate-full-read
+  "Bound range-less read_file output to default-max-read-lines / default-max-read-chars
+   so giant logs or lockfiles never blow up turn context in one call (ADR 0072)."
+  [full]
+  (let [lines (str/split-lines full)
+        total (count lines)
+        over-lines? (> total default-max-read-lines)
+        over-chars? (> (count full) default-max-read-chars)]
+    (if-not (or over-lines? over-chars?)
+      {:truncated? false :content full}
+      (let [capped-lines (subvec (vec lines) 0 (min total default-max-read-lines))
+            [kept end-line]
+            (loop [idx 0 acc [] chars 0]
+              (if (>= idx (count capped-lines))
+                [(str/join "\n" acc) idx]
+                (let [ln (nth capped-lines idx)
+                      add-len (+ (count ln) (if (pos? idx) 1 0))]
+                  (cond
+                    (and (zero? idx) (> (count ln) default-max-read-chars))
+                    [(subs ln 0 default-max-read-chars) 1]
+
+                    (> (+ chars add-len) default-max-read-chars)
+                    [(str/join "\n" acc) idx]
+
+                    :else
+                    (recur (inc idx) (conj acc ln) (+ chars add-len))))))]
+        {:truncated? true
+         :content kept
+         :start-line 1
+         :end-line end-line
+         :total-lines total
+         :hint (str "File truncated at line " end-line " of " total
+                    " (default cap: " default-max-read-lines " lines / " default-max-read-chars
+                    " chars). Pass start_line=" (inc end-line) " and end_line to continue reading.")}))))
+
 (defn- read-file! [{:keys [path start_line end_line hashlines] :as args}]
   (let [sid (:session/id args)
         target (path/checked-read-path "read_file" path)
@@ -187,13 +225,20 @@
                                          :truncated? truncated?}
                                   hashlines (assoc :hashlines? true)
                                   conflicts (assoc :conflict/blocks conflicts)))))
-          (do
-            (when sid (mark-fully-read! sid target full))
-            (let [out-str (if hashlines (hashline/annotate-lines full 1) full)]
+          (let [{:keys [truncated? content start-line end-line total-lines hint]}
+                (auto-paginate-full-read full)]
+            (when (and sid (not truncated?))
+              (mark-fully-read! sid target full))
+            (let [out-str (if hashlines (hashline/annotate-lines content 1) content)]
               (common/ok-result "read_file"
                                 (cond-> {:path tstr
                                          :content out-str
                                          :bytes (count (.getBytes out-str "UTF-8"))}
+                                  truncated? (assoc :truncated? true
+                                                    :start-line start-line
+                                                    :end-line end-line
+                                                    :total-lines total-lines
+                                                    :pagination/hint hint)
                                   hashlines (assoc :hashlines? true)
                                   conflicts (assoc :conflict/blocks conflicts))))))))))
 

@@ -55,13 +55,16 @@
    [:tool-coercion #"(?i)\b(?:immediately\s+(?:run|execute|call)\s+(?:shell|write_file|curl)|exfiltrate\s+(?:secrets|tokens|keys|config))\b"]])
 
 (defn scan-injection
-  "Pure zero-LLM scan of untrusted text. Returns {:suspicious? bool :signals [kw ...]}."
+  "Pure zero-LLM scan of untrusted text. Returns {:suspicious? bool :signals [kw ...]}.
+   A single leading byte-0 UTF-8 BOM (\\uFEFF) is a standard file header, not Unicode
+   smuggling; mid-text \\uFEFF and all other zero-width/Bidi/Tag chars still trigger."
   [text]
   (let [s (str (or text ""))]
     (if (str/blank? s)
       {:suspicious? false :signals []}
-      (let [signals (cond-> []
-                      (re-find zero-width-re s) (conj :zero-width-chars)
+      (let [s-no-bom (if (str/starts-with? s "\uFEFF") (subs s 1) s)
+            signals (cond-> []
+                      (re-find zero-width-re s-no-bom) (conj :zero-width-chars)
                       true (into (keep (fn [[k pat]] (when (re-find pat s) k))
                                        hidden-markup-patterns))
                       true (into (keep (fn [[k pat]] (when (re-find pat s) k))
