@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.55.0 - 2026-12-06
+
+### Added & Hardened — Token-Aware Destructive-Git Shell Guard & CRLF/UTF-8-BOM `edit_file` Fidelity (ADR `0071`)
+
+- **Token-Aware Destructive-Git Floor (`bb-agent.shell-lexer`):** Added `dangerous-git?` (handling leading global flags like `-C <dir>`, `-c <k=v>`, `--git-dir`) to `catastrophic-command?`, blocking `git reset --hard`, `git clean -f`/`-fd`/`-fdx`/`--force`, `git push --force`/`-f`, `git checkout -- .`, and `git restore .` with `:reason :destructive-git` even when hooks are disabled — while allowing `--force-with-lease` and ignoring quoted mentions (`echo "git reset --hard"`, `git commit -m "..."`). Also extracted `flush-tok` to bring `lex` under 120 LOC (`PASS 0/100` anti-slop).
+- **CRLF & UTF-8 BOM Round-Trip Fidelity (`bb-agent.tool.file`):** Updated `edit-file!` to sniff and preserve leading UTF-8 BOM (`\uFEFF`) and CRLF (`\r\n`) line endings across both `old_text` (even when the model supplies LF `\n`) and `start_line..end_line` edits, eliminating whole-file CRLF→LF diff explosions on cross-platform repositories.
+- **78-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v155_destructive_git_and_crlf_bom_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 76 to **78 probes** (`:shell-lexer-blocks-destructive-git-allows-quoted-and-lease`, `:edit-file-preserves-crlf-and-utf8-bom`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`78/78 probes passed`), `bb test:bb-agent` (`729` tests / `3812` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.54.0 - 2026-12-06
 
 ### Added & Hardened — CVE-2026-26268 `.git`/Hooks Write Protection & Subagent Depth Cap + Read-Only Mode (ADR `0070`)
