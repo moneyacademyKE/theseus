@@ -256,7 +256,8 @@
                               [bb-agent.v160-hook-env-and-binary-guard-parity-test]
                               [bb-agent.v161-recipe-safety-and-write-guard-test]
                               [bb-agent.v162-checkpoint-excludes-and-self-heal-gc-test]
-                              [bb-agent.v163-retry-after-and-browser-ssrf-test])
+                              [bb-agent.v163-retry-after-and-browser-ssrf-test]
+                              [bb-agent.v164-web-headers-and-secret-firewall-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -393,7 +394,8 @@
                                             'bb-agent.v160-hook-env-and-binary-guard-parity-test
                                             'bb-agent.v161-recipe-safety-and-write-guard-test
                                             'bb-agent.v162-checkpoint-excludes-and-self-heal-gc-test
-                                            'bb-agent.v163-retry-after-and-browser-ssrf-test)]
+                                            'bb-agent.v163-retry-after-and-browser-ssrf-test
+                                            'bb-agent.v164-web-headers-and-secret-firewall-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

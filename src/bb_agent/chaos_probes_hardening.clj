@@ -6,11 +6,13 @@
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
             [bb-agent.hooks :as hooks]
+            [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
             [bb-agent.retry :as retry]
             [bb-agent.self-heal :as heal]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
+            [bb-agent.web :as web]
             [clojure.string :as str]))
 
 (defn hardening-v160-probes
@@ -129,4 +131,22 @@
               #(every? (fn [u]
                          (let [r (btool/read-page {:url u})]
                            (and (= :error (:status r)) (false? (:executed? r)))))
-                       ["https://2130706433/" "https://0x7f000001/" "https://[::ffff:7f00:1]/" "https://localhost./"]))])
+                       ["https://2130706433/" "https://0x7f000001/" "https://[::ffff:7f00:1]/" "https://localhost./"]))
+   (run-probe :web-deck-emits-http-csp-frame-ancestors-and-nosniff
+              #(let [res (web/app {:request-method :get :uri "/"})
+                     h (:headers res)
+                     csp (str (get h "Content-Security-Policy"))]
+                 (and (= 200 (:status res))
+                      (= "nosniff" (get h "X-Content-Type-Options"))
+                      (= "DENY" (get h "X-Frame-Options"))
+                      (= "no-referrer" (get h "Referrer-Policy"))
+                      (str/includes? csp "frame-ancestors 'none'")
+                      (str/includes? csp "object-src 'none'"))))
+   (run-probe :secret-firewall-redacts-google-telegram-and-db-url-creds
+              #(let [g (str "AI" "za" (apply str (repeat 35 "c")))
+                     t (str "123456789" ":" "AA" (apply str (repeat 33 "d")))
+                     d (str "postgres://" "u" ":" "S3cr3tPass99" "@db.local:5432/p")]
+                 (and (true? (:blocked? (policy/scan-secrets g)))
+                      (true? (:blocked? (policy/scan-secrets t)))
+                      (true? (:blocked? (policy/scan-secrets d)))
+                      (false? (:blocked? (policy/scan-secrets "postgres://user:password@localhost:5432/dev"))))))])

@@ -53,6 +53,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0077 — Typed Recipe Shell Safety Floor, Secret-Env & Stdin Isolation, Stderr/Timeout Receipts & `.theseus/recipes/*` Write Protection (`v1.61.0`)](adr/0077-v1-61-0-recipe-shell-safety-env-isolation-and-write-protection.md)
 - [ADR 0078 — Shadow-Git Checkpoint Build/Artifact Excludes & Self-Heal TTL Garbage Collection for Checkpoints, Timelines & Recipe Runs (`v1.62.0`)](adr/0078-v1-62-0-shadow-git-checkpoint-excludes-and-self-heal-ttl-gc.md)
 - [ADR 0079 — RFC 7231 `Retry-After` Parsing (Delta-Seconds & HTTP-Date) & `browser_read` SSRF Unification (`v1.63.0`)](adr/0079-v1-63-0-rfc7231-retry-after-and-browser-read-ssrf-unification.md)
+- [ADR 0080 — Web Deck HTTP Security Headers (CSP / `frame-ancestors` / `nosniff` / `Referrer-Policy`) & Secret Firewall Expansion (Google/Gemini, Telegram Bot & DB URL Credentials) (`v1.64.0`)](adr/0080-v1-64-0-web-security-headers-and-secret-firewall-expansion.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

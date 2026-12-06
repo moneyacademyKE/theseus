@@ -145,7 +145,13 @@
    {:kind :pem-private-key
     :re #"-----BEGIN\s+[A-Z0-9 ]*PRIVATE\s+KEY-----"}
    {:kind :jwt-token
-    :re #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"}])
+    :re #"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"}
+   {:kind :google-api-key
+    :re #"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])"}
+   {:kind :telegram-bot-token
+    :re #"(?<![0-9])\d{8,11}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])"}
+   {:kind :database-url-credential
+    :re #"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp)://[^:\s/@]{1,64}:(?!password@|changeme@|example@|secret@|your[-_])[^@\s/]{8,}@[^\s/\"'<>]+"}])
 
 (defn scan-secrets
   "Scan outbound text for credentials/keys; returns {:blocked? :findings :redacted}."

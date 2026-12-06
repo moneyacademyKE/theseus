@@ -79,14 +79,21 @@
     "public, max-age=31536000, immutable"
     "no-store, no-cache, must-revalidate, max-age=0"))
 
+(def ^:private html-csp-header
+  "HTTP Content-Security-Policy header for the Web Deck shell, adding
+  object-src 'none' and frame-ancestors 'none' (which meta CSP cannot enforce)."
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+
 (defn- static-res [uri]
   (let [[rel type] (static-files uri)
         path (fs/path (System/getProperty "user.dir") rel)]
     (if (fs/regular-file? path)
-      (let [raw (slurp (str path))
-            body (if (= rel "web/index.html") (stamp-shell-assets raw) raw)]
-        (-> (http/respond 200 body type)
-            (assoc-in [:headers "Cache-Control"] (static-cache-control uri))))
+      (let [html? (= rel "web/index.html")
+            raw (slurp (str path))
+            body (if html? (stamp-shell-assets raw) raw)]
+        (cond-> (-> (http/respond 200 body type)
+                    (assoc-in [:headers "Cache-Control"] (static-cache-control uri)))
+          html? (assoc-in [:headers "Content-Security-Policy"] html-csp-header)))
       (http/respond 404 "not found" "text/plain; charset=utf-8"))))
 
 (defn- handle-login

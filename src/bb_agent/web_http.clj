@@ -27,10 +27,15 @@
   (= :owner (auth/session-role (bearer req))))
 
 (defn respond
-  "The base response envelope: status, content type, no-store."
+  "The base response envelope: status, content type, no-store, and
+  defense-in-depth HTTP security headers (ADR 0080)."
   [code body type]
   {:status code
-   :headers {"Content-Type" type "Cache-Control" "no-store"}
+   :headers {"Content-Type" type
+             "Cache-Control" "no-store"
+             "X-Content-Type-Options" "nosniff"
+             "X-Frame-Options" "DENY"
+             "Referrer-Policy" "no-referrer"}
    :body body})
 
 (defn json-res
@@ -116,7 +121,9 @@
      (try
        (let [v (json/parse-string raw true)]
          (when (map? v) v))
-       (catch Exception _ nil)))))
+       (catch Exception _e
+         ;; Malformed JSON is expected client input; callers treat nil as 400.
+         nil)))))
 
 (defn guarded
   "The auth + error envelope every cockpit READ handler rides: 401
