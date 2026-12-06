@@ -16,7 +16,8 @@
             [bb-agent.tool.path :as tpath]
             [bb-agent.web :as web]
             [cheshire.core :as json]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [org.httpkit.server :as hk]))
 
 (defn hardening-v160-probes
   "Return the v1.60.0+ hardening chaos probe results."
@@ -185,4 +186,31 @@
                  (and (= "Doc" (get-in lt [:result :tools 0 :description]))
                       (= "Ok" (get-in ct [:result :content 0 :text]))
                       (pos? (long (or (:security/stripped-chars lt) 0)))
-                      (pos? (long (or (:security/stripped-chars ct) 0))))))])
+                      (pos? (long (or (:security/stripped-chars ct) 0))))))
+   (run-probe :mcp-client-refuses-http-redirects-without-following
+              #(let [hits (atom 0)
+                     port-p (promise)
+                     srv (hk/run-server
+                          (fn [{:keys [uri]}]
+                            (if (= "/mcp" uri)
+                              {:status 302 :headers {"Location" (str "http://127.0.0.1:" @port-p "/secret")} :body ""}
+                              (do (swap! hits inc) {:status 200 :body "{}"})))
+                          {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+                     port (hk/server-port srv)]
+                 (deliver port-p port)
+                 (try
+                   (let [r (mcp/connect {:url (str "http://127.0.0.1:" port "/mcp") :timeout-ms 2000})]
+                     (and (false? (:ok? r)) (= 302 (:http/status r)) (zero? @hits)))
+                   (finally (hk/server-stop! srv)))))
+   (run-probe :protected-secret-path-blocks-kube-docker-gh-gcloud-creds
+              #(let [home (System/getProperty "user.home")
+                     tmp (fs/create-temp-dir {:prefix "theseus-chaos-v167-sym-"})
+                     link (fs/path tmp "dangling-kube")]
+                 (try
+                   (fs/create-sym-link link (fs/path home ".kube" "config"))
+                   (and (true? (tpath/protected-secret-path? (fs/path home ".kube" "config")))
+                        (true? (tpath/protected-secret-path? (fs/path home ".docker" "config.json")))
+                        (true? (tpath/protected-secret-path? (fs/path home ".config" "gh" "hosts.yml")))
+                        (true? (tpath/protected-secret-path? link))
+                        (false? (tpath/protected-secret-path? (fs/path tmp ".npmrc"))))
+                   (finally (fs/delete-tree tmp)))))])

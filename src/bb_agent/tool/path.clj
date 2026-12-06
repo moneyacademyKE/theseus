@@ -9,24 +9,38 @@
 ;; stay off-limits to read/search/export tools even under :auto-safe or :auto-all.
 
 (defn- safe-canonical
-  "Resolve symlinks for p when possible, walking up to the nearest existing
-  ancestor directory when intermediate directories or the leaf file do not yet
-  exist so multi-level symlink escapes cannot bypass path guards."
-  [p]
-  (let [target (fs/path (str p))]
-    (if (fs/exists? target)
-      (fs/canonicalize target)
-      (loop [cur (fs/absolutize target)
-             tail ()]
-        (cond
-          (nil? cur)
-          (fs/absolutize target)
+  "Resolve symlinks for p when possible, including dangling symlinks (via
+  fs/read-link with bounded hop count) and non-existent intermediate
+  directories (walking up to the nearest existing ancestor)."
+  ([p] (safe-canonical p 0))
+  ([p depth]
+   (let [target (fs/path (str p))]
+     (cond
+       (>= depth 16)
+       (fs/absolutize target)
 
-          (fs/exists? cur)
-          (apply fs/path (fs/canonicalize cur) tail)
+       (fs/exists? target)
+       (fs/canonicalize target)
 
-          :else
-          (recur (fs/parent cur) (cons (fs/file-name cur) tail)))))))
+       (fs/sym-link? target)
+       (let [link-target (fs/read-link target)
+             resolved (if (.isAbsolute link-target)
+                        link-target
+                        (.normalize (.resolve (fs/parent (fs/absolutize target)) link-target)))]
+         (recur resolved (inc depth)))
+
+       :else
+       (loop [cur (fs/absolutize target)
+              tail ()]
+         (cond
+           (nil? cur)
+           (fs/absolutize target)
+
+           (fs/exists? cur)
+           (apply fs/path (fs/canonicalize cur) tail)
+
+           :else
+           (recur (fs/parent cur) (cons (fs/file-name cur) tail))))))))
 
 (defn- theseus-protected-paths []
   (let [home (config/home)]
@@ -50,6 +64,18 @@
                  (boolean (re-matches #".*\.(pem|key)$" (str/lower-case fname)))
                  (boolean (re-find #"_(rsa|ed25519|ecdsa|dsa)$" fname))))))))
 
+(defn- user-home-secret-paths [user-home]
+  (mapv #(safe-canonical (apply fs/path user-home %))
+        [[".aws" "credentials"]
+         [".netrc"]
+         [".kube" "config"]
+         [".docker" "config.json"]
+         [".npmrc"]
+         [".pypirc"]
+         [".config" "gh" "hosts.yml"]
+         [".config" "gcloud" "credentials.db"]
+         [".config" "gcloud" "application_default_credentials.json"]]))
+
 (defn protected-secret-path?
   "True when p (after symlink resolution) points to a Theseus secret/auth file
   or a standard user credential/private-key file."
@@ -57,13 +83,10 @@
   (when-not (str/blank? (or (some-> p str) ""))
     (let [canon (safe-canonical p)
           user-home (System/getProperty "user.home")
-          aws-creds (safe-canonical (fs/path user-home ".aws" "credentials"))
-          netrc (safe-canonical (fs/path user-home ".netrc"))
           gnupg (safe-canonical (fs/path user-home ".gnupg"))]
       (boolean
        (or (some #(= canon %) (theseus-protected-paths))
-           (= canon aws-creds)
-           (= canon netrc)
+           (some #(= canon %) (user-home-secret-paths user-home))
            (fs/starts-with? canon gnupg)
            (ssh-private-key? canon user-home))))))
 

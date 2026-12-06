@@ -17,7 +17,6 @@
            (java.util.concurrent.locks ReentrantLock)))
 
 (def ^:private empty-attrs (into-array FileAttribute []))
-(def ^:private empty-open-opts (into-array OpenOption []))
 (def ^:private atomic-move-opts
   (into-array java.nio.file.CopyOption
               [StandardCopyOption/REPLACE_EXISTING
@@ -96,7 +95,7 @@
 
 (defn write-atomic-file!
   "Atomically write UTF-8 content to path with default workspace permissions
-   (temp file + atomic rename). Cleans up temp file on error."
+   (temp file + fsync + atomic rename, ADR 0083). Cleans up temp file on error."
   [path content]
   (let [target (.toPath (java.io.File. (str path)))
         parent (.getParent target)]
@@ -108,14 +107,17 @@
                                                   "-" (rand-int 100000))]))
           bytes (.getBytes (str content) StandardCharsets/UTF_8)]
       (try
-        (Files/write tmp bytes empty-open-opts)
+        (Files/createFile tmp empty-attrs)
+        (write-and-fsync! tmp bytes)
         (try
           (Files/move tmp target atomic-move-opts)
           (catch Exception _
             (Files/move tmp target replace-move-opts)))
         (finally
           (try (Files/deleteIfExists tmp)
-               (catch Exception _ nil)))))))
+               (catch Exception _e
+                 ;; Best-effort temp cleanup after rename or failure.
+                 nil)))))))
 
 (defn with-file-lock
   "Serialize f across both JVM threads and OS processes using a companion

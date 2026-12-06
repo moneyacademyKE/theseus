@@ -14,11 +14,15 @@
 (def max-body-chars 2000000)
 (def default-max-result-chars 50000)
 
+(def ^:private no-redirect-client
+  (delay (http/client {:follow-redirects :never})))
+
 (defn transport
-  "HTTP seam. Tests inject a function with this same [url request] shape."
+  "HTTP seam. Tests inject a function with this same [url request] shape.
+   Never follows HTTP 3xx redirects (SSRF & header-leak parity with a2a-client)."
   [url request]
   (try
-    (http/post url (assoc request :throw false))
+    (http/post url (assoc request :throw false :client @no-redirect-client))
     (catch Exception e
       {:status -1 :transport-error (or (ex-message e) (.getName (class e)))})))
 
@@ -85,6 +89,9 @@
     (cond
       (:transport-error response)
       (failure status (str "MCP transport failed: " (:transport-error response)))
+
+      (and (integer? status) (<= 300 status 399))
+      (failure status (str "MCP HTTP redirect refused (status " status ")"))
 
       (not (and (integer? status) (<= 200 status 299)))
       (failure status (str "MCP HTTP request failed (status " status ")"))

@@ -56,6 +56,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0080 — Web Deck HTTP Security Headers (CSP / `frame-ancestors` / `nosniff` / `Referrer-Policy`) & Secret Firewall Expansion (Google/Gemini, Telegram Bot & DB URL Credentials) (`v1.64.0`)](adr/0080-v1-64-0-web-security-headers-and-secret-firewall-expansion.md)
 - [ADR 0081 — Token-Aware `curl|sh` / `base64 -d|sh` Pipeline Floor, Wrapper/Abs-Path Unwrapping & Crash-Safe `fsync` on `write-private-file!` (`v1.65.0`)](adr/0081-v1-65-0-shell-lexer-pipe-to-shell-wrappers-and-atomic-fsync.md)
 - [ADR 0082 — Reverse-Shell Safety Floor (`shell_lexer`) & MCP Invisible-Unicode / Poisoning Sanitization (`mcp_client`) (`v1.66.0`)](adr/0082-v1-66-0-reverse-shell-floor-and-mcp-unicode-sanitization.md)
+- [ADR 0083 — MCP No-Redirect SSRF Guard (`mcp_client`), Cloud/CLI Credential Path Protection (`tool.path`) & `write-atomic-file!` `fsync` Parity (`atomic_io`) (`v1.67.0`)](adr/0083-v1-67-0-mcp-no-redirect-credential-path-guards-and-atomic-fsync-parity.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
