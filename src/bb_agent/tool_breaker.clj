@@ -12,7 +12,7 @@
 (def default-cooldown-ms 60000)
 
 (def ^:private guarded-external-tools
-  #{"web_search" "browser_read" "a2a_task"})
+  #{"web_search" "browser_read" "browser_cli" "a2a_task"})
 
 (defonce ^:private circuits (atom {}))
 

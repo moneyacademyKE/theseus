@@ -249,7 +249,8 @@
                               [bb-agent.v153-billing-fast-fail-and-param-aliases-test]
                               [bb-agent.v154-git-control-write-guard-and-subagent-bounds-test]
                               [bb-agent.v155-destructive-git-and-crlf-bom-test]
-                              [bb-agent.v156-read-pagination-and-bom-taint-test])
+                              [bb-agent.v156-read-pagination-and-bom-taint-test]
+                              [bb-agent.v157-mcp-truncation-and-browser-cli-breaker-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -379,7 +380,8 @@
                                             'bb-agent.v153-billing-fast-fail-and-param-aliases-test
                                             'bb-agent.v154-git-control-write-guard-and-subagent-bounds-test
                                             'bb-agent.v155-destructive-git-and-crlf-bom-test
-                                            'bb-agent.v156-read-pagination-and-bom-taint-test)]
+                                            'bb-agent.v156-read-pagination-and-bom-taint-test
+                                            'bb-agent.v157-mcp-truncation-and-browser-cli-breaker-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

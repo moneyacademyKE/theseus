@@ -11,6 +11,7 @@
 (def default-protocol-version "2025-03-26")
 (def default-timeout-ms 10000)
 (def max-body-chars 2000000)
+(def default-max-result-chars 50000)
 
 (defn transport
   "HTTP seam. Tests inject a function with this same [url request] shape."
@@ -65,7 +66,8 @@
           (str/starts-with? (str/triml text) "data:"))
       (vec (keep (fn [frame]
                    (try (json/parse-string frame true)
-                        (catch Exception _ nil)))
+                        (catch Exception e
+                          (when (.getMessage e) nil))))
                  (sse-events text)))
       :else [(json/parse-string text true)])))
 
@@ -131,8 +133,10 @@
     (failure "MCP URL must be a nonblank http(s) URL")
     (let [id 1
           requested-version (or protocol-version default-protocol-version)
-          client (merge {:transport transport :timeout-ms default-timeout-ms}
-                        (select-keys opts [:url :transport :timeout-ms :headers]))
+          client (merge {:transport transport
+                         :timeout-ms default-timeout-ms
+                         :max-result-chars default-max-result-chars}
+                        (select-keys opts [:url :transport :timeout-ms :headers :max-result-chars]))
           response (post client
                          {:jsonrpc "2.0" :id id :method "initialize"
                           :params {:protocolVersion requested-version
@@ -170,9 +174,43 @@
   ([client cursor]
    (request client "tools/list" (cond-> {} cursor (assoc :cursor cursor)))))
 
+(defn- bound-tool-result
+  "Cap oversized text blocks inside an MCP tools/call result to `max-chars`,
+   appending a transparent truncation notice and flagging :truncated? true."
+  [resp max-chars]
+  (let [cap (max 100 (long (or max-chars default-max-result-chars)))
+        content (get-in resp [:result :content])]
+    (if-not (and (:ok? resp) (sequential? content))
+      resp
+      (let [truncated? (volatile! false)
+            bounded (mapv (fn [item]
+                            (let [txt (:text item)]
+                              (if (and (= "text" (:type item))
+                                       (string? txt)
+                                       (> (count txt) cap))
+                                (do
+                                  (vreset! truncated? true)
+                                  (assoc item :text
+                                         (str (subs txt 0 cap)
+                                              "\n[MCP result truncated: " (count txt) " -> " cap " chars]")))
+                                item)))
+                          content)]
+        (cond-> (assoc-in resp [:result :content] bounded)
+          @truncated? (assoc :truncated? true))))))
+
 (defn call-tool
-  [client tool-name arguments]
-  (if (str/blank? (str tool-name))
-    (failure "MCP tool name must not be blank")
-    (request client "tools/call" {:name (str tool-name)
-                                  :arguments (or arguments {})})))
+  "Invoke one MCP tool. Optional 4th arg accepts {:progress-token str} to
+   attach `_meta.progressToken` per the MCP spec; oversized text results are
+   bounded transparently to (:max-result-chars client)."
+  ([client tool-name arguments]
+   (call-tool client tool-name arguments nil))
+  ([client tool-name arguments {:keys [progress-token]}]
+   (if (str/blank? (str tool-name))
+     (failure "MCP tool name must not be blank")
+     (let [params (cond-> {:name (str tool-name)
+                           :arguments (or arguments {})}
+                    (and progress-token (not (str/blank? (str progress-token))))
+                    (assoc :_meta {:progressToken (str progress-token)}))]
+       (bound-tool-result
+        (request client "tools/call" params)
+        (:max-result-chars client))))))

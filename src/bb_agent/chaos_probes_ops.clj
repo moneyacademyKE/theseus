@@ -8,6 +8,7 @@
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
             [bb-agent.eval-harness :as eh]
+            [bb-agent.mcp-client :as mcp]
             [bb-agent.outbox :as outbox]
             [bb-agent.provider :as prov]
             [bb-agent.retry :as retry]
@@ -23,6 +24,7 @@
             [bb-agent.tool-name-heal :as tnh]
             [bb-agent.tool-repeat :as trep]
             [bb-agent.tool.process :as tproc]
+            [cheshire.core :as json]
             [clojure.string :as str]))
 
 (defn ops-security-probes
@@ -305,4 +307,30 @@
                      bad (sec/scan-injection "hi \uFEFF hidden")]
                  (and (false? (:suspicious? ok))
                       (true? (:suspicious? bad))
-                      (boolean (some #{:zero-width-chars} (:signals bad))))))])
+                      (boolean (some #{:zero-width-chars} (:signals bad))))))
+   (run-probe :mcp-call-tool-bounds-oversized-result-and-carries-progress-token
+              #(let [seen (atom nil)
+                     q (atom [{:status 200 :headers {"content-type" "application/json"}
+                               :body (json/generate-string {:jsonrpc "2.0" :id 1 :result {:protocolVersion "2025-03-26" :capabilities {:tools {}}}})}
+                              {:status 202 :body "" :headers {}}
+                              {:status 200 :headers {"content-type" "application/json"}
+                               :body (json/generate-string {:jsonrpc "2.0" :id 2 :result {:content [{:type "text" :text (apply str (repeat 1500 "Q"))}]}})}])
+                     c (mcp/connect {:url "http://127.0.0.1:9210/mcp"
+                                     :max-result-chars 200
+                                     :transport (fn [_ req]
+                                                  (reset! seen (:body req))
+                                                  (let [r (first @q)] (swap! q rest) r))})
+                     res (mcp/call-tool c "dump" {} {:progress-token "pt-1"})
+                     txt (get-in res [:result :content 0 :text])]
+                 (and (true? (:ok? res)) (true? (:truncated? res))
+                      (< (count txt) 400)
+                      (str/includes? txt "[MCP result truncated:")
+                      (str/includes? (str @seen) "pt-1"))))
+   (run-probe :tool-breaker-guards-browser-cli-in-pre-tool-gate
+              #(try
+                 (tb/reset!)
+                 (dotimes [_ 3] (tb/record-outcome! "browser_cli" false {:now-ms 10000}))
+                 (let [g (aw/pre-tool-gate {:tool/name "browser_cli" :tool/args {:url "https://example.com"}}
+                                           {:hooks/enabled? false :tool-breaker/now-ms 11000})]
+                   (and (tb/guarded-tool? "browser_cli") (true? (:blocked? g)) (= :tool-breaker (:source g))))
+                 (finally (tb/reset!))))])
