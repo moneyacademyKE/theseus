@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.75.0 - 2026-12-06
+
+### Hardened & Added — Web Deck Gapless SSE (`id:` / `Last-Event-ID` Replay), Dead-Channel Pruning & Graceful `server_shutdown` Drain (Pillar C, ADR `0091`)
+
+- **Monotonic SSE `id:` & `Last-Event-ID` Ring-Buffer Replay (`bb-agent.web`, `web/js/api.js`):** Stamped monotonic `id: <seq>` on broadcast `state` frames backed by a bounded 16-entry ring buffer (`sse-history`). Reconnecting clients sending `Last-Event-ID` (or `?last_event_id=`) immediately receive the latest missed snapshot without waiting for the next broadcast pulse, while `web/js/api.js` deduplicates `seq <= lastEventId`.
+- **Dead-Channel Eviction & Broadcaster Telemetry (`bb-agent.web`):** `sse-write!` now returns boolean status; failed `state` or `ping` writes immediately close and evict zombie channels from `@sse-clients` so broken sockets cannot exhaust `max-sse-clients` (`32`). `broadcaster-loop!` records `:error-count` and `:last-error` in `@broadcaster`.
+- **Graceful `server_shutdown` Drain (`bb-agent.web`, `web/js/api.js`):** Added `close-all-sse-clients!` broadcasting `event: server_shutdown` (`{"reason":"restarting"}`) before closing channels on both `start-deck!` stop and `SIGTERM` (`install-shutdown-hook!`), while `web/js/api.js` transitions cleanly to `restarting…`.
+- **118-Probe Chaos Suite (`bb-agent.chaos-probes-hardening`, `test/bb_agent/v175_sse_replay_and_shutdown_drain_test.clj`, `test/bb_agent/chaos_certification_test.clj`, `test/web/shell.test.mjs`):** Expanded deterministic chaos suite from 116 to **118 probes** (`:web-sse-replays-missed-state-on-last-event-id-and-caps-history`, `:web-sse-shutdown-broadcasts-drain-and-evicts-dead-channels`) and Node web tests to **29/29**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`238/238`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`118/118 probes passed`), `bb test:bb-agent` (`788` tests / `4332` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.74.0 - 2026-12-06
 
 ### Added — Atomic Multi-Edit (`edit_file :edits`), `search` Context Lines & Case-Insensitive Matching (Pillar B, ADR `0090`)
