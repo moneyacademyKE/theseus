@@ -322,6 +322,8 @@
   "The whole HTTP surface as one pure function request->response."
   [{:keys [uri request-method] :as req}]
   (or (a2a/routes req)
+      (when (http/cross-origin-mutation? req)
+        (http/json-res 403 {:error "cross-origin-forbidden"}))
       (cond
         (and (= :post request-method) (= "/api/login" uri))
         (handle-login req)

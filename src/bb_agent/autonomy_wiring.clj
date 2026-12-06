@@ -218,14 +218,28 @@
           (and offload-path (nil? (:aci/offload-path result))) (assoc :aci/offload-path offload-path)))
       result)))
 
+(defn- sanitize-shell-output
+  "Unconditionally strip ANSI CSI/OSC escapes and C0 control bytes from shell
+   stdout/stderr regardless of output length (ADR 0084)."
+  [tname result]
+  (if-not (= "shell" tname)
+    result
+    (reduce (fn [acc k]
+              (let [v (get acc k)]
+                (if (string? v)
+                  (assoc acc k (aci/strip-ansi v))
+                  acc)))
+            result
+            [:stdout :stderr])))
+
 (defn post-tool-pipeline
-  "Apply secret scrubbing, exit-code diagnosis, status-agnostic ACI semantic
-   compression & file spillover on verbose outputs (stdout/stderr/output),
-   post-write anti-slop advisories, and :post-tool-use hooks cleanly."
+  "Apply shell ANSI/OSC sanitization, secret scrubbing, exit-code diagnosis,
+   status-agnostic ACI semantic compression & file spillover on verbose outputs
+   (stdout/stderr/output), post-write anti-slop advisories, and :post-tool-use hooks."
   [request result cfg]
   (let [tname (str (:tool/name request))
         args (:tool/args request)
-        result (scrub-output-secrets tname result cfg)
+        result (scrub-output-secrets tname (sanitize-shell-output tname result) cfg)
         hint (when (and (= "shell" tname)
                         (integer? (:exit/code result))
                         (not (zero? (:exit/code result))))

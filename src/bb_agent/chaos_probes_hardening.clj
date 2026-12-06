@@ -2,6 +2,7 @@
   "Hardening chaos probes for v1.60.0+ (extracted from bb-agent.chaos-probes-ops
    to keep every chaos module well under 500 LOC)."
   (:require [babashka.fs :as fs]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.browser-tool :as btool]
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
@@ -213,4 +214,20 @@
                         (true? (tpath/protected-secret-path? (fs/path home ".config" "gh" "hosts.yml")))
                         (true? (tpath/protected-secret-path? link))
                         (false? (tpath/protected-secret-path? (fs/path tmp ".npmrc"))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :shell-post-tool-strips-ansi-osc-and-c0-on-short-output
+              #(let [r (aw/post-tool-pipeline
+                        {:tool/name "shell" :tool/args {:cmd "echo ok"}}
+                        {:status :ok :exit/code 0
+                         :stdout "\u001b[32mOK\u001b[0m\u001b]52;c;abc\u0007\u0008"
+                         :stderr "\u001b]0;title\u001b\\err"}
+                        {:hooks/enabled? false})]
+                 (and (= "OK" (:stdout r)) (= "err" (:stderr r)))))
+   (run-probe :web-deck-rejects-cross-origin-and-cross-site-mutations
+              #(let [r1 (web/app {:request-method :post :uri "/api/login"
+                                  :headers {"host" "127.0.0.1:8787" "origin" "https://evil.example"}
+                                  :body "{}"})
+                     r2 (web/app {:request-method :post :uri "/api/login"
+                                  :headers {"host" "127.0.0.1:8787" "sec-fetch-site" "cross-site"}
+                                  :body "{}"})]
+                 (and (= 403 (:status r1)) (= 403 (:status r2)))))])

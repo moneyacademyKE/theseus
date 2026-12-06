@@ -18,8 +18,23 @@
 
 ;; ── Noise Cleanup Pipeline ───────────────────────────────────────────────────
 
-(defn strip-ansi [s]
-  (str/replace (str (or s "")) #"\x1b\[[0-9;?]*[ -/]*[@-~]" ""))
+(def ^:private ansi-osc-re
+  #"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+(def ^:private ansi-csi-re
+  #"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+(def ^:private c0-control-re
+  #"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+(defn strip-ansi
+  "Strip ANSI OSC (hyperlinks/title/OSC-52), ANSI CSI (colors/cursor), and
+   non-printable C0/DEL control bytes while preserving \\t, \\n, and \\r (ADR 0084)."
+  [s]
+  (-> (str (or s ""))
+      (str/replace ansi-osc-re "")
+      (str/replace ansi-csi-re "")
+      (str/replace c0-control-re "")))
 
 (defn collapse-carriage-returns [s]
   (->> (str/split-lines (str (or s "")))

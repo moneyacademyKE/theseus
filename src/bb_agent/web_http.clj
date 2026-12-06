@@ -26,6 +26,47 @@
   [req]
   (= :owner (auth/session-role (bearer req))))
 
+(def ^:private mutation-methods #{:post :put :delete :patch})
+
+(defn- header-ci [req wanted]
+  (some (fn [[k v]]
+          (when (= wanted (str/lower-case (name k))) (str v)))
+        (:headers req)))
+
+(defn- origin->authority [origin]
+  (let [s (str/trim (str (or origin "")))]
+    (when-not (or (str/blank? s) (= "null" (str/lower-case s)))
+      (try
+        (let [u (java.net.URI. s)
+              host (some-> (.getHost u) str/lower-case)
+              port (.getPort u)]
+          (when-not (str/blank? host)
+            (if (pos? port) (str host ":" port) host)))
+        (catch Exception _e
+          ;; Malformed Origin header is treated as untrusted/non-matching.
+          nil)))))
+
+(defn cross-origin-mutation?
+  "True when a state-changing request carries browser Fetch Metadata or Origin
+   headers indicating a cross-site / cross-origin mutation (ADR 0084)."
+  [req]
+  (if-not (contains? mutation-methods (:request-method req))
+    false
+    (let [sfs (some-> (header-ci req "sec-fetch-site") str/trim str/lower-case)
+          origin (header-ci req "origin")]
+      (cond
+        (= "cross-site" sfs) true
+        (str/blank? origin) false
+        :else
+        (let [orig-auth (origin->authority origin)
+              expected (->> [(header-ci req "host")
+                             (header-ci req "x-forwarded-host")]
+                            (remove str/blank?)
+                            (map #(-> % (str/split #"," 2) first str/trim str/lower-case))
+                            set)]
+          (or (nil? orig-auth)
+              (and (seq expected) (not (contains? expected orig-auth)))))))))
+
 (defn respond
   "The base response envelope: status, content type, no-store, and
   defense-in-depth HTTP security headers (ADR 0080)."
