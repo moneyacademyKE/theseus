@@ -116,6 +116,10 @@
                 (and (pos? depth) (or (= ch \)) (= ch \})))
                 (recur (inc i) :normal (dec depth) tok tok-quoted? cur-cmd cmds cur-pipe pipes writes next-is-write?)
 
+                (and (= ch \&) (= nxt \>))
+                (let [[cur* writes* _] (append-flushed tok tok-quoted? cur-cmd writes next-is-write?)]
+                  (recur (+ i 2) :normal depth (StringBuilder.) false cur* cmds cur-pipe pipes writes* true))
+
                 (or (= ch \;) (= ch \newline) (= ch \|) (= ch \&))
                 (let [[cur* writes* _] (append-flushed tok tok-quoted? cur-cmd writes next-is-write?)
                       pipe-op? (and (= ch \|) (not= nxt \|))
@@ -125,7 +129,7 @@
 
                 (= ch \>)
                 (let [[cur* writes* _] (append-flushed tok tok-quoted? cur-cmd writes next-is-write?)
-                      step (if (= nxt \>) 2 1)]
+                      step (if (or (= nxt \>) (= nxt \&)) 2 1)]
                   (recur (+ i step) :normal depth (StringBuilder.) false cur* cmds cur-pipe pipes writes* true))
 
                 (Character/isWhitespace ch)
@@ -142,6 +146,12 @@
 
 (def ^:private disk-device-re
   #"^/dev/(?:sd[a-z]|hd[a-z]|nvme\d+n\d+|disk\d+|rdisk\d+)")
+
+(def ^:private net-device-re
+  #"(?i)^/dev/(?:tcp|udp)/")
+
+(def ^:private net-device-inline-re
+  #"(?i)/dev/(?:tcp|udp)/")
 
 (def ^:private wrapper-cmds #{"sudo" "env" "command" "nohup" "nice" "time"})
 (def ^:private shell-sinks #{"sh" "bash" "zsh" "dash" "ksh" "fish" "eval"})
@@ -239,6 +249,34 @@
                           (subvec stages (inc idx)))))
              (range (dec (count stages))))))))
 
+(defn- nc-exec-flag? [arg]
+  (or (#{"--exec" "--sh-exec" "--lua-exec"} arg)
+      (str/starts-with? arg "--exec=")
+      (str/starts-with? arg "--sh-exec=")
+      (str/starts-with? arg "--lua-exec=")
+      (boolean (re-matches #"^-[a-zA-Z]*[ec].*" arg))))
+
+(defn- dangerous-reverse-shell?
+  "True when a command invokes nc/ncat/netcat exec flags, socat exec+network,
+   or a shell -c payload targeting /dev/tcp or /dev/udp."
+  [tokens]
+  (let [texts (unwrap-cmd-texts tokens)
+        cmd (first texts)
+        args (rest texts)]
+    (cond
+      (#{"nc" "ncat" "netcat"} cmd)
+      (boolean (some nc-exec-flag? args))
+
+      (= "socat" cmd)
+      (and (boolean (some #(re-find #"(?i)^(?:exec|system):" %) args))
+           (boolean (some #(re-find #"(?i)^(?:tcp|tcp4|tcp6|udp|udp4|udp6|openssl):" %) args)))
+
+      (contains? shell-sinks cmd)
+      (and (boolean (some #(re-matches #"^-[a-zA-Z]*c[a-zA-Z]*$" %) args))
+           (boolean (some #(re-find net-device-inline-re %) args)))
+
+      :else false)))
+
 (defn catastrophic-command?
   "Evaluate whether a shell command is catastrophic using the linear-time lexer.
    Fails closed (:catastrophic? true :synced? false) when syntax cannot be lexed."
@@ -253,6 +291,10 @@
 
           (some #(re-find disk-device-re %) writes)
           {:catastrophic? true :synced? true :reason :disk-device-write}
+
+          (or (some #(re-find net-device-re %) writes)
+              (some dangerous-reverse-shell? commands))
+          {:catastrophic? true :synced? true :reason :reverse-shell}
 
           (some dangerous-rm? commands)
           {:catastrophic? true :synced? true :reason :destructive-rm}

@@ -5,6 +5,7 @@
   policy (tab ownership, screenshots, approval) belongs to callers, not here.
   Responses may be JSON or SSE; errors never include raw response bodies."
   (:require [babashka.http-client :as http]
+            [bb-agent.security :as security]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
@@ -169,34 +170,78 @@
                          (:session-id client) (:protocol-version client))]
       (response-message response id))))
 
+(defn- sanitize-tool-desc
+  "Strip invisible Unicode smuggling from an MCP tool's :title and :description."
+  [tool stripped-vol signals-vol]
+  (reduce
+   (fn [t k]
+     (let [v (get t k)]
+       (if (string? v)
+         (let [san (security/sanitize-untrusted-text v {:wrap? false})]
+           (when (pos? (long (:stripped-count san)))
+             (vswap! stripped-vol + (long (:stripped-count san))))
+           (when (seq (:signals san))
+             (vswap! signals-vol into (:signals san)))
+           (assoc t k (:text san)))
+         t)))
+   tool
+   [:title :description]))
+
+(defn- sanitize-tools-list
+  "Sanitize external MCP tool definitions against invisible-Unicode smuggling
+   and prompt-injection payloads."
+  [resp]
+  (let [tools (get-in resp [:result :tools])]
+    (if-not (and (:ok? resp) (sequential? tools))
+      resp
+      (let [stripped (volatile! 0)
+            signals (volatile! #{})
+            cleaned (mapv #(sanitize-tool-desc % stripped signals) tools)]
+        (cond-> (assoc-in resp [:result :tools] cleaned)
+          (pos? @stripped) (assoc :security/stripped-chars @stripped)
+          (seq @signals) (assoc :security/signals (vec (sort @signals))))))))
+
 (defn list-tools
   ([client] (list-tools client nil))
   ([client cursor]
-   (request client "tools/list" (cond-> {} cursor (assoc :cursor cursor)))))
+   (sanitize-tools-list
+    (request client "tools/list" (cond-> {} cursor (assoc :cursor cursor))))))
 
 (defn- bound-tool-result
-  "Cap oversized text blocks inside an MCP tools/call result to `max-chars`,
-   appending a transparent truncation notice and flagging :truncated? true."
+  "Sanitize invisible Unicode smuggling and cap oversized text blocks inside an
+   MCP tools/call result to `max-chars`, appending a transparent truncation
+   notice and surfacing :security/stripped-chars and :security/signals."
   [resp max-chars]
   (let [cap (max 100 (long (or max-chars default-max-result-chars)))
         content (get-in resp [:result :content])]
     (if-not (and (:ok? resp) (sequential? content))
       resp
       (let [truncated? (volatile! false)
+            stripped (volatile! 0)
+            signals (volatile! #{})
             bounded (mapv (fn [item]
                             (let [txt (:text item)]
                               (if (and (= "text" (:type item))
-                                       (string? txt)
-                                       (> (count txt) cap))
-                                (do
-                                  (vreset! truncated? true)
-                                  (assoc item :text
-                                         (str (subs txt 0 cap)
-                                              "\n[MCP result truncated: " (count txt) " -> " cap " chars]")))
+                                       (string? txt))
+                                (let [san (security/sanitize-untrusted-text txt {:wrap? false})
+                                      clean-txt (:text san)]
+                                  (when (pos? (long (:stripped-count san)))
+                                    (vswap! stripped + (long (:stripped-count san))))
+                                  (when (seq (:signals san))
+                                    (vswap! signals into (:signals san)))
+                                  (if (> (count clean-txt) cap)
+                                    (do
+                                      (vreset! truncated? true)
+                                      (assoc item :text
+                                             (str (subs clean-txt 0 cap)
+                                                  "\n[MCP result truncated: " (count clean-txt) " -> " cap " chars]")))
+                                    (assoc item :text clean-txt)))
                                 item)))
                           content)]
         (cond-> (assoc-in resp [:result :content] bounded)
-          @truncated? (assoc :truncated? true))))))
+          @truncated? (assoc :truncated? true)
+          (pos? @stripped) (assoc :security/stripped-chars @stripped)
+          (seq @signals) (assoc :security/signals (vec (sort @signals))))))))
 
 (defn call-tool
   "Invoke one MCP tool. Optional 4th arg accepts {:progress-token str} to
