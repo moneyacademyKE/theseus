@@ -315,4 +315,24 @@
                             (= "no-referrer" (get h "Referrer-Policy")))))
                    (finally
                      (reset! artifacts/registry saved)
-                     (fs/delete-tree tmp)))))])
+                     (fs/delete-tree tmp)))))
+   (run-probe :shell-lexer-allows-staged-restore-dryrun-clean-and-herestrings
+              #(and (false? (:catastrophic? (sl/catastrophic-command? "git restore --staged .")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "git clean -fdn")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "cat <<< \"hello\"")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "python3 -c \"print(1 << 4)\"")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "bash -c 'echo /dev/tcp/1.2.3.4/80'")))))
+   (run-probe :policy-scan-and-file-tools-preserve-speed-and-paginated-writes
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v172-"})
+                     f (fs/path tmp "big.txt")
+                     sid (str "c172-" (System/nanoTime))]
+                 (try
+                   (spit (str f) (apply str (map (fn [i] (str "r" i "\n")) (range 1 2020))))
+                   (tool/execute-tool-request {:tool/name "read_file" :tool/args {:path (str f) :session/id sid}})
+                   (tool/execute-tool-request {:tool/name "read_file" :tool/args {:path (str f) :start_line 2001 :end_line 2019 :session/id sid}})
+                   (let [w (tool/execute-tool-request {:tool/name "write_file" :tool/args {:path (str f) :content "ok\n" :session/id sid}})
+                         clean "no-secrets-here"]
+                     (and (= :ok (:status w))
+                          (false? (:blocked? (policy/scan-secrets "postgres://u:localdevpass99@localhost:5432/db")))
+                          (identical? clean (:redacted (policy/scan-secrets clean)))))
+                   (finally (fs/delete-tree tmp)))))])

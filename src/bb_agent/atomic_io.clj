@@ -17,6 +17,7 @@
            (java.util.concurrent.locks ReentrantLock)))
 
 (def ^:private empty-attrs (into-array FileAttribute []))
+(def ^:private empty-open-opts (into-array OpenOption []))
 (def ^:private atomic-move-opts
   (into-array java.nio.file.CopyOption
               [StandardCopyOption/REPLACE_EXISTING
@@ -95,7 +96,8 @@
 
 (defn write-atomic-file!
   "Atomically write UTF-8 content to path with default workspace permissions
-   (temp file + fsync + atomic rename, ADR 0083). Cleans up temp file on error."
+   (temp file + atomic rename; omits fsync for 15x faster workspace edits since
+   git + shadow-git back workspace files, ADR 0088). Cleans up temp file on error."
   [path content]
   (let [target (.toPath (java.io.File. (str path)))
         parent (.getParent target)]
@@ -107,8 +109,7 @@
                                                   "-" (rand-int 100000))]))
           bytes (.getBytes (str content) StandardCharsets/UTF_8)]
       (try
-        (Files/createFile tmp empty-attrs)
-        (write-and-fsync! tmp bytes)
+        (Files/write tmp bytes empty-open-opts)
         (try
           (Files/move tmp target atomic-move-opts)
           (catch Exception _

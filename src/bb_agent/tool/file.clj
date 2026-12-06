@@ -59,6 +59,7 @@
 ;; ---------- Session-scoped fully-read path tracking (OpenCrabs read_state.rs) ----------
 
 (def ^:private fully-read-paths (atom {}))
+(def ^:private read-line-ranges (atom {}))
 
 (defn- canonical-key-path [p]
   (try
@@ -91,6 +92,29 @@
      (let [h (if (string? content) (content-sha256 content) :recorded)]
        (swap! fully-read-paths assoc [(str session-id) (canonical-key-path path)] h)))
    nil))
+
+(defn- merge-intervals [intervals]
+  (reduce (fn [acc [a b]]
+            (if (empty? acc)
+              [[a b]]
+              (let [[la lb] (peek acc)]
+                (if (<= a (inc lb))
+                  (conj (pop acc) [la (max lb b)])
+                  (conj acc [a b])))))
+          []
+          (sort-by first intervals)))
+
+(defn- record-read-range!
+  "Record a 1-based inclusive line range [from-i to-i] read for session-id/path;
+   once merged ranges cover 1..total, mark the file fully read (ADR 0088)."
+  [session-id path from-i to-i total full]
+  (when (and session-id path (pos? (long total)) (<= from-i to-i))
+    (let [k [(str session-id) (canonical-key-path path)]
+          merged (get (swap! read-line-ranges update k #(merge-intervals (conj (or % []) [from-i to-i]))) k)]
+      (when (and (= 1 (count merged))
+                 (= 1 (ffirst merged))
+                 (>= (second (first merged)) total))
+        (mark-fully-read! session-id path full)))))
 
 (defn was-fully-read?
   "True when `session-id` was shown the full contents of `path` this run."
@@ -218,8 +242,9 @@
                 sliced (if (or (zero? total) (> from-i total) (> from-i to-i))
                          ""
                          (str/join "\n" (subvec (vec lines) (dec from-i) to-i)))]
-            (when (and sid (not truncated?))
-              (mark-fully-read! sid target))
+            (if (and sid (not truncated?))
+              (mark-fully-read! sid target full)
+              (record-read-range! sid target from-i to-i total full))
             (let [out-str (if hashlines (hashline/annotate-lines sliced from-i) sliced)]
               (common/ok-result "read_file"
                                 (cond-> {:path tstr
@@ -233,8 +258,10 @@
                                   conflicts (assoc :conflict/blocks conflicts)))))
           (let [{:keys [truncated? content start-line end-line total-lines hint]}
                 (auto-paginate-full-read full)]
-            (when (and sid (not truncated?))
-              (mark-fully-read! sid target full))
+            (if (and sid (not truncated?))
+              (mark-fully-read! sid target full)
+              (when (and sid end-line total-lines (< end-line total-lines))
+                (record-read-range! sid target 1 end-line total-lines full)))
             (let [out-str (if hashlines (hashline/annotate-lines content 1) content)]
               (common/ok-result "read_file"
                                 (cond-> {:path tstr
@@ -506,12 +533,14 @@
       :else
       (let [original (slurp (str target))
             bom? (str/starts-with? original "\uFEFF")
-            crlf? (str/includes? original "\r\n")
+            crlf-n (count (re-seq #"\r\n" original))
+            lf-n (count (re-seq #"\n" original))
+            crlf? (and (pos? crlf-n) (>= (* 2 crlf-n) lf-n))
             norm-lf (fn [s] (if (string? s) (str/replace s "\r\n" "\n") s))
             stripped (cond-> original
                        bom? (subs 1)
-                       crlf? norm-lf)
-            norm-args (if (or crlf? bom?)
+                       (pos? crlf-n) norm-lf)
+            norm-args (if (or (pos? crlf-n) bom?)
                         (cond-> args
                           (string? (:old_text args)) (update :old_text norm-lf)
                           (string? (:new_text args)) (update :new_text norm-lf))

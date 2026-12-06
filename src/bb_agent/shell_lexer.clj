@@ -9,9 +9,35 @@
 (def ^:private dynamic-marker "\uE001")
 (def ^:private max-nesting 40)
 
+(defn- find-heredoc-delim
+  "Find an unquoted `<<DELIM` / `<<-DELIM` / `<<'DELIM'` / `<<\"DELIM\"` opener on
+   `line`, ignoring `<<<` here-strings, bit-shifts, and `<<` inside quoted strings."
+  [line]
+  (let [n (count line)]
+    (loop [i 0 mode :normal]
+      (when (< i n)
+        (let [ch (.charAt ^String line i)]
+          (case mode
+            :single (recur (inc i) (if (= ch \') :normal :single))
+            :double (cond
+                      (= ch \\) (recur (+ i 2) :double)
+                      (= ch \") (recur (inc i) :normal)
+                      :else (recur (inc i) :double))
+            :normal (cond
+                      (= ch \\) (recur (+ i 2) :normal)
+                      (= ch \') (recur (inc i) :single)
+                      (= ch \") (recur (inc i) :double)
+                      (and (= ch \<) (< (inc i) n) (= \< (.charAt ^String line (inc i))))
+                      (if (and (< (+ i 2) n) (= \< (.charAt ^String line (+ i 2))))
+                        (recur (+ i 3) :normal)
+                        (or (second (re-find #"^<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?" (subs line i)))
+                            (recur (+ i 2) :normal)))
+                      :else (recur (inc i) :normal))))))))
+
 (defn- strip-heredocs
   "Remove heredoc bodies (`<<EOF ... EOF` or `<<'EOF' ... EOF`) so literal data
-   inside heredocs is never misread as executable shell commands."
+   inside heredocs is never misread as executable shell commands. Ignores bash
+   here-strings (`<<<`), bit-shifts (`1 << 4`), and `<<` inside quoted strings."
   [s]
   (let [lines (str/split-lines (str (or s "")))]
     (loop [in (seq lines) out [] delim nil]
@@ -20,7 +46,7 @@
           (if (= (str/trim line) delim)
             (recur (next in) out nil)
             (recur (next in) out delim))
-          (if-let [[_ d] (re-find #"<<-?\s*['\"]?([A-Za-z0-9_]+)['\"]?" line)]
+          (if-let [d (find-heredoc-delim line)]
             (recur (next in) (conj out line) d)
             (recur (next in) (conj out line) nil)))
         {:text (str/join "\n" out)
@@ -151,7 +177,7 @@
   #"(?i)^/dev/(?:tcp|udp)/")
 
 (def ^:private net-device-inline-re
-  #"(?i)/dev/(?:tcp|udp)/")
+  #"(?i)[<>]&?\s*/dev/(?:tcp|udp)/")
 
 (def ^:private wrapper-cmds #{"sudo" "env" "command" "nohup" "nice" "time"})
 (def ^:private shell-sinks #{"sh" "bash" "zsh" "dash" "ksh" "fish" "eval"})
@@ -263,11 +289,19 @@
   (when-let [[sub args] (git-subcommand-and-args tokens)]
     (case sub
       "reset" (boolean (some #(= "--hard" %) args))
-      "clean" (boolean (some #(or (= "--force" %)
-                                  (boolean (re-matches #"^-[a-zA-Z]*f[a-zA-Z]*$" %)))
-                             args))
+      "clean" (let [dry-run? (some #(or (= "--dry-run" %)
+                                        (boolean (re-matches #"^-[a-zA-Z]*n[a-zA-Z]*$" %)))
+                                   args)]
+                (and (not dry-run?)
+                     (boolean (some #(or (= "--force" %)
+                                         (boolean (re-matches #"^-[a-zA-Z]*f[a-zA-Z]*$" %)))
+                                    args))))
       "push" (boolean (some #(or (= "--force" %) (= "-f" %)) args))
-      ("checkout" "restore") (boolean (some #(= "." %) args))
+      "checkout" (boolean (some #(= "." %) args))
+      "restore" (let [staged-only? (and (some #(#{"--staged" "-S"} %) args)
+                                        (not (some #(#{"--worktree" "-W"} %) args)))]
+                  (and (not staged-only?)
+                       (boolean (some #(= "." %) args))))
       false)))
 
 (defn- remote-or-decode-stage? [texts]

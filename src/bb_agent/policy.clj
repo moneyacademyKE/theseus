@@ -151,7 +151,7 @@
    {:kind :telegram-bot-token
     :re #"(?<![0-9])\d{8,11}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])"}
    {:kind :database-url-credential
-    :re #"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp)://[^:\s/@]{1,64}:(?!password@|changeme@|example@|secret@|your[-_])[^@\s/]{8,}@[^\s/\"'<>]+"}])
+    :re #"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp)://[^:\s/@]{1,64}:(?!password@|changeme@|example@|secret@|your[-_])[^@\s/]{8,}@(?!localhost\b|127\.0\.0\.1\b|\[::1\])[^\s/\"'<>]+"}])
 
 (defn scan-secrets
   "Scan outbound text for credentials/keys; returns {:blocked? :findings :redacted}."
@@ -165,15 +165,17 @@
                          :let [hit (if (vector? m) (first m) m)]
                          :when (and (string? hit) (not (contains? allowed-set hit)))]
                      {:kind kind :length (count hit)}))
-         redacted (reduce (fn [acc {:keys [re kind]}]
-                            (str/replace acc re
-                                         (fn [match]
-                                           (let [tok (if (vector? match) (first match) match)]
-                                             (if (contains? allowed-set tok)
-                                               tok
-                                               (str "[REDACTED:" (name kind) "]"))))))
-                          s
-                          secret-detectors)]
+         redacted (if (seq findings)
+                    (reduce (fn [acc {:keys [re kind]}]
+                              (str/replace acc re
+                                           (fn [match]
+                                             (let [tok (if (vector? match) (first match) match)]
+                                               (if (contains? allowed-set tok)
+                                                 tok
+                                                 (str "[REDACTED:" (name kind) "]"))))))
+                            s
+                            secret-detectors)
+                    s)]
      {:blocked? (boolean (seq findings))
       :findings findings
       :redacted redacted})))

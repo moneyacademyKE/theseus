@@ -61,6 +61,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0085 — Web Deck FIFO Active-Session Cap & `429 Retry-After` (`web_auth`, `web`) + `read_file` `:offset`/`:limit` Pagination Parity (`tool.file`) (`v1.69.0`)](adr/0085-v1-69-0-web-auth-session-cap-retry-after-and-read-file-offset-limit.md)
 - [ADR 0086 — `edit_file` No-Op Rejection (`tool.file`) & Web Deck SSE Concurrent Connection Cap (`web`) (`v1.70.0`)](adr/0086-v1-70-0-edit-file-noop-rejection-and-web-sse-connection-cap.md)
 - [ADR 0087 — Shell Recursive-Perms & Crontab-Persistence Floor (`shell_lexer`) + Sandboxed Artifact CSP Headers (`web_routes`) (`v1.71.0`)](adr/0087-v1-71-0-shell-perms-cron-floor-and-artifact-sandbox-csp.md)
+- [ADR 0088 — Regression Audit Remediation: Speed, Precision & Workflow Friction Fixes (`v1.72.0`)](adr/0088-v1-72-0-regression-audit-remediation-speed-and-precision.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

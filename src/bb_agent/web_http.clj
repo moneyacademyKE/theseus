@@ -38,17 +38,30 @@
     (when-not (or (str/blank? s) (= "null" (str/lower-case s)))
       (try
         (let [u (java.net.URI. s)
+              scheme (some-> (.getScheme u) str/lower-case)
               host (some-> (.getHost u) str/lower-case)
-              port (.getPort u)]
+              port (.getPort u)
+              default-port? (or (and (= "https" scheme) (= 443 port))
+                                (and (= "http" scheme) (= 80 port)))]
           (when-not (str/blank? host)
-            (if (pos? port) (str host ":" port) host)))
+            {:scheme scheme
+             :authority (if (and (pos? port) (not default-port?))
+                          (str host ":" port)
+                          host)}))
         (catch Exception _e
           ;; Malformed Origin header is treated as untrusted/non-matching.
           nil)))))
 
+(defn- normalize-host-authority [raw scheme]
+  (let [h (-> raw (str/split #"," 2) first str/trim str/lower-case)]
+    (cond
+      (and (= "https" scheme) (str/ends-with? h ":443")) (subs h 0 (- (count h) 4))
+      (and (= "http" scheme) (str/ends-with? h ":80")) (subs h 0 (- (count h) 3))
+      :else h)))
+
 (defn cross-origin-mutation?
   "True when a state-changing request carries browser Fetch Metadata or Origin
-   headers indicating a cross-site / cross-origin mutation (ADR 0084)."
+   headers indicating a cross-site / cross-origin mutation (ADR 0084, 0088)."
   [req]
   (if-not (contains? mutation-methods (:request-method req))
     false
@@ -58,14 +71,14 @@
         (= "cross-site" sfs) true
         (str/blank? origin) false
         :else
-        (let [orig-auth (origin->authority origin)
+        (let [{:keys [scheme authority]} (origin->authority origin)
               expected (->> [(header-ci req "host")
                              (header-ci req "x-forwarded-host")]
                             (remove str/blank?)
-                            (map #(-> % (str/split #"," 2) first str/trim str/lower-case))
+                            (map #(normalize-host-authority % scheme))
                             set)]
-          (or (nil? orig-auth)
-              (and (seq expected) (not (contains? expected orig-auth)))))))))
+          (or (nil? authority)
+              (and (seq expected) (not (contains? expected authority)))))))))
 
 (defn respond
   "The base response envelope: status, content type, no-store, and

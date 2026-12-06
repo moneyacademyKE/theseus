@@ -266,7 +266,8 @@
                               [bb-agent.v168-ansi-osc-sanitization-and-web-csrf-test]
                               [bb-agent.v169-session-cap-retry-after-and-read-offset-test]
                               [bb-agent.v170-edit-noop-and-sse-cap-test]
-                              [bb-agent.v171-perms-cron-floor-and-artifact-csp-test])
+                              [bb-agent.v171-perms-cron-floor-and-artifact-csp-test]
+                              [bb-agent.v172-regression-audit-fixes-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -413,7 +414,8 @@
                                             'bb-agent.v168-ansi-osc-sanitization-and-web-csrf-test
                                             'bb-agent.v169-session-cap-retry-after-and-read-offset-test
                                             'bb-agent.v170-edit-noop-and-sse-cap-test
-                                            'bb-agent.v171-perms-cron-floor-and-artifact-csp-test)]
+                                            'bb-agent.v171-perms-cron-floor-and-artifact-csp-test
+                                            'bb-agent.v172-regression-audit-fixes-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

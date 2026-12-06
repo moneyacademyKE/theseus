@@ -25,7 +25,7 @@
                  "git push -f"
                  "git checkout -- ."
                  "git restore ."
-                 "git restore --staged ."]]
+                 "git restore --staged --worktree ."]]
       (let [v (sl/catastrophic-command? cmd)]
         (is (true? (:catastrophic? v)) cmd)
         (is (= :destructive-git (:reason v)) cmd)))
