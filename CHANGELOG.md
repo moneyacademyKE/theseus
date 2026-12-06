@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.62.0 - 2026-12-06
+
+### Added & Hardened — Shadow-Git Checkpoint Build/Artifact Excludes & Self-Heal TTL Garbage Collection (ADR `0078`)
+
+- **Expanded Shadow-Git Excludes & Repo Pruning (`bb-agent.checkpoints`):** Added `build/`, `.venv/`, `venv/`, `__pycache__/`, `.next/`, `.nuxt/`, `.clj-kondo/`, `.cpcache/`, `.lsp/`, `.cache/`, `.gradle/`, `.terraform/`, `coverage/`, `*.log`, `*.tar.gz`, `*.zip`, `*.jar`, and `*.wasm` to `excludes-content` (and auto-synced `.git/info/exclude` in `ensure-shadow-repo!`) so pre-write checkpoints never snapshot multi-MB binaries or virtualenvs. Added `prune-stale-repos!` (14-day default TTL) and removed pre-existing `empty-catch` in `canonical-path` (`PASS 0/100` anti-slop).
+- **Self-Heal TTL GC for Checkpoints, Recipe Runs & Timelines (`bb-agent.self-heal`):** Wired `checkpoints/prune-stale-repos!` (14d), `state/recipe-runs/*.edn` (14d), and `state/timelines/*.edn` (30d) into `diagnose` (`:stale-checkpoints`, `:stale-recipe-runs`, `:stale-timelines`) and `heal!` (`:pruned-checkpoints`, `:pruned-recipe-runs`, `:pruned-timelines`) so `boot-self-heal!` and `bb heal --apply` prevent silent disk bloat automatically.
+- **92-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v162_checkpoint_excludes_and_self_heal_gc_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 90 to **92 probes** (`:shadow-git-excludes-build-and-venv-artifacts`, `:self-heal-prunes-stale-checkpoints-recipes-and-timelines`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`92/92 probes passed`), `bb test:bb-agent` (`748` tests / `3987` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.61.0 - 2026-12-06
 
 ### Added & Hardened — Recipe Shell Safety Floor, Secret-Env/Stdin Isolation, Stderr/Timeout Receipts & `.theseus/recipes/*` Write Protection (ADR `0077`)
