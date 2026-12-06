@@ -326,6 +326,47 @@
           cnt
           (recur (+ found (count needle)) (inc cnt)))))))
 
+(defn- exact-match-lines
+  "Return up to 10 1-based starting line numbers for exact occurrences of needle."
+  [haystack needle]
+  (if (empty? needle)
+    []
+    (loop [idx 0 acc []]
+      (if (>= (count acc) 10)
+        acc
+        (let [found (.indexOf ^String haystack ^String needle (int idx))]
+          (if (neg? found)
+            acc
+            (let [line-no (inc (count (re-seq #"\n" (subs haystack 0 found))))]
+              (recur (+ found (count needle)) (conj acc line-no)))))))))
+
+(defn- line-tokens [s]
+  (set (re-seq #"[A-Za-z0-9_/?!$*+=<>.~:-]{2,}" (str/lower-case (str s)))))
+
+(defn- nearest-line-hint
+  "Find the 1-based line in file-lines with highest token overlap (>= 0.4)
+   against the first non-blank line of needle-lines, or nil if no close line."
+  [file-lines needle-lines]
+  (when-let [anchor (first (remove str/blank? needle-lines))]
+    (let [a-toks (line-tokens anchor)]
+      (when (seq a-toks)
+        (let [best (reduce-kv
+                    (fn [acc idx line]
+                      (let [l-toks (line-tokens line)
+                            shared (count (filter l-toks a-toks))
+                            score (/ (double shared) (double (count a-toks)))]
+                        (if (> score (:score acc))
+                          {:score score :line (inc idx) :text (str/trim line)}
+                          acc)))
+                    {:score 0.0 :line nil :text nil}
+                    file-lines)]
+          (when (>= (:score best) 0.4)
+            (let [snippet (:text best)]
+              {:line (:line best)
+               :text (if (> (count snippet) 100)
+                       (str (subs snippet 0 100) "...")
+                       snippet)})))))))
+
 (defn- fuzzy-line-matches
   "Find 0-based start line indices where trimmed lines match needle-lines."
   [file-lines needle-lines]
@@ -377,8 +418,11 @@
       (let [cnt (count-occurrences original old_text)]
         (cond
           (and (> cnt 1) (not replace_all))
-          {:error (str "Ambiguous match: old_text matched " cnt
-                       " times. Provide more surrounding context or set replace_all=true.")}
+          (let [mlines (exact-match-lines original old_text)]
+            {:error (str "Ambiguous match: old_text matched " cnt
+                         " times (on lines " (str/join ", " mlines)
+                         "). Provide more surrounding context, use start_line/end_line, or set replace_all=true.")
+             :match-lines mlines})
 
           (pos? cnt)
           (let [updated (if replace_all
@@ -394,11 +438,18 @@
                 hits (fuzzy-line-matches file-lines needle-lines)]
             (cond
               (zero? (count hits))
-              {:error "old_text not found in file (exact or trimmed-line match)"}
+              (if-let [hint (nearest-line-hint file-lines needle-lines)]
+                {:error (str "old_text not found in file (exact or trimmed-line match). "
+                             "Closest match near line " (:line hint) ": " (:text hint))
+                 :nearest-line (:line hint)}
+                {:error "old_text not found in file (exact or trimmed-line match)"})
 
               (> (count hits) 1)
-              {:error (str "Ambiguous fuzzy match: old_text matched " (count hits)
-                           " line blocks. Provide more surrounding context.")}
+              (let [mlines (vec (take 10 (map inc hits)))]
+                {:error (str "Ambiguous fuzzy match: old_text matched " (count hits)
+                             " line blocks (on lines " (str/join ", " mlines)
+                             "). Provide more surrounding context or use start_line/end_line.")
+                 :match-lines mlines})
 
               :else
               (let [start-idx (first hits)
@@ -456,7 +507,10 @@
                         args)
             tx (apply-edit-transform stripped norm-args)]
         (if-let [err (:error tx)]
-          (common/error-result "edit_file" err {:path path})
+          (common/error-result "edit_file" err
+                               (cond-> {:path path}
+                                 (:match-lines tx) (assoc :match-lines (:match-lines tx))
+                                 (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))))
           (let [updated (cond-> (:content tx)
                           crlf? (str/replace "\n" "\r\n")
                           bom? (->> (str "\uFEFF")))

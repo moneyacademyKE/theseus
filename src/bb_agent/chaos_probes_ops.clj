@@ -363,4 +363,32 @@
                             (contains? sec/external-source-tools "browser_cli")
                             (str/includes? (:output res) "<untrusted_tool_output tool=\"browser_cli\">")
                             (pos? (long (or (:security/redacted-secrets res) 0))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :shell-timeout-preserves-partial-output-and-exit-124-hint
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v159-sh-"})
+                     sh (get tproc/handlers "shell")]
+                 (try
+                   (let [res (sh {:cmd "echo before-hang; sleep 10" :cwd (str tmp) :timeout-ms 250})
+                         post (aw/post-tool-pipeline {:tool/name "shell" :tool/args {:cmd "sleep 10"}}
+                                                     res {:session/id "c-v159" :hooks/enabled? false})]
+                     (and (true? (:timed-out? res))
+                          (= 124 (:exit/code res))
+                          (str/includes? (str (:stdout res)) "before-hang")
+                          (str/includes? (str (:aci/exit-hint post)) "Timeout")))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :edit-file-reports-ambiguous-lines-and-nearest-line-hint
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v159-ed-"})
+                     f (fs/path tmp "x.clj")]
+                 (try
+                   (spit (str f) "(ns x)\n(def dup 1)\n(defn calc-sum [xs] xs)\n(def dup 1)\n")
+                   (let [cfg {:approval/mode :auto-all :hooks/enabled? false}
+                         amb (tool/handle-tool-request {:tool/name "edit_file"
+                                                        :tool/args {:path (str f) :old_text "(def dup 1)" :new_text "(def dup 2)"}}
+                                                       cfg)
+                         miss (tool/handle-tool-request {:tool/name "edit_file"
+                                                         :tool/args {:path (str f) :old_text "(defn calc-sum [ys] ys)" :new_text "(defn calc-sum [] 0)"}}
+                                                        cfg)]
+                     (and (= [2 4] (:match-lines amb))
+                          (= 3 (:nearest-line miss))
+                          (str/includes? (str (:error/message miss)) "line 3")))
                    (finally (fs/delete-tree tmp)))))])

@@ -71,6 +71,44 @@
                env-map)
          non-interactive-shell-env))
 
+(def ^:private max-timeout-partial-chars 16384)
+
+(defn- bounded-writer-str [^java.io.StringWriter sw]
+  (let [s (.toString sw)]
+    (if (> (count s) max-timeout-partial-chars)
+      (str (subs s 0 max-timeout-partial-chars) "\n[truncated partial output]")
+      s)))
+
+(defn- run-bounded-process!
+  "Spawn a non-interactive, secret-scrubbed child process with StringWriter sinks
+   so partial stdout/stderr survive timeouts, and kill the full process tree with
+   POSIX timeout exit code 124 if it exceeds timeout-ms."
+  [cmd-vec {:keys [dir timeout-ms]}]
+  (let [timeout (common/safe-timeout-ms timeout-ms)
+        out-sw (java.io.StringWriter.)
+        err-sw (java.io.StringWriter.)
+        opts (cond-> {:in ""
+                      :out out-sw
+                      :err err-sw
+                      :continue true
+                      :env (sanitized-shell-env (System/getenv))}
+               dir (assoc :dir (str dir)))
+        proc (p/process cmd-vec opts)
+        res (deref proc timeout ::timeout)]
+    (if (= ::timeout res)
+      (do
+        (p/destroy-tree proc)
+        {:timed-out? true
+         :exit/code 124
+         :stdout (bounded-writer-str out-sw)
+         :stderr (bounded-writer-str err-sw)
+         :timeout-ms timeout})
+      {:timed-out? false
+       :exit/code (:exit res)
+       :stdout (.toString out-sw)
+       :stderr (.toString err-sw)
+       :timeout-ms timeout})))
+
 (defn- run-shell! [{:keys [cmd cwd timeout-ms]}]
   (if (never-auto-shell-command? cmd)
     (common/error-result "shell"
@@ -80,42 +118,31 @@
     (let [cwd* (checked-cwd "shell" cwd)]
       (if (= :error (:status cwd*))
         cwd*
-        (let [timeout (common/safe-timeout-ms timeout-ms)
-              process (p/process ["sh" "-c" cmd]
-                                 {:in ""
-                                  :out :string
-                                  :err :string
-                                  :continue true
-                                  :env (sanitized-shell-env (System/getenv))
-                                  :dir (str cwd*)})
-              result (deref process timeout ::timeout)]
-          (if (= ::timeout result)
-            (do
-              (p/destroy-tree process)
-              (common/error-result "shell"
-                                   "Timed out shell command"
-                                   {:stdout ""
-                                    :stderr ""
-                                    :exit/code nil
-                                    :timed-out? true
-                                    :cwd (str cwd*)
-                                    :timeout-ms timeout}))
-            (let [body {:stdout (:out result)
-                        :stderr (:err result)
-                        :exit/code (:exit result)
-                        :cwd (str cwd*)
-                        :timeout-ms timeout}]
-              (if (zero? (:exit result))
-                (common/ok-result "shell" body)
-                (common/error-result "shell" "Shell command failed" body)))))))))
+        (let [r (run-bounded-process! ["sh" "-c" cmd]
+                                      {:dir cwd* :timeout-ms timeout-ms})
+              body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
+                          :cwd (str cwd*))]
+          (cond
+            (:timed-out? r)
+            (common/error-result "shell"
+                                 "Timed out shell command"
+                                 (assoc body :timed-out? true))
+
+            (zero? (:exit/code r))
+            (common/ok-result "shell" body)
+
+            :else
+            (common/error-result "shell" "Shell command failed" body)))))))
 
 (defn- git-status! [{:keys [cwd]}]
   (let [cwd* (checked-cwd "git_status" cwd)]
     (if (= :error (:status cwd*))
       cwd*
-      (let [result (p/shell {:out :string
+      (let [result (p/shell {:in ""
+                             :out :string
                              :err :string
                              :continue true
+                             :env (sanitized-shell-env (System/getenv))
                              :dir (str cwd*)
                              :timeout common/default-shell-timeout-ms}
                             "git status --short --branch")]
@@ -131,7 +158,9 @@
     (catch Exception _
       nil)))
 
-(defn- browser-command [url]
+(defn browser-command
+  "Return the configured browser CLI command vector for url, or nil if unset."
+  [url]
   (when-let [command (System/getenv "THESEUS_BROWSER_CLI")]
     [command url]))
 
@@ -139,24 +168,25 @@
   (if (str/blank? (or url ""))
     (common/error-result "browser_cli" "browser_cli requires :url" {:executed? false})
     (if-let [command (browser-command url)]
-      (let [result @(p/process command {:out :string
-                                        :err :string
-                                        :continue true
-                                        :timeout (common/safe-timeout-ms timeout-ms)})
-            parsed (parse-json-body (:out result))]
-        (if (zero? (:exit result))
-          (common/ok-result "browser_cli"
-                            {:url url
-                             :stdout (:out result)
-                             :stderr (:err result)
-                             :exit/code (:exit result)
-                             :page (or parsed {:content (:out result)})})
+      (let [r (run-bounded-process! command {:timeout-ms timeout-ms})
+            body {:url url
+                  :stdout (:stdout r)
+                  :stderr (:stderr r)
+                  :exit/code (:exit/code r)
+                  :timeout-ms (:timeout-ms r)}]
+        (cond
+          (:timed-out? r)
           (common/error-result "browser_cli"
-                               "browser_cli command failed"
-                               {:url url
-                                :stdout (:out result)
-                                :stderr (:err result)
-                                :exit/code (:exit result)})))
+                               "Timed out browser_cli command"
+                               (assoc body :timed-out? true))
+
+          (zero? (:exit/code r))
+          (let [parsed (parse-json-body (:stdout r))]
+            (common/ok-result "browser_cli"
+                              (assoc body :page (or parsed {:content (:stdout r)}))))
+
+          :else
+          (common/error-result "browser_cli" "browser_cli command failed" body)))
       (common/error-result "browser_cli"
                            "THESEUS_BROWSER_CLI is not configured"
                            {:url url :executed? false}))))
