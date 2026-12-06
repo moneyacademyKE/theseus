@@ -328,26 +328,23 @@
                            (str "Content too large for write_file: " path)
                            {:path path :max/bytes common/max-write-bytes :bytes bytes})
 
-      (and (not append?)
-           (let [chk (syntax-check-content path content)]
-             (when-not (:ok? chk) chk)))
-      (let [{:keys [kind error]} (syntax-check-content path content)]
-        (common/error-result "write_file"
-                             (str "Refused: invalid " kind " syntax in " path ": " error)
-                             {:path path :executed? false}))
-
       :else
-      (let [guard (knowledge/guard-write! path)]
-        (if (= :refused (:verdict guard))
+      (let [syn (when-not append? (syntax-check-content path content))]
+        (if (and syn (not (:ok? syn)))
           (common/error-result "write_file"
-                               (str "write refused by protection tier ("
-                                    (name (:tier guard)) "): " path)
-                               {:path path :tier (:tier guard)})
-          (let [res (write-file-unguarded target content bytes append? create-dirs?
-                                          (:snapshot guard))]
-            (when (and sid (not append?) (= :ok (:status res)))
-              (mark-fully-read! sid target content))
-            res))))))
+                               (str "Refused: invalid " (:kind syn) " syntax in " path ": " (:error syn))
+                               {:path path :executed? false})
+          (let [guard (knowledge/guard-write! path)]
+            (if (= :refused (:verdict guard))
+              (common/error-result "write_file"
+                                   (str "write refused by protection tier ("
+                                        (name (:tier guard)) "): " path)
+                                   {:path path :tier (:tier guard)})
+              (let [res (write-file-unguarded target content bytes append? create-dirs?
+                                              (:snapshot guard))]
+                (when (and sid (not append?) (= :ok (:status res)))
+                  (mark-fully-read! sid target content))
+                res))))))))
 
 ;; ---------- surgical edit_file ----------
 
@@ -497,7 +494,46 @@
                 {:ok true :content final-s :mode :fuzzy-lines :replacements 1})))))
 
       :else
-      {:error "edit_file requires either (old_text + new_text) or (start_line + end_line + new_text)"})))
+      {:error "edit_file requires either (old_text + new_text), (start_line + end_line + new_text), (start_anchor + new_text), or a non-empty edits vector"})))
+
+(defn- normalize-edit-arg-lf [norm-lf arg]
+  (cond-> arg
+    (string? (:old_text arg)) (update :old_text norm-lf)
+    (string? (:new_text arg)) (update :new_text norm-lf)))
+
+(defn- apply-edits-transform
+  "Atomically apply a non-empty sequential vector of edit maps in memory.
+   Returns {:ok true :content ... :mode :multi-edit :replacements n :edits-applied m}
+   or {:error ... :edit-index i ...} on the first failing edit without touching disk."
+  [original edits norm-lf?]
+  (let [norm-lf (fn [s] (if (string? s) (str/replace s "\r\n" "\n") s))]
+    (cond
+      (not (and (sequential? edits) (seq edits)))
+      {:error "edit_file :edits must be a non-empty vector of edit maps"}
+
+      (not (every? map? edits))
+      {:error "Every item in edit_file :edits must be a map"}
+
+      :else
+      (let [res (reduce
+                 (fn [{:keys [content replacements]} [idx item]]
+                   (let [norm-item (if norm-lf? (normalize-edit-arg-lf norm-lf item) item)
+                         tx (apply-edit-transform content norm-item)]
+                     (if (:error tx)
+                       (reduced (assoc tx
+                                       :edit-index idx
+                                       :error (str "Edit #" (inc idx) " failed: " (:error tx))))
+                       {:content (:content tx)
+                        :replacements (+ replacements (long (or (:replacements tx) 1)))})))
+                 {:content original :replacements 0}
+                 (map-indexed vector edits))]
+        (if (:error res)
+          res
+          {:ok true
+           :content (:content res)
+           :mode :multi-edit
+           :replacements (:replacements res)
+           :edits-applied (count edits)})))))
 
 (defn- edit-file! [{:keys [path] :as args}]
   (let [sid (:session/id args)
@@ -542,15 +578,16 @@
                        bom? (subs 1)
                        (pos? crlf-n) norm-lf)
             norm-args (if (or (pos? crlf-n) bom?)
-                        (cond-> args
-                          (string? (:old_text args)) (update :old_text norm-lf)
-                          (string? (:new_text args)) (update :new_text norm-lf))
+                        (normalize-edit-arg-lf norm-lf args)
                         args)
-            tx (apply-edit-transform stripped norm-args)]
+            tx (if (contains? args :edits)
+                 (apply-edits-transform stripped (:edits args) (or (pos? crlf-n) bom?))
+                 (apply-edit-transform stripped norm-args))]
         (cond
           (:error tx)
           (common/error-result "edit_file" (:error tx)
                                (cond-> {:path path}
+                                 (some? (:edit-index tx)) (assoc :edit-index (:edit-index tx))
                                  (:match-lines tx) (assoc :match-lines (:match-lines tx))
                                  (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))))
 
@@ -563,18 +600,18 @@
           (let [updated (cond-> (:content tx)
                           crlf? (str/replace "\n" "\r\n")
                           bom? (->> (str "\uFEFF")))
-                bytes (count (.getBytes ^String updated "UTF-8"))]
+                bytes (count (.getBytes ^String updated "UTF-8"))
+                syn (syntax-check-content path updated)]
             (cond
               (> bytes common/max-write-bytes)
               (common/error-result "edit_file"
                                    (str "Result too large for edit_file: " path)
                                    {:path path :max/bytes common/max-write-bytes :bytes bytes})
 
-              (not (:ok? (syntax-check-content path updated)))
-              (let [{:keys [kind error]} (syntax-check-content path updated)]
-                (common/error-result "edit_file"
-                                     (str "Refused: invalid " kind " syntax after edit in " path ": " error)
-                                     {:path path :executed? false}))
+              (not (:ok? syn))
+              (common/error-result "edit_file"
+                                   (str "Refused: invalid " (:kind syn) " syntax after edit in " path ": " (:error syn))
+                                   {:path path :executed? false})
 
               :else
               (let [guard (knowledge/guard-write! path)]
@@ -591,11 +628,12 @@
                       (when (was-fully-read? sid target)
                         (mark-fully-read! sid target updated)))
                     (merge (common/ok-result "edit_file"
-                                             {:path (str target)
-                                              :bytes bytes
-                                              :mode (:mode tx)
-                                              :replacements (:replacements tx)
-                                              :changed? (not= original updated)})
+                                             (cond-> {:path (str target)
+                                                      :bytes bytes
+                                                      :mode (:mode tx)
+                                                      :replacements (:replacements tx)
+                                                      :changed? (not= original updated)}
+                                               (:edits-applied tx) (assoc :edits-applied (:edits-applied tx))))
                            (when-let [snap (:snapshot guard)]
                              {:snapshot snap}))))))))))))
 
@@ -662,18 +700,43 @@
         (not (path/file-too-large? file common/max-read-bytes))
         (not (path/binary-file? file)))))
 
-(defn- search-file [file query compiled-re matcher]
+(def ^:private max-search-context-lines 10)
+
+(defn- clip-plain-line [line]
+  (if (<= (count line) max-search-line-chars)
+    line
+    (let [omitted (- (count line) max-search-line-chars)]
+      (str (subs line 0 max-search-line-chars) " ... [truncated " omitted " chars]"))))
+
+(defn- context-slice [lines start-idx end-idx]
+  (mapv (fn [i]
+          {:line/number (inc i)
+           :line/text (clip-plain-line (nth lines i))})
+        (range start-idx end-idx)))
+
+(defn- search-file [file query q-lower compiled-re matcher ctx-lines]
   (let [checked (path/checked-read-path "search" (str file))]
     (if (= :error (:status checked))
       []
-      (let [raw (slurp (str checked))]
-        (if (and (nil? compiled-re) (not (str/includes? raw query)))
+      (let [raw (slurp (str checked))
+            skip? (and (nil? compiled-re)
+                       (if q-lower
+                         (not (str/includes? (str/lower-case raw) q-lower))
+                         (not (str/includes? raw query))))]
+        (if skip?
           []
-          (->> (str/split-lines raw)
-               (map-indexed (fn [idx line]
-                              (when (matcher line)
-                                (grep-line query compiled-re (inc idx) line))))
-               (remove nil?)))))))
+          (let [lines (vec (str/split-lines raw))
+                total (count lines)]
+            (->> (range total)
+                 (keep (fn [idx]
+                         (let [line (nth lines idx)]
+                           (when (matcher line)
+                             (let [hit (grep-line query compiled-re (inc idx) line)]
+                               (if (pos? ctx-lines)
+                                 (assoc hit
+                                        :context/before (context-slice lines (max 0 (- idx ctx-lines)) idx)
+                                        :context/after (context-slice lines (inc idx) (min total (+ idx 1 ctx-lines))))
+                                 hit)))))))))))))
 
 (defn- compile-glob-matchers [glob-pat]
   (let [pat (when (and (string? glob-pat) (not (str/blank? glob-pat)))
@@ -713,15 +776,22 @@
       :visit-file-failed (fn [_ _] :continue)})
     (vec found)))
 
-(defn- search! [{:keys [path query regex glob]}]
+(defn- search! [{:keys [path query regex glob context_lines case_insensitive]}]
   (let [base (path/checked-read-path "search" path)
         query (or query "")
+        ci? (boolean case_insensitive)
+        ctx-raw (parse-opt-long context_lines)
         compiled (when (and regex (not (str/blank? query)))
-                   (try {:re (re-pattern query)}
+                   (try {:re (if ci?
+                               (java.util.regex.Pattern/compile query java.util.regex.Pattern/CASE_INSENSITIVE)
+                               (re-pattern query))}
                         (catch Exception e {:err (str "Invalid regex: " (.getMessage e))})))]
     (cond
       (str/blank? query)
       (common/error-result "search" "search requires non-empty :query" {})
+
+      (= ::invalid ctx-raw)
+      (common/error-result "search" "context_lines must be a non-negative integer" {:context_lines context_lines})
 
       (:err compiled)
       (common/error-result "search" (:err compiled) {:query query})
@@ -737,10 +807,13 @@
                            {:path path :executed? false})
 
       :else
-      (let [compiled-re (:re compiled)
-            matcher (if compiled-re
-                      #(boolean (re-find compiled-re %))
-                      #(str/includes? % query))
+      (let [ctx-lines (long (max 0 (min max-search-context-lines (or ctx-raw 0))))
+            compiled-re (:re compiled)
+            q-lower (when (and ci? (nil? compiled-re)) (str/lower-case query))
+            matcher (cond
+                      compiled-re #(boolean (re-find compiled-re %))
+                      q-lower #(str/includes? (str/lower-case %) q-lower)
+                      :else #(str/includes? % query))
             files (if (fs/directory? base)
                     (glob-files base glob)
                     (if (searchable-file? nil base) [base] []))
@@ -748,7 +821,7 @@
             raw-matches (->> files
                              (mapcat (fn [file]
                                        (map #(assoc % :path (str file))
-                                            (search-file file query compiled-re matcher))))
+                                            (search-file file query q-lower compiled-re matcher ctx-lines))))
                              (take (inc cap))
                              vec)
             truncated? (> (count raw-matches) cap)
@@ -758,6 +831,8 @@
                                             :matches matches}
                                      truncated? (assoc :truncated? true)
                                      regex (assoc :regex true)
+                                     ci? (assoc :case-insensitive true)
+                                     (pos? ctx-lines) (assoc :context-lines ctx-lines)
                                      glob (assoc :glob glob)))))))
 
 (def ^:private max-session-turns-slice 10)

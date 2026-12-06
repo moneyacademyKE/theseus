@@ -364,4 +364,45 @@
                                (true? (tpath/protected-secret-path? (fs/path h2 "config.edn"))))))
                    (finally
                      (fs/delete-tree h1)
-                     (fs/delete-tree h2)))))])
+                     (fs/delete-tree h2)))))
+   (run-probe :edit-file-multi-edit-atomic-rollback-on-failure
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v174-me-"})
+                     f (fs/path tmp "a.clj")]
+                 (try
+                   (spit (str f) "(def x 1)\n(def y 2)\n")
+                   (let [bad (tool/execute-tool-request
+                              {:tool/name "edit_file"
+                               :tool/args {:path (str f)
+                                           :edits [{:old_text "(def x 1)" :new_text "(def x 9)"}
+                                                   {:old_text "(def missing 0)" :new_text "(def z 0)"}]}})
+                         unchanged? (= "(def x 1)\n(def y 2)\n" (slurp (str f)))
+                         good (tool/execute-tool-request
+                               {:tool/name "edit_file"
+                                :tool/args {:path (str f)
+                                            :edits [{:old_text "(def x 1)" :new_text "(def x 10)"}
+                                                    {:old_text "(def y 2)" :new_text "(def y 20)"}]}})]
+                     (and (= :error (:status bad))
+                          (= 1 (:edit-index bad))
+                          unchanged?
+                          (= :ok (:status good))
+                          (= :multi-edit (:mode good))
+                          (= "(def x 10)\n(def y 20)\n" (slurp (str f)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :search-context-lines-and-case-insensitive-bounded
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v174-sc-"})
+                     f (fs/path tmp "a.txt")]
+                 (try
+                   (spit (str f) "l1\nl2\n[MatchMe]\nl4\nl5\n")
+                   (let [r (tool/execute-tool-request
+                            {:tool/name "search"
+                             :tool/args {:path (str f)
+                                         :query "[matchme]"
+                                         :case_insensitive true
+                                         :context_lines 2}})
+                         m (first (:matches r))]
+                     (and (= :ok (:status r))
+                          (= 1 (count (:matches r)))
+                          (= 3 (:line/number m))
+                          (= 2 (count (:context/before m)))
+                          (= 2 (count (:context/after m)))))
+                   (finally (fs/delete-tree tmp)))))])

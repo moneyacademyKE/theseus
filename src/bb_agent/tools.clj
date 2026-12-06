@@ -31,7 +31,7 @@
    {:type "function"
     :function
     {:name "edit_file"
-     :description "Surgically edit an existing file via content-addressable hashline anchors (start_anchor/end_anchor/new_text), exact/fuzzy search-and-replace (old_text/new_text), or 1-based inclusive line range (start_line/end_line/new_text). Prefer this over write_file when modifying existing files."
+     :description "Surgically edit an existing file via content-addressable hashline anchors (start_anchor/end_anchor/new_text), exact/fuzzy search-and-replace (old_text/new_text), 1-based inclusive line range (start_line/end_line/new_text), or an atomic multi-edit batch (`edits` array applied sequentially in memory; all-or-nothing on error). Prefer this over write_file when modifying existing files."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Existing file path to edit"}
@@ -41,8 +41,9 @@
                    "new_text" {:type "string" :description "Replacement text"}
                    "replace_all" {:type "boolean" :description "Replace all exact occurrences (default false)"}
                    "start_line" {:type "integer" :description "1-based start line (inclusive, for line-range mode)"}
-                   "end_line" {:type "integer" :description "1-based end line (inclusive, for line-range mode)"}}
-      :required ["path" "new_text"]}}}
+                   "end_line" {:type "integer" :description "1-based end line (inclusive, for line-range mode)"}
+                   "edits" {:type "array" :description "Optional non-empty list of edit objects ({old_text, new_text, replace_all?} or {start_line, end_line, new_text}) applied atomically in one write"}}
+      :required ["path"]}}}
    {:type "function"
     :function
     {:name "shell"
@@ -56,13 +57,15 @@
    {:type "function"
     :function
     {:name "search"
-     :description "Search a file or directory for a query string or regex; returns matching lines with line numbers."
+     :description "Search a file or directory for a query string or regex; returns matching lines with line numbers and optional surrounding context lines."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "File or directory path to search"}
                    "query" {:type "string" :description "Text or regex pattern to search for"}
                    "regex" {:type "boolean" :description "Treat query as a regular expression (default false)"}
-                   "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\")"}}
+                   "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\")"}
+                   "context_lines" {:type "integer" :description "Optional surrounding lines before/after each match (0-10, default 0)"}
+                   "case_insensitive" {:type "boolean" :description "Match case-insensitively for both literal and regex queries (default false)"}}
       :required ["path" "query"]}}}
    {:type "function"
     :function
