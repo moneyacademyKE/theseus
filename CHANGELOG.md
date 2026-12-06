@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.59.0 - 2026-12-06
+
+### Added & Hardened — Timeout Partial-Output Preservation (`exit 124`), `browser_cli` Process-Tree Isolation & Actionable `edit_file` Match Diagnostics (ADR `0075`)
+
+- **Shell & `browser_cli` Timeout Partial-Output & Isolation (`bb-agent.tool.process`):** Extracted `run-bounded-process!` using `java.io.StringWriter` sinks, closed stdin (`:in ""`), and `sanitized-shell-env` for both `run-shell!` and `browser-cli!` (plus `git-status!`). Fixed `browser-cli!` ignoring `:timeout` (which previously blocked indefinitely on hung browser CLIs and leaked daemon secret env vars). Timed-out commands now kill the full process tree (`p/destroy-tree`), preserve bounded partial `:stdout`/`:stderr` (16 KB cap), and return POSIX `:exit/code 124` so `autonomy_wiring/post-tool-pipeline` automatically attaches `:aci/exit-hint`.
+- **Actionable `edit_file` Match Diagnostics (`bb-agent.tool.file`):** Ambiguous exact and fuzzy-line matches now return 1-based `:match-lines` (up to 10) directly in the error payload and message (`"(on lines 3, 6)"`). Not-found errors now compute a token-overlap `:nearest-line` hint (`"Closest match near line N: <snippet>"`) so coding/router models self-correct in one turn instead of looping.
+- **86-Probe Chaos Milestone (`bb-agent.chaos-probes-ops`, `test/bb_agent/v159_timeout_partial_output_and_edit_diagnostics_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 84 to **86 probes** (`:shell-timeout-preserves-partial-output-and-exit-124-hint`, `:edit-file-reports-ambiguous-lines-and-nearest-line-hint`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`86/86 probes passed`), `bb test:bb-agent` (`741` tests / `3926` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `28/28` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.58.0 - 2026-12-06
 
 ### Added & Hardened — SSRF IPv4-Mapped IPv6 / Non-Standard IPv4 Hardening, Multi-Level Symlink Ancestor Canonicalization & `browser_cli` Security Parity (ADR `0074`)
