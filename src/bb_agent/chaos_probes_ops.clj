@@ -4,6 +4,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
+            [bb-agent.checkpoints :as checkpoints]
             [bb-agent.compression :as comp]
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
@@ -441,4 +442,52 @@
                      (and (true? (tpath/protected-write-path? (str p)))
                           (= :error (:status w))
                           (false? (:executed? w))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :shadow-git-excludes-build-and-venv-artifacts
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v162-ex-"})
+                     h (fs/path tmp "home")
+                     ws (fs/path tmp "ws")]
+                 (try
+                   (fs/create-dirs h)
+                   (fs/create-dirs (fs/path ws "build"))
+                   (fs/create-dirs (fs/path ws ".venv"))
+                   (spit (str (fs/path ws "ok.txt")) "v1\n")
+                   (spit (str (fs/path ws "build" "a.bin")) "B1")
+                   (spit (str (fs/path ws ".venv" "p.py")) "V1")
+                   (with-redefs [config/home (fn [] h)]
+                     (let [snap (checkpoints/snapshot! (str ws) "c-ex")]
+                       (spit (str (fs/path ws "ok.txt")) "v2\n")
+                       (spit (str (fs/path ws "build" "a.bin")) "B2")
+                       (spit (str (fs/path ws ".venv" "p.py")) "V2")
+                       (let [d (checkpoints/diff-since (str ws) (:commit snap))]
+                         (and (true? (:ok? snap))
+                              (str/includes? d "ok.txt")
+                              (not (str/includes? d "a.bin"))
+                              (not (str/includes? d "p.py"))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :self-heal-prunes-stale-checkpoints-recipes-and-timelines
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v162-gc-"})
+                     h (fs/path tmp "home")
+                     now (System/currentTimeMillis)
+                     old (- now (* 35 24 3600 1000))]
+                 (try
+                   (let [cp (fs/path h "state" "checkpoints" "oldcp" ".git")
+                         rr (fs/path h "state" "recipe-runs" "old.edn")
+                         tl (fs/path h "state" "timelines" "old.edn")]
+                     (fs/create-dirs cp)
+                     (fs/create-dirs (fs/parent rr))
+                     (fs/create-dirs (fs/parent tl))
+                     (spit (str (fs/path cp "HEAD")) "ref: refs/heads/main\n")
+                     (spit (str rr) "{:ok? true}")
+                     (spit (str tl) "{:steps [] :next-seq 0}")
+                     (doseq [p [(fs/path cp "HEAD") cp (fs/parent cp) rr tl]]
+                       (fs/set-last-modified-time p old))
+                     (with-redefs [config/home (fn [] h)]
+                       (let [res (heal/heal! {:apply? true :now-ms now})]
+                         (and (= 1 (:pruned-checkpoints res))
+                              (= 1 (:pruned-recipe-runs res))
+                              (= 1 (:pruned-timelines res))
+                              (not (fs/exists? (fs/parent cp)))
+                              (not (fs/exists? rr))
+                              (not (fs/exists? tl))))))
                    (finally (fs/delete-tree tmp)))))])

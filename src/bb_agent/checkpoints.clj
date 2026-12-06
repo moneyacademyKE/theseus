@@ -20,12 +20,33 @@
        "*.sqlite-shm\n"
        "*.db\n"
        "target/\n"
-       "dist/\n"))
+       "dist/\n"
+       "build/\n"
+       ".next/\n"
+       ".nuxt/\n"
+       ".venv/\n"
+       "venv/\n"
+       "__pycache__/\n"
+       ".clj-kondo/\n"
+       ".cpcache/\n"
+       ".lsp/\n"
+       ".cache/\n"
+       ".gradle/\n"
+       ".terraform/\n"
+       "coverage/\n"
+       "*.log\n"
+       "*.tar.gz\n"
+       "*.zip\n"
+       "*.jar\n"
+       "*.wasm\n"))
+
+(def default-checkpoint-ttl-ms
+  "Default retention window (14 days) before stale shadow-git checkpoint repos are pruned."
+  (* 14 24 3600 1000))
 
 (defn- canonical-path [dir]
-  (try
-    (str (fs/canonicalize dir))
-    (catch Exception _ nil)))
+  (when (and dir (fs/exists? dir))
+    (str (fs/canonicalize dir))))
 
 (defn refusal-reason
   "Refuse dangerous root/home/desktop/documents/downloads paths via canonical
@@ -69,10 +90,13 @@
     (fs/create-dirs git-dir)
     (let [clean-env (into {} (remove (fn [[k _]] (str/starts-with? (str k) "GIT_"))
                                      (System/getenv)))]
-      (p/sh {:env clean-env} "git" "init" "--bare" "-q" (str git-dir)))
-    (let [info-dir (fs/path git-dir "info")]
-      (fs/create-dirs info-dir)
-      (spit (str (fs/path info-dir "exclude")) excludes-content))))
+      (p/sh {:env clean-env} "git" "init" "--bare" "-q" (str git-dir))))
+  (let [info-dir (fs/path git-dir "info")
+        excl-file (fs/path info-dir "exclude")]
+    (fs/create-dirs info-dir)
+    (when (or (not (fs/exists? excl-file))
+              (not= excludes-content (slurp (str excl-file))))
+      (spit (str excl-file) excludes-content))))
 
 (defn snapshot!
   "Take a shadow-git checkpoint of `dir`. Returns {:ok? true :commit sha} or
@@ -109,3 +133,41 @@
       {:ok? (zero? (:exit res))
        :commit (str commit-sha)
        :stderr (:err res)})))
+
+(defn- repo-latest-mtime-ms [repo-dir]
+  (let [candidates (filter fs/exists?
+                           [(fs/path repo-dir ".git" "index")
+                            (fs/path repo-dir ".git" "HEAD")
+                            (fs/path repo-dir ".git")
+                            repo-dir])]
+    (if (seq candidates)
+      (apply max (map #(.toMillis (fs/last-modified-time %)) candidates))
+      0)))
+
+(defn prune-stale-repos!
+  "Find (and when :apply? true, delete) shadow-git checkpoint repo directories
+   under `<home>/state/checkpoints/*` older than :ttl-ms (default 14 days)."
+  ([] (prune-stale-repos! {}))
+  ([{:keys [apply? ttl-ms now-ms]
+     :or {apply? false
+          ttl-ms default-checkpoint-ttl-ms
+          now-ms (System/currentTimeMillis)}}]
+   (let [root (fs/path (config/home) "state" "checkpoints")]
+     (if-not (fs/directory? root)
+       {:expired 0 :pruned 0 :paths []}
+       (let [stale (->> (fs/list-dir root)
+                        (filter fs/directory?)
+                        (filter #(> (- (long now-ms) (repo-latest-mtime-ms %)) (long ttl-ms)))
+                        (mapv str)
+                        sort
+                        vec)
+             pruned (if apply?
+                      (count (keep (fn [p]
+                                     (when (fs/exists? p)
+                                       (fs/delete-tree p)
+                                       p))
+                                   stale))
+                      0)]
+         {:expired (count stale)
+          :pruned pruned
+          :paths stale})))))

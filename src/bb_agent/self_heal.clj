@@ -9,6 +9,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.blackboard :as blackboard]
+            [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
             [bb-agent.episodic :as episodic]
             [bb-agent.eval-harness :as eval-harness]
@@ -34,6 +35,8 @@
    "state/tool-outputs"])
 
 (def ^:private default-tool-output-ttl-ms (* 7 24 3600 1000))
+(def ^:private default-recipe-run-ttl-ms (* 14 24 3600 1000))
+(def ^:private default-timeline-ttl-ms (* 30 24 3600 1000))
 (def default-max-log-bytes (* 2 1024 1024))
 (def default-keep-log-bytes (* 256 1024))
 
@@ -88,11 +91,11 @@
             (println (str "[self-heal] policy-audit read: " (.getMessage e))))
           nil)))))
 
-(defn- stale-tool-outputs
-  [home now-ms ttl-ms]
-  (let [d (fs/path home "state" "tool-outputs")]
+(defn- stale-glob-files
+  [home rel-dir glob-pat now-ms ttl-ms]
+  (let [d (fs/path home rel-dir)]
     (if (fs/directory? d)
-      (->> (fs/glob d "*.txt")
+      (->> (fs/glob d glob-pat)
            (filter #(> (- (long now-ms) (file-mtime-ms %)) (long ttl-ms)))
            (mapv str)
            sort
@@ -102,9 +105,12 @@
 (defn diagnose
   "Inspect ~/.theseus runtime state without mutating disk."
   ([] (diagnose {}))
-  ([{:keys [stale-lock-ms tool-output-ttl-ms max-log-bytes now-ms retention-policy]
+  ([{:keys [stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes now-ms retention-policy]
      :or {stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
+          checkpoint-ttl-ms checkpoints/default-checkpoint-ttl-ms
+          recipe-run-ttl-ms default-recipe-run-ttl-ms
+          timeline-ttl-ms default-timeline-ttl-ms
           max-log-bytes default-max-log-bytes
           now-ms (System/currentTimeMillis)}}]
    (let [home (config/home)
@@ -138,7 +144,10 @@
                        (+ (long (:bodies-stripped ret-plan 0))
                           (long (:records-dropped ret-plan 0)))
                        0)
-         stale-outs (stale-tool-outputs home now-ms tool-output-ttl-ms)
+         stale-outs (stale-glob-files home "state/tool-outputs" "*.txt" now-ms tool-output-ttl-ms)
+         stale-cps (:expired (checkpoints/prune-stale-repos! {:apply? false :ttl-ms checkpoint-ttl-ms :now-ms now-ms}))
+         stale-rrs (stale-glob-files home "state/recipe-runs" "*.edn" now-ms recipe-run-ttl-ms)
+         stale-tls (stale-glob-files home "state/timelines" "*.edn" now-ms timeline-ttl-ms)
          stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
          stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))
          big-logs (oversized-logs home max-log-bytes)]
@@ -150,6 +159,9 @@
       :dead-letters (outbox/dead-count {})
       :stale-dead-letters stale-dead
       :stale-trajectories stale-trajs
+      :stale-checkpoints stale-cps
+      :stale-recipe-runs stale-rrs
+      :stale-timelines stale-tls
       :oversized-logs big-logs
       :retention-reclaimable reclaimable
       :stale-tool-outputs stale-outs
@@ -158,16 +170,22 @@
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
-  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? retention-policy]
+  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? retention-policy]
      :or {apply? false
           stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
+          checkpoint-ttl-ms checkpoints/default-checkpoint-ttl-ms
+          recipe-run-ttl-ms default-recipe-run-ttl-ms
+          timeline-ttl-ms default-timeline-ttl-ms
           max-log-bytes default-max-log-bytes
           keep-log-bytes default-keep-log-bytes
           now-ms (System/currentTimeMillis)
           replay-dead? false}}]
    (let [diag (diagnose {:stale-lock-ms stale-lock-ms
                          :tool-output-ttl-ms tool-output-ttl-ms
+                         :checkpoint-ttl-ms checkpoint-ttl-ms
+                         :recipe-run-ttl-ms recipe-run-ttl-ms
+                         :timeline-ttl-ms timeline-ttl-ms
                          :max-log-bytes max-log-bytes
                          :now-ms now-ms
                          :retention-policy retention-policy})]
@@ -190,6 +208,13 @@
              pruned-outs (vec (for [f (:stale-tool-outputs diag)
                                     :when (fs/exists? f)]
                                 (do (fs/delete f) f)))
+             pruned-cps (:pruned (checkpoints/prune-stale-repos! {:apply? true :ttl-ms checkpoint-ttl-ms :now-ms now-ms}))
+             pruned-rrs (count (for [f (:stale-recipe-runs diag)
+                                     :when (fs/exists? f)]
+                                 (do (fs/delete f) f)))
+             pruned-tls (count (for [f (:stale-timelines diag)
+                                     :when (fs/exists? f)]
+                                 (do (fs/delete f) f)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
              trimmed-logs (count (keep #(when (fs/exists? %) (trim-log-tail! % keep-log-bytes))
@@ -212,6 +237,9 @@
                   :quarantined quarantined
                   :removed-locks removed-locks
                   :pruned-tool-outputs (count pruned-outs)
+                  :pruned-checkpoints pruned-cps
+                  :pruned-recipe-runs pruned-rrs
+                  :pruned-timelines pruned-tls
                   :pruned-dead-letters pruned-dead
                   :pruned-trajectories pruned-trajs
                   :trimmed-logs trimmed-logs
