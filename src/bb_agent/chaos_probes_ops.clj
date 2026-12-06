@@ -4,16 +4,13 @@
   (:require [babashka.fs :as fs]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
-            [bb-agent.checkpoints :as checkpoints]
             [bb-agent.compression :as comp]
             [bb-agent.config :as config]
             [bb-agent.doom-loop :as dl]
             [bb-agent.eval-harness :as eh]
-            [bb-agent.hooks :as hooks]
             [bb-agent.mcp-client :as mcp]
             [bb-agent.outbox :as outbox]
             [bb-agent.provider :as prov]
-            [bb-agent.recipes :as recipes]
             [bb-agent.retry :as retry]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
@@ -394,100 +391,4 @@
                      (and (= [2 4] (:match-lines amb))
                           (= 3 (:nearest-line miss))
                           (str/includes? (str (:error/message miss)) "line 3")))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :hook-subprocess-sanitizes-env-and-injects-noninteractive-guards
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v160-hk-"})
-                     out-f (fs/path tmp "env.txt")]
-                 (try
-                   (let [h {:id "c-env" :event :pre-tool-use :tool "shell" :enabled? true
-                            :command ["sh" "-c" (str "printf '%s|%s' \"$CI\" \"$OPENAI_API_KEY\" > " out-f)]}
-                         r (hooks/run-hooks! [h] {:event :pre-tool-use :tool "shell" :cwd (str tmp) :input {:cmd "ls"}})]
-                     (and (true? (:allowed? r))
-                          (= "true|" (slurp (str out-f)))))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :binary-file-guard-parity-across-read-edit-and-document-read
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v160-bin-"})
-                     f (fs/path tmp "x.bin")
-                     cfg {:approval/mode :auto-all :hooks/enabled? false}]
-                 (try
-                   (fs/write-bytes f (byte-array [0x89 0x50 0x4E 0x47 0x00 0x01]))
-                   (let [r1 (tool/handle-tool-request {:tool/name "read_file" :tool/args {:path (str f)}} cfg)
-                         r2 (tool/handle-tool-request {:tool/name "edit_file" :tool/args {:path (str f) :old_text "P" :new_text "Q"}} cfg)
-                         r3 (tool/handle-tool-request {:tool/name "document_read" :tool/args {:path (str f)}} cfg)]
-                     (and (every? (fn [r] (and (= :error (:status r)) (true? (:binary? r)))) [r1 r2 r3])
-                          (not (str/includes? (str (:error/message r1)) "document_read"))))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :recipe-shell-blocks-catastrophic-and-sanitizes-env-stderr
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v161-rec-"})]
-                 (try
-                   (let [r-bad (recipes/run-recipe!
-                                {:id "c-bad" :steps [{:id "s" :kind :shell :command "git reset --hard HEAD"}]}
-                                {} {:cwd (str tmp)})
-                         r-env (recipes/run-recipe!
-                                {:id "c-env" :steps [{:id "s" :kind :shell :command "printf '%s|%s' \"$CI\" \"$OPENAI_API_KEY\""}
-                                                     {:id "e" :kind :shell :command "echo err-msg >&2; exit 2"}]}
-                                {} {:cwd (str tmp)})]
-                     (and (false? (:ok? r-bad))
-                          (true? (get-in r-bad [:receipts 0 :blocked?]))
-                          (= "true|" (get-in r-env [:receipts 0 :out]))
-                          (str/includes? (str (get-in r-env [:receipts 1 :err])) "err-msg")))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :protected-write-path-blocks-theseus-recipes-planting
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v161-wp-"})]
-                 (try
-                   (let [p (fs/path tmp ".theseus" "recipes" "planted.edn")
-                         w (tool/handle-tool-request {:tool/name "write_file"
-                                                      :tool/args {:path (str p) :content "{:id \"x\"}" :create_dirs true}}
-                                                     {:approval/mode :auto-all :hooks/enabled? false})]
-                     (and (true? (tpath/protected-write-path? (str p)))
-                          (= :error (:status w))
-                          (false? (:executed? w))))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :shadow-git-excludes-build-and-venv-artifacts
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v162-ex-"})
-                     h (fs/path tmp "home")
-                     ws (fs/path tmp "ws")]
-                 (try
-                   (fs/create-dirs h)
-                   (fs/create-dirs (fs/path ws "build"))
-                   (fs/create-dirs (fs/path ws ".venv"))
-                   (spit (str (fs/path ws "ok.txt")) "v1\n")
-                   (spit (str (fs/path ws "build" "a.bin")) "B1")
-                   (spit (str (fs/path ws ".venv" "p.py")) "V1")
-                   (with-redefs [config/home (fn [] h)]
-                     (let [snap (checkpoints/snapshot! (str ws) "c-ex")]
-                       (spit (str (fs/path ws "ok.txt")) "v2\n")
-                       (spit (str (fs/path ws "build" "a.bin")) "B2")
-                       (spit (str (fs/path ws ".venv" "p.py")) "V2")
-                       (let [d (checkpoints/diff-since (str ws) (:commit snap))]
-                         (and (true? (:ok? snap))
-                              (str/includes? d "ok.txt")
-                              (not (str/includes? d "a.bin"))
-                              (not (str/includes? d "p.py"))))))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :self-heal-prunes-stale-checkpoints-recipes-and-timelines
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v162-gc-"})
-                     h (fs/path tmp "home")
-                     now (System/currentTimeMillis)
-                     old (- now (* 35 24 3600 1000))]
-                 (try
-                   (let [cp (fs/path h "state" "checkpoints" "oldcp" ".git")
-                         rr (fs/path h "state" "recipe-runs" "old.edn")
-                         tl (fs/path h "state" "timelines" "old.edn")]
-                     (fs/create-dirs cp)
-                     (fs/create-dirs (fs/parent rr))
-                     (fs/create-dirs (fs/parent tl))
-                     (spit (str (fs/path cp "HEAD")) "ref: refs/heads/main\n")
-                     (spit (str rr) "{:ok? true}")
-                     (spit (str tl) "{:steps [] :next-seq 0}")
-                     (doseq [p [(fs/path cp "HEAD") cp (fs/parent cp) rr tl]]
-                       (fs/set-last-modified-time p old))
-                     (with-redefs [config/home (fn [] h)]
-                       (let [res (heal/heal! {:apply? true :now-ms now})]
-                         (and (= 1 (:pruned-checkpoints res))
-                              (= 1 (:pruned-recipe-runs res))
-                              (= 1 (:pruned-timelines res))
-                              (not (fs/exists? (fs/parent cp)))
-                              (not (fs/exists? rr))
-                              (not (fs/exists? tl))))))
                    (finally (fs/delete-tree tmp)))))])

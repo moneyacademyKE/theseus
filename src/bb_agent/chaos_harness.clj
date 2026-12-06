@@ -9,6 +9,7 @@
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as bb]
+            [bb-agent.chaos-probes-hardening :as hardening-v160]
             [bb-agent.chaos-probes-ops :as ops-probes]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
@@ -412,7 +413,8 @@
                              (quality-probes)
                              (swarm-heal-probes)
                              (hardening-probes)
-                             (ops-probes/ops-security-probes run-probe temp-dir)))
+                             (ops-probes/ops-security-probes run-probe temp-dir)
+                             (hardening-v160/hardening-v160-probes run-probe)))
         passed (count (filter :ok? results))
         failed (- (count results) passed)]
     {:passed passed

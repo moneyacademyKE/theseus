@@ -21,7 +21,10 @@
   is this module's contract, and a broken status surface must not
   break it."
   (:require [bb-agent.circuit-breaker :as cb]
-            [bb-agent.error-classifier :as ec]))
+            [bb-agent.error-classifier :as ec]
+            [clojure.string :as str])
+  (:import [java.time ZonedDateTime]
+           [java.time.format DateTimeFormatter]))
 
 (defn defaults
   "Sane production defaults. `:max-attempts` caps TOTAL calls (3 = one
@@ -39,10 +42,46 @@
    :sleep (fn [ms] (Thread/sleep (long ms)))
    :rand rand})
 
-(defn- retry-after-delay-ms [err]
-  (when-let [ra (some-> err ex-data :retry-after-ms)]
-    (when (and (number? ra) (pos? ra))
-      (long (min 30000 (max 0 ra))))))
+(def ^:private max-retry-after-ms 30000)
+
+(defn parse-retry-after-ms
+  "Parse an RFC 7231 Retry-After value (numeric delta-seconds or RFC 1123
+   HTTP-date string) relative to `now-ms`, clamped to [1, 30000] ms.
+   Returns nil when missing, non-positive, in the past, or unparseable."
+  ([val] (parse-retry-after-ms val (System/currentTimeMillis)))
+  ([val now-ms]
+   (when (some? val)
+     (let [s (str/trim (str val))]
+       (when-not (str/blank? s)
+         (if-let [secs (cond
+                         (number? val) (double val)
+                         (re-matches #"^-?\d+(?:\.\d+)?$" s) (parse-double s)
+                         :else nil)]
+           (when (pos? secs)
+             (long (min max-retry-after-ms (Math/round (* 1000.0 secs)))))
+           (try
+             (let [target-ms (.toEpochMilli (.toInstant (ZonedDateTime/parse s DateTimeFormatter/RFC_1123_DATE_TIME)))
+                   delta (- target-ms (long now-ms))]
+               (when (pos? delta)
+                 (long (min max-retry-after-ms delta))))
+             (catch Exception _e
+               nil))))))))
+
+(defn- header-retry-after [headers]
+  (when (map? headers)
+    (some (fn [[k v]]
+            (when (= "retry-after" (str/lower-case (name k)))
+              v))
+          headers)))
+
+(defn- retry-after-delay-ms [err now-ms]
+  (when-let [d (ex-data err)]
+    (or (when-let [ra (:retry-after-ms d)]
+          (when (and (number? ra) (pos? ra))
+            (long (min max-retry-after-ms (max 0 ra)))))
+        (parse-retry-after-ms (or (:retry-after d)
+                                  (header-retry-after (:headers d)))
+                              now-ms))))
 
 (defn backoff-ms
   "Delay to sleep after failure on `attempt` (1-based), before the next:
@@ -120,6 +159,6 @@
                      :attempts attempt
                      :breaker br''}
                     (do (announce-retry! opts attempt result)
-                        (sleep-fn (or (retry-after-delay-ms (:error result))
+                        (sleep-fn (or (retry-after-delay-ms (:error result) ((:clock opts)))
                                       (backoff-ms opts attempt)))
                         (recur (inc attempt) br'')))))))))))))
