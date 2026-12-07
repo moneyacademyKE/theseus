@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.81.0 - 2026-12-07
+
+### Perf — 224.7× Faster `scan-secrets`, 4.53× Faster `scan-injection` & Zero-Alloc `strip-ansi` via Sound Single-Pass Prefilters (Pillar A, ADR `0097`)
+
+- **224.7× Faster `policy/scan-secrets` (`bb-agent.policy`):** Added sound JVM-intrinsified `String.indexOf` literal prefilter (`secret-prefilter-needles`) covering a required substring of all 10 secret detectors — skipping 10 full-string regex passes on clean output while preserving 100% detection parity (**`14.829 ms/op` → `0.066 ms/op`** on 64 KB clean text, zero-alloc `(identical? s (:redacted res))`).
+- **4.53× Faster `security/scan-injection` (`bb-agent.security`):** Added sound lowercase `String.indexOf` prefilter (`injection-prefilter-needles`) paired with single `zero-width-re` check — skipping all 7 markup/override regex passes on clean text (**`9.778 ms/op` → `2.157 ms/op`** on 64 KB clean text).
+- **1.86× Faster Zero-Alloc `aci/strip-ansi` (`bb-agent.aci`):** Short-circuited on `(re-find c0-control-re raw)` (which covers ESC `\x1b` and all C0/DEL bytes) to return `raw` untouched with zero allocations when clean (**`1.816 ms/op` → `0.974 ms/op`** on 64 KB clean text). Combined 64 KB post-tool scan tax dropped **`26.423 ms/op` → `3.197 ms/op` (`8.26×` faster)**.
+- **130-Probe Chaos Milestone (`bb-agent.chaos-probes-v178`, `test/bb_agent/v181_scanner_prefilter_speed_and_parity_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 128 to **130 probes** (`:scanners-prefilter-zero-alloc-clean-and-preserve-all-detections`, `:aci-strip-ansi-fast-path-zero-alloc-and-strips-osc-csi-c0`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`244/244`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`130/130 probes passed`), `bb test:bb-agent` (`804` tests / `4506` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.80.0 - 2026-12-07
 
 ### Hardened — `a2a_task` Non-Localhost SSRF & Invisible-Unicode Guard + User Shell-Profile Write Protection (Pillar D, ADR `0096`)
