@@ -13,6 +13,7 @@
      never re-summarized on every turn.
    - Pure set-diff `retention-report` for verifying multi-tier fact retention."
   (:require [babashka.fs :as fs]
+            [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
@@ -166,9 +167,16 @@
                                   (into {}
                                         (map (fn [[k v]]
                                                 (if (and (string? v) (> (count v) pruned-arg-cap))
-                                                  [k (str (subs v 0 pruned-arg-preview)
-                                                          "… [arg pruned: " (count v) " chars]")]
-                                                 [k v])))
+                                                  (let [p (try (aci/offload-output! nil (str "pruned_arg_" (name k)) v)
+                                                               (catch Exception e
+                                                                 (binding [*out* *err*]
+                                                                   (println (str "[compression] pruned-arg offload failed: " (.getMessage e))))
+                                                                 nil))]
+                                                    [k (str (subs v 0 pruned-arg-preview)
+                                                            "… [arg pruned: " (count v) " chars"
+                                                            (when p (str "; full saved: " p " (inspect with read_file)"))
+                                                            "]")])
+                                                  [k v])))
                                         args)))
                         req))
                     reqs)))
@@ -228,10 +236,17 @@
                       (if (and (string? c) (> (count c) 8000))
                         (let [keep-n (max 2000 (quot (count c) 2))
                               head-n (quot keep-n 2)
-                              tail-n (- keep-n head-n)]
+                              tail-n (- keep-n head-n)
+                              p (try (aci/offload-output! nil "overflow_msg" c)
+                                     (catch Exception e
+                                       (binding [*out* *err*]
+                                         (println (str "[compression] overflow offload failed: " (.getMessage e))))
+                                       nil))]
                           (assoc m :content
                                  (str (subs c 0 head-n)
-                                      "\n… [truncated " (- (count c) keep-n) " chars for context overflow] …\n"
+                                      "\n… [truncated " (- (count c) keep-n) " chars for context overflow"
+                                      (when p (str "; full saved: " p " (inspect with read_file)"))
+                                      "] …\n"
                                       (subs c (- (count c) tail-n)))))
                         m)))
                   non-sys)]
@@ -451,7 +466,11 @@
                         (catch Exception _ ::condense-failed))]
         (if (and (string? condensed) (not= ::condense-failed condensed))
           condensed
-          (str (subs combined 0 (- max-ancient-chars 14)) "\n[truncated]"))))) )
+          (:text (aci/bounded-with-offload!
+                  combined
+                  max-ancient-chars
+                  {:tag "ancient_tiers"
+                   :label "[truncated]"})))))))
 
 (defn- fold-tiers [tiers call-llm-fn]
   (if (<= (count tiers) max-tiers)

@@ -7,6 +7,7 @@
    safety snapshots (so /undo is itself undoable), and retention GC."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
@@ -163,15 +164,21 @@
     (let [raw (checkpoints/diff-since dir (:commit cp))
           stats (parse-diff-stats raw)
           risk (score-diff-risk stats)
-          bounded (if (> (count raw) max-diff-chars)
-                    (str (subs raw 0 max-diff-chars) "\n... [diff truncated]")
-                    raw)]
-      {:ok? true
-       :step-id (:step-id cp)
-       :commit (:commit cp)
-       :diff bounded
-       :stats stats
-       :risk risk})
+          {:keys [text truncated? offload-path]}
+          (aci/bounded-with-offload!
+           raw
+           max-diff-chars
+           {:session-id session-id
+            :tag "time_travel_diff"
+            :label "... [diff truncated]"})]
+      (cond-> {:ok? true
+               :step-id (:step-id cp)
+               :commit (:commit cp)
+               :diff text
+               :stats stats
+               :risk risk}
+        truncated? (assoc :truncated? true)
+        offload-path (assoc :offload/path offload-path)))
     {:ok? false :error "checkpoint-not-found"}))
 
 (defn file-diff

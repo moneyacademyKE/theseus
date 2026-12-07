@@ -4,6 +4,7 @@
    An edit changes history; it does not authorize a second execution. Notes
    are consumed when the next ordinary message for the same session runs."
   (:require [babashka.fs :as fs]
+            [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [clojure.string :as str]))
 
@@ -18,10 +19,12 @@
 
 (defn- bounded
   [text]
-  (let [text (str/trim (str (or text "")))]
-    (if (<= (count text) max-note-chars)
-      text
-      (str (subs text 0 (- max-note-chars 13)) "[truncated]"))))
+  (:text (aci/bounded-with-offload!
+          (str/trim (str (or text "")))
+          max-note-chars
+          {:tag "telegram_edit"
+           :label "[truncated]"
+           :strict-cap? true})))
 
 (defn format-note
   [message]

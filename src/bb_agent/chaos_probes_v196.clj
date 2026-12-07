@@ -3,9 +3,11 @@
    every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
+            [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
             [bb-agent.outbox :as outbox]
+            [bb-agent.rtk :as rtk]
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.telegram-delivery :as delivery]
@@ -103,4 +105,39 @@
                             (some? vp)
                             (= big (slurp vp))
                             (>= (count files) 2))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :rtk-and-compression-overflow-spill-full-content-losslessly
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v199-rc-"}))
+                     raw-ps (str (str/join "\n" (map (fn [i] (str "proc-" i)) (range 55))) "\nLAST-PROC-199")
+                     huge-msg (str "H-" (apply str (repeat 1000 "0123456789")) "-MID-199-T")]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [r (rtk/apply {:tool/name "shell" :tool/args {:cmd "ps aux"}}
+                                        {:executed? true :stdout raw-ps :stderr ""}
+                                        {:rtk {:enabled true}})
+                           rp (:rtk/offload-path r)
+                           tr (compression/emergency-trim-history
+                               [{:role :system :content "s"} {:role :user :content huge-msg}])
+                           c (:content (second tr))
+                           cp (second (re-find #"saved:\s+(\S+\.txt)" (str c)))]
+                       (and (some? rp) (= raw-ps (slurp rp))
+                            (some? cp) (= huge-msg (slurp cp)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :session-persistence-caps-spill-full-args-and-results-losslessly
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v199-sess-"}))
+                     big-req (str (apply str (repeat 600 "abcdefghij")) "-REQ-199")
+                     big-res (str (apply str (repeat 4000 "0123456789")) "-RES-199")]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (session/append-turn! "c-199"
+                                           {:user/input "u" :assistant/final "a"
+                                            :tool/requests [{:tool/name "write_file" :tool/args {:content big-req}}]
+                                            :tool/results [{:tool/name "shell" :stdout big-res}]})
+                     (let [t (first (session/load-turns "c-199"))
+                           rq (get-in t [:tool/requests 0 :tool/args :content])
+                           rs (get-in t [:tool/results 0 :stdout])
+                           p1 (second (re-find #"saved:\s+(\S+\.txt)" (str rq)))
+                           p2 (second (re-find #"saved:\s+(\S+\.txt)" (str rs)))]
+                       (and (some? p1) (= big-req (slurp p1))
+                            (some? p2) (= big-res (slurp p2)))))
                    (finally (fs/delete-tree tmp)))))])

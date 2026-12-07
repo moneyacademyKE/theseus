@@ -1,6 +1,7 @@
 (ns bb-agent.schedule
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
@@ -213,12 +214,18 @@
                (or (not (zero? exit))
                    (not (false? deliver-on-success))))
       (try
-        (outbox/enqueue! cfg {:method "sendMessage"
-                              :params (cond-> {:chat_id (:chat-id deliver-to)
-                                               :text (subs final 0 (min (count final) 4000))}
-                                        (:thread-id deliver-to)
-                                        (assoc :message_thread_id (:thread-id deliver-to)))
-                              :routing deliver-to})
+        (let [delivery-text (:text (aci/bounded-with-offload!
+                                    final
+                                    4000
+                                    {:tag (str "schedule_" schedule-id)
+                                     :label "[truncated for Telegram]"
+                                     :strict-cap? true}))]
+          (outbox/enqueue! cfg {:method "sendMessage"
+                                :params (cond-> {:chat_id (:chat-id deliver-to)
+                                                 :text delivery-text}
+                                          (:thread-id deliver-to)
+                                          (assoc :message_thread_id (:thread-id deliver-to)))
+                                :routing deliver-to}))
         (catch Exception e
           (println (str "command-lane delivery enqueue failed: " (.getMessage e)
                         " @ " (java.time.Instant/now))))))

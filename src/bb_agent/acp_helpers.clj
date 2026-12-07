@@ -168,7 +168,9 @@
         (when (fs/regular-file? p)
           (let [content (slurp (str p))
                 trimmed (if (> (count content) max-resource-chars)
-                          (str (subs content 0 max-resource-chars) "\n[truncated]")
+                          (str (subs content 0 max-resource-chars)
+                               "\n[truncated — full file (" (count content) " chars) at " p
+                               "; inspect remaining content with read_file]")
                           content)]
             (str "[file: " p "]\n" trimmed))))
       (catch Exception _ nil))))

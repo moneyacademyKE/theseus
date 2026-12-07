@@ -219,17 +219,20 @@
             r (run-bounded-process! argv {:dir (str cwd*) :timeout-ms common/default-shell-timeout-ms})
             raw-out (str (or (:stdout r) ""))
             total (count raw-out)
-            truncated? (> total cap)
-            out (if truncated?
-                  (str (subs raw-out 0 cap)
-                       "\n... [truncated " (- total cap) " chars; narrow with :path or :stat true]")
-                  raw-out)
-            body (cond-> {:stdout out
+            {:keys [text truncated? offload-path]}
+            (aci/bounded-with-offload!
+             raw-out
+             cap
+             {:tag "git_diff"
+              :label (str "... [truncated " (max 0 (- total cap)) " chars; narrow with :path or :stat true]")
+              :strict-cap? true})
+            body (cond-> {:stdout text
                           :stderr (str (or (:stderr r) ""))
                           :exit/code (:exit/code r)
                           :cwd (str cwd*)
                           :total-chars total}
                    truncated? (assoc :truncated? true)
+                   offload-path (assoc :offload/path offload-path)
                    staged (assoc :staged true)
                    stat (assoc :stat true)
                    ref-s (assoc :ref ref-s)
@@ -288,18 +291,21 @@
             r (run-bounded-process! argv {:dir (str cwd*) :timeout-ms common/default-shell-timeout-ms})
             raw-out (str (or (:stdout r) ""))
             total (count raw-out)
-            truncated? (> total cap)
-            out (if truncated?
-                  (str (subs raw-out 0 cap)
-                       "\n... [truncated " (- total cap) " chars; narrow with :limit or :path]")
-                  raw-out)
-            body (cond-> {:stdout out
+            {:keys [text truncated? offload-path]}
+            (aci/bounded-with-offload!
+             raw-out
+             cap
+             {:tag "git_log"
+              :label (str "... [truncated " (max 0 (- total cap)) " chars; narrow with :limit or :path]")
+              :strict-cap? true})
+            body (cond-> {:stdout text
                           :stderr (str (or (:stderr r) ""))
                           :exit/code (:exit/code r)
                           :cwd (str cwd*)
                           :limit lim
                           :total-chars total}
                    truncated? (assoc :truncated? true)
+                   offload-path (assoc :offload/path offload-path)
                    stat (assoc :stat true)
                    ref-s (assoc :ref ref-s)
                    path-s (assoc :path path-s))]

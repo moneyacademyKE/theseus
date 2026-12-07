@@ -10,6 +10,7 @@
    stats so the savings stay measurable."
   (:refer-clojure :exclude [apply])
   (:require [babashka.fs :as fs]
+            [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -116,12 +117,34 @@
       (let [raw (or (:stdout result) "")
             raw-err (or (:stderr result) "")
             out (compact-text raw rule)
-            out-err (compact-text raw-err rule)]
-        (-> result
-            (assoc :stdout out)
-            (assoc :stderr out-err)
-            (assoc :rtk {:rule (:name rule)
-                         :raw-chars (count raw)
-                         :out-chars (count out)})))
+            out-err (compact-text raw-err rule)
+            out-lost? (and (seq raw) (not= out raw))
+            err-lost? (and (seq raw-err) (not= out-err raw-err))
+            out-path (when out-lost?
+                       (try (aci/offload-output! (:session/id cfg) (str "rtk_" (:name rule)) raw)
+                            (catch Exception e
+                              (binding [*out* *err*]
+                                (println (str "[rtk] stdout offload failed: " (.getMessage e))))
+                              nil)))
+            err-path (when err-lost?
+                       (try (aci/offload-output! (:session/id cfg) (str "rtk_" (:name rule) "_stderr") raw-err)
+                            (catch Exception e
+                              (binding [*out* *err*]
+                                (println (str "[rtk] stderr offload failed: " (.getMessage e))))
+                              nil)))
+            out* (if out-path
+                   (str out "\n[rtk compacted — full output (" (count raw) " chars) saved: " out-path " (inspect with read_file)]")
+                   out)
+            out-err* (if err-path
+                       (str out-err "\n[rtk compacted — full stderr (" (count raw-err) " chars) saved: " err-path " (inspect with read_file)]")
+                       out-err)]
+        (cond-> (-> result
+                    (assoc :stdout out*)
+                    (assoc :stderr out-err*)
+                    (assoc :rtk {:rule (:name rule)
+                                 :raw-chars (count raw)
+                                 :out-chars (count out*)}))
+          out-path (assoc :rtk/offload-path out-path)
+          err-path (assoc :rtk/stderr-offload-path err-path)))
       result)
     result))

@@ -7,6 +7,7 @@
    - GET  /api/diff?session=<id>     bounded read-only git status + diff for session cwd"
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.aci :as aci]
             [bb-agent.acp-helpers :as acp-h]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
@@ -115,10 +116,11 @@
             :turnsCount (count sliced)}))))))
 
 (defn- bound-str [s cap]
-  (let [s (str (or s ""))]
-    (if (> (count s) cap)
-      (str (subs s 0 cap) "\n… [truncated]")
-      s)))
+  (:text (aci/bounded-with-offload!
+          (str (or s ""))
+          cap
+          {:tag "web_status"
+           :label "… [truncated]"})))
 
 (defn handle-diff
   "GET /api/diff?session=<id> — bounded read-only git status & diff for session cwd."
@@ -136,8 +138,15 @@
                                               :continue true :timeout 5000}
                                         "git" args)]
                          (if (zero? (:exit res)) (:out res) ""))
-                       (catch Exception _ "")))]
-       {:session sid
-        :cwd cwd
-        :status (bound-str (run-git "status" "--short") 8000)
-        :diff (bound-str (run-git "diff") max-diff-chars)}))))
+                       (catch Exception _ "")))
+           diff-res (aci/bounded-with-offload!
+                     (run-git "diff")
+                     max-diff-chars
+                     {:session-id sid
+                      :tag "web_diff"
+                      :label "… [truncated]"})]
+       (cond-> {:session sid
+                :cwd cwd
+                :status (bound-str (run-git "status" "--short") 8000)
+                :diff (:text diff-res)}
+         (:offload-path diff-res) (assoc :offload/path (:offload-path diff-res)))))))

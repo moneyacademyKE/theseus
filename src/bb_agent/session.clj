@@ -1,6 +1,7 @@
 (ns bb-agent.session
   (:refer-clojure :exclude [reset!])
   (:require [babashka.fs :as fs]
+            [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.redact :as redact]
@@ -138,19 +139,33 @@
 ;; chopping ~20k-char results that mattered mid-investigation; file reads
 ;; and search hits below 32k now persist whole.
 
+(defn- cap-persisted-str
+  "Bound an oversized persisted string field at `cap` chars while spilling the
+   full untruncated value to `<home>/state/tool-outputs/` (unless it already
+   carries an offload pointer) so session.edn stays compact AND lossless (ADR 0115)."
+  [session-id tag v cap]
+  (if (str/includes? v "(inspect with read_file)")
+    (str (subs v 0 cap)
+         "\n… [truncated " (- (count v) cap) " chars at persistence]")
+    (:text (aci/bounded-with-offload!
+            v
+            cap
+            {:session-id session-id
+             :tag tag
+             :label (str "… [truncated " (- (count v) cap) " chars at persistence]")
+             :strict-cap? true}))))
+
 (defn- cap-tool-results
-  "Pure: turn -> turn with over-long string fields in :tool/results entries
-   truncated to tool-result-field-cap with a visible marker."
-  [turn]
+  "Turn -> turn with over-long string fields in :tool/results entries
+   bounded to tool-result-field-cap and losslessly spilled to disk."
+  [session-id turn]
   (update turn :tool/results
           (fn [results]
             (mapv (fn [r]
                     (into {}
                           (map (fn [[k v]]
                                  (if (and (string? v) (> (count v) tool-result-field-cap))
-                                   [k (str (subs v 0 tool-result-field-cap)
-                                           "\n… [truncated " (- (count v) tool-result-field-cap)
-                                           " chars at persistence]")]
+                                   [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
                                    [k v])))
                           r))
                   (or results [])))))
@@ -158,10 +173,10 @@
 (def ^:private tool-request-arg-cap 4096)
 
 (defn- cap-tool-requests
-  "Pure: turn -> turn with over-long string arg values in :tool/requests capped
-   at tool-request-arg-cap with a visible marker so giant write_file/edit_file
-   bodies don't bloat session.edn across long-horizon turns (ADR 0112)."
-  [turn]
+  "Turn -> turn with over-long string arg values in :tool/requests capped
+   at tool-request-arg-cap and losslessly spilled to disk so giant
+   write_file/edit_file bodies don't bloat session.edn (ADR 0112, ADR 0115)."
+  [session-id turn]
   (if-not (seq (:tool/requests turn))
     turn
     (update turn :tool/requests
@@ -173,16 +188,16 @@
                                   (into {}
                                         (map (fn [[k v]]
                                                (if (and (string? v) (> (count v) tool-request-arg-cap))
-                                                 [k (str (subs v 0 tool-request-arg-cap)
-                                                         "\n… [truncated " (- (count v) tool-request-arg-cap)
-                                                         " chars at persistence]")]
+                                                 [k (cap-persisted-str session-id (str "session_req_" (name k)) v tool-request-arg-cap)]
                                                  [k v])))
                                         args)))
                         r))
                     reqs)))))
 
 (defn append-turn! [session-id turn]
-  (atomic-mutate-session! session-id #(conj % (-> turn cap-tool-results cap-tool-requests))))
+  (atomic-mutate-session! session-id #(conj % (->> turn
+                                                   (cap-tool-results session-id)
+                                                   (cap-tool-requests session-id)))))
 
 (defn drop-last-turn!
   "Remove the newest turn from a session's history — the edit-retry
