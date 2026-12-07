@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.80.0 - 2026-12-07
+
+### Hardened — `a2a_task` Non-Localhost SSRF & Invisible-Unicode Guard + User Shell-Profile Write Protection (Pillar D, ADR `0096`)
+
+- **`a2a_task` Non-Localhost SSRF & Invisible-Unicode Sanitization (`bb-agent.a2a-tool`):** Wired `security/check-url-ssrf` on non-localhost A2A targets (blocking cloud metadata `169.254.169.254`, RFC1918 LAN, CGNAT, and IPv4-mapped IPv6 before `a2a/run-task`) while keeping the local OpenCrabs bridge (`http://127.0.0.1:18790` / `localhost` / `[::1]`) and public HTTPS agents allowed. Sanitized remote A2A replies via `security/sanitize-untrusted-text` to strip zero-width/Bidi/Tag smuggling codepoints while preserving normal UTF-8.
+- **User-Home Shell-Profile Write Protection (`bb-agent.tool.path`):** Cached `$HOME/{.bashrc,.zshrc,.bash_profile,.zprofile,.profile,.zshenv}` in `protected-roots-for` (`0.0331 ms/op`, zero extra syscalls) and blocked `write_file`/`edit_file` (including symlinks and `~/` paths) targeting them, while keeping them readable via `read_file` and keeping repo-local dotfiles (`dotfiles/.zshrc`, `src/profile.clj`, repo `.bashrc`) writable.
+- **128-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v180_a2a_ssrf_unicode_and_shell_profile_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 126 to **128 probes** (`:a2a-tool-blocks-ssrf-allows-localhost-bridge-and-strips-unicode`, `:protected-write-path-blocks-home-shell-profiles-allows-repo-dotfiles`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`243/243`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`128/128 probes passed`), `bb test:bb-agent` (`801` tests / `4460` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.79.0 - 2026-12-07
 
 ### Fixed & Hardened — Tilde (`~`) Path Expansion & Scheduler Cross-Process Overlap Lock + Fault Isolation (Pillar C, ADR `0095`)
