@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.92.0 - 2026-12-07
+
+### Hardened — GitSpawn Read-Only Git Hardening (`core.fsmonitor` / `diff.external` / `protocol.ext`) & `tee`/`cp`/`mv` Persistence Write Parity (Pillar D, ADR `0108`)
+
+- **GitSpawn Read-Only Git Hardening (`bb-agent.tool.process`):** Added `safe-git-prefix` (`-c core.fsmonitor=false -c core.pager=cat -c core.sshCommand=false -c core.hooksPath=/dev/null -c diff.external= -c protocol.ext.allow=never`) across `git_status`, `git_diff`, and `git_log` (migrating `git_status` to `run-bounded-process!` with full process-tree kill on timeout) so malicious `.git/config` hooks can never achieve RCE via read-only git tools.
+- **`tee` / `cp` / `mv` / `install` Persistence Write Parity (`bb-agent.shell-lexer`):** Added `dangerous-persistence-cmd?` reusing `dangerous-persistence-write?` to block `| tee -a ~/.ssh/authorized_keys`, `| sudo tee ~/Library/LaunchAgents/*`, `cp`/`mv`/`install` (including `-t` / `--target-directory=`) into `.git/hooks/*`, `.git/config`, `~/.zshrc`..`~/.gitconfig`, and `~/Library/LaunchAgents`, while preserving all benign neighbors (`| tee /tmp/out.txt`, `| tee -a docs/.gitconfig`, `cp ~/.zshrc /tmp/zshrc.bak` source reads, quoted strings). Latency: `0.0283 ms/op` → `0.0303 ms/op` (~33,000 ops/sec).
+- **152-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v192_gitspawn_and_tee_persistence_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 150 to **152 probes** (`:gitspawn-readonly-git-tools-neutralize-core-fsmonitor`, `:shell-lexer-blocks-tee-cp-mv-persistence-allows-benign-neighbors`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`257/257`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`152/152 probes passed`), `bb test:bb-agent` (`835` tests / `4803` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.91.0 - 2026-12-07
 
 ### Reliability — Pending-Turn Owner PID Heartbeat, `self-heal` Zombie Reaper & 150-Probe Chaos Milestone (Pillar C, ADR `0107`)
