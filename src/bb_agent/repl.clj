@@ -9,6 +9,7 @@
      bounded `bb -e` subprocess when no nREPL server is running."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
             [bencode.core :as bencode]
@@ -42,10 +43,10 @@
       {:ok? false :error (or (ex-message e) (.getName (class e)))})))
 
 (defn- bound-str [s]
-  (let [t (str (or s ""))]
-    (if (> (count t) max-output-chars)
-      (str (subs t 0 (- max-output-chars 16)) "\n...[truncated]")
-      t)))
+  (:text (aci/bounded-with-offload! s max-output-chars
+                                    {:tag "repl_eval"
+                                     :label "...[truncated]"
+                                     :strict-cap? true})))
 
 (defn- bytes->str [v]
   (cond

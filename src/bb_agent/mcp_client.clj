@@ -5,6 +5,7 @@
   policy (tab ownership, screenshots, approval) belongs to callers, not here.
   Responses may be JSON or SSE; errors never include raw response bodies."
   (:require [babashka.http-client :as http]
+            [bb-agent.aci :as aci]
             [bb-agent.security :as security]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -237,11 +238,12 @@
                                   (when (seq (:signals san))
                                     (vswap! signals into (:signals san)))
                                   (if (> (count clean-txt) cap)
-                                    (do
+                                    (let [{:keys [text]} (aci/bounded-with-offload!
+                                                          clean-txt cap
+                                                          {:tag "mcp_tool"
+                                                           :label (str "[MCP result truncated: " (count clean-txt) " -> " cap " chars]")})]
                                       (vreset! truncated? true)
-                                      (assoc item :text
-                                             (str (subs clean-txt 0 cap)
-                                                  "\n[MCP result truncated: " (count clean-txt) " -> " cap " chars]")))
+                                      (assoc item :text text))
                                     (assoc item :text clean-txt)))
                                 item)))
                           content)]

@@ -17,7 +17,8 @@
   file/process/exit fns (`slurp`, `spit`, `load-file`, `eval`), so every side
   effect must cross `call-tool` (enforcing secrets, taint, and approval gates).
   Temporary child workflow sessions are cleaned up automatically on exit."
-  (:require [bb-agent.session :as session]
+  (:require [bb-agent.aci :as aci]
+            [bb-agent.session :as session]
             [cheshire.core :as json]
             [clojure.edn :as edn]
             [clojure.set :as cset]
@@ -277,10 +278,12 @@
             (let [val (:val outcome)
                   raw-str (pr-str val)
                   oversized? (> (count raw-str) max-output-chars)
-                  bounded (if oversized?
-                            (str (subs raw-str 0 max-output-chars)
-                                 "… [truncated " (- (count raw-str) max-output-chars) " chars]")
-                            raw-str)]
+                  {:keys [text offload-path]}
+                  (aci/bounded-with-offload!
+                   raw-str
+                   max-output-chars
+                   {:tag "workflow"
+                    :label (str "… [truncated " (max 0 (- (count raw-str) max-output-chars)) " chars]")})]
               (cond-> {:tool/name "run_workflow"
                        :status :ok
                        :executed? true
@@ -289,8 +292,9 @@
                        :tool-calls @tool-count
                        :agent-calls @agent-count
                        :logs @logs
-                       :output bounded}
-                (not oversized?) (assoc :result val)))
+                       :output text}
+                (not oversized?) (assoc :result val)
+                offload-path (assoc :offload/path offload-path)))
 
             :else
             {:tool/name "run_workflow"

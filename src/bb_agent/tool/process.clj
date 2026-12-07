@@ -1,5 +1,6 @@
 (ns bb-agent.tool.process
   (:require [babashka.process :as p]
+            [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
@@ -83,10 +84,11 @@
 (def ^:private max-timeout-partial-chars 16384)
 
 (defn- bounded-writer-str [^java.io.StringWriter sw]
-  (let [s (.toString sw)]
-    (if (> (count s) max-timeout-partial-chars)
-      (str (subs s 0 max-timeout-partial-chars) "\n[truncated partial output]")
-      s)))
+  (:text (aci/bounded-with-offload!
+          (.toString sw)
+          max-timeout-partial-chars
+          {:tag "shell_timeout"
+           :label "[truncated partial output]"})))
 
 (defn- run-bounded-process!
   "Spawn a non-interactive, secret-scrubbed child process with StringWriter sinks

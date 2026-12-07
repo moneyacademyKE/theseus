@@ -87,6 +87,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0111 — Real 7-Slot Context Telemetry, Tool-Schema Token Accounting & Model-Aware Context-Window Rot Scoring (`v1.95.0`)](adr/0111-v1-95-0-real-7-slot-context-telemetry-and-model-window-accounting.md)
 - [ADR 0112 — Systemic Blindspot Sweep: Durable `send-or-enqueue!`, Real Web Context-Budget Telemetry, Bounded `:tool/requests` Persistence & Clean `doctor` Config-Key Parity (`v1.96.0`)](adr/0112-v1-96-0-systemic-blindspots-outbox-telemetry-session-doctor.md)
 - [ADR 0113 — Bounded Recursive Shell Sub-Command (`sh -c` / `eval` / `$(...)` / `` `...` ``) & Process-Substitution (`bash <(curl ...)`) Hardening (`v1.97.0`)](adr/0113-v1-97-0-shell-lexer-recursive-subshell-and-process-substitution-guards.md)
+- [ADR 0114 — Lossless Spill-to-Disk Truncation (`aci/bounded-with-offload!`) Across All 8 Lossy Sites (`v1.98.0`)](adr/0114-v1-98-0-lossless-truncation-offload-across-all-8-sites.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

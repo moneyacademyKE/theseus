@@ -5,6 +5,7 @@
   URL, so a remote host must never receive this machine's credential."
   (:require [babashka.fs :as fs]
             [bb-agent.a2a-client :as a2a]
+            [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.security :as sec]
             [bb-agent.tool.common :as common]
@@ -60,11 +61,10 @@
     (catch Exception _ false)))
 
 (defn- bounded [text]
-  (let [body (str text)]
-    (if (<= (count body) max-output-chars)
-      body
-      (str (subs body 0 (- max-output-chars (count "[truncated]")))
-           "[truncated]"))))
+  (:text (aci/bounded-with-offload! text max-output-chars
+                                    {:tag "a2a_task"
+                                     :label "[truncated]"
+                                     :strict-cap? true})))
 
 (defn a2a-task
   "Handler: send :url + :text, wait for the remote agent's reply."

@@ -1,5 +1,6 @@
 (ns bb-agent.tool.file
   (:require [babashka.fs :as fs]
+            [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.conflict-blocks :as conflict-blocks]
             [bb-agent.hashline :as hashline]
@@ -997,15 +998,20 @@
                                   "User: " (or input "") "\n"
                                   "Assistant: " (or final "")))
                            turns))
-            output (if (> (count rendered) max-session-turns-chars)
-                     (str (subs rendered 0 (- max-session-turns-chars 14))
-                          "\n[truncated]")
-                     rendered)]
+            {:keys [text truncated? offload-path]}
+            (aci/bounded-with-offload!
+             rendered
+             max-session-turns-chars
+             {:session-id id
+              :tag "session_turns"
+              :label "[truncated]"})]
         (common/ok-result "read_session_turns"
-                          {:from from-n
-                           :to capped-to
-                           :count (count turns)
-                           :output output})))))
+                          (cond-> {:from from-n
+                                   :to capped-to
+                                   :count (count turns)
+                                   :output text}
+                            truncated? (assoc :truncated? true)
+                            offload-path (assoc :offload/path offload-path)))))))
 
 (def handlers
   {"read_file" read-file!

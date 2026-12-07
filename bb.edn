@@ -294,7 +294,8 @@
                             [bb-agent.v194-telegram-group-resilience-and-rst-stream-test]
                             [bb-agent.v195-real-context-telemetry-and-rot-accounting-test]
                             [bb-agent.v196-systemic-blindspots-sweep-test]
-                            [bb-agent.v197-shell-subcmd-and-proc-sub-guard-test])
+                            [bb-agent.v197-shell-subcmd-and-proc-sub-guard-test]
+                            [bb-agent.v198-lossless-truncation-offload-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -469,7 +470,8 @@
                                           'bb-agent.v194-telegram-group-resilience-and-rst-stream-test
                                           'bb-agent.v195-real-context-telemetry-and-rot-accounting-test
                                           'bb-agent.v196-systemic-blindspots-sweep-test
-                                          'bb-agent.v197-shell-subcmd-and-proc-sub-guard-test)]
+                                          'bb-agent.v197-shell-subcmd-and-proc-sub-guard-test
+                                          'bb-agent.v198-lossless-truncation-offload-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

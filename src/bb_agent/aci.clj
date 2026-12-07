@@ -262,6 +262,37 @@
     (aio/write-private-file! p (str (or raw "")))
     (str p)))
 
+(defn bounded-with-offload!
+  "Bound `raw` to `max-chars` while spilling the full untruncated content to
+   `<home>/state/tool-outputs/` via `offload-output!` so no bytes are ever
+   silently discarded (ADR 0114). When `raw` fits within `max-chars`, returns
+   {:text raw :truncated? false} with zero disk I/O."
+  ([raw max-chars] (bounded-with-offload! raw max-chars {}))
+  ([raw max-chars {:keys [session-id tag label strict-cap?]}]
+   (let [s (str (or raw ""))
+         cap (max 1 (long (or max-chars default-max-chars)))]
+     (if (<= (count s) cap)
+       {:text s :truncated? false}
+       (let [path (try (offload-output! session-id tag s)
+                       (catch Exception e
+                         (binding [*out* *err*]
+                           (println (str "[aci] offload failed for " tag ": " (.getMessage e))))
+                         nil))
+             lbl (or label "[truncated]")
+             suffix (if path
+                      (str "\n" lbl " — full output (" (count s) " chars) saved: " path " (inspect with read_file)")
+                      (str "\n" lbl))
+             keep-n (if strict-cap?
+                      (max 0 (- cap (count suffix)))
+                      cap)
+             preview (if (pos? keep-n) (subs s 0 (min (count s) keep-n)) "")]
+         (cond-> {:text (if (and strict-cap? (> (count suffix) cap))
+                          (subs suffix 0 cap)
+                          (str preview suffix))
+                  :truncated? true
+                  :orig-chars (count s)}
+           path (assoc :offload-path path)))))))
+
 (defn -main [& args]
   (let [raw (if (seq args) (slurp (first args)) (slurp *in*))
         {:keys [output]} (compress-tool-output raw {})]

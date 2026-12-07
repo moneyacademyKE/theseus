@@ -7,6 +7,7 @@
    never fabricated text."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
+            [bb-agent.aci :as aci]
             [clojure.string :as str]))
 
 (def default-max-chars 8000)
@@ -50,8 +51,16 @@
                       {:exit (:exit done) :out (str (:out done)) :err (str (:err done))}))
                   text (str/trim (str out))]
               (if (and (number? exit) (zero? (long exit)) (seq text))
-                {:transcribed? true
-                 :text (subs text 0 (min (count text) max-chars))}
+                (let [{:keys [text offload-path]}
+                      (aci/bounded-with-offload!
+                       text
+                       max-chars
+                       {:tag "voice_transcript"
+                        :label "[truncated]"
+                        :strict-cap? true})]
+                  (cond-> {:transcribed? true
+                           :text text}
+                    offload-path (assoc :offload/path offload-path)))
                 {:transcribed? false :reason :failed
                  :detail (str/trim (str "exit " (pr-str exit)
                                         (when (seq (str err)) (str " " (str/trim (str err))))))}))

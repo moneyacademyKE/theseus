@@ -6,6 +6,7 @@
    available."
   (:require [babashka.fs :as fs]
             [babashka.process :as process]
+            [bb-agent.aci :as aci]
             [bb-excel.core :as xl]
             [clojure.string :as str]))
 
@@ -152,12 +153,13 @@
 
 (defn- bounded
   [text max-chars]
-  (let [text (str text)
-        limit (max 1 (long (or max-chars default-max-chars)))]
-    (if (<= (count text) limit)
-      text
-      (str (subs text 0 (max 0 (- limit (count "[truncated]"))))
-           "[truncated]"))))
+  (let [limit (max 1 (long (or max-chars default-max-chars)))]
+    (:text (aci/bounded-with-offload!
+            (str text)
+            limit
+            {:tag "attachment_extract"
+             :label "[truncated]"
+             :strict-cap? true}))))
 
 (defn extract-text
   "Extract bounded text from a persisted attachment descriptor.
