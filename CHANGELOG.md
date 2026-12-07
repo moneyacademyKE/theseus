@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.95.0 - 2026-12-08
+
+### Fixed — Real 7-Slot Context Telemetry, Tool-Schema Token Accounting & Model-Aware Context-Window Rot Scoring (Pillar B, ADR `0111`)
+
+- **Real Tool-Schema, Prompt & Model-Window Accounting (`bb-agent.autonomy-wiring`):** Added `compute-turn-telemetry` and fixed `enrich-turn-context` so `:tools` measures actual active tool definitions instead of `(count filtered-tools)` (which previously reported `1` token on every turn!), `:history` accounts for the prompt, and `:window-tokens` resolves from `compression/model-context-tokens` (e.g., `128,000` for `infered/auto`, `64,000` for `deepseek`) instead of hardcoded `200,000`.
+- **Full 7-Slot Turn Telemetry Wiring (`bb-agent.core`):** Wired `aw/compute-turn-telemetry` in `run-turn!` after `history-messages`, `init-messages`, and `plan-ctx` are assembled so every persisted turn records real `:system`, `:rules`, `:tools`, `:memory`, `:history`, and `:scratchpad` token counts, accurate utilization %, and turn-depth rot-health scores (previously stuck at `:total-tokens 1, :utilization 0.0005%` in production).
+- **158-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v195_real_context_telemetry_and_rot_accounting_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 156 to **158 probes** (`:enrich-turn-context-accounts-real-tools-prompt-and-model-window`, `:core-run-turn-persists-real-7-slot-telemetry-and-history-growth`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`260/260`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`158/158 probes passed`), `bb test:bb-agent` (`843` tests / `4853` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.94.0 - 2026-12-08
 
 ### Fixed — Bounded Telegram Group History Context, HTTP/2 `RST_STREAM` Infra Retry & Durable Outbox Fallback for Failure Notices (ADR `0110`)
