@@ -138,11 +138,26 @@
            (sort-by #(get-in % [:record :created/at] ""))
            vec))))
 
+(defn dead-summary
+  "Group dead-letter records by `:dead/reason` and count `:poison` files.
+   On-demand forensic summary; use `dead-count` for cheap hot-path probes."
+  [cfg]
+  (reduce
+   (fn [acc {:keys [record]}]
+     (if (= ::poison record)
+       (-> acc (update :total inc) (update :poison inc))
+       (let [reason (or (:dead/reason record) "unknown")]
+         (-> acc
+             (update :total inc)
+             (update-in [:by-reason reason] (fnil inc 0))))))
+   {:total 0 :poison 0 :by-reason {}}
+   (dead-letters cfg)))
+
 (defn replay-dead!
   "Move every valid dead-letter record back to the pending outbox with
-   :attempts reset to 0 and :next-attempt/at cleared so the next drain retries
-   it immediately. Poison/corrupt files stay in dead/ for inspection.
-   Returns {:replayed n :skipped-poison m}."
+   :attempts reset to 0 and :next-attempt/at, :dead/reason, :dead/at cleared
+   so the next drain retries it cleanly. Poison/corrupt files stay in dead/
+   for inspection. Returns {:replayed n :skipped-poison m}."
   [cfg]
   (let [items (dead-letters cfg)]
     (fs/create-dirs (root-for cfg))
@@ -153,7 +168,7 @@
          (let [reset-rec (-> record
                              (assoc :attempts 0
                                     :replayed/at (str (java.time.Instant/now)))
-                             (dissoc :next-attempt/at))
+                             (dissoc :next-attempt/at :dead/reason :dead/at))
                dest (file-for cfg (:id reset-rec))]
            (aio/write-private-file! dest (pr-str reset-rec))
            (fs/delete-if-exists file)
@@ -176,15 +191,25 @@
 
 (defn- dead!
   "Move a file out of circulation, loudly. `reason` is the truthful cause —
-   exhausted retries or unreadable bytes."
+   exhausted retries, terminal delivery error, or unreadable bytes.
+   Valid records persist `:dead/reason` and `:dead/at` atomically so forensics
+   survive restarts; `:unreadable` poison files move raw bytes untouched."
   [cfg file record reason]
-  (let [dead-dir (str (root-for cfg) "/dead")]
+  (let [dead-dir (str (root-for cfg) "/dead")
+        dest (str dead-dir "/" (:id record) ".edn")
+        now-str (str (java.time.Instant/now))]
     (fs/create-dirs dead-dir)
-    (fs/move file (str dead-dir "/" (:id record) ".edn") {:replace-existing true})
+    (if (= :unreadable (:method record))
+      (fs/move file dest {:replace-existing true})
+      (do
+        (aio/write-private-file! dest (pr-str (assoc record
+                                                     :dead/reason reason
+                                                     :dead/at now-str)))
+        (fs/delete-if-exists file)))
     (println (str "OUTBOX DEAD-LETTER: " (:method record)
                   " to chat " (get-in record [:routing :chat-id])
                   " — " reason " — kept in "
-                  dead-dir " @ " (java.time.Instant/now)))
+                  dead-dir " @ " now-str))
     (flush)))
 
 (def default-backoff-ms

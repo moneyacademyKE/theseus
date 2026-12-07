@@ -9,9 +9,11 @@
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.modes :as modes]
+            [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
+            [bb-agent.self-heal :as self-heal]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [clojure.string :as str]))
@@ -138,4 +140,31 @@
                      (and (true? (modes/tool-allowed? :review "git_diff"))
                           (= :ok (:status r))
                           (true? (:truncated? r))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :outbox-dlq-persists-reason-summarizes-and-cleans-on-replay
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v183-dlq-"}))
+                     cfg {:outbox-root tmp}]
+                 (try
+                   (outbox/enqueue! cfg {:method "sendMessage" :params {:chat_id 1 :text "x"} :routing {:chat-id 1}})
+                   (outbox/drain! cfg (fn [_] (throw (ex-info "400 gone" {:kind :terminal}))))
+                   (let [sum (outbox/dead-summary cfg)
+                         rep (outbox/replay-dead! cfg)
+                         pend (first (outbox/pending cfg))]
+                     (and (= 1 (:total sum))
+                          (= {"terminal error: 400 gone" 1} (:by-reason sum))
+                          (= 1 (:replayed rep))
+                          (nil? (:dead/reason (:record pend)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :self-heal-detects-and-trims-oversized-logs-dir
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v183-log-"}))
+                     log-f (str (fs/path tmp "logs" "tunnel.log"))]
+                 (try
+                   (fs/create-dirs (fs/path tmp "logs"))
+                   (spit log-f (apply str (repeat 200 "tunnel-line-ok\n")))
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [diag (self-heal/diagnose {:max-log-bytes 512})
+                           res (self-heal/heal! {:apply? true :max-log-bytes 512 :keep-log-bytes 128})]
+                       (and (= [log-f] (:oversized-logs diag))
+                            (= 1 (:trimmed-logs res))
+                            (<= (count (.getBytes (slurp log-f) "UTF-8")) 128))))
                    (finally (fs/delete-tree tmp)))))])

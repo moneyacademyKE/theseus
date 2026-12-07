@@ -41,14 +41,15 @@
 (def default-keep-log-bytes (* 256 1024))
 
 (defn- oversized-logs [home max-bytes]
-  (let [d (fs/path home "state")]
-    (if (fs/directory? d)
-      (->> (fs/glob d "*.log")
-           (filter #(> (long (fs/size %)) (long max-bytes)))
-           (mapv str)
-           sort
-           vec)
-      [])))
+  (->> ["state" "logs"]
+       (map #(fs/path home %))
+       (filter fs/directory?)
+       (mapcat #(fs/glob % "*.log"))
+       (filter #(> (long (fs/size %)) (long max-bytes)))
+       (map str)
+       distinct
+       sort
+       vec))
 
 (defn- trim-log-tail! [path keep-bytes]
   (let [f (java.io.File. (str path))
@@ -251,15 +252,25 @@
 
 (defn format-heal-report [res]
   (if (:applied? res)
-    (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
-         "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
-         "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s).")
-    (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
-         "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
-         "stale-locks=`" (count (:stale-locks res)) "`, "
-         "expired-leases=`" (:expired-leases res) "`, "
-         "missing-dirs=`" (count (:missing-dirs res)) "`, "
-         "dead-letters=`" (:dead-letters res) "`.")))
+    (let [trimmed (long (or (:trimmed-logs res) 0))
+          pruned-dead (long (or (:pruned-dead-letters res) 0))]
+      (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
+           "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
+           "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s)"
+           (when (pos? trimmed) (str ", trimmed-logs=`" trimmed "`"))
+           (when (pos? pruned-dead) (str ", pruned-dead-letters=`" pruned-dead "`"))
+           "."))
+    (let [big-logs (count (:oversized-logs res))
+          stale-dead (long (or (:stale-dead-letters res) 0))]
+      (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
+           "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
+           "stale-locks=`" (count (:stale-locks res)) "`, "
+           "expired-leases=`" (:expired-leases res) "`, "
+           "missing-dirs=`" (count (:missing-dirs res)) "`, "
+           "dead-letters=`" (:dead-letters res) "`"
+           (when (pos? big-logs) (str ", oversized-logs=`" big-logs "`"))
+           (when (pos? stale-dead) (str ", stale-dead-letters=`" stale-dead "`"))
+           "."))))
 
 (defn -main [& args]
   (let [apply? (boolean (some #{"--apply"} args))

@@ -72,6 +72,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0096 — `a2a_task` Non-Localhost SSRF & Invisible-Unicode Guard + User Shell-Profile Write Protection (`v1.80.0`)](adr/0096-v1-80-0-a2a-ssrf-unicode-guard-and-shell-profile-write-protection.md)
 - [ADR 0097 — Single-Pass Sound Prefilters for `policy/scan-secrets`, `security/scan-injection` & `aci/strip-ansi` (`v1.81.0`)](adr/0097-v1-81-0-single-pass-prefilter-for-secret-injection-and-ansi-scanners.md)
 - [ADR 0098 — Native Read-Only `git_diff` Tool (Argv-Safe, `--no-ext-diff`, Bounded Output & Read-Only Mode Wiring) (`v1.82.0`)](adr/0098-v1-82-0-native-readonly-git-diff-tool.md)
+- [ADR 0099 — Outbox Dead-Letter Forensics (`:dead/reason`, `:dead/at`, `dead-summary`) & Self-Heal `logs/*.log` Coverage (`v1.83.0`)](adr/0099-v1-83-0-outbox-dlq-forensics-and-self-heal-logs-coverage.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
