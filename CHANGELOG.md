@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.86.0 - 2026-12-07
+
+### Added — Native Read-Only `git_log` Tool with Bounded History, Flag-Injection Defense & Read-Only Mode Wiring (Pillar B, ADR `0102`)
+
+- **Native Read-Only `git_log` Tool (`bb-agent.tool.process`, `bb-agent.tools`, `bb-agent.tool`):** Added argv-only `git_log` (`["git" "log" "--no-color" "--no-ext-diff" "-n" limit ...]`) with optional `:cwd` (inherited via `tool.clj`), `:limit` (`1..50`, default `10`), `:oneline` (default `true`; `false` renders `%h %ad %an — %s` with `--date=short`), `:stat`, `:ref` (validated via `safe-git-ref?` to block git flag injection), `:path` (isolated after `"--"`), and bounded `:max_chars` (`500..65536`, default `16000`, signaling `:truncated? true` + `:total-chars`).
+- **Auto-Approval, Mode & Doom-Loop Wiring (`bb-agent.tool.common`, `bb-agent.modes`, `bb-agent.doom-loop`):** Added `"git_log"` to `safe-auto-tools`, aliased `"gitLog"` in `tool-name-aliases`, enabled `"git_log"` in `:architect`, `:review`, and `:research` read-only modes, and added `"git_log"` to `doom-loop/read-only-tools`.
+- **140-Probe Chaos Milestone (`bb-agent.chaos-probes-v178`, `test/bb_agent/v186_git_log_tool_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 138 to **140 probes** (`:git-log-reads-bounded-history-and-blocks-flag-injection`, `:git-log-allowed-in-readonly-modes-and-bounds-oversized-output`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`249/249`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`140/140 probes passed`), `bb test:bb-agent` (`814` tests / `4623` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.85.0 - 2026-12-07
 
 ### Perf — 3.30× Faster `repo-map/build-index` (O(E) PageRank + Subtree Pruning) & 1.94×/82× Faster `security` Fast-Paths (Pillar A, ADR `0101`)
