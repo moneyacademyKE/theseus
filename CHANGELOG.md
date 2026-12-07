@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.100.0 - 2026-12-08
+
+### Performance — Sound `(mtime, size)` Hot-Path Caches for `skill`, `brain`, and `session/list-metadata` (`12.2×` Combined Speedup, Pillar A, ADR `0116`)
+
+- **Brain Context Dir-Fingerprint Cache (`bb-agent.brain`):** Added bounded per-directory fingerprint cache (`max 32` dirs) validated via a single-pass `java.io.File/.listFiles` over `brain/*.md` and `brain/knowledge/*.md` (`[name mtime size]`), eliminating 3× `fs/glob` + full append-only ledger `slurp`s on unchanged turns (`2.04 ms/op` → **`0.097 ms/op`**, **`21.0×` faster**).
+- **Skill Discovery Per-File Cache (`bb-agent.skill`):** Added bounded per-file `(mtime, size)` cache (`max 512` files) + `java.io.File/.listFiles` in `discover-skills`, eliminating redundant `slurp` + YAML frontmatter regex parsing across every turn, Web Deck `/api/skills`, and ACP slash-command lookup (`10.28 ms/op` → **`0.559 ms/op`**, **`18.4×` faster**).
+- **Session Metadata Write-Through Cache (`bb-agent.session`):** Added bounded per-file `(mtime, size)` cache (`max 512` files) in `read-metadata-file` with immediate write-through in `save-metadata!`, `java.io.File/.listFiles` in `list-metadata`, and zero caching of corrupt/unreadable EDN files (`3.87 ms/op` → **`0.669 ms/op`**, **`5.8×` faster**). Combined hot-path I/O cut from `16.19 ms` → **`1.33 ms`** (**`12.2×` speedup**).
+- **168-Probe Chaos Suite & 5,000+ Assertions Milestone (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1100_hot_path_caches_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 166 to **168 probes** (`:skill-and-brain-mtime-caches-invalidate-on-edit-and-delete`, `:session-metadata-cache-writes-through-and-skips-corrupt`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`265/265`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`168/168 probes passed`), `bb test:bb-agent` (`861` tests / `5008` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.99.0 - 2026-12-08
 
 ### Improved — Eliminate All 10 Remaining Sources of Lossiness Across Tools, RTK, Compaction, Session Persistence & Delivery (Pillar B, ADR `0115`)
