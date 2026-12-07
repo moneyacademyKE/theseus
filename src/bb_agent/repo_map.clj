@@ -118,17 +118,29 @@
 ;; ── Repository Indexing & PageRank-lite Scoring ──────────────────────────────
 
 (defn- collect-repo-files [root]
-  (->> (file-seq (fs/file root))
-       (filter #(.isFile ^java.io.File %))
-       (keep (fn [^java.io.File f]
-               (let [rel (str (fs/relativize root (.toPath f)))
-                     parts (str/split rel #"/")]
-                 (when (and (not (some #(contains? ignored-dirs %) parts))
-                            (contains? supported-exts (ext-of rel))
-                            (<= (.length f) max-file-bytes))
-                   {:rel rel :abs (str f) :mtime (.lastModified f)}))))
-       (sort-by :rel)
-       vec))
+  (let [root-file (fs/file root)
+        out (transient [])]
+    (letfn [(walk [^java.io.File dir rel-prefix]
+              (when-let [children (.listFiles dir)]
+                (doseq [^java.io.File child children]
+                  (let [fname (.getName child)]
+                    (cond
+                      (.isDirectory child)
+                      (when (and (not (contains? ignored-dirs fname))
+                                 (not (fs/sym-link? child)))
+                        (walk child (if rel-prefix (str rel-prefix "/" fname) fname)))
+
+                      (.isFile child)
+                      (when (and (contains? supported-exts (ext-of fname))
+                                 (<= (.length child) max-file-bytes))
+                        (conj! out {:rel (if rel-prefix (str rel-prefix "/" fname) fname)
+                                    :abs (.getPath child)
+                                    :mtime (.lastModified child)})))))))]
+      (when (.isDirectory root-file)
+        (walk root-file nil)))
+    (->> (persistent! out)
+         (sort-by :rel)
+         vec)))
 
 (defn- recent-git-files [root]
   (try
@@ -139,23 +151,28 @@
         #{}))
     (catch Exception _ #{})))
 
-(defn- compute-pagerank [nodes out-edges]
+(defn- compute-pagerank
+  "O(V + E) PageRank-lite over reverse adjacency `rev-edges` and `out-edges`."
+  [nodes out-edges rev-edges]
   (let [n (max 1 (count nodes))
         d 0.85
+        base (/ (- 1.0 d) n)
+        out-deg (into {} (map (fn [[src dsts]] [src (double (max 1 (count dsts)))]) out-edges))
         init (into {} (map (fn [k] [k (/ 1.0 n)]) nodes))]
     (reduce
      (fn [ranks _]
-       (let [base (/ (- 1.0 d) n)]
-         (into {}
-               (for [u nodes]
-                 (let [in-contrib (reduce
-                                   (fn [acc [src dsts]]
-                                     (if (contains? dsts u)
-                                       (+ acc (/ (get ranks src 0.0) (max 1 (count dsts))))
-                                       acc))
-                                   0.0
-                                   out-edges)]
-                   [u (+ base (* d in-contrib))])))))
+       (into {}
+             (map (fn [u]
+                    (let [in-srcs (get rev-edges u)
+                          in-contrib (if (seq in-srcs)
+                                       (reduce (fn [acc src]
+                                                 (+ acc (/ (get ranks src 0.0)
+                                                           (get out-deg src 1.0))))
+                                               0.0
+                                               in-srcs)
+                                       0.0)]
+                      [u (+ base (* d in-contrib))])))
+             nodes))
      init
      (range 6))))
 
@@ -190,7 +207,7 @@
              rev-edges (reduce (fn [m [src dsts]]
                                  (reduce (fn [acc dst] (update acc dst (fnil conj #{}) src)) m dsts))
                                {} out-edges)
-             ranks (compute-pagerank (mapv :path parsed) out-edges)
+             ranks (compute-pagerank (mapv :path parsed) out-edges rev-edges)
              files (mapv (fn [f]
                            (let [in-deg (count (get rev-edges (:path f)))]
                              (assoc f :in-degree in-deg :rank (get ranks (:path f) 0.0))))

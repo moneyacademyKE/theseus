@@ -11,6 +11,7 @@
             [bb-agent.modes :as modes]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
+            [bb-agent.repo-map :as repo-map]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as self-heal]
@@ -185,4 +186,31 @@
                     (true? (tpath/protected-write-path? "~/.gitconfig"))
                     (false? (tpath/protected-secret-path? "~/.gitconfig"))
                     (true? (tpath/protected-secret-path? "~/.git-credentials"))
-                    (true? (tpath/protected-write-path? "~/.git-credentials"))))])
+                    (true? (tpath/protected-write-path? "~/.git-credentials"))))
+   (run-probe :repo-map-prunes-ignored-dirs-and-computes-o-e-hub-rank
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v185-rm-"}))]
+                 (try
+                   (fs/create-dirs (fs/path tmp "src"))
+                   (fs/create-dirs (fs/path tmp "node_modules" "pkg"))
+                   (spit (str (fs/path tmp "src" "hub.clj")) "(ns c.hub)\n(defn h [] 1)\n")
+                   (spit (str (fs/path tmp "src" "a.clj")) "(ns c.a (:require [c.hub :as h]))\n(defn a [] (h/h))\n")
+                   (spit (str (fs/path tmp "src" "leaf.clj")) "(ns c.leaf)\n(defn l [] 2)\n")
+                   (spit (str (fs/path tmp "node_modules" "pkg" "x.js")) "export function bad() {}\n")
+                   (let [idx (repo-map/build-index tmp {:use-cache? false})
+                         by-p (into {} (map (juxt :path identity) (:files idx)))]
+                     (and (= 3 (count (:files idx)))
+                          (> (:rank (get by-p "src/hub.clj"))
+                             (:rank (get by-p "src/leaf.clj")))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :security-sanitize-and-extract-urls-fastpath-parity
+              #(let [clean "plain clean text"
+                     res (sec/sanitize-untrusted-text clean)
+                     bom (sec/sanitize-untrusted-text "\uFEFFhi")
+                     zw (sec/sanitize-untrusted-text "a\u200Bb")]
+                 (and (identical? clean (:text res))
+                      (= 0 (:stripped-count res))
+                      (= [] (sec/extract-urls clean))
+                      (= 1 (:stripped-count bom))
+                      (false? (:suspicious? bom))
+                      (= 1 (:stripped-count zw))
+                      (true? (:suspicious? zw)))))])

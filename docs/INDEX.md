@@ -74,6 +74,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0098 — Native Read-Only `git_diff` Tool (Argv-Safe, `--no-ext-diff`, Bounded Output & Read-Only Mode Wiring) (`v1.82.0`)](adr/0098-v1-82-0-native-readonly-git-diff-tool.md)
 - [ADR 0099 — Outbox Dead-Letter Forensics (`:dead/reason`, `:dead/at`, `dead-summary`) & Self-Heal `logs/*.log` Coverage (`v1.83.0`)](adr/0099-v1-83-0-outbox-dlq-forensics-and-self-heal-logs-coverage.md)
 - [ADR 0100 — Precision Write/Secret Guards for IDE Auto-Exec (`.vscode/*`), macOS `~/Library/LaunchAgents/*`, `~/.gitconfig` & `~/.git-credentials` (`v1.84.0`)](adr/0100-v1-84-0-ide-launchagent-gitconfig-and-git-credentials-guards.md)
+- [ADR 0101 — O(E) `repo-map` PageRank + Subtree Pruning & Zero-Redundant-Scan `security/sanitize-untrusted-text` / `extract-urls` (`v1.85.0`)](adr/0101-v1-85-0-repo-map-pagerank-subtree-pruning-and-security-fastpaths.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
