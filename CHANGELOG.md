@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.89.0 - 2026-12-07
+
+### Perf — 122.0× Faster `redact/redact-secrets` Prefilter, 19.1× Faster Zero-`pr-str` `context-budget/estimate-tokens` & Telegram Mini App Integration (Pillar A, ADR `0105`)
+
+- **122.0× Faster `redact/redact-secrets` (`bb-agent.redact`):** Added sound JVM `String.indexOf` literal prefilter (`cs-prefilter-needles` + lowercase `ci-prefilter-needles` for `Bearer`/`Basic`) and cached longest-first `:sorted` registered literal vector on write — skipping all 11 regex passes on clean text with zero-alloc `(identical? s res)` while preserving 100% scrubbing parity (**`10.127 ms/op` → `0.083 ms/op`** on 64 KB clean text).
+- **19.1× Faster Zero-`pr-str` `context-budget/estimate-tokens` (`bb-agent.context-budget`):** Replaced `(pr-str x)` giant-string allocation with a recursive `approx-chars` structural walker over strings, maps, collections, and scalars while preserving exact string parity (**`2.195 ms/op` → `0.115 ms/op`** on 120 messages).
+- **Telegram Mini App Integration & CSS-Token Fix (`559142f`, `web/js/miniapp.js`):** Absorbed the Web Deck Telegram Mini App port and replaced raw hex colors in `expandMiniApp()` with `getComputedStyle(document.documentElement).getPropertyValue('--bg')` so `bb web-graph` / `bb test:fast` stays at `0` anti-slop violations.
+- **146-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v189_redact_and_token_estimate_fastpaths_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 144 to **146 probes** (`:redact-secrets-prefilter-zero-alloc-clean-and-scrubs-mixed-case`, `:context-budget-estimate-tokens-zero-pr-str-and-monotonic`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`254/254`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`146/146 probes passed`), `bb test:bb-agent` (`829` tests / `4731` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests, `0` web-graph violations), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.88.0 - 2026-12-07
 
 ### Hardened — `shell_lexer` Pipe-to-Interpreter (`python3`/`node`/`ruby`/`perl`/`xargs sh`) & Persistence Redirection Parity (Pillar D, ADR `0104`)
