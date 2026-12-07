@@ -181,6 +181,14 @@
 
 (def ^:private wrapper-cmds #{"sudo" "env" "command" "nohup" "nice" "time"})
 (def ^:private shell-sinks #{"sh" "bash" "zsh" "dash" "ksh" "fish" "eval"})
+(def ^:private pipe-exec-sinks
+  #{"sh" "bash" "zsh" "dash" "ksh" "fish" "eval"
+    "python" "python3" "perl" "ruby" "node" "php"})
+(def ^:private xargs-value-flags #{"-I" "-J" "-L" "-n" "-P" "-s" "-E" "-d" "-R"})
+(def ^:private home-persistence-rel-paths
+  #{"/.ssh/authorized_keys" "/.ssh/config"
+    "/.bashrc" "/.zshrc" "/.bash_profile" "/.zprofile" "/.profile" "/.zshenv"
+    "/.gitconfig" "/.git-credentials"})
 
 (defn- cmd-basename [s]
   (let [t (str (or s ""))
@@ -311,17 +319,52 @@
         (and (= "base64" cmd)
              (boolean (some #(#{"-d" "--decode" "-D"} %) args))))))
 
+(defn- xargs-target-cmd [args]
+  (loop [xs args]
+    (when-let [a (first xs)]
+      (cond
+        (contains? xargs-value-flags a) (recur (nnext xs))
+        (str/starts-with? a "-") (recur (next xs))
+        :else (cmd-basename a)))))
+
+(defn- pipe-exec-stage? [texts]
+  (let [cmd (first texts)]
+    (or (contains? pipe-exec-sinks cmd)
+        (and (= "xargs" cmd)
+             (contains? pipe-exec-sinks (xargs-target-cmd (rest texts)))))))
+
 (defn- dangerous-pipe-to-shell?
-  "True when a pipeline feeds curl/wget or base64 -d into a shell interpreter."
+  "True when a pipeline feeds curl/wget or base64 -d into a shell/script interpreter or xargs <interpreter>."
   [pipeline]
   (when (> (count pipeline) 1)
     (let [stages (mapv unwrap-cmd-texts pipeline)]
       (boolean
        (some (fn [idx]
                (and (remote-or-decode-stage? (stages idx))
-                    (some #(contains? shell-sinks (first %))
-                          (subvec stages (inc idx)))))
+                    (some pipe-exec-stage? (subvec stages (inc idx)))))
              (range (dec (count stages))))))))
+
+(defn- home-rel-suffix [w]
+  (let [u (str (System/getProperty "user.home"))]
+    (cond
+      (str/starts-with? w (str home-marker "/")) (subs w (count home-marker))
+      (str/starts-with? w "$HOME/") (subs w 5)
+      (str/starts-with? w "${HOME}/") (subs w 7)
+      (and (seq u) (str/starts-with? w (str u "/"))) (subs w (count u))
+      :else nil)))
+
+(defn- dangerous-persistence-write?
+  "True when a shell redirect (> / >>) targets SSH/shell/git/LaunchAgent persistence paths."
+  [w]
+  (let [t (str (or w ""))
+        rel (home-rel-suffix t)]
+    (or (and (some? rel)
+             (or (contains? home-persistence-rel-paths rel)
+                 (str/starts-with? rel "/Library/LaunchAgents/")))
+        (= t ".git/config")
+        (str/ends-with? t "/.git/config")
+        (str/starts-with? t ".git/hooks/")
+        (str/includes? t "/.git/hooks/"))))
 
 (defn- nc-exec-flag? [arg]
   (or (#{"--exec" "--sh-exec" "--lua-exec"} arg)
@@ -365,6 +408,9 @@
 
           (some #(re-find disk-device-re %) writes)
           {:catastrophic? true :synced? true :reason :disk-device-write}
+
+          (some dangerous-persistence-write? writes)
+          {:catastrophic? true :synced? true :reason :persistence-write}
 
           (or (some #(re-find net-device-re %) writes)
               (some dangerous-reverse-shell? commands))

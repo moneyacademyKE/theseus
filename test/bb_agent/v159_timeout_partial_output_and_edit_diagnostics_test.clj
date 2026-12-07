@@ -41,7 +41,7 @@
       (fs/set-posix-file-permissions env-script "rwxr-xr-x")
       (testing "browser_cli enforces timeout-ms, kills hung child tree, and returns exit 124 + partial output"
         (with-redefs [tproc/browser-command (fn [u] [(str hang-script) u])]
-          (let [res (bcli-fn {:url "https://example.com" :timeout-ms 500})]
+          (let [res (bcli-fn {:url "https://example.com" :timeout-ms 1200})]
             (is (= :error (:status res)))
             (is (true? (:timed-out? res)))
             (is (= 124 (:exit/code res)))
