@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.99.0 - 2026-12-08
+
+### Improved — Eliminate All 10 Remaining Sources of Lossiness Across Tools, RTK, Compaction, Session Persistence & Delivery (Pillar B, ADR `0115`)
+
+- **Git & Time-Travel Diffs (`bb-agent.tool.process`, `bb-agent.time-travel`, `bb-agent.web-extras`):** Routed `git_diff`, `git_log` (`:strict-cap? true`), `time_travel/cumulative-diff`, and `GET /api/diff` through `aci/bounded-with-offload!`, spilling full untruncated diffs/logs to `<home>/state/tool-outputs/` and attaching `:offload/path` whenever bounded.
+- **Lossless RTK Compaction (`bb-agent.rtk`):** Whenever `{:rtk {:enabled true}}` drops lines via `:drop-lines` or `:max-lines`, spills raw `:stdout` / `:stderr` via `aci/offload-output!`, appends an inline `read_file` pointer, and attaches `:rtk/offload-path` / `:rtk/stderr-offload-path`.
+- **Lossless Compaction & Overflow (`bb-agent.compression`):** Spills full raw content before slicing in `emergency-trim-history` (>8KB messages), `prune-tool-request-args` (>2KB `:tool/requests` args), and `condense-ancient-tiers` fallback when LLM condensation fails, embedding `saved: <path>` pointers inline.
+- **Lossless Session Persistence (`bb-agent.session`):** Routed `cap-tool-results` (32KB) and `cap-tool-requests` (4KB) through `aci/bounded-with-offload!` (`:strict-cap? true`, deduplicating strings already carrying `(inspect with read_file)`), keeping `session.edn` lean without ever losing bytes.
+- **ACP, Schedule & Telegram Notes (`bb-agent.acp-helpers`, `bb-agent.schedule`, `bb-agent.telegram-notes`):** Added zero-I/O live-file `read_file` pointer in `acp_helpers/read-file-uri` (>32KB), lossless offload (`:strict-cap? true`) in `schedule` command-lane Telegram delivery (>4KB) and `telegram_notes` edited messages (>2KB).
+- **166-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v199_zero_lossiness_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 164 to **166 probes** (`:rtk-and-compression-overflow-spill-full-content-losslessly`, `:session-persistence-caps-spill-full-args-and-results-losslessly`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`264/264`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`166/166 probes passed`), `bb test:bb-agent` (`858` tests / `4980` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.98.0 - 2026-12-08
 
 ### Improved — Unified Lossless Spill-to-Disk Truncation (`aci/bounded-with-offload!`) Across All 8 Lossy Sites (Pillar B, ADR `0114`)
