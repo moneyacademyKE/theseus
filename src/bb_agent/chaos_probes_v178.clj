@@ -397,4 +397,39 @@
                     (= :persistence-write (:reason (sl/catastrophic-command? "cp -t ~/Library/LaunchAgents evil.plist")))
                     (false? (:catastrophic? (sl/catastrophic-command? "echo hi | tee /tmp/out.txt")))
                     (false? (:catastrophic? (sl/catastrophic-command? "cp ~/.zshrc /tmp/zshrc.bak")))
-                    (false? (:catastrophic? (sl/catastrophic-command? "echo 'tee ~/.zshrc'")))))])
+                    (false? (:catastrophic? (sl/catastrophic-command? "echo 'tee ~/.zshrc'")))))
+   (run-probe :search-and-list-files-fastpath-blocks-secret-symlinks-and-binaries
+              #(let [proj (str (fs/create-temp-dir {:prefix "theseus-chaos-v193-proj-"}))
+                     home (str (fs/create-temp-dir {:prefix "theseus-chaos-v193-home-"}))
+                     sec-f (str (fs/path home "config.edn"))
+                     ok-f (str (fs/path proj "ok.clj"))
+                     bin-f (str (fs/path proj "blob.bin"))
+                     sym-f (fs/path proj "leak.edn")]
+                 (try
+                   (spit sec-f "{:tok \"needle-v193\"}\n")
+                   (spit ok-f "(def x \"needle-v193\")\n")
+                   (fs/write-bytes bin-f (.getBytes "a\u0000needle-v193\n" "UTF-8"))
+                   (fs/create-sym-link sym-f (fs/path sec-f))
+                   (with-redefs [config/home (constantly home)]
+                     (let [s (tool/execute-tool-request {:tool/name "search" :tool/args {:path proj :query "needle-v193"}})
+                           lf (tool/execute-tool-request {:tool/name "list_files" :tool/args {:path proj}})]
+                       (and (false? (tpath/subtree-may-contain-secrets? proj))
+                            (= [ok-f] (mapv :path (:matches s)))
+                            (some #{"ok.clj"} (:files lf))
+                            (not (some #{"leak.edn"} (:files lf))))))
+                   (finally
+                     (fs/delete-tree proj)
+                     (fs/delete-tree home)))))
+   (run-probe :path-subtree-may-contain-secrets-tracks-dynamic-config-home
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v193-sub-"}))
+                     other (str (fs/create-temp-dir {:prefix "theseus-chaos-v193-oth-"}))]
+                 (try
+                   (and (with-redefs [config/home (constantly other)]
+                          (and (false? (tpath/subtree-may-contain-secrets? tmp))
+                               (true? (tpath/subtree-may-contain-secrets? other))
+                               (true? (tpath/subtree-may-contain-secrets? "~/.ssh"))))
+                        (with-redefs [config/home (constantly tmp)]
+                          (true? (tpath/subtree-may-contain-secrets? tmp))))
+                   (finally
+                     (fs/delete-tree tmp)
+                     (fs/delete-tree other)))))])

@@ -122,6 +122,25 @@
            (fs/starts-with? canon gnupg)
            (ssh-private-key-in-dir? canon ssh-dir))))))
 
+(defn subtree-may-contain-secrets?
+  "True when canonical `base` could contain or lie inside any protected secret
+   root (`exact-set`, `~/.gnupg`, `~/.ssh`). When false, directory walkers can
+   safely skip per-file `realpath` syscalls for non-symlink regular files while
+   still checking symlinks via `protected-secret-path?` (ADR 0109)."
+  [base]
+  (if (str/blank? (or (some-> base str) ""))
+    true
+    (let [canon (safe-canonical base)
+          home-str (str (config/home))
+          user-home (System/getProperty "user.home")
+          {:keys [exact-set gnupg ssh-dir]} (protected-roots-for home-str user-home)]
+      (boolean
+       (or (fs/starts-with? canon gnupg)
+           (fs/starts-with? gnupg canon)
+           (fs/starts-with? canon ssh-dir)
+           (fs/starts-with? ssh-dir canon)
+           (some #(fs/starts-with? % canon) exact-set))))))
+
 (def ^:private protected-adjacent-write-pairs
   "Adjacent [parent child] path-component pairs that are always write-protected:
    Git control/hooks (CVE-2026-26268), Theseus hooks/recipes/MCP, and IDE/agent

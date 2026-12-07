@@ -714,29 +714,48 @@
            :line/text (clip-plain-line (nth lines i))})
         (range start-idx end-idx)))
 
+(defn- bytes-binary? [^bytes bs]
+  (let [lim (min 512 (alength bs))]
+    (loop [i 0]
+      (when (< i lim)
+        (if (zero? (aget bs i))
+          true
+          (recur (inc i)))))))
+
+(defn- read-searchable-text
+  "Read `file` in a single syscall via Files/readAllBytes, returning UTF-8 text
+   or nil when the file is binary (NUL in first 512 bytes) or unreadable."
+  [file]
+  (try
+    (let [bs (java.nio.file.Files/readAllBytes (fs/path file))]
+      (when-not (bytes-binary? bs)
+        (String. bs java.nio.charset.StandardCharsets/UTF_8)))
+    (catch Exception e
+      (binding [*out* *err*]
+        (println "[search] skipping unreadable file:" (str file) (.getMessage e)))
+      nil)))
+
 (defn- search-file [file query q-lower compiled-re matcher ctx-lines]
-  (let [checked (path/checked-read-path "search" (str file))]
-    (if (= :error (:status checked))
-      []
-      (let [raw (slurp (str checked))
-            skip? (and (nil? compiled-re)
-                       (if q-lower
-                         (not (str/includes? (str/lower-case raw) q-lower))
-                         (not (str/includes? raw query))))]
-        (if skip?
-          []
-          (let [lines (vec (str/split-lines raw))
-                total (count lines)]
-            (->> (range total)
-                 (keep (fn [idx]
-                         (let [line (nth lines idx)]
-                           (when (matcher line)
-                             (let [hit (grep-line query compiled-re (inc idx) line)]
-                               (if (pos? ctx-lines)
-                                 (assoc hit
-                                        :context/before (context-slice lines (max 0 (- idx ctx-lines)) idx)
-                                        :context/after (context-slice lines (inc idx) (min total (+ idx 1 ctx-lines))))
-                                 hit)))))))))))))
+  (if-let [raw (read-searchable-text file)]
+    (let [skip? (and (nil? compiled-re)
+                     (if q-lower
+                       (not (str/includes? (str/lower-case raw) q-lower))
+                       (not (str/includes? raw query))))]
+      (if skip?
+        []
+        (let [lines (vec (str/split-lines raw))
+              total (count lines)]
+          (->> (range total)
+               (keep (fn [idx]
+                       (let [line (nth lines idx)]
+                         (when (matcher line)
+                           (let [hit (grep-line query compiled-re (inc idx) line)]
+                             (if (pos? ctx-lines)
+                               (assoc hit
+                                      :context/before (context-slice lines (max 0 (- idx ctx-lines)) idx)
+                                      :context/after (context-slice lines (inc idx) (min total (+ idx 1 ctx-lines))))
+                               hit))))))))))
+    []))
 
 (defn- compile-glob-matchers [glob-pat]
   (let [pat (when (and (string? glob-pat) (not (str/blank? glob-pat)))
@@ -748,12 +767,32 @@
                    [pat (str "**/" pat)])]
         (mapv #(.getPathMatcher fs-def (str "glob:" %)) pats)))))
 
+(defn- visit-file-candidate?
+  "Fast attribute-based candidate check during walk-file-tree (ADR 0109):
+   reuses BasicFileAttributes for non-symlink regular files and falls back to
+   full symlink resolution + protected-secret-path? for symlinks."
+  [file ^java.nio.file.attribute.BasicFileAttributes attrs check-secrets? check-size?]
+  (cond
+    (.isRegularFile attrs)
+    (and (or (not check-size?) (<= (.size attrs) common/max-read-bytes))
+         (or (not check-secrets?) (not (path/protected-secret-path? file))))
+
+    (.isSymbolicLink attrs)
+    (and (fs/regular-file? file)
+         (not (path/protected-secret-path? file))
+         (or (not check-size?) (not (path/file-too-large? file common/max-read-bytes))))
+
+    :else false))
+
 (defn- glob-files
   "Walk `base` pruning `.git` and `default-ignored-search-dirs` subtrees at
-   pre-visit-dir (never descending into .git/objects or node_modules, ADR 0089)."
+   pre-visit-dir (never descending into .git/objects or node_modules, ADR 0089),
+   reusing BasicFileAttributes and deferring file reads + NUL checks to lazy
+   scanning (ADR 0109)."
   [base glob-pat]
   (let [base-p (fs/path base)
         matchers (compile-glob-matchers glob-pat)
+        check-secrets? (path/subtree-may-contain-secrets? base-p)
         found (java.util.ArrayList.)]
     (fs/walk-file-tree
      base-p
@@ -766,29 +805,27 @@
             :skip-subtree
             :continue)))
       :visit-file
-      (fn [file _attrs]
-        (when (and (or (nil? matchers)
+      (fn [file attrs]
+        (when (and (visit-file-candidate? file attrs check-secrets? true)
+                   (or (nil? matchers)
                        (let [rel (fs/relativize base-p file)]
-                         (some #(.matches ^java.nio.file.PathMatcher % rel) matchers)))
-                   (searchable-file? base-p file))
+                         (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))))
           (.add found file))
         :continue)
       :visit-file-failed (fn [_ _] :continue)})
     (vec found)))
 
 (defn- file-matches? [file query q-lower compiled-re matcher]
-  (let [checked (path/checked-read-path "search" (str file))]
-    (if (= :error (:status checked))
-      false
-      (let [raw (slurp (str checked))]
-        (cond
-          (nil? compiled-re)
-          (if q-lower
-            (str/includes? (str/lower-case raw) q-lower)
-            (str/includes? raw query))
+  (if-let [raw (read-searchable-text file)]
+    (cond
+      (nil? compiled-re)
+      (if q-lower
+        (str/includes? (str/lower-case raw) q-lower)
+        (str/includes? raw query))
 
-          :else
-          (boolean (some matcher (str/split-lines raw))))))))
+      :else
+      (boolean (some matcher (str/split-lines raw))))
+    false))
 
 (defn- search! [{:keys [path query regex glob context_lines case_insensitive files_only]}]
   (let [base (path/checked-read-path "search" path)
@@ -895,6 +932,7 @@
             cap (long (max 1 (min max-list-results (or res-raw default-list-max-results))))
             base-p (fs/path base)
             matchers (compile-glob-matchers glob)
+            check-secrets? (path/subtree-may-contain-secrets? base-p)
             found (java.util.ArrayList.)]
         (fs/walk-file-tree
          base-p
@@ -908,9 +946,8 @@
                 :skip-subtree
                 :continue)))
           :visit-file
-          (fn [file _attrs]
-            (when (and (fs/regular-file? file)
-                       (not (path/protected-secret-path? file)))
+          (fn [file attrs]
+            (when (visit-file-candidate? file attrs check-secrets? false)
               (let [rel (fs/relativize base-p file)]
                 (when (or (nil? matchers)
                           (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))

@@ -82,6 +82,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0106 — `repo_map` Single-File Line-Numbered Symbol Outline & Related-Test Discovery (`v1.90.0`)](adr/0106-v1-90-0-repo-map-single-file-symbol-outline-and-related-tests.md)
 - [ADR 0107 — Pending-Turn Owner PID + Semantic Progress Heartbeat (`:updated/at-ms`) & Self-Heal Zombie-Turn Reaper (`v1.91.0`)](adr/0107-v1-91-0-pending-turn-owner-pid-heartbeat-and-self-heal-zombie-reaper.md)
 - [ADR 0108 — GitSpawn Read-Only Git Hardening (`core.fsmonitor` / `diff.external` / `protocol.ext`) & `tee`/`cp`/`mv` Persistence Write Parity (`v1.92.0`)](adr/0108-v1-92-0-gitspawn-readonly-hardening-and-tee-cp-persistence-parity.md)
+- [ADR 0109 — Single-Pass Early-Stop `search` (`Files/readAllBytes` + In-Memory NUL Check) & Sound `subtree-may-contain-secrets?` Short-Circuit (`v1.93.0`)](adr/0109-v1-93-0-search-single-pass-early-stop-and-secret-subtree-shortcircuit.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
