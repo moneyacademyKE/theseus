@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.85.0 - 2026-12-07
+
+### Perf — 3.30× Faster `repo-map/build-index` (O(E) PageRank + Subtree Pruning) & 1.94×/82× Faster `security` Fast-Paths (Pillar A, ADR `0101`)
+
+- **3.30× Faster Cold & 3.36× Faster Warm `repo-map/build-index` (`bb-agent.repo-map`):** Replaced unpruned `file-seq` (which descended into `.git/objects/*`, `node_modules`, `build`, `target`) with a pruned `File.listFiles` tree walk that skips `ignored-dirs` and directory symlinks before descent, and replaced O(V²) `compute-pagerank` over `out-edges` with O(E) traversal over `rev-edges` + precomputed `out-deg` (**`670.725 ms/op` → `203.516 ms/op`** cold on 788 files; **`27.307 ms/op` → `8.139 ms/op`** warm cache hit).
+- **1.94× Faster `security/sanitize-untrusted-text` & 82× Faster `security/extract-urls` (`bb-agent.security`):** Reused `scan-injection`'s `:zero-width-chars` signal (plus explicit leading `\uFEFF` BOM check) to skip redundant `(re-seq zero-width-re raw)` on clean text (**`2.625 ms/op` → `1.350 ms/op`** on 45 KB clean text, zero-alloc identical string ref), and added `String.indexOf "://"` fast-path to `extract-urls` (**`0.082 ms/op` → `0.001 ms/op`** on 45 KB URL-free text).
+- **138-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v185_repo_map_and_security_fastpaths_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 136 to **138 probes** (`:repo-map-prunes-ignored-dirs-and-computes-o-e-hub-rank`, `:security-sanitize-and-extract-urls-fastpath-parity`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`248/248`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`138/138 probes passed`), `bb test:bb-agent` (`812` tests / `4595` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.84.0 - 2026-12-07
 
 ### Hardened — Precision Guards for IDE Auto-Exec (`.vscode/*`), macOS `~/Library/LaunchAgents/*`, `~/.gitconfig` & `~/.git-credentials` + 1.52× Faster Path Check (Pillar D, ADR `0100`)
