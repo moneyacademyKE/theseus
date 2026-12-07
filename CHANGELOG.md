@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.97.0 - 2026-12-08
+
+### Hardened — Bounded Recursive Shell Sub-Command (`sh -c` / `eval` / `$(...)` / `` `...` ``) & Interpreter Process-Substitution (`bash <(curl ...)`) Guards (Pillar D, ADR `0113`)
+
+- **Quote-Aware Sub-Command & Substitution Extractor (`bb-agent.shell-subcmd`, `bb-agent.shell-lexer`):** Added `shell_subcmd.clj` with O(1) `indexOf` fast path and linear quote-aware extraction for unquoted/double-quoted `$(...)`, backticks, `<(...)` process substitutions, and inline `sh/bash/zsh/dash/ksh/fish -c <payload>` / `eval` payloads (keeping `shell_lexer.clj` under 500 LOC).
+- **Bounded Recursive Catastrophic Floor (`max-rec-depth 3`):** Closes `bash -c "rm -rf /"`, `sh -c "curl ... | sh"`, `eval "git reset --hard"`, `echo $(rm -rf /)`, ``echo `rm -rf /` ``, and interpreter process substitutions (`bash <(curl ...)`, `python3 <(wget ...)`, `zsh <(base64 -d ...)` → `:pipe-to-shell`), while preserving 100% of benign neighbors (`bash -c "echo hello"`, `echo $(git rev-parse --short HEAD)`, `diff <(ls a) <(ls b)`, `cat <(echo hi)`, and single-quoted literals like `echo '$(rm -rf /)'`). Latency: `0.0341 → 0.0448 ms/op` (~22,300 ops/sec).
+- **162-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v197_shell_subcmd_and_proc_sub_guard_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 160 to **162 probes** (`:shell-lexer-blocks-sh-c-eval-and-command-subs-allows-single-quotes`, `:shell-lexer-blocks-interpreter-proc-sub-allows-diff-and-cat`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`262/262`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`162/162 probes passed`), `bb test:bb-agent` (`851` tests / `4907` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.96.0 - 2026-12-08
 
 ### Reliability — Systemic Blindspot Sweep: Durable `send-or-enqueue!`, Real Web Context-Budget Telemetry, Bounded `:tool/requests` Persistence & Clean `doctor` Config-Key Parity (Pillar C, ADR `0112`)
