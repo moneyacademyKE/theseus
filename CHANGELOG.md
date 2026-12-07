@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.93.0 - 2026-12-07
+
+### Perf — 2.34×–7.49× Faster `search` & 3.76× Faster `list_files` via Single-Pass Lazy Reads & Sound Secret-Subtree Short-Circuit (Pillar A, ADR `0109`)
+
+- **Sound `subtree-may-contain-secrets?` Short-Circuit (`bb-agent.tool.path`):** Canonicalizes the walk root once per `search` / `list_files` invocation and checks overlap with cached `protected-roots-for` (`exact-set`, `~/.gnupg`, `~/.ssh`). When `false`, non-symlink regular files skip per-file `realpath` syscalls completely while symlinks (`(.isSymbolicLink attrs)`) always retain full `protected-secret-path?` resolution.
+- **Single-Pass `Files/readAllBytes` + Lazy Early-Stop `search` & `BasicFileAttributes` Reuse (`bb-agent.tool.file`):** Eliminated the double-file-open (`binary-file?` `FileInputStream` across all files + `checked-read-path` + `slurp`) by reading each candidate file lazily at most once via `Files/readAllBytes` with an in-memory 512B NUL check and stopping immediately once `(inc cap)` matches are collected. Empirical micro-benchmarks on a 1,043-file repo:
+  - `search` rare (full repo): **`95.6733` → `40.8221 ms/op` (`2.34×` faster)**
+  - `search` common (capped): **`65.9892` → `12.7651 ms/op` (`5.17×` faster)**
+  - `search` `:files_only true` (capped): **`60.9594` → `8.1412 ms/op` (`7.49×` faster)**
+  - `list_files` (full repo): **`15.0449` → `4.0002 ms/op` (`3.76×` faster)**
+- **154-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v193_search_and_list_files_fastpath_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 152 to **154 probes** (`:search-and-list-files-fastpath-blocks-secret-symlinks-and-binaries`, `:path-subtree-may-contain-secrets-tracks-dynamic-config-home`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`258/258`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`154/154 probes passed`), `bb test:bb-agent` (`838` tests / `4820` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.92.0 - 2026-12-07
 
 ### Hardened — GitSpawn Read-Only Git Hardening (`core.fsmonitor` / `diff.external` / `protocol.ext`) & `tee`/`cp`/`mv` Persistence Write Parity (Pillar D, ADR `0108`)
