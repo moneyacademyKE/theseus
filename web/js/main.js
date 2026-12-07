@@ -12,6 +12,7 @@ import { bootSchedules } from './schedules.js';
 import { eatClock } from './time.js';
 import { bootLayout, reapplyFilter } from './layout.js';
 import { bootCommandPalette, installDialogEnhancements } from './command-palette.js';
+import { miniappLogin, expandMiniApp } from './miniapp.js';
 import { bootOpsDrawer } from './ops-drawer.js';
 import { bootAgentCanvas } from './agent-canvas.js';
 import { bootDeckDrawers, updateKanbanGoals } from './deck-drawers.js';
@@ -185,6 +186,14 @@ function wireRotateDialog(triggerBtn) {
 }
 
 // ---- boot the deck: one push channel, everything rides it ----
+// Inside Telegram the deck trades signed initData for a session before the
+// token check below, so the Mini App never shows a password prompt. Outside
+// Telegram this is a no-op and password login behaves exactly as before.
+if (!getToken()) {
+  try { await miniappLogin(); } catch (_e) { /* fall through to password login */ }
+}
+expandMiniApp();
+
 if (!getToken()) {
   setAuthState('locked', { reason: 'no-token' });
   showLogin();

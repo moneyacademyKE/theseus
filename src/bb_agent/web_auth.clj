@@ -281,7 +281,16 @@
         expires (+ (now) session-ttl-ms)]
     (swap! sessions #(cap-sessions (assoc % token {:expires expires :role role})))
     (persist-sessions!)
-    {:token token :expires expires :role (name role)}))
+     {:token token :expires expires :role (name role)}))
+
+(defn mint-role-session!
+  "Public seam for non-password authentication (Telegram Mini App initData).
+   The CALLER owns the proof of identity; this only mints the deck session.
+   Keeping the decision upstream means a second auth front-end cannot quietly
+   weaken password login — it can only mint what its own verifier allowed."
+  [role]
+  (when (contains? #{:owner :ro} role)
+    (mint-session! role)))
 
 (defn set-ro-password!
   "Owner action: define/clear the read-only password. A blank/nil password

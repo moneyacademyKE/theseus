@@ -5,6 +5,8 @@
             [cheshire.core :as json]
             [clojure.string :as str]
             [org.httpkit.server :as server]
+            [bb-agent.config :as config]
+            [bb-agent.telegram-miniapp :as miniapp]
             [bb-agent.web-auth :as auth]
             [bb-agent.web-a2a :as a2a]
             [bb-agent.web-data :as data]
@@ -47,6 +49,8 @@
    "/js/schedules.js" ["web/js/schedules.js" "text/javascript; charset=utf-8"]
    "/js/transcript.js" ["web/js/transcript.js" "text/javascript; charset=utf-8"]
    "/js/main.js"   ["web/js/main.js"    "text/javascript; charset=utf-8"]
+   "/js/miniapp.js" ["web/js/miniapp.js" "text/javascript; charset=utf-8"]
+   "/vendor/telegram-web-app.js" ["web/vendor/telegram-web-app.js" "text/javascript; charset=utf-8"]
    "/js/layout.js" ["web/js/layout.js"  "text/javascript; charset=utf-8"]
    "/js/md.js"    ["web/js/md.js"      "text/javascript; charset=utf-8"]
    "/js/search.js" ["web/js/search.js" "text/javascript; charset=utf-8"]
@@ -131,6 +135,33 @@
 
               :else
               (http/json-res 401 {:error "bad-password"}))))))))
+
+(defn- handle-miniapp-auth
+  "POST /api/miniapp-auth with JSON {initData: <telegram init data>}.
+   Telegram Mini App login.
+
+   This is a SECOND door into the same deck session table, not a second
+   security model: the only thing it can mint is what the allowlist in
+   config.edn already permits. No password is involved because Telegram
+   itself is the authenticator — the initData HMAC proves the caller is a
+   real Telegram user, and the user id proves WHICH one.
+
+   Failures are deliberately uniform (401 + a bare reason) so a probing
+   client cannot tell 'bad signature' from 'not on the allowlist'."
+  [req]
+  (let [parsed (try {:ok (http/parse-json-body req max-login-bytes)}
+                    (catch Exception e
+                      {:status (or (get (ex-data e) :status) 400)
+                       :error (.getMessage e)}))]
+    (if (:status parsed)
+      (http/json-res (:status parsed) {:error (or (:error parsed) "bad-request")})
+      (let [init-data (get-in parsed [:ok :initData])
+            result (if (string? init-data)
+                     (miniapp/authenticate! (config/load-config) init-data)
+                     {:error :bad-init-data})]
+        (if (:token result)
+          (http/json-res 200 result)
+          (http/json-res 401 {:error (name (or (:error result) :bad-init-data))}))))))
 
 (def ^:private sse-clients
   "Live SSE channels -> {:token bearer-token :fp-sent last-snapshot-fingerprint}."
@@ -417,8 +448,11 @@
       (when (http/cross-origin-mutation? req)
         (http/json-res 403 {:error "cross-origin-forbidden"}))
       (cond
-        (and (= :post request-method) (= "/api/login" uri))
-        (handle-login req)
+         (and (= :post request-method) (= "/api/login" uri))
+         (handle-login req)
+
+         (and (= :post request-method) (= "/api/miniapp-auth" uri))
+         (handle-miniapp-auth req)
 
         (and (= :post request-method) (= "/api/turn" uri))
         (handle-turn req)
