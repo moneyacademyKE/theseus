@@ -76,6 +76,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0100 — Precision Write/Secret Guards for IDE Auto-Exec (`.vscode/*`), macOS `~/Library/LaunchAgents/*`, `~/.gitconfig` & `~/.git-credentials` (`v1.84.0`)](adr/0100-v1-84-0-ide-launchagent-gitconfig-and-git-credentials-guards.md)
 - [ADR 0101 — O(E) `repo-map` PageRank + Subtree Pruning & Zero-Redundant-Scan `security/sanitize-untrusted-text` / `extract-urls` (`v1.85.0`)](adr/0101-v1-85-0-repo-map-pagerank-subtree-pruning-and-security-fastpaths.md)
 - [ADR 0102 — Native Read-Only `git_log` Tool (Argv-Safe, Bounded History & Read-Only Mode Wiring) (`v1.86.0`)](adr/0102-v1-86-0-native-readonly-git-log-tool.md)
+- [ADR 0103 — Crash-Safe Atomic Session Persistence (`write-private-file!` + Separate Lockfile) & Truncated-Tail EDN Recovery (`v1.87.0`)](adr/0103-v1-87-0-crash-safe-atomic-session-writes-and-truncated-tail-recovery.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

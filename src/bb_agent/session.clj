@@ -15,6 +15,10 @@
   (fs/path (config/home) "state" "sessions"
            (str (safe-session-id session-id) ".edn")))
 
+(defn- session-lock-file [session-id]
+  (fs/path (config/home) "state" "sessions"
+           (str "." (safe-session-id session-id) ".lock")))
+
 (defn metadata-file [session-id]
   (fs/path (config/home) "state" "session-metadata"
            (str (safe-session-id session-id) ".edn")))
@@ -22,48 +26,12 @@
 (defn metadata-dir []
   (fs/path (config/home) "state" "session-metadata"))
 
-(def ^:private ensure-private-file! aio/ensure-private-file!)
 (def ^:private write-private-file! aio/write-private-file!)
-
-(defn load-turns [session-id]
-  (let [path (session-file session-id)]
-    (if (fs/regular-file? path)
-      (try (or (edn/read-string (slurp (str path))) [])
-           (catch Exception _
-             ;; A truncated write used to poison the whole session: every
-             ;; later append threw on read, so memory froze at the last
-             ;; good write (amnesia F1, 2026-09-08). Archive the corpse —
-             ;; never eat history silently — and start clean.
-             (try
-               (fs/move path (fs/path (str path ".corrupt-" (System/currentTimeMillis))))
-               (catch Exception _ nil))
-             []))
-      [])))
 
 (def redact-secrets
   "Replace known secret shapes and runtime-registered literals in s with a
    redaction marker. Delegates to bb-agent.redact."
   redact/redact-secrets)
-
-(defn- channel-read-all [^java.nio.channels.FileChannel ch]
-  (.position ch 0)
-  (let [sz (.size ch)]
-    (if (zero? sz)
-      ""
-      (let [bb (java.nio.ByteBuffer/allocate (int sz))]
-        (while (.hasRemaining bb) (.read ch bb))
-        (.flip bb)
-        (let [bs (byte-array sz)]
-          (.get bb bs)
-          (String. bs java.nio.charset.StandardCharsets/UTF_8))))))
-
-(defn- channel-overwrite-all [^java.nio.channels.FileChannel ch ^String s]
-  (let [bs (.getBytes s java.nio.charset.StandardCharsets/UTF_8)
-        bb (java.nio.ByteBuffer/wrap bs)]
-    (.position ch 0)
-    (while (.hasRemaining bb) (.write ch bb))
-    (.truncate ch (alength bs))
-    (.force ch true)))
 
 (def ^:private ^java.util.concurrent.ConcurrentHashMap session-jvm-locks
   (java.util.concurrent.ConcurrentHashMap.))
@@ -74,49 +42,91 @@
         (let [fresh (java.util.concurrent.locks.ReentrantLock.)]
           (or (.putIfAbsent session-jvm-locks k fresh) fresh)))))
 
-(defn- atomic-mutate-session!
-  "Applies (f current-turns) under both a per-path JVM ReentrantLock and an
-   exclusive FileChannel lock on the session file, using the SAME open channel
-   for read, truncate, and rewrite.
-
-   CRITICAL (2026-09-08): POSIX fcntl locks are dropped by the kernel the
-   instant ANY file descriptor to the same file is closed by the process.
-   Slurping or spitting via clojure.java.io within a locked FileChannel opens
-   a second fd whose close silently DISCARDS the process's own lock, exposing
-   the file to concurrent writers mid-turn. All I/O must ride this channel."
+(defn- with-session-lock
+  "Serialize both in-process threads (ReentrantLock) and cross-process writers
+   (FileChannel lock on a separate .lock file) so the live session .edn file is
+   only ever updated by atomic temp-write + fsync + rename (ADR 0103)."
   [session-id f]
   (let [path (session-file session-id)
-        parent (fs/parent path)
+        lpath (session-lock-file session-id)
         jlock (session-jvm-lock path)]
-    (fs/create-dirs parent)
-    (ensure-private-file! path)
+    (fs/create-dirs (fs/parent path))
     (.lock jlock)
     (try
-      (let [opts (into-array java.nio.file.StandardOpenOption
-                             [java.nio.file.StandardOpenOption/CREATE
-                              java.nio.file.StandardOpenOption/READ
-                              java.nio.file.StandardOpenOption/WRITE])]
-        (with-open [ch (java.nio.channels.FileChannel/open path opts)]
-          (.lock ch)
-          (let [raw (channel-read-all ch)
-                turns (if (str/blank? raw)
-                        []
-                        (try (or (edn/read-string raw) [])
-                             (catch Exception _
-                               ;; Corrupt file under lock — archive with 0600 and start clean
-                               (try
-                                 (let [corrupt (str path ".corrupt-" (System/currentTimeMillis))]
-                                   (write-private-file! corrupt (redact-secrets raw)))
-                                 (catch Exception _ nil))
-                               [])))
-                updated (vec (f (vec turns)))
-                payload (redact-secrets (pr-str updated))]
-            (channel-overwrite-all ch payload)
-            (try (fs/set-posix-file-permissions path "rw-------")
-                 (catch Exception _ nil))
-            updated)))
+      (aio/with-file-lock (str lpath) f)
       (finally
         (.unlock jlock)))))
+
+(defn- recover-truncated-turns
+  "Salvage complete leading turn maps from a truncated EDN vector string
+   (e.g. `[{:a 1} {:b 2} {:c \"cut...`). Returns a vector of recovered maps."
+  [raw]
+  (let [s (str/triml (str (or raw "")))]
+    (if-not (str/starts-with? s "[")
+      []
+      (let [rdr (java.io.PushbackReader. (java.io.StringReader. (subs s 1)))]
+        (loop [acc []]
+          (let [item (try (edn/read {:eof ::eof} rdr)
+                          (catch Exception _ ::corrupt))]
+            (cond
+              (or (= ::eof item) (= ::corrupt item)) acc
+              (map? item) (recur (conj acc item))
+              :else acc)))))))
+
+(defn- quarantine-and-recover-locked! [path raw]
+  (let [recovered (recover-truncated-turns raw)
+        corrupt (str path ".corrupt-" (System/currentTimeMillis))]
+    (try
+      (write-private-file! corrupt (redact-secrets (str (or raw ""))))
+      (catch Exception e
+        (binding [*out* *err*]
+          (println (str "[session] corrupt-archive write failed: " (.getMessage e))))))
+    (if (seq recovered)
+      (write-private-file! path (redact-secrets (pr-str recovered)))
+      (fs/delete-if-exists path))
+    recovered))
+
+(defn- read-turns-or-recover-locked! [path]
+  (if-not (fs/regular-file? path)
+    []
+    (let [raw (slurp (str path))]
+      (if (str/blank? raw)
+        []
+        (try
+          (let [parsed (edn/read-string raw)]
+            (if (sequential? parsed) (vec parsed) []))
+          (catch Exception _
+            (quarantine-and-recover-locked! path raw)))))))
+
+(defn load-turns [session-id]
+  (let [path (session-file session-id)]
+    (if (fs/regular-file? path)
+      (try
+        (let [raw (slurp (str path))]
+          (if (str/blank? raw)
+            []
+            (let [parsed (edn/read-string raw)]
+              (if (sequential? parsed) (vec parsed) []))))
+        (catch Exception _
+          ;; Re-verify and salvage/quarantine only under the per-session lock
+          ;; so a concurrent writer can never be falsely quarantined.
+          (with-session-lock session-id #(read-turns-or-recover-locked! path))))
+      [])))
+
+(defn- atomic-mutate-session!
+  "Applies (f current-turns) under both a per-path JVM ReentrantLock and an
+   exclusive cross-process FileChannel lock on a separate .lock file, then
+   publishes the updated EDN via atomic temp-write + fsync + rename."
+  [session-id f]
+  (let [path (session-file session-id)]
+    (with-session-lock
+      session-id
+      (fn []
+        (let [turns (read-turns-or-recover-locked! path)
+              updated (vec (f (vec turns)))
+              payload (redact-secrets (pr-str updated))]
+          (write-private-file! path payload)
+          updated)))))
 
 (def ^:private tool-result-field-cap 32768)
 ;; Tool stdout can run to hundreds of KB; a session file is re-parsed on
@@ -165,7 +175,10 @@
     (try
       (let [v (edn/read-string (slurp (str path)))]
         (when (map? v) v))
-      (catch Exception _ nil))))
+      (catch Exception e
+        (binding [*out* *err*]
+          (println (str "[session] metadata read failed for " path ": " (.getMessage e))))
+        nil))))
 
 (defn load-metadata [session-id]
   (read-metadata-file (metadata-file session-id)))

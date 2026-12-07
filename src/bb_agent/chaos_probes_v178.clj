@@ -15,6 +15,7 @@
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as self-heal]
+            [bb-agent.session :as session]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [clojure.string :as str]))
@@ -244,4 +245,26 @@
                           (true? (modes/tool-allowed? :architect "git_log"))
                           (= :ok (:status r))
                           (true? (:truncated? r))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :session-truncated-tail-salvages-complete-prefix-turns
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v187-tail-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [p (session/session-file "s-tail")]
+                       (fs/create-dirs (fs/parent p))
+                       (spit (str p) "[{:user/input \"a\"} {:user/input \"b\"} {:user/input \"cut")
+                       (let [got (session/load-turns "s-tail")
+                             corrupt (fs/glob (str tmp "/state/sessions") "*.corrupt-*")]
+                         (and (= ["a" "b"] (mapv :user/input got))
+                              (= 1 (count corrupt))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :session-atomic-write-prevents-concurrent-reader-quarantine
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v187-race-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [w (future (dotimes [i 8] (session/append-turn! "s-race" {:user/input (str "t" i)})))
+                           r (future (dotimes [_ 20] (assert (vector? (session/load-turns "s-race")))))]
+                       @w @r
+                       (and (= 8 (count (session/load-turns "s-race")))
+                            (empty? (fs/glob (str tmp "/state/sessions") "*.corrupt-*")))))
                    (finally (fs/delete-tree tmp)))))])
