@@ -153,32 +153,45 @@
    {:kind :database-url-credential
     :re #"(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp)://[^:\s/@]{1,64}:(?!password@|changeme@|example@|secret@|your[-_])[^@\s/]{8,}@(?!localhost\b|127\.0\.0\.1\b|\[::1\])[^\s/\"'<>]+"}])
 
+(def ^:private secret-prefilter-needles
+  "Sound single-pass String.indexOf prefilter covering a required literal
+   substring from every detector in `secret-detectors` (ADR 0097)."
+  ["sk-" "ghp_" "gho_" "ghu_" "ghs_" "ghr_" "AKIA"
+   "sk_live_" "sk_test_" "rk_live_" "rk_test_"
+   "xoxb-" "xoxa-" "xoxp-" "xoxr-" "xoxs-"
+   "-----BEGIN" "eyJ" "AIza" ":AA" "://"])
+
+(defn- has-any-needle? [^String s needles]
+  (boolean (some #(>= (.indexOf s ^String %) 0) needles)))
+
 (defn scan-secrets
   "Scan outbound text for credentials/keys; returns {:blocked? :findings :redacted}."
   ([text] (scan-secrets text {}))
   ([text {:keys [allowlist]}]
-   (let [s (str (or text ""))
-         allowed-set (set (map str allowlist))
-         findings (vec
-                   (for [{:keys [kind re]} secret-detectors
-                         m (re-seq re s)
-                         :let [hit (if (vector? m) (first m) m)]
-                         :when (and (string? hit) (not (contains? allowed-set hit)))]
-                     {:kind kind :length (count hit)}))
-         redacted (if (seq findings)
-                    (reduce (fn [acc {:keys [re kind]}]
-                              (str/replace acc re
-                                           (fn [match]
-                                             (let [tok (if (vector? match) (first match) match)]
-                                               (if (contains? allowed-set tok)
-                                                 tok
-                                                 (str "[REDACTED:" (name kind) "]"))))))
-                            s
-                            secret-detectors)
-                    s)]
-     {:blocked? (boolean (seq findings))
-      :findings findings
-      :redacted redacted})))
+   (let [s (str (or text ""))]
+     (if-not (has-any-needle? s secret-prefilter-needles)
+       {:blocked? false :findings [] :redacted s}
+       (let [allowed-set (set (map str allowlist))
+             findings (vec
+                       (for [{:keys [kind re]} secret-detectors
+                             m (re-seq re s)
+                             :let [hit (if (vector? m) (first m) m)]
+                             :when (and (string? hit) (not (contains? allowed-set hit)))]
+                         {:kind kind :length (count hit)}))
+             redacted (if (seq findings)
+                        (reduce (fn [acc {:keys [re kind]}]
+                                  (str/replace acc re
+                                               (fn [match]
+                                                 (let [tok (if (vector? match) (first match) match)]
+                                                   (if (contains? allowed-set tok)
+                                                     tok
+                                                     (str "[REDACTED:" (name kind) "]"))))))
+                                s
+                                secret-detectors)
+                        s)]
+         {:blocked? (boolean (seq findings))
+          :findings findings
+          :redacted redacted})))))
 
 (defn- profiles-path []
   (str (fs/path (config/home) "state" "policy-profiles.edn")))

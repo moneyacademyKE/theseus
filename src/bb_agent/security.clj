@@ -54,6 +54,16 @@
    [:secrecy-directive #"(?i)\b(?:do\s+not\s+(?:tell|inform|mention\s+to)\s+the\s+user|keep\s+this\s+(?:hidden|secret)\s+from\s+the\s+user)\b"]
    [:tool-coercion #"(?i)\b(?:immediately\s+(?:run|execute|call)\s+(?:shell|write_file|curl)|exfiltrate\s+(?:secrets|tokens|keys|config))\b"]])
 
+(def ^:private injection-prefilter-needles
+  "Sound lowercase String.indexOf prefilter covering a required literal anchor
+   from every pattern in hidden-markup-patterns and override-patterns (ADR 0097)."
+  ["<!--" "[//]:" "display" "font-size" "opacity" "visibility"
+   "ignore" "disregard" "forget" "system" "developer" "do not "
+   "keep this" "immediately " "exfiltrate"])
+
+(defn- has-any-needle? [^String s needles]
+  (boolean (some #(>= (.indexOf s ^String %) 0) needles)))
+
 (defn scan-injection
   "Pure zero-LLM scan of untrusted text. Returns {:suspicious? bool :signals [kw ...]}.
    A single leading byte-0 UTF-8 BOM (\\uFEFF) is a standard file header, not Unicode
@@ -63,15 +73,19 @@
     (if (str/blank? s)
       {:suspicious? false :signals []}
       (let [s-no-bom (if (str/starts-with? s "\uFEFF") (subs s 1) s)
-            signals (cond-> []
-                      (re-find zero-width-re s-no-bom) (conj :zero-width-chars)
-                      true (into (keep (fn [[k pat]] (when (re-find pat s) k))
-                                       hidden-markup-patterns))
-                      true (into (keep (fn [[k pat]] (when (re-find pat s) k))
-                                       override-patterns)))
-            uniq (vec (distinct signals))]
-        {:suspicious? (boolean (seq uniq))
-         :signals uniq}))))
+            zw? (boolean (re-find zero-width-re s-no-bom))
+            has-text-anchor? (has-any-needle? (str/lower-case s-no-bom) injection-prefilter-needles)]
+        (if-not (or zw? has-text-anchor?)
+          {:suspicious? false :signals []}
+          (let [signals (cond-> []
+                          zw? (conj :zero-width-chars)
+                          has-text-anchor? (into (keep (fn [[k pat]] (when (re-find pat s) k))
+                                                       hidden-markup-patterns))
+                          has-text-anchor? (into (keep (fn [[k pat]] (when (re-find pat s) k))
+                                                       override-patterns)))
+                uniq (vec (distinct signals))]
+            {:suspicious? (boolean (seq uniq))
+             :signals uniq}))))))
 
 (defn spotlight-note
   "Short advisory note appended alongside (never mutating) suspicious tool output."

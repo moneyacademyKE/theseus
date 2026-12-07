@@ -29,12 +29,16 @@
 
 (defn strip-ansi
   "Strip ANSI OSC (hyperlinks/title/OSC-52), ANSI CSI (colors/cursor), and
-   non-printable C0/DEL control bytes while preserving \\t, \\n, and \\r (ADR 0084)."
+   non-printable C0/DEL control bytes while preserving \\t, \\n, and \\r (ADR 0084).
+   Zero-allocation fast-path when no ESC or C0/DEL byte is present (ADR 0097)."
   [s]
-  (-> (str (or s ""))
-      (str/replace ansi-osc-re "")
-      (str/replace ansi-csi-re "")
-      (str/replace c0-control-re "")))
+  (let [raw (str (or s ""))]
+    (if-not (re-find c0-control-re raw)
+      raw
+      (-> raw
+          (str/replace ansi-osc-re "")
+          (str/replace ansi-csi-re "")
+          (str/replace c0-control-re "")))))
 
 (defn collapse-carriage-returns [s]
   (->> (str/split-lines (str (or s "")))
