@@ -70,13 +70,14 @@
          [".docker" "config.json"]
          [".npmrc"]
          [".pypirc"]
+         [".git-credentials"]
          [".config" "gh" "hosts.yml"]
          [".config" "gcloud" "credentials.db"]
          [".config" "gcloud" "application_default_credentials.json"]]))
 
-(defn- user-home-shell-profile-paths [user-home]
+(defn- user-home-write-protected-paths [user-home]
   (set (map #(safe-canonical (fs/path user-home %))
-            [".bashrc" ".zshrc" ".bash_profile" ".zprofile" ".profile" ".zshenv"])))
+            [".bashrc" ".zshrc" ".bash_profile" ".zprofile" ".profile" ".zshenv" ".gitconfig"])))
 
 (def ^:private protected-roots-cache (atom {}))
 
@@ -87,7 +88,8 @@
                                              (user-home-secret-paths user-home)))
                      :gnupg (safe-canonical (fs/path user-home ".gnupg"))
                      :ssh-dir (safe-canonical (fs/path user-home ".ssh"))
-                     :shell-profiles (user-home-shell-profile-paths user-home)
+                     :launch-agents (safe-canonical (fs/path user-home "Library" "LaunchAgents"))
+                     :home-write-protected (user-home-write-protected-paths user-home)
                      :hooks-edn (safe-canonical (fs/path home-str "hooks.edn"))
                      :recipes-dir (safe-canonical (fs/path home-str "recipes"))
                      :mcp-edn (safe-canonical (fs/path home-str "mcp.edn"))}]
@@ -120,63 +122,52 @@
            (fs/starts-with? canon gnupg)
            (ssh-private-key-in-dir? canon ssh-dir))))))
 
-(defn- path-has-adjacent-components? [canon a b]
+(def ^:private protected-adjacent-write-pairs
+  "Adjacent [parent child] path-component pairs that are always write-protected:
+   Git control/hooks (CVE-2026-26268), Theseus hooks/recipes/MCP, and IDE/agent
+   auto-exec configs (.cursor/mcp.json, .claude/settings*.json, .vscode/*)."
+  #{[".git" "config"]
+    [".git" "hooks"]
+    [".theseus" "hooks.edn"]
+    [".theseus" "recipes"]
+    [".theseus" "mcp.edn"]
+    [".cursor" "mcp.json"]
+    [".claude" "settings.json"]
+    [".claude" "settings.local.json"]
+    [".vscode" "tasks.json"]
+    [".vscode" "mcp.json"]
+    [".vscode" "settings.json"]})
+
+(defn- has-protected-adjacent-pair? [canon]
   (let [parts (mapv str (fs/components canon))]
-    (boolean
-     (some (fn [[x y]] (and (= a x) (= b y)))
-           (partition 2 1 parts)))))
-
-(defn- git-control-write-path?
-  "True when canonical path targets .git/config or .git/hooks/* (CVE-2026-26268 / GitSpawn)."
-  [canon]
-  (or (path-has-adjacent-components? canon ".git" "config")
-      (path-has-adjacent-components? canon ".git" "hooks")))
-
-(defn- hook-config-write-path?
-  "True when canonical path targets project .theseus/hooks.edn or global <home>/hooks.edn."
-  [canon hooks-edn]
-  (or (path-has-adjacent-components? canon ".theseus" "hooks.edn")
-      (= canon hooks-edn)))
-
-(defn- recipe-config-write-path?
-  "True when canonical path targets project .theseus/recipes/* or global <home>/recipes/* (ADR 0077)."
-  [canon recipes-dir]
-  (or (path-has-adjacent-components? canon ".theseus" "recipes")
-      (fs/starts-with? canon recipes-dir)))
-
-(defn- mcp-config-write-path?
-  "True when canonical path targets agent-executed MCP server or settings configs
-   (.mcp.json, .theseus/mcp.edn, <home>/mcp.edn, .cursor/mcp.json,
-   .claude/settings.json, .claude/settings.local.json) (ADR 0092)."
-  [canon mcp-edn]
-  (or (= ".mcp.json" (str (fs/file-name canon)))
-      (= canon mcp-edn)
-      (path-has-adjacent-components? canon ".theseus" "mcp.edn")
-      (path-has-adjacent-components? canon ".cursor" "mcp.json")
-      (path-has-adjacent-components? canon ".claude" "settings.json")
-      (path-has-adjacent-components? canon ".claude" "settings.local.json")))
+    (boolean (some protected-adjacent-write-pairs (partition 2 1 parts)))))
 
 (defn protected-write-path?
   "True when p (after symlink resolution) is a protected secret path, a
-  high-impact SSH control file (~/.ssh/authorized_keys, ~/.ssh/config),
-  a Git control/hook target (.git/config, .git/hooks/*), a Theseus
-  deterministic hooks/recipes config, or an agent-executed MCP/settings config."
+  high-impact SSH/macOS/shell/git control file (~/.ssh/{authorized_keys,config},
+  ~/Library/LaunchAgents/*, ~/.bashrc..~/.zshenv, ~/.gitconfig), a Git
+  control/hook target (.git/config, .git/hooks/*), a Theseus hooks/recipes
+  config, or an agent/IDE auto-exec config (.mcp.json, .vscode/{tasks,mcp,settings}.json,
+  .cursor/mcp.json, .claude/settings*.json)."
   [p]
   (when-not (str/blank? (or (some-> p str) ""))
     (let [canon (safe-canonical p)
           home-str (str (config/home))
           user-home (System/getProperty "user.home")
-          {:keys [exact-set gnupg ssh-dir shell-profiles hooks-edn recipes-dir mcp-edn]}
+          {:keys [exact-set gnupg ssh-dir launch-agents home-write-protected
+                  hooks-edn recipes-dir mcp-edn]}
           (protected-roots-for home-str user-home)]
       (boolean
        (or (contains? exact-set canon)
            (fs/starts-with? canon gnupg)
            (ssh-private-key-in-dir? canon ssh-dir)
-           (contains? shell-profiles canon)
-           (git-control-write-path? canon)
-           (hook-config-write-path? canon hooks-edn)
-           (recipe-config-write-path? canon recipes-dir)
-           (mcp-config-write-path? canon mcp-edn)
+           (contains? home-write-protected canon)
+           (fs/starts-with? canon launch-agents)
+           (= canon hooks-edn)
+           (= canon mcp-edn)
+           (= ".mcp.json" (str (fs/file-name canon)))
+           (fs/starts-with? canon recipes-dir)
+           (has-protected-adjacent-pair? canon)
            (and (fs/starts-with? canon ssh-dir)
                 (contains? #{"authorized_keys" "config"}
                            (str (fs/file-name canon)))))))))

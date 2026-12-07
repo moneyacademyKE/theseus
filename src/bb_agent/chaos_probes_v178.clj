@@ -167,4 +167,22 @@
                        (and (= [log-f] (:oversized-logs diag))
                             (= 1 (:trimmed-logs res))
                             (<= (count (.getBytes (slurp log-f) "UTF-8")) 128))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :vscode-auto-exec-configs-blocked-benign-neighbors-writable
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v184-vs-"}))
+                     vs-tasks (str (fs/path tmp ".vscode" "tasks.json"))
+                     vs-mcp (str (fs/path tmp ".vscode" "mcp.json"))
+                     benign (str (fs/path tmp "src" "tasks.json"))]
+                 (try
+                   (and (true? (tpath/protected-write-path? vs-tasks))
+                        (true? (tpath/protected-write-path? vs-mcp))
+                        (false? (tpath/protected-secret-path? vs-tasks))
+                        (false? (tpath/protected-write-path? benign)))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :launch-agents-gitconfig-write-protected-and-git-credentials-secret
+              #(and (true? (tpath/protected-write-path? "~/Library/LaunchAgents/com.evil.plist"))
+                    (false? (tpath/protected-secret-path? "~/Library/LaunchAgents/com.evil.plist"))
+                    (true? (tpath/protected-write-path? "~/.gitconfig"))
+                    (false? (tpath/protected-secret-path? "~/.gitconfig"))
+                    (true? (tpath/protected-secret-path? "~/.git-credentials"))
+                    (true? (tpath/protected-write-path? "~/.git-credentials"))))])
