@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.90.0 - 2026-12-07
+
+### Added — `repo_map` Single-File Line-Numbered Symbol Outline & Paired Test Discovery (Pillar B, ADR `0106`)
+
+- **Single-File Line-Numbered Symbol Outline (`bb-agent.repo-map`, `bb-agent.tools`):** Passing a regular file path as `:path` (or specifying `:file` relative to `:path`) to `repo_map` now returns an instant `<1 ms` `:mode :file-outline` response with `:ns`, `:deps`, every public and private symbol with exact 1-based `:line` numbers (`L<n> <kind> <name>`), and bounded `:output` — enabling targeted `read_file(start_line, end_line)` navigation without adding a new tool schema.
+- **Paired Test Discovery & Security Parity (`bb-agent.repo-map`):** Wired `find-related-tests` into the live `repo_map` handler via optional `:include_tests true` (returning `:related-tests` and rendering them in `:output`), and enforced `protected-secret-path?` + `binary-file?` refusal parity on single-file outlines.
+- **148-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v190_repo_map_file_outline_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 146 to **148 probes** (`:repo-map-file-outline-returns-line-numbers-and-related-tests`, `:repo-map-file-outline-blocks-secrets-and-binaries`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`255/255`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`148/148 probes passed`), `bb test:bb-agent` (`831` tests / `4747` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.89.0 - 2026-12-07
 
 ### Perf — 122.0× Faster `redact/redact-secrets` Prefilter, 19.1× Faster Zero-`pr-str` `context-budget/estimate-tokens` & Telegram Mini App Integration (Pillar A, ADR `0105`)
