@@ -3,7 +3,8 @@
    executed commands, normalizes unquoted ~/$HOME to \\uE000 and runtime
    expansions to \\uE001, tracks redirection targets, and fails closed
    (:synced? false) on unclosed quotes or excessive nesting."
-  (:require [clojure.string :as str]))
+  (:require [bb-agent.shell-subcmd :as subcmd]
+            [clojure.string :as str]))
 
 (def ^:private home-marker "\uE000")
 (def ^:private dynamic-marker "\uE001")
@@ -369,29 +370,6 @@
         (str/starts-with? t ".git/hooks/")
         (str/includes? t "/.git/hooks/"))))
 
-(def ^:private copy-value-flags #{"-m" "-o" "-g" "-S" "--suffix" "--mode" "--owner" "--group"})
-
-(defn- copy-cmd-dests
-  "Extract destination path(s) from cp/mv/install args, honoring -t/--target-directory
-   and never treating source paths as destinations."
-  [args]
-  (loop [xs args explicit [] pos []]
-    (if-let [a (first xs)]
-      (cond
-        (or (= a "-t") (= a "--target-directory"))
-        (recur (nnext xs) (if-let [d (second xs)] (conj explicit d) explicit) pos)
-
-        (str/starts-with? a "--target-directory=")
-        (recur (next xs) (conj explicit (subs a (count "--target-directory="))) pos)
-
-        (contains? copy-value-flags a) (recur (nnext xs) explicit pos)
-        (= a "--") (recur nil explicit (into pos (next xs)))
-        (str/starts-with? a "-") (recur (next xs) explicit pos)
-        :else (recur (next xs) explicit (conj pos a)))
-      (if (seq explicit)
-        explicit
-        (when (>= (count pos) 2) [(peek pos)])))))
-
 (defn- dangerous-persistence-cmd?
   "True when tee, cp, mv, or install writes into a persistence path."
   [tokens]
@@ -404,7 +382,7 @@
                      (remove #(str/starts-with? % "-") args)))
 
       (#{"cp" "mv" "install"} cmd)
-      (boolean (some dangerous-persistence-write? (copy-cmd-dests args)))
+      (boolean (some dangerous-persistence-write? (subcmd/copy-cmd-dests args)))
 
       :else false)))
 
@@ -436,14 +414,27 @@
 
       :else false)))
 
-(defn catastrophic-command?
-  "Evaluate whether a shell command is catastrophic using the linear-time lexer.
-   Fails closed (:catastrophic? true :synced? false) when syntax cannot be lexed."
-  [cmd]
+(def ^:private max-rec-depth 3)
+
+(defn- dangerous-proc-sub?
+  [unwrapped-cmds proc-subs]
+  (and (seq proc-subs)
+       (some #(contains? pipe-exec-sinks (first %)) unwrapped-cmds)
+       (boolean
+        (some (fn [ps]
+                (let [{:keys [commands synced?]} (lex ps)]
+                  (or (not synced?)
+                      (some #(remote-or-decode-stage? (unwrap-cmd-texts %)) commands))))
+              proc-subs))))
+
+(defn- catastrophic-command?* [cmd rec-depth]
   (let [s (str (or cmd ""))]
     (if (re-find fork-bomb-re s)
       {:catastrophic? true :synced? true :reason :fork-bomb}
-      (let [{:keys [commands pipelines writes synced? reason]} (lex s)]
+      (let [{:keys [commands pipelines writes synced? reason]} (lex s)
+            unwrapped (mapv unwrap-cmd-texts commands)
+            subs-map (when (and synced? (< rec-depth max-rec-depth))
+                       (subcmd/extract-substitutions s))]
         (cond
           (not synced?)
           {:catastrophic? true :synced? false :reason (or reason :unsynced-syntax)}
@@ -478,8 +469,24 @@
           (some dangerous-git? commands)
           {:catastrophic? true :synced? true :reason :destructive-git}
 
-          (some dangerous-pipe-to-shell? pipelines)
+          (or (some dangerous-pipe-to-shell? pipelines)
+              (dangerous-proc-sub? unwrapped (:proc-subs subs-map)))
           {:catastrophic? true :synced? true :reason :pipe-to-shell}
+
+          (< rec-depth max-rec-depth)
+          (or (some (fn [inner]
+                      (let [r (catastrophic-command?* inner (inc rec-depth))]
+                        (when (:catastrophic? r) r)))
+                    (concat (:cmd-subs subs-map)
+                            (:proc-subs subs-map)
+                            (subcmd/inline-shell-payloads unwrapped)))
+              {:catastrophic? false :synced? true})
 
           :else
           {:catastrophic? false :synced? true})))))
+
+(defn catastrophic-command?
+  "Evaluate whether a shell command is catastrophic using the linear-time lexer.
+   Fails closed (:catastrophic? true :synced? false) when syntax cannot be lexed."
+  [cmd]
+  (catastrophic-command?* cmd 0))
