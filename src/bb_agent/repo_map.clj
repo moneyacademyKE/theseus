@@ -6,6 +6,7 @@
    test-to-source pairing, mtime index cache, and stale/duplicate context pruning."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.tool.path :as tpath]
             [clojure.string :as str]))
 
 (def ^:private ignored-dirs
@@ -330,17 +331,96 @@
                m)))
           vec))))
 
+(defn- render-file-outline
+  [label {:keys [ns deps symbols related-tests]} budget-chars]
+  (let [cap (max 120 (long (or budget-chars 6000)))
+        header (str "# File Outline: " label
+                    (when ns (str " (ns " ns ")"))
+                    " [symbols=" (count symbols) "]\n"
+                    (when (seq deps) (str "Deps: " (str/join ", " deps) "\n"))
+                    (when (seq related-tests)
+                      (str "Related tests: " (str/join ", " related-tests) "\n")))
+        lines (map (fn [{:keys [line kind name]}]
+                     (str "L" line " " (clojure.core/name kind) " " name "\n"))
+                   symbols)]
+    (loop [acc header remaining lines]
+      (if (empty? remaining)
+        acc
+        (let [nxt (first remaining)]
+          (if (> (+ (count acc) (count nxt)) cap)
+            (str acc "... [truncated " (count remaining) " more symbols]\n")
+            (recur (str acc nxt) (rest remaining))))))))
+
+(defn- file-outline-response
+  [{:keys [target-file root-dir rel-file include_tests budget_chars]}]
+  (cond
+    (tpath/protected-secret-path? target-file)
+    {:status :error :executed? false :error (str "Refused: protected secret path: " target-file)}
+
+    (not (fs/regular-file? target-file))
+    {:status :error :executed? false :error (str "File not found: " target-file)}
+
+    (> (fs/size target-file) max-file-bytes)
+    {:status :error :executed? false :error (str "File too large for outline: " target-file)}
+
+    (tpath/binary-file? target-file)
+    {:status :error :executed? false :error (str "Refused: binary file: " target-file)}
+
+    :else
+    (let [content (slurp (str target-file))
+          ns-name (extract-ns content)
+          deps (extract-deps (str target-file) content)
+          syms (extract-symbols (str target-file) content)
+          rel-tests (when (and include_tests root-dir (fs/directory? root-dir))
+                      (let [idx (build-index root-dir)
+                            canon-root (str (fs/canonicalize root-dir))
+                            canon-file (str (fs/canonicalize target-file))
+                            rel (or rel-file
+                                    (when (str/starts-with? canon-file (str canon-root "/"))
+                                      (subs canon-file (inc (count canon-root)))))]
+                        (when rel (find-related-tests idx rel))))
+          label (or rel-file (str target-file))
+          info {:ns ns-name :deps deps :symbols syms :related-tests rel-tests}]
+      (cond-> {:status :ok
+               :executed? true
+               :mode :file-outline
+               :path (str target-file)
+               :ns ns-name
+               :deps deps
+               :symbols syms
+               :output (render-file-outline label info budget_chars)}
+        rel-tests (assoc :related-tests rel-tests)))))
+
 (defn handlers-map
   "Tool handler map for `bb-agent.tool`."
   []
-  {"repo_map" (fn [{:keys [path query budget_chars]}]
-                (let [dir (or (not-empty (str path)) ".")
-                      idx (build-index dir)]
-                  {:status :ok
-                   :executed? true
-                   :output (render-repo-map idx {:query query
-                                                 :budget-chars (or budget_chars 6000)})
-                   :stats (:stats idx)}))})
+  {"repo_map" (fn [{:keys [path file query budget_chars include_tests]}]
+                (let [dir-or-file (or (not-empty (str path)) ".")
+                      file-s (not-empty (str/trim (str (or file ""))))]
+                  (cond
+                    file-s
+                    (let [f-path (if (fs/absolute? file-s)
+                                   (fs/path file-s)
+                                   (fs/path dir-or-file file-s))]
+                      (file-outline-response {:target-file f-path
+                                              :root-dir dir-or-file
+                                              :rel-file file-s
+                                              :include_tests (boolean include_tests)
+                                              :budget_chars budget_chars}))
+
+                    (fs/regular-file? dir-or-file)
+                    (file-outline-response {:target-file (fs/path dir-or-file)
+                                            :root-dir (some-> (fs/parent dir-or-file) str)
+                                            :include_tests (boolean include_tests)
+                                            :budget_chars budget_chars})
+
+                    :else
+                    (let [idx (build-index dir-or-file)]
+                      {:status :ok
+                       :executed? true
+                       :output (render-repo-map idx {:query query
+                                                     :budget-chars (or budget_chars 6000)})
+                       :stats (:stats idx)}))))})
 
 (defn -main [& args]
   (let [dir (or (first args) ".")

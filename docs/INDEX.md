@@ -79,6 +79,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0103 — Crash-Safe Atomic Session Persistence (`write-private-file!` + Separate Lockfile) & Truncated-Tail EDN Recovery (`v1.87.0`)](adr/0103-v1-87-0-crash-safe-atomic-session-writes-and-truncated-tail-recovery.md)
 - [ADR 0104 — Shell Lexer Pipe-to-Interpreter (`python3`/`node`/`ruby`/`perl`/`xargs sh`) & Persistence Redirection Parity (`v1.88.0`)](adr/0104-v1-88-0-shell-lexer-pipe-interpreters-and-persistence-redirect-guards.md)
 - [ADR 0105 — ~100× Faster `redact/redact-secrets` via Sound JVM Prefilter + Sorted Literal Cache & Zero-`pr-str` `context-budget/estimate-tokens` (`v1.89.0`)](adr/0105-v1-89-0-redact-secrets-prefilter-and-zero-alloc-estimate-tokens.md)
+- [ADR 0106 — `repo_map` Single-File Line-Numbered Symbol Outline & Related-Test Discovery (`v1.90.0`)](adr/0106-v1-90-0-repo-map-single-file-symbol-outline-and-related-tests.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

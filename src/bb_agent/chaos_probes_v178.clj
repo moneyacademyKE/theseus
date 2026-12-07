@@ -298,4 +298,34 @@
                  (and (= 0 (cb/estimate-tokens ""))
                       (= 3 (cb/estimate-tokens "hello world"))
                       (pos? small)
-                      (> large small))))])
+                      (> large small))))
+   (run-probe :repo-map-file-outline-returns-line-numbers-and-related-tests
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v190-fo-"}))
+                     sf (str (fs/path tmp "src" "m.clj"))
+                     tf (str (fs/path tmp "test" "m_test.clj"))]
+                 (try
+                   (fs/create-dirs (fs/path tmp "src"))
+                   (fs/create-dirs (fs/path tmp "test"))
+                   (spit sf "(ns c.m)\n(defn- priv [x] x)\n(defn pub [x] (priv x))\n")
+                   (spit tf "(ns c.m-test (:require [c.m :as m]))\n")
+                   (let [r (tool/execute-tool-request {:tool/name "repo_map"
+                                                       :tool/args {:path tmp :file "src/m.clj" :include_tests true}})]
+                     (and (= :ok (:status r))
+                          (= :file-outline (:mode r))
+                          (= 2 (count (:symbols r)))
+                          (= ["test/m_test.clj"] (:related-tests r))
+                          (str/includes? (:output r) "L2 defn- priv")))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :repo-map-file-outline-blocks-secrets-and-binaries
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v190-sec-"}))
+                     cfg-f (str (fs/path tmp "config.edn"))
+                     bin-f (str (fs/path tmp "x.bin"))]
+                 (try
+                   (spit cfg-f "{:secret 1}\n")
+                   (fs/write-bytes bin-f (byte-array [0 1 0 2]))
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [r1 (tool/execute-tool-request {:tool/name "repo_map" :tool/args {:path cfg-f}})
+                           r2 (tool/execute-tool-request {:tool/name "repo_map" :tool/args {:path bin-f}})]
+                       (and (= :error (:status r1)) (false? (:executed? r1))
+                            (= :error (:status r2)) (false? (:executed? r2)))))
+                   (finally (fs/delete-tree tmp)))))])
