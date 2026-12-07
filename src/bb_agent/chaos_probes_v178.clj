@@ -6,6 +6,7 @@
             [bb-agent.a2a-client :as a2a]
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.aci :as aci]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.core :as core]
@@ -24,6 +25,7 @@
             [bb-agent.telegram-group-context :as gctx]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
+            [bb-agent.tools :as tools]
             [clojure.string :as str]))
 
 (defn v178-plus-probes
@@ -455,4 +457,27 @@
               #(let [c1 (ec/classify "Received RST_STREAM: Protocol error")
                      c2 (ec/classify "HTTP/2 stream reset")]
                  (and (= :infra (:kind c1)) (true? (ec/retryable? c1))
-                      (= :infra (:kind c2)) (true? (ec/retryable? c2)))))])
+                      (= :infra (:kind c2)) (true? (ec/retryable? c2)))))
+   (run-probe :enrich-turn-context-accounts-real-tools-prompt-and-model-window
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v195-en-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [acct (get-in (aw/enrich-turn-context {:session/id "c-195" :model "infered/auto" :hooks/enabled? false}
+                                                                (apply str (repeat 60 "context ")) (tools/active-definitions {}))
+                                        [:telemetry :account])]
+                       (and (= 128000 (:window-tokens acct))
+                            (> (get-in acct [:slots :tools :tokens]) 200)
+                            (> (get-in acct [:slots :history :tokens]) 50))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :core-run-turn-persists-real-7-slot-telemetry-and-history-growth
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v195-ct-"}))
+                     cfg {:provider :fake :model "deepseek-chat" :session/id "c-195-t" :hooks/enabled? false
+                          :fake/responses [{:assistant/content (apply str (repeat 80 "reply "))}]}]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [a1 (get-in (core/run-turn! cfg (apply str (repeat 60 "turn1 "))) [:context/telemetry :account])
+                           a2 (get-in (core/run-turn! cfg "turn2") [:context/telemetry :account])]
+                       (and (= 64000 (:window-tokens a1))
+                            (> (:total-tokens a1) 300)
+                            (> (get-in a2 [:slots :history :tokens]) (get-in a1 [:slots :history :tokens])))))
+                   (finally (fs/delete-tree tmp)))))])

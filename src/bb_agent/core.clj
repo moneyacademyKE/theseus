@@ -474,12 +474,28 @@
                                            memory-matches)))
         live-budget (compression/history-budget-chars cfg overhead-chars)
         plan-ctx (plan/plan-state-block id)
-        base-messages (initial-messages prompt memory-matches semantic-ctx brain-ctx skills-ctx
-                                        (history-messages cfg id overhead-chars))
+        hist-msgs (history-messages cfg id overhead-chars)
+        base-messages (initial-messages prompt memory-matches semantic-ctx brain-ctx skills-ctx hist-msgs)
         init-messages (cond-> base-messages
                         (:extra-system enriched) (into [{:role :system :content (:extra-system enriched)}])
                         plan-ctx (into [{:role :system :content plan-ctx}])
                         (:saver/active? cfg) (into [{:role :system :content saver/system-hint}]))
+        cfg (assoc cfg
+                   :context/telemetry
+                   (aw/compute-turn-telemetry
+                    {:system (filterv #(= :system (:role %)) init-messages)
+                     :rules (str (or (:rules-text enriched) ""))
+                     :tools active-tools
+                     :repo-map ""
+                     :memory (cond-> []
+                               (seq memory-matches) (conj memory-matches)
+                               semantic-ctx (conj semantic-ctx)
+                               (:episodic-text enriched) (conj (:episodic-text enriched)))
+                     :history (conj (vec hist-msgs) {:role :user :content prompt})
+                     :scratchpad (str (or plan-ctx ""))}
+                    {:window-tokens (or (:context/window-tokens cfg)
+                                        (compression/model-context-tokens (:model cfg)))
+                     :turns (count hist-msgs)}))
         heartbeat (atom (System/currentTimeMillis))
         skill-seen (or (:skill/seen cfg) (atom #{}))
         repl-evals (or (:repl/evals cfg) (atom 0))

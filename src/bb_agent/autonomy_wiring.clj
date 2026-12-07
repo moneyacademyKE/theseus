@@ -11,6 +11,7 @@
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as blackboard]
+            [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.episodic :as episodic]
@@ -366,6 +367,16 @@
 
 ;; ── Turn Context Enrichment, Completion & Daemon Boot Helpers ────────────────
 
+(defn compute-turn-telemetry
+  "Compute 7-slot Context Budget accounting, cache-buster check, and rot health."
+  [slots {:keys [window-tokens turns]}]
+  (let [acct (cb/account-slots slots (cond-> {} window-tokens (assoc :window-tokens window-tokens)))
+        cache-chk (cb/detect-cache-busters slots)
+        rot (cb/rot-health-score (cond-> {:total-tokens (:total-tokens acct)
+                                          :window-tokens (:window-tokens acct)}
+                                   turns (assoc :turns turns)))]
+    {:account acct :cache cache-chk :rot rot}))
+
 (defn enrich-turn-context
   "Apply session mode tool filtering, compile matching rules + episodic context,
    compute 7-slot Context Budget telemetry, and run :session-start hooks."
@@ -391,17 +402,18 @@
                 (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
                 ep-text (conj (str "## Episodic Recall\n" ep-text)))
         extra-system (when (seq parts) (str/join "\n\n" parts))
-        slots {:system (str (or extra-system ""))
-               :rules (str (or (:text rules-bundle) ""))
-               :tools (count filtered-tools)
-               :repo-map ""
-               :memory (str (or ep-text ""))
-               :history ""
-               :scratchpad ""}
-        acct (cb/account-slots slots {})
-        cache-chk (cb/detect-cache-busters slots)
-        rot (cb/rot-health-score {:total-tokens (:total-tokens acct)
-                                  :window-tokens (:window-tokens acct)})]
+        rules-text (str (or (:text rules-bundle) ""))
+        win (or (:context/window-tokens cfg)
+                (when (:model cfg) (compression/model-context-tokens (:model cfg))))
+        telemetry (compute-turn-telemetry
+                   {:system (str (or extra-system ""))
+                    :rules rules-text
+                    :tools filtered-tools
+                    :repo-map ""
+                    :memory (str (or ep-text ""))
+                    :history (str (or prompt ""))
+                    :scratchpad ""}
+                   {:window-tokens win})]
     (when-not (false? (:hooks/enabled? cfg))
       (try
         (let [hs (project-hooks cwd cfg)]
@@ -413,8 +425,10 @@
     {:mode mode
      :tools filtered-tools
      :extra-system extra-system
+     :rules-text rules-text
+     :episodic-text ep-text
      :checkpointed-atom (atom false)
-     :telemetry {:account acct :cache cache-chk :rot rot}}))
+     :telemetry telemetry}))
 
 (defn on-turn-finished!
   "Persist scrubbed .traj.edn trajectory, distill durable episodic memories, and fire :stop hooks."
