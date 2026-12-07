@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.96.0 - 2026-12-08
+
+### Reliability — Systemic Blindspot Sweep: Durable `send-or-enqueue!`, Real Web Context-Budget Telemetry, Bounded `:tool/requests` Persistence & Clean `doctor` Config-Key Parity (Pillar C, ADR `0112`)
+
+- **Unified Durable Notice Delivery (`bb-agent.telegram-delivery`, `bb-agent.telegram-intake`, `bb-agent.telegram-lifecycle`):** Added `delivery/send-or-enqueue!` (enqueues into durable `outbox` on transient Telegram errors while rethrowing `:terminal` 4xx errors) and wired ALL 4 notice seams onto it (`notify-turn-failure!`, auto-resume cap notice, boot degraded owner DM, and boot goal recovery announce) — permanently closing silent notice drops.
+- **Real Web Deck Context-Budget Telemetry (`bb-agent.web-routes`):** Replaced hardcoded placeholder strings in `GET /api/context-budget` (`"Theseus autonomous coding runtime"`, `"shell, read_file, ..."`, `200k` window) with real `tools/active-definitions`, `brain/load-brain-context`, `compression/model-context-tokens`, and optional `?session=<id>` live history.
+- **Bounded `:tool/requests` Persistence (`bb-agent.session`):** Added `cap-tool-requests` (`4,096` chars/arg with visible truncation marker) inside `append-turn!` so heavy `write_file`/`edit_file` turns no longer persist 100+ KB of raw request args into `session.edn` while leaving in-flight execution untouched.
+- **Clean Boot Health `:config-keys` Parity (`bb-agent.doctor`):** Registered all actively-consumed top-level config keys (`:aci/threshold`, `:aci/max-chars`, `:miniapp`, `:context/window-tokens`, `:graceful-max-rounds?`, `:hooks/enabled?`, `:tool-breaker/enabled?`, `:policy/secret-firewall?`, `:rules/enforce?`, `:saver/active?`, `:max-rounds`) and formatted unknown keys with qualified `ns/name`, eliminating permanent `🚨 EILEEN BOOT DEGRADED` false alarms (`12/12 [OK]`, `degraded: nil` live).
+- **160-Probe Chaos Milestone (`bb-agent.chaos-probes-v196`, `bb-agent.chaos-harness`, `test/bb_agent/v196_systemic_blindspots_sweep_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Split new probes into `chaos_probes_v196.clj` (<500 LOC ceiling) and expanded the deterministic chaos suite from 158 to **160 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`261/261`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`160/160 probes passed`), `bb test:bb-agent` (`847` tests / `4868` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.95.0 - 2026-12-08
 
 ### Fixed — Real 7-Slot Context Telemetry, Tool-Schema Token Accounting & Model-Aware Context-Window Rot Scoring (Pillar B, ADR `0111`)
