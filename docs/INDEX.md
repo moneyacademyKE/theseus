@@ -80,6 +80,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0104 — Shell Lexer Pipe-to-Interpreter (`python3`/`node`/`ruby`/`perl`/`xargs sh`) & Persistence Redirection Parity (`v1.88.0`)](adr/0104-v1-88-0-shell-lexer-pipe-interpreters-and-persistence-redirect-guards.md)
 - [ADR 0105 — ~100× Faster `redact/redact-secrets` via Sound JVM Prefilter + Sorted Literal Cache & Zero-`pr-str` `context-budget/estimate-tokens` (`v1.89.0`)](adr/0105-v1-89-0-redact-secrets-prefilter-and-zero-alloc-estimate-tokens.md)
 - [ADR 0106 — `repo_map` Single-File Line-Numbered Symbol Outline & Related-Test Discovery (`v1.90.0`)](adr/0106-v1-90-0-repo-map-single-file-symbol-outline-and-related-tests.md)
+- [ADR 0107 — Pending-Turn Owner PID + Semantic Progress Heartbeat (`:updated/at-ms`) & Self-Heal Zombie-Turn Reaper (`v1.91.0`)](adr/0107-v1-91-0-pending-turn-owner-pid-heartbeat-and-self-heal-zombie-reaper.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

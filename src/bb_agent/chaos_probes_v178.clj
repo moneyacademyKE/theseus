@@ -11,6 +11,7 @@
             [bb-agent.core :as core]
             [bb-agent.modes :as modes]
             [bb-agent.outbox :as outbox]
+            [bb-agent.pending-turns :as pt]
             [bb-agent.policy :as policy]
             [bb-agent.redact :as redact]
             [bb-agent.repo-map :as repo-map]
@@ -328,4 +329,44 @@
                            r2 (tool/execute-tool-request {:tool/name "repo_map" :tool/args {:path bin-f}})]
                        (and (= :error (:status r1)) (false? (:executed? r1))
                             (= :error (:status r2)) (false? (:executed? r2)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :pending-turns-stamps-pid-and-heartbeat-and-reaps-dead-or-idle-zombies
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v191-pt-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [live (pt/record-start! {:session/id "s-live" :channel :telegram :prompt "ok"})
+                           _ (pt/record-tool! "s-live" {:tool "read_file" :context "a.clj" :ok? true})
+                           after-tool (pt/get-entry "s-live")
+                           store-f (str (fs/path tmp "state" "pending-turns.edn"))
+                           now (System/currentTimeMillis)]
+                       (spit store-f (pr-str {"s-live" after-tool
+                                              "s-dead" {:session/id "s-dead" :channel :telegram :prompt "crash"
+                                                        :owner/pid 99999999 :started/at-ms now :updated/at-ms now :resume-count 0 :tools []}}))
+                       (let [stale (pt/stale-entries {:max-idle-ms 60000})
+                             rec (pt/recoverable :telegram)
+                             pruned (pt/prune-stale! {:max-idle-ms 60000})]
+                         (and (pos-int? (:owner/pid live))
+                              (pos-int? (:updated/at-ms live))
+                              (>= (:updated/at-ms after-tool) (:updated/at-ms live))
+                              (= ["s-dead"] stale)
+                              (some #{"s-dead"} (map :session/id rec))
+                              (= 1 pruned)
+                              (some? (pt/get-entry "s-live"))
+                              (nil? (pt/get-entry "s-dead"))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :self-heal-detects-and-reaps-stale-pending-turns
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v191-sh-"}))
+                     old-ms (- (System/currentTimeMillis) (* 2 60 60 1000))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (fs/create-dirs (fs/path tmp "state"))
+                     (spit (str (fs/path tmp "state" "pending-turns.edn"))
+                           (pr-str {"s-zombie" {:session/id "s-zombie" :channel :telegram :prompt "/deck"
+                                                :owner/pid (.pid (java.lang.ProcessHandle/current))
+                                                :started/at-ms old-ms :updated/at-ms old-ms :resume-count 0 :tools []}}))
+                     (let [diag (self-heal/diagnose)
+                           res (self-heal/heal! {:apply? true})]
+                       (and (= ["s-zombie"] (:stale-pending-turns diag))
+                            (= 1 (:pruned-pending-turns res))
+                            (nil? (pt/get-entry "s-zombie")))))
                    (finally (fs/delete-tree tmp)))))])

@@ -14,6 +14,7 @@
             [bb-agent.episodic :as episodic]
             [bb-agent.eval-harness :as eval-harness]
             [bb-agent.outbox :as outbox]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.retention :as retention]
             [clojure.edn :as edn]))
 
@@ -37,6 +38,7 @@
 (def ^:private default-tool-output-ttl-ms (* 7 24 3600 1000))
 (def ^:private default-recipe-run-ttl-ms (* 14 24 3600 1000))
 (def ^:private default-timeline-ttl-ms (* 30 24 3600 1000))
+(def ^:private default-pending-turn-idle-ms (* 30 60 1000))
 (def default-max-log-bytes (* 2 1024 1024))
 (def default-keep-log-bytes (* 256 1024))
 
@@ -151,6 +153,7 @@
          stale-tls (stale-glob-files home "state/timelines" "*.edn" now-ms timeline-ttl-ms)
          stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
          stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))
+         stale-pts (pending-turns/stale-entries {:now-ms now-ms :max-idle-ms default-pending-turn-idle-ms})
          big-logs (oversized-logs home max-log-bytes)]
      {:home (str home)
       :corrupt-edn corrupt
@@ -159,6 +162,7 @@
       :expired-leases expired-leases
       :dead-letters (outbox/dead-count {})
       :stale-dead-letters stale-dead
+      :stale-pending-turns stale-pts
       :stale-trajectories stale-trajs
       :stale-checkpoints stale-cps
       :stale-recipe-runs stale-rrs
@@ -218,6 +222,7 @@
                                  (do (fs/delete f) f)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
+             pruned-pts (pending-turns/prune-stale! {:now-ms now-ms :max-idle-ms default-pending-turn-idle-ms})
              trimmed-logs (count (keep #(when (fs/exists? %) (trim-log-tail! % keep-log-bytes))
                                        (:oversized-logs diag)))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)
@@ -242,6 +247,7 @@
                   :pruned-recipe-runs pruned-rrs
                   :pruned-timelines pruned-tls
                   :pruned-dead-letters pruned-dead
+                  :pruned-pending-turns pruned-pts
                   :pruned-trajectories pruned-trajs
                   :trimmed-logs trimmed-logs
                   :swept-leases (long (:swept lease-sweep))
@@ -253,15 +259,18 @@
 (defn format-heal-report [res]
   (if (:applied? res)
     (let [trimmed (long (or (:trimmed-logs res) 0))
-          pruned-dead (long (or (:pruned-dead-letters res) 0))]
+          pruned-dead (long (or (:pruned-dead-letters res) 0))
+          pruned-pts (long (or (:pruned-pending-turns res) 0))]
       (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
            "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
            "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s)"
            (when (pos? trimmed) (str ", trimmed-logs=`" trimmed "`"))
            (when (pos? pruned-dead) (str ", pruned-dead-letters=`" pruned-dead "`"))
+           (when (pos? pruned-pts) (str ", pruned-pending-turns=`" pruned-pts "`"))
            "."))
     (let [big-logs (count (:oversized-logs res))
-          stale-dead (long (or (:stale-dead-letters res) 0))]
+          stale-dead (long (or (:stale-dead-letters res) 0))
+          stale-pts (count (:stale-pending-turns res))]
       (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
            "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
            "stale-locks=`" (count (:stale-locks res)) "`, "
@@ -270,6 +279,7 @@
            "dead-letters=`" (:dead-letters res) "`"
            (when (pos? big-logs) (str ", oversized-logs=`" big-logs "`"))
            (when (pos? stale-dead) (str ", stale-dead-letters=`" stale-dead "`"))
+           (when (pos? stale-pts) (str ", stale-pending-turns=`" stale-pts "`"))
            "."))))
 
 (defn -main [& args]

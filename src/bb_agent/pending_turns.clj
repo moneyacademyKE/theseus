@@ -49,18 +49,35 @@
         (write-store! nxt)
         nxt))))
 
+(defn- current-pid []
+  (.pid (java.lang.ProcessHandle/current)))
+
+(defn- pid-alive? [pid]
+  (boolean
+   (when (integer? pid)
+     (try
+       (let [opt (java.lang.ProcessHandle/of (long pid))]
+         (and (.isPresent opt)
+              (.isAlive ^java.lang.ProcessHandle (.get opt))))
+       (catch Exception _ false)))))
+
 (defn record-start!
-  "Persist an in-flight turn entry keyed by :session/id. Preserves existing
-   :resume-count if this is a resumed attempt."
+  "Persist an in-flight turn entry keyed by :session/id. Stamps :owner/pid and
+   :updated/at-ms for zombie-turn liveness tracking (ADR 0107). Preserves
+   existing :resume-count if this is a resumed attempt."
   [{:keys [session/id channel chat-id thread-id message-id job-id prompt resume-count update-ids]
     :as entry}]
   (when id
     (let [now (System/currentTimeMillis)
+          now-iso (str (java.time.Instant/now))
           rec (cond-> {:session/id (str id)
                        :channel channel
+                       :owner/pid (current-pid)
                        :prompt (bound-str prompt max-prompt-chars)
                        :started/at-ms now
-                       :started/at (str (java.time.Instant/now))
+                       :started/at now-iso
+                       :updated/at-ms now
+                       :updated/at now-iso
                        :resume-count (long (or resume-count 0))
                        :tools []}
                 chat-id (assoc :chat-id chat-id)
@@ -73,10 +90,13 @@
       rec)))
 
 (defn record-tool!
-  "Append one bounded tool completion breadcrumb to an active pending turn."
+  "Append one bounded tool completion breadcrumb to an active pending turn and
+   advance :updated/at-ms as a semantic progress heartbeat."
   [session-id {:keys [tool context ok?]}]
   (when session-id
     (let [sid (str session-id)
+          now (System/currentTimeMillis)
+          now-iso (str (java.time.Instant/now))
           crumb {:tool (bound-str tool 60)
                  :context (bound-str context 120)
                  :ok? (boolean ok?)}]
@@ -84,7 +104,7 @@
        (fn [m]
          (if-let [rec (get m sid)]
            (let [tools (vec (take-last max-tools-per-turn (conj (vec (:tools rec)) crumb)))]
-             (assoc-in m [sid :tools] tools))
+             (assoc m sid (assoc rec :tools tools :updated/at-ms now :updated/at now-iso)))
            m))))))
 
 (defn complete!
@@ -100,21 +120,44 @@
   (when session-id
     (get (read-store) (str session-id))))
 
+(defn- stale-entry?
+  [rec {:keys [now-ms max-age max-idle-ms check-pid?]
+        :or {now-ms (System/currentTimeMillis)
+             max-age max-age-ms
+             check-pid? true}}]
+  (let [started (long (or (:started/at-ms rec) now-ms))
+        updated (long (or (:updated/at-ms rec) started))
+        owner-pid (:owner/pid rec)]
+    (or (>= (long (or (:resume-count rec) 0)) max-resumes)
+        (> (- (long now-ms) started) (long max-age))
+        (and max-idle-ms (> (- (long now-ms) updated) (long max-idle-ms)))
+        (and check-pid? owner-pid (not (pid-alive? owner-pid))))))
+
+(defn stale-entries
+  "Read-only diagnosis of zombie/stale pending-turn session IDs (dead :owner/pid,
+   exceeded :max-age, exceeded :max-idle-ms, or at/past max-resumes)."
+  ([] (stale-entries {}))
+  ([opts]
+   (->> (read-store)
+        (filter (fn [[_ rec]] (stale-entry? rec opts)))
+        (map first)
+        sort
+        vec)))
+
 (defn prune-stale!
-  "Garbage-collect entries older than `max-age` or already at/past `max-resumes`.
+  "Garbage-collect entries that are older than `max-age`, idle beyond optional
+   `max-idle-ms`, owned by a dead `:owner/pid`, or at/past `max-resumes`.
    Returns the number of pruned entries."
   ([] (prune-stale! {}))
-  ([{:keys [now-ms max-age]
+  ([{:keys [now-ms max-age max-idle-ms check-pid?]
      :or {now-ms (System/currentTimeMillis)
-          max-age max-age-ms}}]
-   (let [pruned (volatile! 0)]
+          max-age max-age-ms
+          check-pid? true}}]
+   (let [opts {:now-ms now-ms :max-age max-age :max-idle-ms max-idle-ms :check-pid? check-pid?}
+         pruned (volatile! 0)]
      (mutate!
       (fn [m]
-        (let [kept (into {}
-                         (filter (fn [[_ rec]]
-                                   (and (< (long (or (:resume-count rec) 0)) max-resumes)
-                                        (<= (- now-ms (long (or (:started/at-ms rec) now-ms))) max-age))))
-                         m)]
+        (let [kept (into {} (remove (fn [[_ rec]] (stale-entry? rec opts)) m))]
           (vreset! pruned (- (count m) (count kept)))
           kept)))
      @pruned)))
