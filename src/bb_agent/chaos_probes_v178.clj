@@ -2,11 +2,13 @@
   "Deterministic chaos probes for v1.78.0+ (split from chaos-probes-hardening
    so every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
+            [babashka.process :as p]
             [bb-agent.a2a-client :as a2a]
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
+            [bb-agent.modes :as modes]
             [bb-agent.policy :as policy]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
@@ -103,4 +105,37 @@
    (run-probe :aci-strip-ansi-fast-path-zero-alloc-and-strips-osc-csi-c0
               #(let [clean "plain\ttext\nline2\r\n"]
                  (and (identical? clean (aci/strip-ansi clean))
-                      (= "hi" (aci/strip-ansi "\u001b[31mhi\u001b[0m\u0007")))))])
+                      (= "hi" (aci/strip-ansi "\u001b[31mhi\u001b[0m\u0007")))))
+   (run-probe :git-diff-reads-staged-unstaged-and-blocks-flag-injection
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v182-gd-"})]
+                 (try
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "init" "-q")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "config" "user.email" "t@e.com")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "config" "user.name" "T")
+                   (spit (str (fs/path tmp "a.txt")) "one\n")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "add" ".")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "commit" "-q" "-m" "c1")
+                   (spit (str (fs/path tmp "a.txt")) "two\n")
+                   (let [ok (tool/execute-tool-request {:tool/name "git_diff" :tool/args {:cwd (str tmp)}})
+                         bad (tool/execute-tool-request {:tool/name "git_diff" :tool/args {:cwd (str tmp) :ref "--output=/tmp/x"}})]
+                     (and (= :ok (:status ok))
+                          (str/includes? (:stdout ok) "+two")
+                          (= :error (:status bad))
+                          (false? (:executed? bad))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :git-diff-allowed-in-review-mode-and-bounds-oversized-output
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v182-gb-"})]
+                 (try
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "init" "-q")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "config" "user.email" "t@e.com")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "config" "user.name" "T")
+                   (spit (str (fs/path tmp "b.txt")) "x\n")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "add" ".")
+                   (p/shell {:dir (str tmp) :out :string :err :string} "git" "commit" "-q" "-m" "c1")
+                   (spit (str (fs/path tmp "b.txt")) (apply str (repeat 120 "0123456789abcdef\n")))
+                   (let [r (tool/execute-tool-request {:tool/name "git_diff"
+                                                       :tool/args {:cwd (str tmp) :max_chars 500}})]
+                     (and (true? (modes/tool-allowed? :review "git_diff"))
+                          (= :ok (:status r))
+                          (true? (:truncated? r))))
+                   (finally (fs/delete-tree tmp)))))])

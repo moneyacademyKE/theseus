@@ -162,6 +162,80 @@
                            :exit/code (:exit result)
                            :cwd (str cwd*)})))))
 
+(def ^:private default-git-diff-max-chars 16000)
+(def ^:private min-git-diff-max-chars 500)
+(def ^:private max-git-diff-max-chars 65536)
+
+(def ^:private safe-git-ref-re #"^[A-Za-z0-9._/^~:@-]+$")
+
+(defn- safe-git-ref? [ref]
+  (and (string? ref)
+       (not (str/blank? ref))
+       (not (str/starts-with? ref "-"))
+       (boolean (re-matches safe-git-ref-re ref))))
+
+(defn- parse-diff-max-chars [raw]
+  (cond
+    (nil? raw) default-git-diff-max-chars
+    (integer? raw) (-> (long raw) (max min-git-diff-max-chars) (min max-git-diff-max-chars))
+    (string? raw) (if-let [n (parse-long (str/trim raw))]
+                    (-> n (max min-git-diff-max-chars) (min max-git-diff-max-chars))
+                    ::invalid)
+    :else ::invalid))
+
+(defn- git-diff!
+  "Read-only, argv-safe git diff (--no-ext-diff --no-color) with optional
+   :staged, :stat, :ref, :path, and bounded :max_chars (ADR 0098)."
+  [{:keys [cwd staged stat path ref max_chars]}]
+  (let [cwd* (checked-cwd "git_diff" cwd)
+        cap (parse-diff-max-chars max_chars)
+        ref-s (when (and (some? ref) (not (str/blank? (str ref)))) (str/trim (str ref)))
+        path-s (when (and (some? path) (not (str/blank? (str path)))) (str/trim (str path)))]
+    (cond
+      (= :error (:status cwd*)) cwd*
+
+      (= ::invalid cap)
+      (common/error-result "git_diff" "max_chars must be an integer" {:executed? false})
+
+      (and ref-s (not (safe-git-ref? ref-s)))
+      (common/error-result "git_diff"
+                           (str "Refused: invalid git ref (must not start with '-' or contain shell chars): " ref-s)
+                           {:executed? false :ref ref-s})
+
+      :else
+      (let [argv (cond-> ["git" "diff" "--no-ext-diff" "--no-color"]
+                   staged (conj "--staged")
+                   stat (conj "--stat")
+                   ref-s (conj ref-s)
+                   path-s (conj "--" path-s))
+            r (run-bounded-process! argv {:dir (str cwd*) :timeout-ms common/default-shell-timeout-ms})
+            raw-out (str (or (:stdout r) ""))
+            total (count raw-out)
+            truncated? (> total cap)
+            out (if truncated?
+                  (str (subs raw-out 0 cap)
+                       "\n... [truncated " (- total cap) " chars; narrow with :path or :stat true]")
+                  raw-out)
+            body (cond-> {:stdout out
+                          :stderr (str (or (:stderr r) ""))
+                          :exit/code (:exit/code r)
+                          :cwd (str cwd*)
+                          :total-chars total}
+                   truncated? (assoc :truncated? true)
+                   staged (assoc :staged true)
+                   stat (assoc :stat true)
+                   ref-s (assoc :ref ref-s)
+                   path-s (assoc :path path-s))]
+        (cond
+          (:timed-out? r)
+          (common/error-result "git_diff" "Timed out git_diff command" (assoc body :timed-out? true))
+
+          (zero? (:exit/code r))
+          (common/ok-result "git_diff" body)
+
+          :else
+          (common/error-result "git_diff" "git_diff failed" body))))))
+
 (defn- parse-json-body [body]
   (try
     (json/parse-string body keyword)
@@ -271,5 +345,6 @@
 (def handlers
   {"shell" run-shell!
    "git_status" git-status!
+   "git_diff" git-diff!
    "browser_cli" browser-cli!
    "document_read" document-read!})

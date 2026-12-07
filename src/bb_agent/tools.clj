@@ -89,6 +89,19 @@
       :required []}}}
    {:type "function"
     :function
+    {:name "git_diff"
+     :description "Inspect read-only git diffs (--no-ext-diff --no-color) with optional staged, stat summary, ref/range, single-path scoping, and bounded output. Available in read-only review/architect modes."
+     :parameters
+     {:type "object"
+      :properties {"cwd" {:type "string" :description "Repository directory (optional)"}
+                   "staged" {:type "boolean" :description "Show staged (--staged) diff instead of working tree (default false)"}
+                   "stat" {:type "boolean" :description "Show compact --stat file summary (default false)"}
+                   "ref" {:type "string" :description "Optional commit ref or range (e.g. HEAD~1 or main..HEAD)"}
+                   "path" {:type "string" :description "Optional file or directory path to scope the diff"}
+                   "max_chars" {:type "integer" :description "Maximum output characters (500-65536, default 16000)"}}
+      :required []}}}
+   {:type "function"
+    :function
     {:name "telegram_send_file"
      :description "Send a local file to the current Telegram chat as a document or photo (Telegram sessions only)."
      :parameters

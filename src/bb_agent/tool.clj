@@ -112,7 +112,7 @@
          request (-> request normalize-request heal-tool-request)
          request (cond-> request
                    (and (:cwd cfg)
-                        (contains? #{"shell" "git_status" "telegram_send_file"
+                        (contains? #{"shell" "git_status" "git_diff" "telegram_send_file"
                                      "web_send_file" "repl_eval"}
                                    (:tool/name request))
                         (nil? (get-in request [:tool/args :cwd])))

@@ -52,7 +52,7 @@
 (def max-write-bytes 1000000)
 (def max-search-results 50)
 (def max-doc-chars 20000)
-(def safe-auto-tools #{"read_file" "search" "list_files" "document_read" "git_status" "web_search" "read_session_turns" "query_graph" "repo_map" "discover_tools" "plan" "run_workflow" "beads_task" "blackboard_ops" "episodic_memory"})
+(def safe-auto-tools #{"read_file" "search" "list_files" "document_read" "git_status" "git_diff" "web_search" "read_session_turns" "query_graph" "repo_map" "discover_tools" "plan" "run_workflow" "beads_task" "blackboard_ops" "episodic_memory"})
 
 (defn arg-schema
   "tool name -> {arg keyword -> declared :type}, derived from the definitions the
@@ -127,7 +127,9 @@
    "patch_file" "edit_file"
    "find_files" "list_files"
    "glob" "list_files"
-   "listFiles" "list_files"})
+   "listFiles" "list_files"
+   "gitDiff" "git_diff"
+   "diff" "git_diff"})
 
 (def ^:private param-aliases
   {:file_path :path
