@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.94.0 - 2026-12-08
+
+### Fixed — Bounded Telegram Group History Context, HTTP/2 `RST_STREAM` Infra Retry & Durable Outbox Fallback for Failure Notices (ADR `0110`)
+
+- **Bounded Telegram Group History Envelope (`bb-agent.telegram-group-context`):** Capped `history-block` to `320` chars/entry and `3,000` chars total (retaining the newest entries in oldest-first order), eliminating the `O(N²)` prompt bloat observed in long-horizon Telegram group topics (`23.7 KB` per `user/input` in `topic-161` causing `infered-local` 30s pre-commit `504` timeouts).
+- **HTTP/2 `RST_STREAM` / `Protocol error` Retryable Classification (`bb-agent.error-classifier`):** Added `"rst_stream"`, `"protocol error"`, `"stream reset"`, and `"channel closed"` to `:infra` so transient HTTP/2 stream resets on fallback providers (`infered-router`) automatically retry with backoff instead of aborting as `:unknown`.
+- **Durable Outbox Fallback for Turn Failure Notices (`bb-agent.telegram-intake`):** Updated `notify-turn-failure!` to enqueue failure replies into `bb-agent.outbox` when direct `delivery/send-message!` hits a transient Telegram timeout, eliminating silent dead turns.
+- **156-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v194_telegram_group_resilience_and_rst_stream_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 154 to **156 probes** (`:telegram-group-history-block-bounded-and-keeps-newest`, `:error-classifier-http2-rst-stream-retryable-infra`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`259/259`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`156/156 probes passed`), `bb test:bb-agent` (`841` tests / `4843` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.93.0 - 2026-12-07
 
 ### Perf — 2.34×–7.49× Faster `search` & 3.76× Faster `list_files` via Single-Pass Lazy Reads & Sound Secret-Subtree Short-Circuit (Pillar A, ADR `0109`)
