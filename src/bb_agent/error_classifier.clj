@@ -30,6 +30,7 @@
             "econnreset" "connection reset" "reset by peer" "broken pipe" "eof"
             "socket closed" "unexpected end of file"
             "sslhandshakeexception" "remote host terminated" "goaway"
+            "rst_stream" "protocol error" "stream reset" "channel closed"
             "stream failed" "stream interrupted" "stream idle"
             "cut off during tool_calls"
             "did not include assistant content" "did not include content"

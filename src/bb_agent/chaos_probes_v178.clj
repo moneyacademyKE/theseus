@@ -9,6 +9,7 @@
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.core :as core]
+            [bb-agent.error-classifier :as ec]
             [bb-agent.modes :as modes]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pt]
@@ -20,6 +21,7 @@
             [bb-agent.self-heal :as self-heal]
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
+            [bb-agent.telegram-group-context :as gctx]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [clojure.string :as str]))
@@ -432,4 +434,25 @@
                           (true? (tpath/subtree-may-contain-secrets? tmp))))
                    (finally
                      (fs/delete-tree tmp)
-                     (fs/delete-tree other)))))])
+                     (fs/delete-tree other)))))
+   (run-probe :telegram-group-history-block-bounded-and-keeps-newest
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v194-gc-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (dotimes [i 15]
+                       (gctx/record! -100999
+                                     {:message-id (inc i)
+                                      :from "moe"
+                                      :text (str "m-" (inc i) " " (apply str (repeat 120 "abcd ")))}
+                                     :thread-id 7))
+                     (let [blk (gctx/history-block -100999 999 :thread-id 7)]
+                       (and (string? blk)
+                            (<= (count blk) 3500)
+                            (str/includes? blk "m-15")
+                            (not (str/includes? blk "m-1 ")))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :error-classifier-http2-rst-stream-retryable-infra
+              #(let [c1 (ec/classify "Received RST_STREAM: Protocol error")
+                     c2 (ec/classify "HTTP/2 stream reset")]
+                 (and (= :infra (:kind c1)) (true? (ec/retryable? c1))
+                      (= :infra (:kind c2)) (true? (ec/retryable? c2)))))])

@@ -520,18 +520,32 @@
                   (turn-diag/format-compact (turn-diag/assess-failure {:exception e}))
                   (when-let [d (ex-data e)]
                     (str " data=" (pr-str d))))))
-  (try
-    (when (:react-ack telegram-cfg true)
-      (presence/reaction-async! telegram-cfg chat-id message-id {:emoji "🤯"}))
-    (let [summary (format-turn-failure e)]
+  (let [summary (format-turn-failure e)
+        notice-text (str "⚠️ Turn failed: " summary)]
+    (try
+      (when (:react-ack telegram-cfg true)
+        (presence/reaction-async! telegram-cfg chat-id message-id {:emoji "🤯"}))
       (delivery/send-message! telegram-cfg chat-id
-                              (str "⚠️ Turn failed: " summary)
+                              notice-text
                               {:thread-id thread-id
-                               :reply-to-message-id message-id}))
-    (catch Exception notice-failure
-      (binding [*out* *err*]
-        (println (str "telegram failure notice failed: "
-                      (.getMessage notice-failure)))))))
+                               :reply-to-message-id message-id})
+      (catch Exception notice-failure
+        (binding [*out* *err*]
+          (println (str "telegram failure notice failed (enqueuing to outbox): "
+                        (.getMessage notice-failure))))
+        (try
+          (outbox/enqueue! telegram-cfg
+                           {:method "sendMessage"
+                            :params (cond-> {:chat_id chat-id
+                                             :text notice-text}
+                                      thread-id (assoc :message_thread_id thread-id)
+                                      message-id (assoc :reply_to_message_id message-id))
+                            :routing (cond-> {:chat-id chat-id}
+                                       thread-id (assoc :thread-id thread-id))})
+          (catch Exception enqueue-err
+            (binding [*out* *err*]
+              (println (str "telegram failure notice outbox enqueue failed: "
+                            (.getMessage enqueue-err))))))))))
 
 (defn- approval-ask
   "The approval gate wired for one Telegram chat/topic."

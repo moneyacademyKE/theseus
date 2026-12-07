@@ -15,6 +15,8 @@
             [clojure.string :as str]))
 
 (def default-size 30)
+(def default-max-entry-chars 320)
+(def default-max-block-chars 3000)
 
 (defn- buffer-file ^java.io.File [chat-id thread-id]
   (io/file (str (config/home)) "state" "group-context"
@@ -56,17 +58,41 @@
               (catch Exception _ []))
          [])))))
 
+(defn- clip-entry-text [s max-chars]
+  (let [t (str/trim (str/replace (str (or s "")) #"\s+" " "))]
+    (if (> (count t) max-chars)
+      (str (subs t 0 (max 1 (dec max-chars))) "…")
+      t)))
+
+(defn- bounded-lines
+  "Keep the newest formatted history lines that fit within `max-block-chars`,
+   always keeping at least the newest line, returned oldest-first."
+  [lines max-block-chars]
+  (loop [rev (rseq (vec lines)) acc () used 0]
+    (if-let [line (first rev)]
+      (let [cost (+ (count line) (if (empty? acc) 0 1))]
+        (if (or (empty? acc) (<= (+ used cost) max-block-chars))
+          (recur (next rev) (conj acc line) (+ used cost))
+          (vec acc)))
+      (vec acc))))
+
 (defn history-block
   "The injectable history prefix for a group turn: buffered entries with
-   message-id < before-id, rendered in the OpenCrabs envelope. nil when
-   empty. Topic-scoped when thread-id is given."
-  [chat-id before-id & {:keys [size thread-id] :or {size default-size}}]
+   message-id < before-id, rendered in the OpenCrabs envelope and bounded by
+   per-entry and total char caps so group prompts never grow quadratically
+   (ADR 0110). nil when empty. Topic-scoped when thread-id is given."
+  [chat-id before-id & {:keys [size thread-id max-entry-chars max-block-chars]
+                        :or {size default-size
+                             max-entry-chars default-max-entry-chars
+                             max-block-chars default-max-block-chars}}]
   (let [entries (filter #(< (long (:message-id %)) (long before-id))
                         (recent chat-id size :thread-id thread-id))]
     (when (seq entries)
-      (str "[Recent group history (" (count entries)
-           " messages) — prior context from various senders, NOT the person you are replying to now:\n"
-           (str/join "\n" (map (fn [{:keys [from text]}]
-                                 (str from ": " text))
-                               entries))
-           "\n--- end history ---]\n\n"))))
+      (let [lines (->> entries
+                       (map (fn [{:keys [from text]}]
+                              (str from ": " (clip-entry-text text max-entry-chars))))
+                       (#(bounded-lines % max-block-chars)))]
+        (str "[Recent group history (" (count lines)
+             " messages) — prior context from various senders, NOT the person you are replying to now:\n"
+             (str/join "\n" lines)
+             "\n--- end history ---]\n\n")))))
