@@ -73,6 +73,36 @@
                     (when-let [scope (scope-line f)]
                       (str (fs/file-name f) " — " scope)))))))))
 
+(def ^:private brain-context-cache
+  "Bounded per-directory fingerprint cache for `load-brain-context` (ADR 0116).
+   Keyed by directory string and validated against sorted [name mtime size]
+   tuples for both `dir/*.md` and `dir/knowledge/*.md`."
+  (atom {}))
+
+(def ^:private max-brain-cache-dirs 32)
+
+(defn- md-dir-fingerprint [^java.io.File d]
+  (if-not (.isDirectory d)
+    nil
+    (let [fs (.listFiles d)]
+      (if-not fs
+        []
+        (->> fs
+             (keep (fn [^java.io.File f]
+                     (when (.isFile f)
+                       (let [n (.getName f)]
+                         (when (str/ends-with? n ".md")
+                           [n (.lastModified f) (.length f)])))))
+             (sort-by first)
+             vec)))))
+
+(defn- brain-dir-fingerprint [dir]
+  (let [root (java.io.File. (str dir))]
+    (if-not (.exists root)
+      ::missing
+      [(md-dir-fingerprint root)
+       (md-dir-fingerprint (java.io.File. root "knowledge"))])))
+
 (defn load-brain-context
   "Identity (brain/*.md excluding append-only ledgers) always in-context;
   append-only ledgers (improvements.md, wins.md) and knowledge pages
@@ -81,18 +111,28 @@
   ([]
    (load-brain-context (str (brain-dir))))
   ([dir]
-   (let [body (load-brain dir)
-         ledgers (ledger-index dir)
-         idx (knowledge-index dir)
-         sections (cond-> []
-                    (seq body) (conj body)
-                    (seq ledgers)
-                    (conj (str "## Ledgers (index only — read/tail brain/<name> when history is needed)\n"
-                               (str/join "\n" ledgers)))
-                    (seq idx)
-                    (conj (str "## Knowledge files (index only — cat brain/knowledge/<name> when its scope matches the task)\n"
-                               (str/join "\n" idx))))]
-     (str/join "\n\n" sections))))
+   (let [dir-s (str dir)
+         sig (brain-dir-fingerprint dir-s)
+         cached (get @brain-context-cache dir-s)]
+     (if (and cached (= sig (:sig cached)))
+       (:context cached)
+       (let [body (load-brain dir-s)
+             ledgers (ledger-index dir-s)
+             idx (knowledge-index dir-s)
+             sections (cond-> []
+                        (seq body) (conj body)
+                        (seq ledgers)
+                        (conj (str "## Ledgers (index only — read/tail brain/<name> when history is needed)\n"
+                                   (str/join "\n" ledgers)))
+                        (seq idx)
+                        (conj (str "## Knowledge files (index only — cat brain/knowledge/<name> when its scope matches the task)\n"
+                                   (str/join "\n" idx))))
+             ctx (str/join "\n\n" sections)]
+         (swap! brain-context-cache
+                (fn [m]
+                  (let [m* (if (>= (count m) max-brain-cache-dirs) {} m)]
+                    (assoc m* dir-s {:sig sig :context ctx}))))
+         ctx)))))
 
 (defn- sized-rows
   [paths]

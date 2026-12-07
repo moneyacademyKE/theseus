@@ -3,6 +3,7 @@
    every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
+            [bb-agent.brain :as brain]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
@@ -10,6 +11,7 @@
             [bb-agent.rtk :as rtk]
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
+            [bb-agent.skill :as skill]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as tg-extract]
             [bb-agent.telegram-voice :as tg-voice]
@@ -140,4 +142,36 @@
                            p2 (second (re-find #"saved:\s+(\S+\.txt)" (str rs)))]
                        (and (some? p1) (= big-req (slurp p1))
                             (some? p2) (= big-res (slurp p2)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :skill-and-brain-mtime-caches-invalidate-on-edit-and-delete
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1100-sb-"}))
+                     sdir (fs/path tmp "skills" "p1")
+                     bdir (str (fs/path tmp "brain"))]
+                 (try
+                   (fs/create-dirs sdir)
+                   (fs/create-dirs bdir)
+                   (spit (str (fs/path sdir "SKILL.md")) "---\nname: p1\ndescription: v1\n---\nb1\n")
+                   (spit (str (fs/path bdir "SOUL.md")) "soul-v1")
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [sk1 (:description (first (skill/discover-all-skills)))
+                           br1 (brain/load-brain-context bdir)]
+                       (spit (str (fs/path sdir "SKILL.md")) "---\nname: p1\ndescription: v2-updated\n---\nb2\n")
+                       (spit (str (fs/path bdir "SOUL.md")) "soul-v2-updated")
+                       (and (= "v1" sk1)
+                            (str/includes? br1 "soul-v1")
+                            (= "v2-updated" (:description (first (skill/discover-all-skills))))
+                            (str/includes? (brain/load-brain-context bdir) "soul-v2-updated"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :session-metadata-cache-writes-through-and-skips-corrupt
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1100-sm-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (session/save-metadata! "s1" {:session/id "s1" :updated/at "2026-12-08T01:00:00Z" :model "a"})
+                     (let [m1 (session/list-metadata)]
+                       (session/save-metadata! "s1" {:session/id "s1" :updated/at "2026-12-08T02:00:00Z" :model "b-new"})
+                       (spit (str (session/metadata-file "bad")) "{:corrupt")
+                       (let [m2 (session/list-metadata)]
+                         (and (= "a" (:model (first m1)))
+                              (= 1 (count m2))
+                              (= "b-new" (:model (first m2)))))))
                    (finally (fs/delete-tree tmp)))))])

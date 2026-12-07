@@ -90,21 +90,48 @@
         {:skill/name (:name sk)
          :skill/body (:body sk)}))))
 
+(def ^:private skill-file-cache
+  "Bounded per-file (mtime, size) cache for parsed SKILL.md maps (ADR 0116).
+   Keyed by absolute path string so multi-home tests stay 100% isolated."
+  (atom {}))
+
+(def ^:private max-skill-cache-entries 512)
+
+(defn- read-cached-skill [^java.io.File skill-f]
+  (let [p (.getPath skill-f)
+        mtime (.lastModified skill-f)
+        sz (.length skill-f)
+        cached (get @skill-file-cache p)]
+    (if (and cached (= mtime (:mtime cached)) (= sz (:size cached)))
+      (let [v (:skill cached)]
+        (when-not (= ::invalid v) v))
+      (let [parsed (try
+                     (parse-skill (slurp p))
+                     (catch Exception _ ::invalid))]
+        (swap! skill-file-cache
+               (fn [m]
+                 (let [m* (if (>= (count m) max-skill-cache-entries) {} m)]
+                   (assoc m* p {:mtime mtime :size sz :skill parsed}))))
+        (when-not (= ::invalid parsed) parsed)))))
+
 (defn discover-skills [skills-dir]
-  (if-not (fs/directory? skills-dir)
-    []
-    (let [skills (->> (fs/list-dir skills-dir)
-                      (filter #(and (fs/directory? %)
-                                    (fs/regular-file? (fs/path % "SKILL.md"))))
-                      (keep (fn [dir]
-                              (try
-                                (parse-skill (slurp (str (fs/path dir "SKILL.md"))))
-                                (catch Exception _ nil))))
-                      vec)
-          names (map :name skills)]
-      (when-not (= (count names) (count (set names)))
-        (throw (ex-info "Duplicate skill name" {:names names})))
-      (vec (sort-by :name skills)))))
+  (let [root (java.io.File. (str skills-dir))]
+    (if-not (.isDirectory root)
+      []
+      (let [children (.listFiles root)
+            skills (if children
+                     (into []
+                           (keep (fn [^java.io.File dir]
+                                   (when (.isDirectory dir)
+                                     (let [sf (java.io.File. dir "SKILL.md")]
+                                       (when (.isFile sf)
+                                         (read-cached-skill sf))))))
+                           children)
+                     [])
+            names (map :name skills)]
+        (when-not (= (count names) (count (set names)))
+          (throw (ex-info "Duplicate skill name" {:names names})))
+        (vec (sort-by :name skills))))))
 
 (defn find-skills-dirs []
   (let [h (config/home)]

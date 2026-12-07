@@ -89,6 +89,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0113 — Bounded Recursive Shell Sub-Command (`sh -c` / `eval` / `$(...)` / `` `...` ``) & Process-Substitution (`bash <(curl ...)`) Hardening (`v1.97.0`)](adr/0113-v1-97-0-shell-lexer-recursive-subshell-and-process-substitution-guards.md)
 - [ADR 0114 — Lossless Spill-to-Disk Truncation (`aci/bounded-with-offload!`) Across All 8 Lossy Sites (`v1.98.0`)](adr/0114-v1-98-0-lossless-truncation-offload-across-all-8-sites.md)
 - [ADR 0115 — Eliminate All Remaining Sources of Lossiness (`v1.99.0`)](adr/0115-v1-99-0-eliminate-all-remaining-lossiness.md)
+- [ADR 0116 — Per-Turn Hot-Path Sound `(mtime, size)` Caches for `skill`, `brain`, and `session/list-metadata` (`v1.100.0`)](adr/0116-v1-100-0-per-turn-hot-path-mtime-caches.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

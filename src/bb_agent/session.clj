@@ -211,22 +211,50 @@
 (defn save-turns! [session-id turns]
   (atomic-mutate-session! session-id (constantly (vec turns))))
 
+(def ^:private metadata-file-cache
+  "Bounded per-file (mtime, size) cache for session metadata EDN maps (ADR 0116).
+   Keyed by absolute path string; corrupt/unreadable files are never cached."
+  (atom {}))
+
+(def ^:private max-metadata-cache-entries 512)
+
 (defn- read-metadata-file [path]
-  (when (fs/regular-file? path)
-    (try
-      (let [v (edn/read-string (slurp (str path)))]
-        (when (map? v) v))
-      (catch Exception e
-        (binding [*out* *err*]
-          (println (str "[session] metadata read failed for " path ": " (.getMessage e))))
-        nil))))
+  (let [f (java.io.File. (str path))]
+    (when (.isFile f)
+      (let [p (.getPath f)
+            mtime (.lastModified f)
+            sz (.length f)
+            cached (get @metadata-file-cache p)]
+        (if (and cached (= mtime (:mtime cached)) (= sz (:size cached)))
+          (:value cached)
+          (try
+            (let [v (edn/read-string (slurp p))]
+              (when (map? v)
+                (swap! metadata-file-cache
+                       (fn [m]
+                         (let [m* (if (>= (count m) max-metadata-cache-entries) {} m)]
+                           (assoc m* p {:mtime mtime :size sz :value v}))))
+                v))
+            (catch Exception e
+              (binding [*out* *err*]
+                (println (str "[session] metadata read failed for " path ": " (.getMessage e))))
+              nil)))))))
 
 (defn load-metadata [session-id]
   (read-metadata-file (metadata-file session-id)))
 
 (defn save-metadata! [session-id metadata]
-  (let [path (metadata-file session-id)]
+  (let [path (metadata-file session-id)
+        p (str path)]
     (write-private-file! path (pr-str metadata))
+    (let [f (java.io.File. p)]
+      (when (and (map? metadata) (.isFile f))
+        (swap! metadata-file-cache
+               (fn [m]
+                 (let [m* (if (>= (count m) max-metadata-cache-entries) {} m)]
+                   (assoc m* p {:mtime (.lastModified f)
+                                :size (.length f)
+                                :value metadata}))))))
     metadata))
 
 (defn touch-metadata! [session-id cfg]
@@ -242,15 +270,17 @@
     (save-metadata! session-id metadata)))
 
 (defn list-metadata []
-  (let [dir (metadata-dir)]
-    (if (fs/directory? dir)
-      (->> (fs/list-dir dir)
-           (filter #(and (fs/regular-file? %)
-                         (str/ends-with? (str (fs/file-name %)) ".edn")))
-           (keep read-metadata-file)
-           (sort-by (comp str :updated/at))
-           reverse
-           vec)
+  (let [dir (java.io.File. (str (metadata-dir)))]
+    (if (.isDirectory dir)
+      (if-let [files (.listFiles dir)]
+        (->> files
+             (keep (fn [^java.io.File f]
+                     (when (and (.isFile f) (str/ends-with? (.getName f) ".edn"))
+                       (read-metadata-file f))))
+             (sort-by (comp str :updated/at))
+             reverse
+             vec)
+        [])
       [])))
 
 (defn set-cwd! [session-id cwd]
