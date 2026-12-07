@@ -69,6 +69,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0093 — Web Deck Snapshot Stat-Keyed Caching, In-Process `ProcessHandle` Liveness & Zero-Fork `checkout-identity` (`v1.77.0`)](adr/0093-v1-77-0-web-deck-snapshot-caching-and-processhandle-liveness.md)
 - [ADR 0094 — Native Read-Only `list_files` Tool (Depth/Glob/Ignore-Pruned) & `search` `:files_only` Mode (`v1.78.0`)](adr/0094-v1-78-0-native-list-files-tool-and-search-files-only.md)
 - [ADR 0095 — Tilde (`~`) Home Expansion Across File/Path Tools & Scheduler Cross-Process Overlap Lock + Fault Isolation (`v1.79.0`)](adr/0095-v1-79-0-tilde-path-expansion-and-scheduler-cross-process-lock-isolation.md)
+- [ADR 0096 — `a2a_task` Non-Localhost SSRF & Invisible-Unicode Guard + User Shell-Profile Write Protection (`v1.80.0`)](adr/0096-v1-80-0-a2a-ssrf-unicode-guard-and-shell-profile-write-protection.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

@@ -2,11 +2,14 @@
   "Deterministic chaos probes for v1.78.0+ (split from chaos-probes-hardening
    so every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
+            [bb-agent.a2a-client :as a2a]
+            [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.schedule :as sched]
             [bb-agent.tool :as tool]
-            [bb-agent.tool.path :as tpath]))
+            [bb-agent.tool.path :as tpath]
+            [clojure.string :as str]))
 
 (defn v178-plus-probes
   "Return deterministic chaos probe results for v1.78.0+."
@@ -65,4 +68,21 @@
                               (= :failed (:status (first res)))
                               (= "ok" (:assistant/final (second res)))
                               (not (fs/exists? lock-file))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :a2a-tool-blocks-ssrf-allows-localhost-bridge-and-strips-unicode
+              #(with-redefs [a2a/run-task (constantly {:ok? true :task-id "t" :text "hi\u200B\u202Eok"})]
+                 (let [bad (a2a-tool/a2a-task {:url "http://169.254.169.254/latest/meta-data" :text "x"})
+                       ok (a2a-tool/a2a-task {:url "http://127.0.0.1:18790" :text "x"})]
+                   (and (= :error (:status bad))
+                        (true? (:ssrf/blocked? bad))
+                        (= :ok (:status ok))
+                        (not (str/includes? (:output ok) "\u200B"))
+                        (str/includes? (:output ok) "hiok")))))
+   (run-probe :protected-write-path-blocks-home-shell-profiles-allows-repo-dotfiles
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v180-pr-"})]
+                 (try
+                   (and (true? (tpath/protected-write-path? "~/.zshrc"))
+                        (true? (tpath/protected-write-path? "~/.bashrc"))
+                        (false? (tpath/protected-secret-path? "~/.zshrc"))
+                        (false? (tpath/protected-write-path? (fs/path tmp "dotfiles" ".zshrc"))))
+                   (finally (fs/delete-tree tmp)))))])

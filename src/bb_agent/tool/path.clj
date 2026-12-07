@@ -74,6 +74,10 @@
          [".config" "gcloud" "credentials.db"]
          [".config" "gcloud" "application_default_credentials.json"]]))
 
+(defn- user-home-shell-profile-paths [user-home]
+  (set (map #(safe-canonical (fs/path user-home %))
+            [".bashrc" ".zshrc" ".bash_profile" ".zprofile" ".profile" ".zshenv"])))
+
 (def ^:private protected-roots-cache (atom {}))
 
 (defn- protected-roots-for [home-str user-home]
@@ -83,6 +87,7 @@
                                              (user-home-secret-paths user-home)))
                      :gnupg (safe-canonical (fs/path user-home ".gnupg"))
                      :ssh-dir (safe-canonical (fs/path user-home ".ssh"))
+                     :shell-profiles (user-home-shell-profile-paths user-home)
                      :hooks-edn (safe-canonical (fs/path home-str "hooks.edn"))
                      :recipes-dir (safe-canonical (fs/path home-str "recipes"))
                      :mcp-edn (safe-canonical (fs/path home-str "mcp.edn"))}]
@@ -161,12 +166,13 @@
     (let [canon (safe-canonical p)
           home-str (str (config/home))
           user-home (System/getProperty "user.home")
-          {:keys [exact-set gnupg ssh-dir hooks-edn recipes-dir mcp-edn]}
+          {:keys [exact-set gnupg ssh-dir shell-profiles hooks-edn recipes-dir mcp-edn]}
           (protected-roots-for home-str user-home)]
       (boolean
        (or (contains? exact-set canon)
            (fs/starts-with? canon gnupg)
            (ssh-private-key-in-dir? canon ssh-dir)
+           (contains? shell-profiles canon)
            (git-control-write-path? canon)
            (hook-config-write-path? canon hooks-edn)
            (recipe-config-write-path? canon recipes-dir)

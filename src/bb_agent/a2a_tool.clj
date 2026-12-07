@@ -6,6 +6,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.a2a-client :as a2a]
             [bb-agent.config :as config]
+            [bb-agent.security :as sec]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
 
@@ -85,19 +86,26 @@
       (common/error-result "a2a_task" "timeout-ms must be a positive integer"
                            {:executed? false})
       :else
-      (let [result (a2a/run-task {:base-url url
-                                  :text text
-                                  :token (bearer-for url)
-                                  :timeout-ms timeout-ms})]
-        (if (:ok? result)
-          (common/ok-result "a2a_task"
-                            {:output (bounded (str "remote agent replied:\n"
-                                                    (:text result)))
-                             :task-id (:task-id result)})
+      (let [ssrf (when-not (localhost? url) (sec/check-url-ssrf url))]
+        (if (and ssrf (not (:allowed? ssrf)))
           (common/error-result "a2a_task"
-                               (str (:error result "a2a task failed"))
-                               {:executed? true
-                                :task-id (:task-id result)
-                                :state (:state result)}))))))
+                               (str "Refused: SSRF guard blocked a2a_task target ("
+                                    (or (:reason ssrf) "private/metadata address") ")")
+                               {:executed? false :ssrf/blocked? true})
+          (let [result (a2a/run-task {:base-url url
+                                      :text text
+                                      :token (bearer-for url)
+                                      :timeout-ms timeout-ms})]
+            (if (:ok? result)
+              (let [clean-reply (:text (sec/sanitize-untrusted-text (:text result)))]
+                (common/ok-result "a2a_task"
+                                  {:output (bounded (str "remote agent replied:\n"
+                                                          clean-reply))
+                                   :task-id (:task-id result)}))
+              (common/error-result "a2a_task"
+                                   (str (:error result "a2a task failed"))
+                                   {:executed? true
+                                    :task-id (:task-id result)
+                                    :state (:state result)}))))))))
 
 (def handlers {"a2a_task" a2a-task})
