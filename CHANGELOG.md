@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.87.0 - 2026-12-07
+
+### Reliability — Crash-Safe Atomic Session Persistence (`write-private-file!` + Separate `.lock`) & Truncated-Tail EDN Recovery (Pillar C, ADR `0103`)
+
+- **Crash-Safe Atomic Session Writes (`bb-agent.session`):** Replaced in-place `FileChannel` overwrite (`channel-overwrite-all`) with a separate per-session lockfile (`state/sessions/.<safe-id>.lock`, serialized via `ReentrantLock` + `aio/with-file-lock`) + `aio/write-private-file!` (`0600` temp file → `fsync` → POSIX `ATOMIC_MOVE` rename). Eliminates torn-write corruption on `SIGKILL`/power-loss and prevents concurrent `load-turns` readers from ever observing half-written bytes or falsely quarantining a live session.
+- **Truncated-Tail EDN Recovery (`bb-agent.session`):** Added `recover-truncated-turns` (`PushbackReader` + `edn/read`) inside locked double-check quarantine (`quarantine-and-recover-locked!`), salvaging all complete leading turn maps before a truncated tail while archiving the corrupt corpse to `.corrupt-<ts>` and atomically persisting the salvaged turns.
+- **142-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v187_session_atomic_and_tail_recovery_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 140 to **142 probes** (`:session-truncated-tail-salvages-complete-prefix-turns`, `:session-atomic-write-prevents-concurrent-reader-quarantine`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`250/250`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`142/142 probes passed`), `bb test:bb-agent` (`816` tests / `4628` assertions, `0` failures, `0` errors), `e2e.*` (`60` tests / `501` assertions including `e2e.session-persistence-test`, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.86.0 - 2026-12-07
 
 ### Added — Native Read-Only `git_log` Tool with Bounded History, Flag-Injection Defense & Read-Only Mode Wiring (Pillar B, ADR `0102`)
