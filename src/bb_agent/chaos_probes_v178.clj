@@ -213,4 +213,35 @@
                       (= 1 (:stripped-count bom))
                       (false? (:suspicious? bom))
                       (= 1 (:stripped-count zw))
-                      (true? (:suspicious? zw)))))])
+                      (true? (:suspicious? zw)))))
+   (run-probe :git-log-reads-bounded-history-and-blocks-flag-injection
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v186-gl-"}))]
+                 (try
+                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.email" "t@e.com")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.name" "T")
+                   (spit (str (fs/path tmp "a.txt")) "one\n")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "add" ".")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "commit" "-q" "-m" "first commit")
+                   (let [ok (tool/execute-tool-request {:tool/name "git_log" :tool/args {:cwd tmp :limit 5}})
+                         bad (tool/execute-tool-request {:tool/name "git_log" :tool/args {:cwd tmp :ref "--format=%x"}})]
+                     (and (= :ok (:status ok))
+                          (str/includes? (:stdout ok) "first commit")
+                          (= :error (:status bad))
+                          (false? (:executed? bad))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :git-log-allowed-in-readonly-modes-and-bounds-oversized-output
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v186-gb-"}))]
+                 (try
+                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.email" "t@e.com")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.name" "T")
+                   (spit (str (fs/path tmp "a.txt")) "one\n")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "add" ".")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "commit" "-q" "-m" (apply str (repeat 70 "0123456789")))
+                   (let [r (tool/execute-tool-request {:tool/name "git_log" :tool/args {:cwd tmp :max_chars 500}})]
+                     (and (true? (modes/tool-allowed? :review "git_log"))
+                          (true? (modes/tool-allowed? :architect "git_log"))
+                          (= :ok (:status r))
+                          (true? (:truncated? r))))
+                   (finally (fs/delete-tree tmp)))))])

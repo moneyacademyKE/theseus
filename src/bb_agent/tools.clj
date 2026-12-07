@@ -102,6 +102,20 @@
       :required []}}}
    {:type "function"
     :function
+    {:name "git_log"
+     :description "Inspect read-only git commit history (--no-color --no-ext-diff) with bounded count (:limit 1-50, default 10), compact oneline or author/date format, optional --stat, ref/range, single-path scoping, and bounded output. Available in read-only review/architect/research modes."
+     :parameters
+     {:type "object"
+      :properties {"cwd" {:type "string" :description "Repository directory (optional)"}
+                   "limit" {:type "integer" :description "Maximum commits to return (1-50, default 10)"}
+                   "oneline" {:type "boolean" :description "Compact --oneline format (default true); false includes date and author"}
+                   "stat" {:type "boolean" :description "Include --stat per-commit file summary (default false)"}
+                   "ref" {:type "string" :description "Optional commit ref or range (e.g. HEAD~5..HEAD)"}
+                   "path" {:type "string" :description "Optional file or directory path to scope history"}
+                   "max_chars" {:type "integer" :description "Maximum output characters (500-65536, default 16000)"}}
+      :required []}}}
+   {:type "function"
+    :function
     {:name "telegram_send_file"
      :description "Send a local file to the current Telegram chat as a document or photo (Telegram sessions only)."
      :parameters

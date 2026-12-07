@@ -19,7 +19,7 @@
    zombie loops from escaping detection; ADR 0060)."
   #{"read_file" "list_files" "grep" "glob" "find_files"
     "search" "search_files" "read_memory" "search_memory"
-    "git_status" "git_diff" "web_search" "browser_read"})
+    "git_status" "git_diff" "git_log" "web_search" "browser_read"})
 
 (defn new-tracker
   ([] (new-tracker {}))

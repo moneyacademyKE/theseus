@@ -236,6 +236,75 @@
           :else
           (common/error-result "git_diff" "git_diff failed" body))))))
 
+(defn- parse-log-limit [raw]
+  (cond
+    (nil? raw) 10
+    (integer? raw) (-> (long raw) (max 1) (min 50))
+    (string? raw) (if-let [n (parse-long (str/trim raw))]
+                    (-> n (max 1) (min 50))
+                    ::invalid)
+    :else ::invalid))
+
+(defn- git-log!
+  "Read-only, argv-safe git log (--no-color --no-ext-diff) with optional
+   :limit (1..50, default 10), :oneline (default true), :stat, :ref, :path,
+   and bounded :max_chars (ADR 0102)."
+  [{:keys [cwd limit oneline stat path ref max_chars]
+    :or {oneline true}}]
+  (let [cwd* (checked-cwd "git_log" cwd)
+        lim (parse-log-limit limit)
+        cap (parse-diff-max-chars max_chars)
+        ref-s (when (and (some? ref) (not (str/blank? (str ref)))) (str/trim (str ref)))
+        path-s (when (and (some? path) (not (str/blank? (str path)))) (str/trim (str path)))]
+    (cond
+      (= :error (:status cwd*)) cwd*
+
+      (= ::invalid lim)
+      (common/error-result "git_log" "limit must be an integer (1-50)" {:executed? false})
+
+      (= ::invalid cap)
+      (common/error-result "git_log" "max_chars must be an integer" {:executed? false})
+
+      (and ref-s (not (safe-git-ref? ref-s)))
+      (common/error-result "git_log"
+                           (str "Refused: invalid git ref (must not start with '-' or contain shell chars): " ref-s)
+                           {:executed? false :ref ref-s})
+
+      :else
+      (let [argv (cond-> ["git" "log" "--no-color" "--no-ext-diff" "-n" (str lim)]
+                   oneline (conj "--oneline")
+                   (not oneline) (conj "--format=%h %ad %an — %s" "--date=short")
+                   stat (conj "--stat")
+                   ref-s (conj ref-s)
+                   path-s (conj "--" path-s))
+            r (run-bounded-process! argv {:dir (str cwd*) :timeout-ms common/default-shell-timeout-ms})
+            raw-out (str (or (:stdout r) ""))
+            total (count raw-out)
+            truncated? (> total cap)
+            out (if truncated?
+                  (str (subs raw-out 0 cap)
+                       "\n... [truncated " (- total cap) " chars; narrow with :limit or :path]")
+                  raw-out)
+            body (cond-> {:stdout out
+                          :stderr (str (or (:stderr r) ""))
+                          :exit/code (:exit/code r)
+                          :cwd (str cwd*)
+                          :limit lim
+                          :total-chars total}
+                   truncated? (assoc :truncated? true)
+                   stat (assoc :stat true)
+                   ref-s (assoc :ref ref-s)
+                   path-s (assoc :path path-s))]
+        (cond
+          (:timed-out? r)
+          (common/error-result "git_log" "Timed out git_log command" (assoc body :timed-out? true))
+
+          (zero? (:exit/code r))
+          (common/ok-result "git_log" body)
+
+          :else
+          (common/error-result "git_log" "git_log failed" body))))))
+
 (defn- parse-json-body [body]
   (try
     (json/parse-string body keyword)
@@ -346,5 +415,6 @@
   {"shell" run-shell!
    "git_status" git-status!
    "git_diff" git-diff!
+   "git_log" git-log!
    "browser_cli" browser-cli!
    "document_read" document-read!})
