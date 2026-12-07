@@ -87,18 +87,25 @@
    died on a single-provider path that looked guarded. Keep this list
    current in the same change that adds a new top-level config key."
   #{:providers :provider :model :session/id :provider/fallbacks
-    :tools/enable-optional :nudge-final-rounds :nudge-interval :max-tool-rounds
+    :tools/enable-optional :nudge-final-rounds :nudge-interval :max-tool-rounds :max-rounds
     :vision-chain :vision-model :goal :goal/max-authoring-rounds
-    :policy :approval/mode :notify :telegram :web
+    :policy :policy/secret-firewall? :approval/mode :notify :telegram :web :miniapp
     :retry :cwd :max-tokens :max-cost-usd :reasoning-effort :repl/enforce
-    :security/taint-gate?})
+    :security/taint-gate? :aci/threshold :aci/max-chars
+    :context/window-tokens :graceful-max-rounds? :hooks/enabled?
+    :tool-breaker/enabled? :rules/enforce? :saver/active?})
+
+(defn- format-config-key [k]
+  (if (and (keyword? k) (namespace k))
+    (str (namespace k) "/" (name k))
+    (name k)))
 
 (defn- check-unknown-config-keys [cfg]
   (let [unknown (remove known-config-keys (keys cfg))]
     (if (seq unknown)
       {:status :error :check :config-keys
        :message (str "config.edn carries keys nothing reads: "
-                     (str/join ", " (map name unknown))
+                     (str/join ", " (map format-config-key unknown))
                      " — a key no code consumes is a capability you believe in that does not exist")}
       {:status :ok :check :config-keys
        :message "All config.edn keys are consumed by the application"})))

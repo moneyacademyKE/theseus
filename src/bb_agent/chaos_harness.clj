@@ -12,6 +12,7 @@
             [bb-agent.chaos-probes-hardening :as hardening-v160]
             [bb-agent.chaos-probes-ops :as ops-probes]
             [bb-agent.chaos-probes-v178 :as probes-v178]
+            [bb-agent.chaos-probes-v196 :as probes-v196]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
@@ -416,7 +417,8 @@
                              (hardening-probes)
                              (ops-probes/ops-security-probes run-probe temp-dir)
                              (hardening-v160/hardening-v160-probes run-probe)
-                             (probes-v178/v178-plus-probes run-probe)))
+                             (probes-v178/v178-plus-probes run-probe)
+                             (probes-v196/v196-plus-probes run-probe)))
         passed (count (filter :ok? results))
         failed (- (count results) passed)]
     {:passed passed

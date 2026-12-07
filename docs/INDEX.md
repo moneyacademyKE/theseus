@@ -85,6 +85,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0109 — Single-Pass Early-Stop `search` (`Files/readAllBytes` + In-Memory NUL Check) & Sound `subtree-may-contain-secrets?` Short-Circuit (`v1.93.0`)](adr/0109-v1-93-0-search-single-pass-early-stop-and-secret-subtree-shortcircuit.md)
 - [ADR 0110 — Bounded Telegram Group History Context, HTTP/2 `RST_STREAM` Infra Retry & Durable Outbox Fallback for Failure Notices (`v1.94.0`)](adr/0110-v1-94-0-telegram-group-history-budget-rst-stream-retry-and-failure-outbox.md)
 - [ADR 0111 — Real 7-Slot Context Telemetry, Tool-Schema Token Accounting & Model-Aware Context-Window Rot Scoring (`v1.95.0`)](adr/0111-v1-95-0-real-7-slot-context-telemetry-and-model-window-accounting.md)
+- [ADR 0112 — Systemic Blindspot Sweep: Durable `send-or-enqueue!`, Real Web Context-Budget Telemetry, Bounded `:tool/requests` Persistence & Clean `doctor` Config-Key Parity (`v1.96.0`)](adr/0112-v1-96-0-systemic-blindspots-outbox-telemetry-session-doctor.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

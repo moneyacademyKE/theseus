@@ -155,8 +155,34 @@
                           r))
                   (or results [])))))
 
+(def ^:private tool-request-arg-cap 4096)
+
+(defn- cap-tool-requests
+  "Pure: turn -> turn with over-long string arg values in :tool/requests capped
+   at tool-request-arg-cap with a visible marker so giant write_file/edit_file
+   bodies don't bloat session.edn across long-horizon turns (ADR 0112)."
+  [turn]
+  (if-not (seq (:tool/requests turn))
+    turn
+    (update turn :tool/requests
+            (fn [reqs]
+              (mapv (fn [r]
+                      (if (map? (:tool/args r))
+                        (update r :tool/args
+                                (fn [args]
+                                  (into {}
+                                        (map (fn [[k v]]
+                                               (if (and (string? v) (> (count v) tool-request-arg-cap))
+                                                 [k (str (subs v 0 tool-request-arg-cap)
+                                                         "\n… [truncated " (- (count v) tool-request-arg-cap)
+                                                         " chars at persistence]")]
+                                                 [k v])))
+                                        args)))
+                        r))
+                    reqs)))))
+
 (defn append-turn! [session-id turn]
-  (atomic-mutate-session! session-id #(conj % (cap-tool-results turn))))
+  (atomic-mutate-session! session-id #(conj % (-> turn cap-tool-results cap-tool-requests))))
 
 (defn drop-last-turn!
   "Remove the newest turn from a session's history — the edit-retry

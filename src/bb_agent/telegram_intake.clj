@@ -525,27 +525,14 @@
     (try
       (when (:react-ack telegram-cfg true)
         (presence/reaction-async! telegram-cfg chat-id message-id {:emoji "🤯"}))
-      (delivery/send-message! telegram-cfg chat-id
-                              notice-text
-                              {:thread-id thread-id
-                               :reply-to-message-id message-id})
+      (delivery/send-or-enqueue! telegram-cfg chat-id
+                                 notice-text
+                                 {:thread-id thread-id
+                                  :reply-to-message-id message-id})
       (catch Exception notice-failure
         (binding [*out* *err*]
-          (println (str "telegram failure notice failed (enqueuing to outbox): "
-                        (.getMessage notice-failure))))
-        (try
-          (outbox/enqueue! telegram-cfg
-                           {:method "sendMessage"
-                            :params (cond-> {:chat_id chat-id
-                                             :text notice-text}
-                                      thread-id (assoc :message_thread_id thread-id)
-                                      message-id (assoc :reply_to_message_id message-id))
-                            :routing (cond-> {:chat-id chat-id}
-                                       thread-id (assoc :thread-id thread-id))})
-          (catch Exception enqueue-err
-            (binding [*out* *err*]
-              (println (str "telegram failure notice outbox enqueue failed: "
-                            (.getMessage enqueue-err))))))))))
+          (println (str "telegram failure notice failed: "
+                        (.getMessage notice-failure))))))))
 
 (defn- approval-ask
   "The approval gate wired for one Telegram chat/topic."
@@ -716,11 +703,13 @@
         bumped (pending-turns/bump-resume! sid)]
     (if-not bumped
       (try
-        (delivery/send-message!
+        (delivery/send-or-enqueue!
          telegram-cfg chat-id
          "⚠️ Stopped auto-resuming an interrupted turn after repeated restarts."
          {:thread-id thread-id :reply-to-message-id reply-to-id})
-        (catch Exception _ nil))
+        (catch Exception e
+          (binding [*out* *err*]
+            (println (str "auto-resume cap notice failed: " (.getMessage e))))))
       (let [turn-flow (flow/make-flow {:async? true})
             _ ((flow/flow-emit turn-flow telegram-cfg chat-id thread-id)
                {:status :turn/self-heal

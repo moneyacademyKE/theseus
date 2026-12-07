@@ -289,3 +289,29 @@
                       (assoc opts :parse-mode "HTML" :reply-to-message-id nil)
                       runtime))
                    tail))))))
+
+
+(defn send-or-enqueue!
+  "Deliver `text` via `send-message!`, falling back to durable `outbox/enqueue!`
+   on any transient (non-terminal) delivery failure so user-facing notices never
+   vanish silently on a Telegram timeout (ADR 0112). Terminal 4xx errors rethrow
+   so dead chats/threads never poison the outbox."
+  ([telegram-cfg chat-id text] (send-or-enqueue! telegram-cfg chat-id text {}))
+  ([telegram-cfg chat-id text {:keys [thread-id reply-to-message-id] :as opts}]
+   (try
+     (send-message! telegram-cfg chat-id text opts)
+     (catch Exception e
+       (if (= :terminal (:failure/kind (ex-data e)))
+         (throw e)
+         (do
+           (binding [*out* *err*]
+             (println (str "telegram notice failed (enqueuing to outbox): " (.getMessage e))))
+           (outbox/enqueue! telegram-cfg
+                            {:method "sendMessage"
+                             :params (cond-> {:chat_id chat-id
+                                              :text (str text)}
+                                       thread-id (assoc :message_thread_id thread-id)
+                                       reply-to-message-id (assoc :reply_to_message_id reply-to-message-id))
+                             :routing (cond-> {:chat-id chat-id}
+                                        thread-id (assoc :thread-id thread-id))})
+           {:ok true :queued? true}))))))

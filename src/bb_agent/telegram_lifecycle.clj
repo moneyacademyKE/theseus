@@ -473,7 +473,7 @@
           (println summary)
           (flush)
           (when-let [chat-id (get-in boot-cfg [:notify :chat-id])]
-            (try (delivery/send-message! (:telegram boot-cfg) chat-id summary)
+            (try (delivery/send-or-enqueue! (:telegram boot-cfg) chat-id summary)
                  (catch Exception e
                    (println (str "boot degraded announce failed: " (.getMessage e))))))))
       (catch Exception e
@@ -486,7 +486,7 @@
   (try
     (let [telegram-cfg (:telegram (config/load-config))]
       (doseq [{:keys [chat-id thread-id text]} (goal-bridge/recover-interrupted!)]
-        (try (delivery/send-message! telegram-cfg chat-id text {:thread-id thread-id})
+        (try (delivery/send-or-enqueue! telegram-cfg chat-id text {:thread-id thread-id})
              (catch Exception e
                (println (str "recovery announce failed: " (.getMessage e)))))))
     (catch Exception e

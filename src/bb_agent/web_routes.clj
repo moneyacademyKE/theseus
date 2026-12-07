@@ -10,6 +10,8 @@
     password (parity rows 18-19). Write routes demand the owner role."
   (:require [bb-agent.beads :as beads]
             [bb-agent.blackboard :as blackboard]
+            [bb-agent.brain :as brain]
+            [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
             [bb-agent.cost-guard :as cost-guard]
@@ -31,7 +33,9 @@
             [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.schedule :as schedule]
             [bb-agent.self-heal :as self-heal]
+            [bb-agent.session :as session]
             [bb-agent.time-travel :as time-travel]
+            [bb-agent.tools :as tools]
             [bb-agent.web-artifacts :as artifacts]
             [bb-agent.web-auth :as auth]
             [bb-agent.web-data :as data]
@@ -454,25 +458,37 @@
                                       all)}))))
 
 (defn handle-context-budget
-  "GET /api/context-budget — 7-slot context breakdown, prompt-cache stability & rot health."
+  "GET /api/context-budget — 7-slot context breakdown, prompt-cache stability & rot health
+   computed from live config, real active tool schemas, brain context, model window,
+   and optional ?session=<id> history (ADR 0112)."
   [req]
   (http/guarded
    req
    (fn []
-     (let [ws (or (:cwd (config/load-config)) (System/getProperty "user.dir"))
+     (let [cfg (config/load-config)
+           ws (or (:cwd cfg) (System/getProperty "user.dir"))
+           q-sid (not-empty (str/trim (str (get (http/query-params req) :session ""))))
            compiled-rules (rules/compile-rules-for-files ws [] {:max-tokens 2000})
            mem-hits (episodic/recall "" {:limit 8 :touch? false})
-           slots {:system "Theseus autonomous coding runtime"
+           brain-ctx (brain/load-brain-context)
+           active-tools (tools/active-definitions cfg)
+           turns (when q-sid (session/load-turns q-sid))
+           hist-payload (when (seq turns)
+                          (mapv #(select-keys % [:user/input :assistant/final]) (take-last 12 turns)))
+           win (or (:context/window-tokens cfg)
+                   (compression/model-context-tokens (:model cfg)))
+           slots {:system (str (or brain-ctx ""))
                   :rules (:text compiled-rules)
-                  :tools "shell, read_file, write_file, edit_file, repo_map, aci, beads"
+                  :tools active-tools
                   :repo-map (str "rules=" (count (:included compiled-rules)))
                   :memory (str/join "\n" (map :text mem-hits))
-                  :history ""
+                  :history (or hist-payload "")
                   :scratchpad ""}
-           acct (cb/account-slots slots {})
+           acct (cb/account-slots slots {:window-tokens win})
            busters (cb/detect-cache-busters slots)
-           rot (cb/rot-health-score {:total-tokens (:total-tokens acct)
-                                     :window-tokens (:window-tokens acct)})
+           rot (cb/rot-health-score (cond-> {:total-tokens (:total-tokens acct)
+                                             :window-tokens (:window-tokens acct)}
+                                      (seq turns) (assoc :turns (count turns))))
            fp (cb/prefix-fingerprint slots)
            econ (cb/estimate-turn-cost acct {:warm? true})]
        {:account acct
