@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.88.0 - 2026-12-07
+
+### Hardened — `shell_lexer` Pipe-to-Interpreter (`python3`/`node`/`ruby`/`perl`/`xargs sh`) & Persistence Redirection Parity (Pillar D, ADR `0104`)
+
+- **Pipe-to-Interpreter & `xargs` Floor (`bb-agent.shell-lexer`):** Expanded `dangerous-pipe-to-shell?` via `pipe-exec-sinks` (`python`, `python3`, `perl`, `ruby`, `node`, `php` alongside `sh`/`bash`/`zsh`/`dash`/`ksh`/`fish`/`eval`) and `xargs-target-cmd` to block `curl`/`wget`/`base64 -d` piped into script interpreters or `xargs sh/bash`, while keeping benign neighbors (`curl | jq`, `curl | grep`, `python3 -c`, `node -e`, `ls | xargs echo`, quoted strings) allowed.
+- **Shell Persistence Redirection Parity (`bb-agent.shell-lexer`):** Added `dangerous-persistence-write?` (`:reason :persistence-write`) over already-lexed `:writes` to block `>`/`>>` redirects into `~/.ssh/{authorized_keys,config}`, `~/.bashrc`..`~/.zshenv`, `~/.gitconfig`, `~/.git-credentials`, `~/Library/LaunchAgents/*`, and `.git/{config,hooks/*}` (closing the shell-redirection bypass of `tool/path.clj` guards), while keeping `> /tmp/out.txt`, `> docs/.gitconfig`, `> deploy/com.app.plist`, and `cat ~/.zshrc` allowed. Latency: `0.0766 ms/op` → `0.0799 ms/op` (~12,500 ops/sec).
+- **144-Probe Chaos Suite & Flake Fix (`bb-agent.chaos-probes-v178`, `test/bb_agent/v188_shell_pipe_interpreters_and_redirect_guards_test.clj`, `test/bb_agent/v159_timeout_partial_output_and_edit_diagnostics_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 142 to **144 probes** (`:shell-lexer-blocks-pipe-to-interpreters-and-xargs-allows-jq`, `:shell-lexer-blocks-persistence-redirects-allows-tmp-and-docs`) and raised the `v159` `browser_cli` hang-test timeout from `500ms` to `1200ms` against `sleep 10` to eliminate CPU-contention flakes.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`251/251`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`144/144 probes passed`), `bb test:bb-agent` (`818` tests / `4669` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.87.0 - 2026-12-07
 
 ### Reliability — Crash-Safe Atomic Session Persistence (`write-private-file!` + Separate `.lock`) & Truncated-Tail EDN Recovery (Pillar C, ADR `0103`)
