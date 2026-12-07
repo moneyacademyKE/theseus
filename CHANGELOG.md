@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.84.0 - 2026-12-07
+
+### Hardened — Precision Guards for IDE Auto-Exec (`.vscode/*`), macOS `~/Library/LaunchAgents/*`, `~/.gitconfig` & `~/.git-credentials` + 1.52× Faster Path Check (Pillar D, ADR `0100`)
+
+- **IDE Auto-Exec Write Protection (`bb-agent.tool.path`):** Blocked writes (including symlinks) to `.vscode/tasks.json`, `.vscode/mcp.json`, and `.vscode/settings.json` while keeping them readable via `read_file` and keeping benign neighbors (`src/tasks.json`, `config/settings.json`) writable.
+- **macOS Persistence & Git Credential/Config Protection (`bb-agent.tool.path`):** Cached `~/Library/LaunchAgents` and `~/.gitconfig` in `protected-roots-for` (zero extra syscalls) as write-protected while remaining readable; added `~/.git-credentials` to `user-home-secret-paths` (both read- and write-protected). Benign repo neighbors (`deploy/LaunchAgents/com.app.plist`, `docs/.gitconfig`) stay writable.
+- **1.52× Faster `protected-write-path?` (`bb-agent.tool.path`):** Consolidated 8 redundant `fs/components` scans into a single-pass `protected-adjacent-write-pairs` set lookup (**`0.0326 ms/op` → `0.0215 ms/op`**; `protected-secret-path?` `0.0100` → `0.0094 ms/op`, `-9` net LOC).
+- **136-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v184_ide_launchagent_and_git_guards_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 134 to **136 probes** (`:vscode-auto-exec-configs-blocked-benign-neighbors-writable`, `:launch-agents-gitconfig-write-protected-and-git-credentials-secret`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`247/247`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`136/136 probes passed`), `bb test:bb-agent` (`810` tests / `4578` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.83.0 - 2026-12-07
 
 ### Reliability — Outbox Dead-Letter Forensics (`:dead/reason`, `:dead/at`, `dead-summary`) & Self-Heal `logs/*.log` Coverage (Pillar C, ADR `0099`)
