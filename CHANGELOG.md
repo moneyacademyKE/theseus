@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.91.0 - 2026-12-07
+
+### Reliability — Pending-Turn Owner PID Heartbeat, `self-heal` Zombie Reaper & 150-Probe Chaos Milestone (Pillar C, ADR `0107`)
+
+- **Owner PID & Semantic Progress Heartbeat (`bb-agent.pending-turns`):** `record-start!` now stamps `:owner/pid` (`ProcessHandle/current`) alongside `:updated/at-ms` / `:updated/at`, and `record-tool!` advances `:updated/at-ms` / `:updated/at` as a semantic progress heartbeat on every completed tool call — separating genuinely active long-horizon turns from wedged/orphaned zombies.
+- **Dead-PID & Idle-Timeout Zombie Diagnosis & Reaping (`bb-agent.pending-turns`, `bb-agent.self-heal`):** Added read-only `pending-turns/stale-entries` and upgraded `prune-stale!` to reap entries whose `:owner/pid` is dead (`ProcessHandle/of`) or whose `:updated/at-ms` exceeds `:max-idle-ms`, while deliberately leaving `pending-turns/recoverable` untouched so boot auto-resume continues recovering crashed daemon turns. Wired `:stale-pending-turns` into `self-heal/diagnose`, `:pruned-pending-turns` into `self-heal/heal! {:apply? true}` (default 30-minute idle threshold), and `format-heal-report`.
+- **150-Probe Chaos Milestone (`bb-agent.chaos-probes-v178`, `test/bb_agent/v191_pending_turn_heartbeat_and_zombie_reaper_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 148 to **150 probes** (`:pending-turns-stamps-pid-and-heartbeat-and-reaps-dead-or-idle-zombies`, `:self-heal-detects-and-reaps-stale-pending-turns`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`256/256`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`150/150 probes passed`), `bb test:bb-agent` (`832` tests / `4759` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.90.0 - 2026-12-07
 
 ### Added — `repo_map` Single-File Line-Numbered Symbol Outline & Paired Test Discovery (Pillar B, ADR `0106`)
