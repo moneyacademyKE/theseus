@@ -354,17 +354,59 @@
       :else nil)))
 
 (defn- dangerous-persistence-write?
-  "True when a shell redirect (> / >>) targets SSH/shell/git/LaunchAgent persistence paths."
+  "True when a shell redirect (> / >>) or write command targets SSH/shell/git/LaunchAgent persistence paths."
   [w]
   (let [t (str (or w ""))
         rel (home-rel-suffix t)]
     (or (and (some? rel)
              (or (contains? home-persistence-rel-paths rel)
+                 (= rel "/Library/LaunchAgents")
                  (str/starts-with? rel "/Library/LaunchAgents/")))
         (= t ".git/config")
         (str/ends-with? t "/.git/config")
+        (= t ".git/hooks")
+        (str/ends-with? t "/.git/hooks")
         (str/starts-with? t ".git/hooks/")
         (str/includes? t "/.git/hooks/"))))
+
+(def ^:private copy-value-flags #{"-m" "-o" "-g" "-S" "--suffix" "--mode" "--owner" "--group"})
+
+(defn- copy-cmd-dests
+  "Extract destination path(s) from cp/mv/install args, honoring -t/--target-directory
+   and never treating source paths as destinations."
+  [args]
+  (loop [xs args explicit [] pos []]
+    (if-let [a (first xs)]
+      (cond
+        (or (= a "-t") (= a "--target-directory"))
+        (recur (nnext xs) (if-let [d (second xs)] (conj explicit d) explicit) pos)
+
+        (str/starts-with? a "--target-directory=")
+        (recur (next xs) (conj explicit (subs a (count "--target-directory="))) pos)
+
+        (contains? copy-value-flags a) (recur (nnext xs) explicit pos)
+        (= a "--") (recur nil explicit (into pos (next xs)))
+        (str/starts-with? a "-") (recur (next xs) explicit pos)
+        :else (recur (next xs) explicit (conj pos a)))
+      (if (seq explicit)
+        explicit
+        (when (>= (count pos) 2) [(peek pos)])))))
+
+(defn- dangerous-persistence-cmd?
+  "True when tee, cp, mv, or install writes into a persistence path."
+  [tokens]
+  (let [texts (unwrap-cmd-texts tokens)
+        cmd (first texts)
+        args (rest texts)]
+    (cond
+      (= "tee" cmd)
+      (boolean (some dangerous-persistence-write?
+                     (remove #(str/starts-with? % "-") args)))
+
+      (#{"cp" "mv" "install"} cmd)
+      (boolean (some dangerous-persistence-write? (copy-cmd-dests args)))
+
+      :else false)))
 
 (defn- nc-exec-flag? [arg]
   (or (#{"--exec" "--sh-exec" "--lua-exec"} arg)
@@ -409,7 +451,8 @@
           (some #(re-find disk-device-re %) writes)
           {:catastrophic? true :synced? true :reason :disk-device-write}
 
-          (some dangerous-persistence-write? writes)
+          (or (some dangerous-persistence-write? writes)
+              (some dangerous-persistence-cmd? commands))
           {:catastrophic? true :synced? true :reason :persistence-write}
 
           (or (some #(re-find net-device-re %) writes)

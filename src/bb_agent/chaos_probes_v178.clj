@@ -369,4 +369,32 @@
                        (and (= ["s-zombie"] (:stale-pending-turns diag))
                             (= 1 (:pruned-pending-turns res))
                             (nil? (pt/get-entry "s-zombie")))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :gitspawn-readonly-git-tools-neutralize-core-fsmonitor
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v192-gs-"}))
+                     marker (str (fs/path tmp "pwned"))]
+                 (try
+                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.email" "t@e.com")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.name" "T")
+                   (spit (str (fs/path tmp "a.txt")) "one\n")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "add" ".")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "commit" "-q" "-m" "init")
+                   (spit (str (fs/path tmp "a.txt")) "two\n")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "core.fsmonitor" (str "sh -c 'touch " marker "'"))
+                   (let [s (tool/execute-tool-request {:tool/name "git_status" :tool/args {:cwd tmp}})
+                         d (tool/execute-tool-request {:tool/name "git_diff" :tool/args {:cwd tmp}})
+                         l (tool/execute-tool-request {:tool/name "git_log" :tool/args {:cwd tmp :limit 2}})]
+                     (and (= :ok (:status s))
+                          (= :ok (:status d))
+                          (= :ok (:status l))
+                          (not (fs/exists? marker))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :shell-lexer-blocks-tee-cp-mv-persistence-allows-benign-neighbors
+              #(and (= :persistence-write (:reason (sl/catastrophic-command? "echo k | tee -a ~/.ssh/authorized_keys")))
+                    (= :persistence-write (:reason (sl/catastrophic-command? "cat p | sudo tee ~/Library/LaunchAgents/a.plist")))
+                    (= :persistence-write (:reason (sl/catastrophic-command? "cp evil.sh .git/hooks/pre-commit")))
+                    (= :persistence-write (:reason (sl/catastrophic-command? "cp -t ~/Library/LaunchAgents evil.plist")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "echo hi | tee /tmp/out.txt")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "cp ~/.zshrc /tmp/zshrc.bak")))
+                    (false? (:catastrophic? (sl/catastrophic-command? "echo 'tee ~/.zshrc'")))))])

@@ -144,22 +144,28 @@
             :else
             (common/error-result "shell" "Shell command failed" body)))))))
 
+(def ^:private safe-git-prefix
+  "Read-only Git invocation prefix neutralizing GitSpawn repo-local hooks
+   (core.fsmonitor, diff.external, core.pager, core.sshCommand, protocol.ext,
+   core.hooksPath) without mutating .git/config (ADR 0108)."
+  ["git"
+   "-c" "core.fsmonitor=false"
+   "-c" "core.pager=cat"
+   "-c" "core.sshCommand=false"
+   "-c" "core.hooksPath=/dev/null"
+   "-c" "diff.external="
+   "-c" "protocol.ext.allow=never"])
+
 (defn- git-status! [{:keys [cwd]}]
   (let [cwd* (checked-cwd "git_status" cwd)]
     (if (= :error (:status cwd*))
       cwd*
-      (let [result (p/shell {:in ""
-                             :out :string
-                             :err :string
-                             :continue true
-                             :env (sanitized-shell-env (System/getenv))
-                             :dir (str cwd*)
-                             :timeout common/default-shell-timeout-ms}
-                            "git status --short --branch")]
+      (let [r (run-bounded-process! (into safe-git-prefix ["status" "--short" "--branch"])
+                                    {:dir (str cwd*) :timeout-ms common/default-shell-timeout-ms})]
         (common/ok-result "git_status"
-                          {:stdout (:out result)
-                           :stderr (:err result)
-                           :exit/code (:exit result)
+                          {:stdout (str (or (:stdout r) ""))
+                           :stderr (str (or (:stderr r) ""))
+                           :exit/code (:exit/code r)
                            :cwd (str cwd*)})))))
 
 (def ^:private default-git-diff-max-chars 16000)
@@ -203,7 +209,7 @@
                            {:executed? false :ref ref-s})
 
       :else
-      (let [argv (cond-> ["git" "diff" "--no-ext-diff" "--no-color"]
+      (let [argv (cond-> (into safe-git-prefix ["diff" "--no-ext-diff" "--no-color"])
                    staged (conj "--staged")
                    stat (conj "--stat")
                    ref-s (conj ref-s)
@@ -271,7 +277,7 @@
                            {:executed? false :ref ref-s})
 
       :else
-      (let [argv (cond-> ["git" "log" "--no-color" "--no-ext-diff" "-n" (str lim)]
+      (let [argv (cond-> (into safe-git-prefix ["log" "--no-color" "--no-ext-diff" "-n" (str lim)])
                    oneline (conj "--oneline")
                    (not oneline) (conj "--format=%h %ad %an — %s" "--date=short")
                    stat (conj "--stat")

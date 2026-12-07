@@ -288,7 +288,8 @@
                             [bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test]
                             [bb-agent.v189-redact-and-token-estimate-fastpaths-test]
                             [bb-agent.v190-repo-map-file-outline-test]
-                            [bb-agent.v191-pending-turn-heartbeat-and-zombie-reaper-test])
+                            [bb-agent.v191-pending-turn-heartbeat-and-zombie-reaper-test]
+                            [bb-agent.v192-gitspawn-and-tee-persistence-guard-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -457,7 +458,8 @@
                                           'bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test
                                           'bb-agent.v189-redact-and-token-estimate-fastpaths-test
                                           'bb-agent.v190-repo-map-file-outline-test
-                                          'bb-agent.v191-pending-turn-heartbeat-and-zombie-reaper-test)]
+                                          'bb-agent.v191-pending-turn-heartbeat-and-zombie-reaper-test
+                                          'bb-agent.v192-gitspawn-and-tee-persistence-guard-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
