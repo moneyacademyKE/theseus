@@ -7,10 +7,12 @@
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
+            [bb-agent.context-budget :as cb]
             [bb-agent.core :as core]
             [bb-agent.modes :as modes]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
+            [bb-agent.redact :as redact]
             [bb-agent.repo-map :as repo-map]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
@@ -281,4 +283,19 @@
                     (= :persistence-write (:reason (sl/catastrophic-command? "cat p > ~/Library/LaunchAgents/a.plist")))
                     (= :persistence-write (:reason (sl/catastrophic-command? "echo s > .git/hooks/pre-commit")))
                     (false? (:catastrophic? (sl/catastrophic-command? "echo hi > /tmp/out.txt")))
-                    (false? (:catastrophic? (sl/catastrophic-command? "echo hi > docs/.gitconfig")))))])
+                    (false? (:catastrophic? (sl/catastrophic-command? "echo hi > docs/.gitconfig")))))
+   (run-probe :redact-secrets-prefilter-zero-alloc-clean-and-scrubs-mixed-case
+              #(let [clean "clean payload without credentials"
+                     out (redact/redact-secrets clean)
+                     tok (redact/redact-secrets (str "bEaReR " (apply str (repeat 24 "z"))))
+                     sk (redact/redact-secrets (str "sk-" (apply str (repeat 20 "a"))))]
+                 (and (identical? clean out)
+                      (str/includes? tok "<REDACTED-SECRET>")
+                      (str/includes? sk "<REDACTED-SECRET>"))))
+   (run-probe :context-budget-estimate-tokens-zero-pr-str-and-monotonic
+              #(let [small (cb/estimate-tokens [{:role "user" :content "hi"}])
+                     large (cb/estimate-tokens [{:role "user" :content (apply str (repeat 80 "word "))}])]
+                 (and (= 0 (cb/estimate-tokens ""))
+                      (= 3 (cb/estimate-tokens "hello world"))
+                      (pos? small)
+                      (> large small))))])

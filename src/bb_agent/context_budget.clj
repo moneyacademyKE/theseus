@@ -16,16 +16,40 @@
 (def static-prefix-slots
   [:system :rules :tools :repo-map])
 
+(defn- approx-chars
+  "Zero-allocation approximate character count for Clojure data without pr-str."
+  ^long [x]
+  (cond
+    (nil? x) 0
+    (string? x) (long (.length ^String x))
+    (keyword? x) (+ 1 (long (count (name x)))
+                    (if-let [ns-s (namespace x)] (inc (long (count ns-s))) 0))
+    (symbol? x) (+ (long (count (name x)))
+                   (if-let [ns-s (namespace x)] (inc (long (count ns-s))) 0))
+    (number? x) (long (.length (str x)))
+    (boolean? x) (if x 4 5)
+    (map? x) (reduce-kv (fn [^long acc k v]
+                          (+ acc 3 (approx-chars k) (approx-chars v)))
+                        2
+                        x)
+    (coll? x) (reduce (fn [^long acc item]
+                        (+ acc 2 (approx-chars item)))
+                      2
+                      x)
+    :else (long (.length (str x)))))
+
 (defn estimate-tokens
-  "Fast deterministic character-based token estimate (~4 chars/token)."
+  "Fast deterministic character-based token estimate (~4 chars/token) without pr-str."
   [x]
-  (let [s (cond
-            (nil? x) ""
-            (string? x) x
-            :else (pr-str x))]
-    (if (str/blank? s)
-      0
-      (long (Math/ceil (/ (double (count s)) 4.0))))))
+  (cond
+    (nil? x) 0
+    (string? x) (if (str/blank? x)
+                  0
+                  (long (Math/ceil (/ (double (.length ^String x)) 4.0))))
+    :else (let [n (approx-chars x)]
+            (if (<= n 2)
+              0
+              (long (Math/ceil (/ (double n) 4.0)))))))
 
 (defn- sha256-hex [s]
   (let [md (MessageDigest/getInstance "SHA-256")

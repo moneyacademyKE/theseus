@@ -30,9 +30,12 @@ export function expandMiniApp() {
     if (!wa) return;
     wa.ready();
     wa.expand();
-    // Match Telegram's own chrome so the deck doesn't look pasted on.
-    if (wa.setHeaderColor) wa.setHeaderColor('#0b0d10');
-    if (wa.setBackgroundColor) wa.setBackgroundColor('#0b0d10');
+    // Match Telegram's own chrome to the deck's CSS token (no hardcoded hex).
+    const bg = (typeof getComputedStyle === 'function' && document.documentElement)
+      ? getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+      : '';
+    if (bg && wa.setHeaderColor) wa.setHeaderColor(bg);
+    if (bg && wa.setBackgroundColor) wa.setBackgroundColor(bg);
   } catch (_e) { /* chrome is cosmetic; never block the deck */ }
 }
 

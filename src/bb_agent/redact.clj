@@ -9,20 +9,29 @@
 (def ^:private min-registered-secret-len 8)
 
 (def ^:private registered-secrets
-  "Set of runtime-registered literal secret strings."
-  (atom #{}))
+  "Atom holding {:set #{...} :sorted [...]} of runtime-registered literal secrets
+   pre-sorted longest-first so hot-path redaction never re-sorts."
+  (atom {:set #{} :sorted []}))
 
 (defn register-secret!
   "Register a literal secret string for scrubbing (ignores nil/short values)."
   [value]
-  (when (and (string? value) (>= (count (str/trim value)) min-registered-secret-len))
-    (swap! registered-secrets conj (str/trim value)))
+  (when (string? value)
+    (let [trimmed (str/trim value)]
+      (when (>= (count trimmed) min-registered-secret-len)
+        (swap! registered-secrets
+               (fn [{:keys [set] :as st}]
+                 (if (contains? set trimmed)
+                   st
+                   (let [next-set (conj set trimmed)]
+                     {:set next-set
+                      :sorted (vec (sort-by (comp - count) next-set))})))))))
   nil)
 
 (defn clear-registered-secrets!
   "Clear runtime-registered secrets (for deterministic tests)."
   []
-  (reset! registered-secrets #{})
+  (reset! registered-secrets {:set #{} :sorted []})
   nil)
 
 (defn register-config-secrets!
@@ -54,21 +63,40 @@
    #"(?i)(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))Bearer\s+[A-Za-z0-9._-]{20,}"
    #"(?i)(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))Basic\s+[A-Za-z0-9+/=]{16,}"])
 
+(def ^:private cs-prefilter-needles
+  "Sound case-sensitive literal anchors covering all 9 case-sensitive secret-patterns."
+  [":AA" "sk-" "ghp_" "github_pat_" "xox" "AKIA" "AIza" "eyJ" "PRIVATE KEY"])
+
+(def ^:private ci-prefilter-needles
+  "Sound lowercase literal anchors covering the 2 case-insensitive Bearer/Basic patterns."
+  ["bearer" "basic"])
+
+(defn- has-secret-anchor? [^String s]
+  (or (boolean (some #(>= (.indexOf s ^String %) 0) cs-prefilter-needles))
+      (let [^String lo (str/lower-case s)]
+        (boolean (some #(>= (.indexOf lo ^String %) 0) ci-prefilter-needles)))))
+
 (defn redact-secrets
   "Scrub both known secret regex patterns and runtime-registered literal
-   secrets from string s."
+   secrets from string s. Short-circuits on clean text via sound JVM
+   String.indexOf prefilters (ADR 0105)."
   [s]
   (when (some? s)
-    (let [step1 (reduce (fn [acc pat] (str/replace acc pat "<REDACTED-SECRET>"))
-                        (str s)
-                        secret-patterns)
-          literals (sort-by (comp - count) @registered-secrets)]
-      (reduce (fn [acc lit]
-                (if (str/includes? acc lit)
-                  (str/replace acc lit "<REDACTED-SECRET>")
-                  acc))
-              step1
-              literals))))
+    (let [^String text (if (string? s) s (str s))
+          step1 (if (and (pos? (.length text)) (has-secret-anchor? text))
+                  (reduce (fn [acc pat] (str/replace acc pat "<REDACTED-SECRET>"))
+                          text
+                          secret-patterns)
+                  text)
+          literals (:sorted @registered-secrets)]
+      (if (empty? literals)
+        step1
+        (reduce (fn [^String acc ^String lit]
+                  (if (>= (.indexOf acc lit) 0)
+                    (str/replace acc lit "<REDACTED-SECRET>")
+                    acc))
+                step1
+                literals)))))
 
 (defn redact-deep
   "Recursively scrub every string leaf inside nested EDN data structures."
