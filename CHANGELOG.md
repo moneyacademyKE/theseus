@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.83.0 - 2026-12-07
+
+### Reliability — Outbox Dead-Letter Forensics (`:dead/reason`, `:dead/at`, `dead-summary`) & Self-Heal `logs/*.log` Coverage (Pillar C, ADR `0099`)
+
+- **Outbox Dead-Letter Forensics (`bb-agent.outbox`):** Updated `dead!` to atomically persist `:dead/reason` and `:dead/at` inside valid dead-letter EDN records via `aio/write-private-file!` (while preserving raw `fs/move` untouched for `:unreadable` poison bytes), updated `replay-dead!` to strip `:dead/reason` and `:dead/at` on requeue, and added on-demand `outbox/dead-summary` (`{:total :poison :by-reason}`) for instant DLQ triage.
+- **Self-Heal `logs/*.log` Coverage & Report Visibility (`bb-agent.self-heal`):** Expanded `oversized-logs` from `state/*.log` to both `state/*.log` and `logs/*.log` (catching live oversized daemon logs like 6.7 MB `logs/tunnel.log`), and updated `format-heal-report` to surface non-zero `oversized-logs` / `stale-dead-letters` (dry-run) and `trimmed-logs` / `pruned-dead-letters` (applied).
+- **134-Probe Chaos Suite (`bb-agent.chaos-probes-v178`, `test/bb_agent/v183_outbox_dlq_and_self_heal_logs_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 132 to **134 probes** (`:outbox-dlq-persists-reason-summarizes-and-cleans-on-replay`, `:self-heal-detects-and-trims-oversized-logs-dir`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`246/246`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`134/134 probes passed`), `bb test:bb-agent` (`808` tests / `4557` assertions, `0` failures, `0` errors), `e2e.*` (`64` tests / `512` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.82.0 - 2026-12-07
 
 ### Added — Native Read-Only `git_diff` Tool with `--no-ext-diff`, Bounded Output & Review-Mode Wiring (Pillar B, ADR `0098`)
