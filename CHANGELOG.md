@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.98.0 - 2026-12-08
+
+### Improved — Unified Lossless Spill-to-Disk Truncation (`aci/bounded-with-offload!`) Across All 8 Lossy Sites (Pillar B, ADR `0114`)
+
+- **Shared Lossless Offload Primitive (`bb-agent.aci`):** Added `aci/bounded-with-offload!` — zero disk I/O when input fits within `max-chars`; when exceeded, atomically spills the full untruncated payload (`0600`) under `<home>/state/tool-outputs/` via `offload-output!` (reused by `self-heal` 24h TTL GC) and appends an inline pointer (`full output (N chars) saved: <path> (inspect with read_file)`) while supporting `:strict-cap? true` and custom labels so existing truncation invariants stay intact.
+- **All 8 Formerly-Lossy Truncation Sites Wired:** Converted `repl.clj` (`bound-str`), `browser_tool.clj` (`bounded-text`), `a2a_tool.clj` (`bounded`), `mcp_client.clj` (`bound-tool-result`), `workflow.clj` (oversized `run_workflow` output + `:offload/path`), `tool/process.clj` (`bounded-writer-str` partial timeout stdout/stderr), `telegram_extract.clj` (`bounded` PDF/DOCX/XLSX/text extraction), `telegram_voice.clj` (`transcribe` + `:offload/path`), and `tool/file.clj` (`read_session_turns` + `:truncated?` / `:offload/path`) from silent substring slicing to lossless spill-to-disk pointers.
+- **164-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v198_lossless_truncation_offload_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 162 to **164 probes** (`:aci-bounded-with-offload-spills-losslessly-and-zero-io-when-small`, `:lossy-sites-extract-and-voice-spill-full-output-to-disk`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`263/263`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`164/164 probes passed`), `bb test:bb-agent` (`853` tests / `4941` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.97.0 - 2026-12-08
 
 ### Hardened — Bounded Recursive Shell Sub-Command (`sh -c` / `eval` / `$(...)` / `` `...` ``) & Interpreter Process-Substitution (`bash <(curl ...)`) Guards (Pillar D, ADR `0113`)
