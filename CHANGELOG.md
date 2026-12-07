@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.82.0 - 2026-12-07
+
+### Added — Native Read-Only `git_diff` Tool with `--no-ext-diff`, Bounded Output & Review-Mode Wiring (Pillar B, ADR `0098`)
+
+- **Native Read-Only `git_diff` Tool (`bb-agent.tool.process`, `bb-agent.tools`, `bb-agent.tool`):** Added argv-only `git_diff` (`["git" "diff" "--no-ext-diff" "--no-color" ...]`) supporting optional `:cwd` (inherited via `tool.clj`), `:staged` (`--cached`), `:stat` (`--stat`), `:ref` (strictly validated against `#"^[A-Za-z0-9._/^~:@-]+$"` and non-leading-dash to block git flag injection like `--output=...`), `:path` (isolated after `"--"`), and bounded `:max_chars` (`500..65536`, default `16000`, signaling `:truncated? true` + `:total-chars`).
+- **Auto-Approval, Mode & Doom-Loop Wiring (`bb-agent.tool.common`, `bb-agent.modes`, `bb-agent.doom-loop`):** Added `"git_diff"` to `safe-auto-tools`, aliased `"gitDiff"` / `"diff"` in `tool-name-aliases`, enabled `"git_diff"` in `:architect`, `:review`, and `:research` read-only modes, and added `"git_status"` + `"git_diff"` to `doom-loop/read-only-tools`.
+- **132-Probe Chaos Milestone (`bb-agent.chaos-probes-v178`, `test/bb_agent/v182_git_diff_tool_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 130 to **132 probes** (`:git-diff-reads-staged-unstaged-and-blocks-flag-injection`, `:git-diff-allowed-in-review-mode-and-bounds-oversized-output`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`245/245`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`132/132 probes passed`), `bb test:bb-agent` (`806` tests / `4536` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.81.0 - 2026-12-07
 
 ### Perf — 224.7× Faster `scan-secrets`, 4.53× Faster `scan-injection` & Zero-Alloc `strip-ansi` via Sound Single-Pass Prefilters (Pillar A, ADR `0097`)
