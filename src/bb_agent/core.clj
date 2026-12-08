@@ -654,6 +654,16 @@
                    response (if rescued-call
                               (assoc response :tool/requests [rescued-call])
                               response)
+                   phantom-sig (trunc/phantom-tool-signal (:content response)
+                                                          (:tool/requests response)
+                                                          known-names)
+                   ;; Strip hallucinated stop-tool calls so they never log 0%-success failures
+                   response (if (= :phantom-stop-tool (:kind phantom-sig))
+                              (update response :tool/requests
+                                      (fn [reqs]
+                                        (vec (remove #(trunc/phantom-stop-tool? (:tool/name %) known-names)
+                                                     reqs))))
+                              response)
                    tool-requests (:tool/requests response)
                    truncated? (= :truncated (ti/classify-finish-reason (:finish/reason response)))
                    threshold (or (:loop-guard-threshold active-cfg) default-loop-guard-threshold)
@@ -667,19 +677,23 @@
                                     (let [k [(:tool/name req) (canonical-args (:tool/args req))]]
                                       (when (>= (get seen-calls k 0) (dec threshold)) k)))
                                   tool-requests)]
-               (if repeated
-                 ;; Identical call Nth time: promote next untried fallback provider if available,
-                 ;; else report raw dropped call(s) & stop cleanly.
+               (if (or repeated (= :phantom-xml (:kind phantom-sig)))
+                 ;; Identical call Nth time OR broken provider emitting raw XML pseudo-tools:
+                 ;; promote next untried fallback provider if available, else stop cleanly.
                  (if-let [[next-cfg next-step] (loop-break/promote-next-fallback active-cfg loop-tried-providers)]
                    (do
                      (tool-repeat/reset! repeat-tracker)
                      (reset! infered-tier "strong")
-                     (safe-emit active-cfg {:status :infered/escalate :tier "strong" :reason :loop-break})
+                     (safe-emit active-cfg {:status :infered/escalate
+                                            :tier "strong"
+                                            :reason (if repeated :loop-break :phantom-tool-swap)})
                      (recur (conj messages
                                   {:role :user
                                    :content (str "[System: switched to fallback provider "
                                                  (name (:provider next-step))
-                                                 " after repeated identical tool call; take a fresh approach.]")})
+                                                 (if repeated
+                                                   " after repeated identical tool call; take a fresh approach.]"
+                                                   " after phantom XML tool-call text; use structured tool calls.]"))})
                             (assoc turn
                                    :provider (:provider next-step)
                                    :fallback/served-by (:provider next-step)

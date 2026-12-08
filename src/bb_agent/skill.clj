@@ -34,13 +34,16 @@
                   (str/split-lines frontmatter))
           name (:name fields)
           description (:description fields)
-          globs (parse-globs (:globs fields))]
+          globs (parse-globs (:globs fields))
+          trust (when-let [t (some-> (:trust fields) str/trim str/lower-case not-empty)]
+                  (keyword t))]
       (when (or (str/blank? name) (str/blank? description))
         (throw (ex-info "Skill name and description are required" {})))
       (when-not (re-matches slug-pattern name)
         (throw (ex-info "Invalid skill name" {:name name})))
       (cond-> {:name name :description description :body body}
-        (seq globs) (assoc :globs globs)))))
+        (seq globs) (assoc :globs globs)
+        trust (assoc :trust trust)))))
 
 (defn- glob->regex [glob]
   (let [escaped (-> (str glob)

@@ -138,17 +138,44 @@
 
 (def default-max-depth 3)
 
+(def role-presets
+  "Typed subagent role presets (ADR 0117): concise system prompt directives and
+   least-privilege :read-only? defaults so callers delegate cleanly without
+   repeating boilerplate prompts."
+  {:reviewer         {:read-only? true
+                      :directive "Role: reviewer. Audit diffs and code for correctness, edge cases, and regressions. Do not modify files."}
+   :researcher       {:read-only? true
+                      :directive "Role: researcher. Explore the codebase and gather verified file:line evidence. Do not modify files."}
+   :security-auditor {:read-only? true
+                      :directive "Role: security-auditor. Inspect trust boundaries, secret handling, injection vectors, and auth invariants. Do not modify files."}
+   :architect        {:read-only? true
+                      :directive "Role: architect. Analyze module cohesion, coupling, tradeoffs, and propose the smallest durable design."}
+   :tester           {:read-only? false
+                      :directive "Role: tester. Write and run focused Red/Green TDD regression tests and report exact exit codes and assertion counts."}
+   :release-manager  {:read-only? false
+                      :directive "Role: release-manager. Verify gates, version stamps, changelogs, and release invariants with fresh receipts."}})
+
+(defn- resolve-role [role]
+  (when (and (some? role) (not (str/blank? (str role))))
+    (let [k (keyword (str/lower-case (if (keyword? role) (name role) (str/trim (str role)))))]
+      (get role-presets k))))
+
 (defn run-subagent!
   "Spawn, claim, execute, and record a child turn in-process.
    Supports optional detached git worktree isolation (:worktree true),
-   read-only Explore mode (:read_only true -> :mode :plan), inherits parent
-   :security/exposure taint, and enforces :subagent/max-depth & :subagent/max-concurrent."
-  [{:keys [prompt worktree max_rounds read_only]} cfg]
-  (let [prompt-s (str/trim (str (or prompt "")))
+   read-only Explore mode (:read_only true -> :mode :plan), typed :role presets,
+   inherits parent :security/exposure taint, and enforces :subagent/max-depth &
+   :subagent/max-concurrent."
+  [{:keys [prompt worktree max_rounds read_only role]} cfg]
+  (let [role-spec (resolve-role role)
+        raw-prompt (str/trim (str (or prompt "")))
+        prompt-s (if (and role-spec (seq raw-prompt))
+                   (str "[" (:directive role-spec) "]\n\n" raw-prompt)
+                   raw-prompt)
         depth (long (or (:subagent/depth cfg) 0))
         allow-nesting? (boolean (:subagent/allow-nesting cfg))
         max-depth (max 1 (long (or (:subagent/max-depth cfg) default-max-depth)))
-        read-only? (boolean read_only)
+        read-only? (boolean (or read_only (:read-only? role-spec)))
         cap (long (or (:subagent/max-concurrent cfg) 2))]
     (cond
       (str/blank? prompt-s)

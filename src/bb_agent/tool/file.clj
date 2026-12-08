@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.brain-verify :as bv]
             [bb-agent.conflict-blocks :as conflict-blocks]
             [bb-agent.hashline :as hashline]
             [bb-agent.tool.common :as common]
@@ -330,11 +331,21 @@
                            {:path path :max/bytes common/max-write-bytes :bytes bytes})
 
       :else
-      (let [syn (when-not append? (syntax-check-content path content))]
-        (if (and syn (not (:ok? syn)))
+      (let [bv-res (when-not append? (bv/check-brain-write target content))
+            syn (when (and (not append?) (or (nil? bv-res) (:ok? bv-res)))
+                  (syntax-check-content path content))]
+        (cond
+          (and bv-res (not (:ok? bv-res)))
+          (common/error-result "write_file"
+                               (:reason bv-res)
+                               {:path path :executed? false :missing (:missing bv-res)})
+
+          (and syn (not (:ok? syn)))
           (common/error-result "write_file"
                                (str "Refused: invalid " (:kind syn) " syntax in " path ": " (:error syn))
                                {:path path :executed? false})
+
+          :else
           (let [guard (knowledge/guard-write! path)]
             (if (= :refused (:verdict guard))
               (common/error-result "write_file"

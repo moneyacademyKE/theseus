@@ -512,11 +512,25 @@
                                   :to (:turn/index (peek delta-turns))
                                   :text (:summary parsed)}
                         tiers' (fold-tiers (conj (vec (:tiers cp)) new-tier) call-llm-fn)
-                        mem' (merge-structured-memory (or (:memory cp) empty-structured-memory)
-                                                      parsed)
+                        prev-mem (or (:memory cp) empty-structured-memory)
+                        mem0 (merge-structured-memory prev-mem parsed)
+                        ;; Live deterministic compaction retention probe (ADR 0117):
+                        ;; verify no prior tracked file/decision anchors were silently dropped
+                        ;; and extract file-path anchors from delta messages if summarizer omitted them.
+                        delta-files (->> delta-msgs
+                                         (mapcat #(re-seq #"\b(?:src|test|docs|scripts|web)/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+\b"
+                                                          (str (or (:content %) ""))))
+                                         distinct
+                                         (take 8)
+                                         vec)
+                        mem' (if (and (empty? (:files mem0)) (seq delta-files))
+                               (assoc mem0 :files delta-files)
+                               mem0)
+                        ret (retention-report prev-mem mem')
                         next-cp {:last-summarized-turn (:turn/index (peek delta-turns))
                                  :tiers tiers'
-                                 :memory mem'}]
+                                 :memory mem'
+                                 :retention ret}]
                     (save-checkpoint! session-id next-cp)
                     next-cp))]
         (if (seq (:tiers cp'))

@@ -54,6 +54,7 @@
     "episodic.edn" "episodic.edn.lock"
     "policy-profiles.edn" "policy-profiles.edn.lock"
     "policy-audit.edn" "policy-audit.edn.lock"
+    "skill-outcomes.edn" "skill-outcomes.edn.lock"
     "session-modes.edn" "pending-turns.edn" "orchestrator"})
 
 (defn violations

@@ -64,7 +64,7 @@
 
 (defn add-bead!
   "Create a new bead task in `ws`."
-  [ws {:keys [id title description priority depends-on labels epic owner]}]
+  [ws {:keys [id title description priority depends-on labels epic owner acceptance-criteria]}]
   (let [created (volatile! nil)]
     (mutate!
      ws
@@ -75,17 +75,18 @@
          (doseq [d deps]
            (when (would-cycle? bm bid d)
              (throw (ex-info (str "Dependency cycle adding " bid " -> " d) {:bead bid :dep d}))))
-         (let [bead {:id bid
-                     :title (str (or title "Untitled bead"))
-                     :description (str (or description ""))
-                     :status :open
-                     :priority (or priority :p2)
-                     :depends-on deps
-                     :labels (vec (or labels []))
-                     :epic epic
-                     :owner owner
-                     :created/at (now-iso)
-                     :history [{:event :created :at (now-iso)}]}]
+         (let [bead (cond-> {:id bid
+                             :title (str (or title "Untitled bead"))
+                             :description (str (or description ""))
+                             :status :open
+                             :priority (or priority :p2)
+                             :depends-on deps
+                             :labels (vec (or labels []))
+                             :epic epic
+                             :owner owner
+                             :created/at (now-iso)
+                             :history [{:event :created :at (now-iso)}]}
+                      (seq acceptance-criteria) (assoc :acceptance-criteria (vec acceptance-criteria)))]
            (vreset! created bead)
            (assoc-in store [:beads bid] bead)))))
     @created))
@@ -148,11 +149,27 @@
          sort-beads)))
 
 (defn close-bead!
-  "Mark a bead :done with an optional structured witness map."
-  ([ws id] (close-bead! ws id nil))
-  ([ws id witness]
-   (update-bead! ws id (cond-> {:status :done :closed/at (now-iso)}
-                         witness (assoc :witness witness)))))
+  "Mark a bead :done with an optional structured witness map and Ralph-loop
+   criteria policy (:downgrade default | :strict | :off, ADR 0117).
+   When a bead declares :acceptance-criteria without a :witness, :downgrade
+   records :verification/status :uncertain ('silence is not proof') and :strict
+   throws."
+  ([ws id] (close-bead! ws id nil {}))
+  ([ws id witness] (close-bead! ws id witness {}))
+  ([ws id witness {:keys [criteria-policy] :or {criteria-policy :downgrade}}]
+   (let [existing (get-in (load-store ws) [:beads (str id)])
+         has-criteria? (boolean (seq (:acceptance-criteria existing)))
+         has-witness? (and (map? witness) (boolean (seq witness)))]
+     (when (and has-criteria? (not has-witness?) (= :strict criteria-policy))
+       (throw (ex-info (str "Bead " id " declares acceptance criteria but was closed without a verification witness")
+                       {:id id :acceptance-criteria (:acceptance-criteria existing)})))
+     (let [v-status (cond
+                      has-witness? :verified
+                      (and has-criteria? (not= :off criteria-policy)) :uncertain
+                      :else nil)]
+       (update-bead! ws id (cond-> {:status :done :closed/at (now-iso)}
+                             witness (assoc :witness witness)
+                             v-status (assoc :verification/status v-status)))))))
 
 (defn epic-progress [ws epic]
   (let [items (list-beads ws {:epic epic})

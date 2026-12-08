@@ -168,3 +168,36 @@
              "trim older messages. Wrap up your current sub-task cleanly and persist any "
              "critical state, decisions, or file paths to disk/memory now so nothing is "
              "lost across the compaction boundary.]")))))
+
+;; ---------- Phantom tool-call & broken-provider detector (ADR 0117) ----------
+
+(def ^:private phantom-xml-re
+  #"(?is)<\s*(?:function_calls|antml:function_calls|tool_call)\b[^>]*>|<\s*invoke\s+name=")
+
+(def ^:private phantom-stop-tool-re
+  #"(?i)^(?:done|stop|final|end|halt|break|finish|no[-_]?more)(?:[-_](?:done|stop|final|end|halt|break|loop|now|logging|truly|real|actually|everything|\d+))*$")
+
+(defn phantom-xml-tool-call?
+  "True when assistant text contains raw XML `<function_calls>` / `<invoke name=...>`
+   pseudo-tool markup instead of structured tool calls."
+  [content]
+  (boolean (and (string? content) (re-find phantom-xml-re content))))
+
+(defn phantom-stop-tool?
+  "True when `tool-name` is a hallucinated turn-termination tool (e.g. `done`,
+   `stop`, `STOP-LOOP-FINAL`, `halt-logging`) not present in `known-names`."
+  [tool-name known-names]
+  (let [n (str/trim (str (or tool-name "")))]
+    (and (seq n)
+         (not (contains? (set known-names) n))
+         (boolean (re-matches phantom-stop-tool-re n)))))
+
+(defn phantom-tool-signal
+  "Return {:kind :phantom-stop-tool|:phantom-xml :detail ...} when a provider
+   emits hallucinated stop tools or XML pseudo-tool blocks, else nil."
+  [content tool-requests known-names]
+  (if-let [bad-stop (first (filter #(phantom-stop-tool? (:tool/name %) known-names)
+                                   tool-requests))]
+    {:kind :phantom-stop-tool :tool (:tool/name bad-stop)}
+    (when (and (empty? tool-requests) (phantom-xml-tool-call? content))
+      {:kind :phantom-xml})))

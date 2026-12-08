@@ -3,7 +3,9 @@
    every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
+            [bb-agent.beads :as beads]
             [bb-agent.brain :as brain]
+            [bb-agent.brain-verify :as bv]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
@@ -12,6 +14,8 @@
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.skill :as skill]
+            [bb-agent.skill-trust :as st]
+            [bb-agent.truncation :as trunc]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as tg-extract]
             [bb-agent.telegram-voice :as tg-voice]
@@ -174,4 +178,27 @@
                          (and (= "a" (:model (first m1)))
                               (= 1 (count m2))
                               (= "b-new" (:model (first m2)))))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :brain-verify-and-ralph-loop-criteria-gate-enforce-invariants
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1101-br-"}))
+                     kpage (str (fs/path tmp "brain" "knowledge" "ops.md"))]
+                 (try
+                   (fs/create-dirs (fs/path tmp "brain" "knowledge"))
+                   (spit kpage "# Ops\n\nOwns: ops\n")
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [bad (bv/check-brain-write kpage "# Ops\n\nno owns")
+                           ok (bv/check-brain-write kpage "# Ops\n\nOwns: kept")
+                           b (beads/add-bead! tmp {:title "T" :acceptance-criteria ["pass"]})
+                           c (beads/close-bead! tmp (:id b))]
+                       (and (false? (:ok? bad))
+                            (true? (:ok? ok))
+                            (= :uncertain (:verification/status c)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :wilson-skill-trust-and-phantom-tool-detector-accuracy
+              #(and (= :new (st/classify-tier 3 3))
+                    (= :provisional (st/classify-tier 5 5))
+                    (= :trusted (st/classify-tier 10 10))
+                    (= :low (st/classify-tier 1 6))
+                    (= :phantom-xml (:kind (trunc/phantom-tool-signal "<function_calls><invoke name=\"x\"/></function_calls>" [] #{"shell"})))
+                    (= :phantom-stop-tool (:kind (trunc/phantom-tool-signal "" [{:tool/name "STOP-LOOP-FINAL"}] #{"shell"})))
+                    (nil? (trunc/phantom-tool-signal "all good" [{:tool/name "shell"}] #{"shell"}))))])

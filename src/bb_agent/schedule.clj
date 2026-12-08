@@ -53,6 +53,24 @@
      (save-schedules! entries)
      entry)))
 
+(defn update-schedule!
+  "Atomically patch an existing schedule entry by `schedule-id` in place
+   (preserving :schedule/id and run-log history without delete+recreate, ADR 0117).
+   Returns the updated schedule map, or nil if `schedule-id` does not exist."
+  [schedule-id patch]
+  (let [entries (load-schedules)
+        updated (volatile! nil)
+        next-entries (mapv (fn [e]
+                             (if (= schedule-id (:schedule/id e))
+                               (let [e' (merge e (dissoc patch :schedule/id))]
+                                 (vreset! updated e')
+                                 e')
+                               e))
+                           entries)]
+    (when @updated
+      (save-schedules! next-entries)
+      @updated)))
+
 (defn remove-schedule! [schedule-id]
   (let [remaining (->> (load-schedules)
                        (remove #(= schedule-id (:schedule/id %)))
