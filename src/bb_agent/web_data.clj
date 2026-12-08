@@ -177,25 +177,71 @@
                                    (str/replace #"\s+" " ")
                                    (trunc 400))}))))
 
+(def ^:private goal-row-cache (atom {}))
+(def ^:private event-summary-cache (atom {}))
+(def ^:private usage-series-cache (atom {}))
+
+(defn- read-last-nonblank-line
+  "Read at most the trailing 4 KB of `p` via RandomAccessFile and return the
+   last non-blank line, avoiding full-file slurps on multi-MB run.logs (ADR 0121)."
+  [p]
+  (let [f (fs/file p)]
+    (when (.isFile f)
+      (try
+        (with-open [raf (java.io.RandomAccessFile. f "r")]
+          (let [len (.length raf)
+                take-n (min len 4096)
+                buf (byte-array (int take-n))]
+            (when (pos? take-n)
+              (.seek raf (- len take-n))
+              (.readFully raf buf)
+              (->> (str/split-lines (String. buf java.nio.charset.StandardCharsets/UTF_8))
+                   (remove str/blank?)
+                   last))))
+        (catch Exception _ nil)))))
+
+(defn- count-goal-dirs []
+  (let [f (fs/file (home) "goals")]
+    (if (.isDirectory f)
+      (if-let [xs (.listFiles f)]
+        (reduce (fn [n ^java.io.File child] (if (.isDirectory child) (inc n) n)) 0 xs)
+        0)
+      0)))
+
 (defn goal-rows
-  "Goal workspaces: name, liveness (watcher pid), last activity, last log line."
+  "Goal workspaces: name, liveness (watcher pid), last activity, last log line.
+   Static file metadata cached by (mtime, size); :active PID liveness stays live."
   []
-  (->> (try (fs/list-dir (fs/path (home) "goals")) (catch Exception _ []))
-       (filter fs/directory?)
-       (mapv (fn [d]
-               (let [dir-name (fs/file-name d)
-                     proj     (or (read-edn (fs/path d "project.edn")) {})
-                     run-path (fs/path d "run.log")
-                     last-line (->> (str/split-lines (or (slurp-quiet run-path) ""))
-                                    (remove str/blank?)
-                                    (last))]
-                 {:name    (or (:name proj) dir-name)
-                  :dir     dir-name
-                  :active  (pid-alive (slurp-quiet (fs/path d "watcher.pid")))
-                  :updated (max (or (file-ms run-path) 0)
-                                (or (file-ms (fs/path d "watch.log")) 0))
-                  :last    (trunc last-line 140)})))
-       (sort-by :updated >)))
+  (let [goals-f (fs/file (home) "goals")
+        dirs (when (.isDirectory goals-f)
+               (filter #(.isDirectory ^java.io.File %) (.listFiles goals-f)))]
+    (->> (or dirs [])
+         (mapv (fn [^java.io.File d]
+                 (let [dir-str (.getPath d)
+                       dir-name (.getName d)
+                       proj-f (java.io.File. d "project.edn")
+                       run-f (java.io.File. d "run.log")
+                       watch-f (java.io.File. d "watch.log")
+                       proj-ms (if (.isFile proj-f) (.lastModified proj-f) 0)
+                       run-ms (if (.isFile run-f) (.lastModified run-f) 0)
+                       run-sz (if (.isFile run-f) (.length run-f) 0)
+                       watch-ms (if (.isFile watch-f) (.lastModified watch-f) 0)
+                       stamp [proj-ms run-ms run-sz watch-ms]
+                       hit (get @goal-row-cache dir-str)
+                       static (if (and hit (= stamp (:stamp hit)))
+                                (:val hit)
+                                (let [proj (or (read-edn proj-f) {})
+                                      v {:name (or (:name proj) dir-name)
+                                         :dir dir-name
+                                         :updated (max run-ms watch-ms)
+                                         :last (trunc (read-last-nonblank-line run-f) 140)}]
+                                  (swap! goal-row-cache
+                                         (fn [m]
+                                           (assoc (if (>= (count m) 256) {} m)
+                                                  dir-str {:stamp stamp :val v})))
+                                  v))]
+                   (assoc static :active (pid-alive (slurp-quiet (java.io.File. d "watcher.pid")))))))
+         (sort-by :updated >))))
 
 (defn goal-detail
   "One goal workspace's operator view: run.log tail (bounded), the
@@ -272,24 +318,39 @@
                                    (assoc (if (>= (count m) 16) {} m)
                                           canon {:stamp stamp :val val}))))
          val)))))
+(defn- summarize-events [h evts]
+  (let [hit (get @event-summary-cache h)]
+    (if (and hit (identical? evts (:evts hit)))
+      (:summary hit)
+      (let [summary (reduce (fn [{:keys [events tool-events last-event]} e]
+                              {:events (inc events)
+                               :tool-events (if (= :tool (:usage/event e)) (inc tool-events) tool-events)
+                               :last-event (or (:created/at e) last-event)})
+                            {:events 0 :tool-events 0 :last-event nil}
+                            evts)]
+        (swap! event-summary-cache
+               (fn [m] (assoc (if (>= (count m) 8) {} m) h {:evts evts :summary summary})))
+        summary))))
+
 (defn status
   "System snapshot: poller liveness, ledger freshness, digest age, and runtime checkout identity."
   []
-  (let [evts    (events)
-        pids    (map #(str/trim (or (slurp-quiet (fs/path (home) "state" %)) ""))
+  (let [h       (str (home))
+        evts    (events)
+        {:keys [events tool-events last-event]} (summarize-events h evts)
+        pids    (map #(str/trim (or (slurp-quiet (fs/path h "state" %)) ""))
                      ["telegram-poller.pid" "poller.pid" "gateway.pid"])
         pid     (some #(when (re-matches #"\d+" %) %) pids)
-        alive   (boolean (some pid-alive pids))
-        last-ts (->> evts (keep :created/at) (last))]
+        alive   (boolean (some pid-alive pids))]
     {:now          (str (java.time.Instant/now))
      :checkout     (checkout-identity)
      :poller       {:alive alive :pid pid}
-     :events       (count evts)
-     :tool-events  (count (filter #(= :tool (:usage/event %)) evts))
-     :last-event   last-ts
-     :digest-ms    (file-ms (fs/path (home) "state" "rsi" "digest.md"))
-     :schedules    (count (or (read-edn-cached (fs/path (home) "state" "schedules.edn")) []))
-     :goal-count   (count (goal-rows))}))
+     :events       events
+     :tool-events  tool-events
+     :last-event   last-event
+     :digest-ms    (file-ms (fs/path h "state" "rsi" "digest.md"))
+     :schedules    (count (or (read-edn-cached (fs/path h "state" "schedules.edn")) []))
+     :goal-count   (count-goal-dirs)}))
 
 (defn usage-series
   "Daily turn/token/cost buckets for the deck sparkline, zero-filled —
@@ -298,22 +359,31 @@
   contribute 0.0 cost, the honest number for them."
   ([] (usage-series 30))
   ([days]
-   (let [by-day (->> (events)
-                     (filter #(= :turn (:usage/event %)))
-                     (keep (fn [e]
-                             (let [ts (str (or (:created/at e) ""))]
-                               (when (>= (count ts) 10)
-                                 [(subs ts 0 10) e]))))
-                     (reduce (fn [m [d e]] (update m d (fnil conj []) e)) {}))
-         today  (java.time.LocalDate/now)
-         bucket (fn [i]
-                  (let [d  (str (.minusDays today i))
-                        es (get by-day d)]
-                    {:date   d
-                     :turns  (count es)
-                     :tokens (reduce + 0 (keep :tokens/total es))
-                     :cost   (reduce + 0.0 (keep :cost/estimate-usd es))}))]
-     (mapv bucket (range (dec days) -1 -1)))))
+   (let [h (str (home))
+         evts (events)
+         today (java.time.LocalDate/now)
+         ck [h days (str today)]
+         hit (get @usage-series-cache ck)]
+     (if (and hit (identical? evts (:evts hit)))
+       (:series hit)
+       (let [by-day (->> evts
+                         (filter #(= :turn (:usage/event %)))
+                         (keep (fn [e]
+                                 (let [ts (str (or (:created/at e) ""))]
+                                   (when (>= (count ts) 10)
+                                     [(subs ts 0 10) e]))))
+                         (reduce (fn [m [d e]] (update m d (fnil conj []) e)) {}))
+             bucket (fn [i]
+                      (let [d  (str (.minusDays today i))
+                            es (get by-day d)]
+                        {:date   d
+                         :turns  (count es)
+                         :tokens (reduce + 0 (keep :tokens/total es))
+                         :cost   (reduce + 0.0 (keep :cost/estimate-usd es))}))
+             series (mapv bucket (range (dec days) -1 -1))]
+         (swap! usage-series-cache
+                (fn [m] (assoc (if (>= (count m) 16) {} m) ck {:evts evts :series series})))
+         series)))))
 
 ;; ---------- cockpit (interactive lane) ----------
 

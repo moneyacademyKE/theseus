@@ -25,6 +25,8 @@
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as tg-extract]
             [bb-agent.telegram-voice :as tg-voice]
+            [bb-agent.tool.file :as tf]
+            [bb-agent.web-data :as wd]
             [clojure.string :as str]))
 
 (defn v196-plus-probes
@@ -279,4 +281,46 @@
                           (= :irreversible (approval/classify-reversibility "shell" {:cmd "git -C /repo push origin main"}))
                           (= :costly-reversible (approval/classify-reversibility "shell" {:cmd "echo \"rm -rf /tmp/foo\""}))
                           (= :costly-reversible (approval/classify-reversibility "shell" {:cmd "git push --dry-run origin main"}))))
-                   (finally (fs/delete-tree root)))))])
+                   (finally (fs/delete-tree root)))))
+   (run-probe :search-text-cache-hits-and-write-evicts-immediately
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v1105-sc-"})
+                     f (fs/path tmp "a.clj")
+                     search-fn (get tf/handlers "search")
+                     write-fn (get tf/handlers "write_file")]
+                 (try
+                   (tf/clear-search-text-cache!)
+                   (spit (str f) "(def alpha-needle 1)\n")
+                   (let [r1 (search-fn {:path (str tmp) :query "alpha-needle"})
+                         s1 (tf/search-text-cache-stats)
+                         _ (search-fn {:path (str tmp) :query "alpha-needle"})
+                         s2 (tf/search-text-cache-stats)
+                         _ (write-fn {:path (str f) :content "(def beta-needle 2)\n"})
+                         r3 (search-fn {:path (str tmp) :query "beta-needle"})]
+                     (and (= 1 (count (:matches r1)))
+                          (> (:hits s2) (:hits s1))
+                          (= 1 (count (:matches r3)))))
+                   (finally
+                     (tf/clear-search-text-cache!)
+                     (fs/delete-tree tmp)))))
+   (run-probe :web-data-o1-aggregates-and-goal-tail-read-invalidate-cleanly
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v1105-wd-"})
+                     st-dir (fs/path tmp "state")
+                     g-dir (fs/path tmp "goals" "g1")
+                     uf (fs/path st-dir "usage.edn")]
+                 (try
+                   (fs/create-dirs st-dir)
+                   (fs/create-dirs g-dir)
+                   (spit (str (fs/path g-dir "run.log"))
+                         (str (apply str (repeat 200 "pad line 0123456789\n")) "FINAL_MARKER\n"))
+                   (spit (str uf) (pr-str [{:usage/event :tool :created/at "2026-12-08T01:00:00Z"}]))
+                   (with-redefs [config/home (constantly (str tmp))]
+                     (let [s1 (wd/status)
+                           r1 (wd/goal-rows)]
+                       (spit (str uf) (pr-str [{:usage/event :tool :created/at "2026-12-08T01:00:00Z"}
+                                               {:usage/event :tool :created/at "2026-12-08T02:00:00Z"}]))
+                       (let [s2 (wd/status)]
+                         (and (= 1 (:events s1))
+                              (= 1 (:goal-count s1))
+                              (= "FINAL_MARKER" (:last (first r1)))
+                              (= 2 (:events s2))))))
+                   (finally (fs/delete-tree tmp)))))])

@@ -277,6 +277,37 @@
                                   hashlines (assoc :hashlines? true)
                                   conflicts (assoc :conflict/blocks conflicts))))))))))
 
+(def ^:private max-search-cache-entries 2048)
+(def ^:private max-search-cache-chars 24000000)
+(def ^:private search-text-cache (atom {:entries {} :chars 0 :hits 0 :misses 0}))
+
+(defn clear-search-text-cache!
+  "Reset the bounded `(mtime, size)` searchable-text cache."
+  []
+  (reset! search-text-cache {:entries {} :chars 0 :hits 0 :misses 0})
+  nil)
+
+(defn search-text-cache-stats
+  "Return {:entries :chars :hits :misses} for the bounded searchable-text cache."
+  []
+  (let [{:keys [entries chars hits misses]} @search-text-cache]
+    {:entries (count entries) :chars chars :hits hits :misses misses}))
+
+(defn- search-cache-key [p]
+  (str (.normalize (.toAbsolutePath (fs/path p)))))
+
+(defn- evict-search-text-cache! [p]
+  (let [k (search-cache-key p)]
+    (swap! search-text-cache
+           (fn [{:keys [entries chars] :as st}]
+             (if-let [old (get entries k)]
+               (let [old-len (if (string? (:val old)) (count (:val old)) 0)]
+                 (-> st
+                     (update :entries dissoc k)
+                     (assoc :chars (max 0 (- chars old-len)))))
+               st))))
+  nil)
+
 (defn- write-file-unguarded
   [target content bytes append? create-dirs? snapshot]
   (path-lock/with-path-lock
@@ -288,6 +319,7 @@
       (if append?
         (spit (str target) content :append true)
         (aio/write-atomic-file! target content))))
+  (evict-search-text-cache! target)
   (merge (common/ok-result "write_file"
                            {:path (str target)
                             :bytes bytes
@@ -636,6 +668,7 @@
                     (path-lock/with-path-lock
                       (str target)
                       (fn [_] (aio/write-atomic-file! target updated)))
+                    (evict-search-text-cache! target)
                     (when-let [sid (:session/id args)]
                       (when (was-fully-read? sid target)
                         (mark-fully-read! sid target updated)))
@@ -735,20 +768,50 @@
           (recur (inc i)))))))
 
 (defn- read-searchable-text
-  "Read `file` in a single syscall via Files/readAllBytes, returning UTF-8 text
-   or nil when the file is binary (NUL in first 512 bytes) or unreadable."
-  [file]
-  (try
-    (let [bs (java.nio.file.Files/readAllBytes (fs/path file))]
-      (when-not (bytes-binary? bs)
-        (String. bs java.nio.charset.StandardCharsets/UTF_8)))
-    (catch Exception e
-      (binding [*out* *err*]
-        (println "[search] skipping unreadable file:" (str file) (.getMessage e)))
-      nil)))
+  "Read `file` via bounded `(mtime, size)` cache (ADR 0121) or single-syscall
+   `Files/readAllBytes`, returning UTF-8 text or nil when binary/unreadable."
+  ([file] (read-searchable-text file nil nil))
+  ([file mtime size]
+   (let [k (search-cache-key file)
+         cached (when (and mtime size)
+                  (let [e (get-in @search-text-cache [:entries k])]
+                    (when (and e (= mtime (:mtime e)) (= size (:size e)))
+                      e)))]
+     (if cached
+       (do
+         (swap! search-text-cache update :hits inc)
+         (when (string? (:val cached)) (:val cached)))
+       (try
+         (let [p (fs/path file)
+               bs (java.nio.file.Files/readAllBytes p)
+               bin? (bytes-binary? bs)
+               txt (when-not bin? (String. bs java.nio.charset.StandardCharsets/UTF_8))
+               st-mtime (or mtime (try (.toMillis (fs/last-modified-time p)) (catch Exception _ nil)))
+               st-size (or size (long (alength bs)))
+               val-entry (if bin? :binary txt)
+               val-len (if (string? txt) (count txt) 0)]
+           (swap! search-text-cache
+                  (fn [{:keys [entries chars] :as st}]
+                    (if (and st-mtime (<= val-len max-search-cache-chars))
+                      (let [old (get entries k)
+                            old-len (if (string? (:val old)) (count (:val old)) 0)
+                            over? (or (>= (count entries) max-search-cache-entries)
+                                      (> (+ (- chars old-len) val-len) max-search-cache-chars))
+                            base-entries (if over? {} entries)
+                            base-chars (if over? 0 (- chars old-len))]
+                        (-> st
+                            (update :misses inc)
+                            (assoc :entries (assoc base-entries k {:mtime st-mtime :size st-size :val val-entry})
+                                   :chars (+ base-chars val-len))))
+                      (update st :misses inc))))
+           txt)
+         (catch Exception e
+           (binding [*out* *err*]
+             (println "[search] skipping unreadable file:" (str file) (.getMessage e)))
+           nil))))))
 
-(defn- search-file [file query q-lower compiled-re matcher ctx-lines]
-  (if-let [raw (read-searchable-text file)]
+(defn- search-file [file mtime size query q-lower compiled-re matcher ctx-lines]
+  (if-let [raw (read-searchable-text file mtime size)]
     (let [skip? (and (nil? compiled-re)
                      (if q-lower
                        (not (str/includes? (str/lower-case raw) q-lower))
@@ -817,18 +880,22 @@
             :skip-subtree
             :continue)))
       :visit-file
-      (fn [file attrs]
+      (fn [file ^java.nio.file.attribute.BasicFileAttributes attrs]
         (when (and (visit-file-candidate? file attrs check-secrets? true)
                    (or (nil? matchers)
                        (let [rel (fs/relativize base-p file)]
                          (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))))
-          (.add found file))
+          (.add found (if (.isRegularFile attrs)
+                        {:file file
+                         :mtime (.toMillis (.lastModifiedTime attrs))
+                         :size (.size attrs)}
+                        {:file file :mtime nil :size nil})))
         :continue)
       :visit-file-failed (fn [_ _] :continue)})
     (vec found)))
 
-(defn- file-matches? [file query q-lower compiled-re matcher]
-  (if-let [raw (read-searchable-text file)]
+(defn- file-matches? [file mtime size query q-lower compiled-re matcher]
+  (if-let [raw (read-searchable-text file mtime size)]
     (cond
       (nil? compiled-re)
       (if q-lower
@@ -880,12 +947,15 @@
                       :else #(str/includes? % query))
             files (if (fs/directory? base)
                     (glob-files base glob)
-                    (if (searchable-file? nil base) [base] []))
+                    (if (searchable-file? nil base)
+                      [{:file base :mtime nil :size nil}]
+                      []))
             cap (common/bounded-count nil common/max-search-results)]
         (if fo?
           (let [raw-files (->> files
-                               (filter #(file-matches? % query q-lower compiled-re matcher))
-                               (map str)
+                               (filter (fn [{:keys [file mtime size]}]
+                                         (file-matches? file mtime size query q-lower compiled-re matcher)))
+                               (map (comp str :file))
                                (take (inc cap))
                                vec)
                 truncated? (> (count raw-files) cap)
@@ -899,9 +969,9 @@
                                          ci? (assoc :case-insensitive true)
                                          glob (assoc :glob glob))))
           (let [raw-matches (->> files
-                                 (mapcat (fn [file]
+                                 (mapcat (fn [{:keys [file mtime size]}]
                                            (map #(assoc % :path (str file))
-                                                (search-file file query q-lower compiled-re matcher ctx-lines))))
+                                                (search-file file mtime size query q-lower compiled-re matcher ctx-lines))))
                                  (take (inc cap))
                                  vec)
                 truncated? (> (count raw-matches) cap)
