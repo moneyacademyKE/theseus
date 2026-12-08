@@ -124,6 +124,11 @@
       {:status :warning :check :home-writable
        :message (str "Home is missing or not writable: " home)})))
 
+(def ^:private probe-http-client
+  "Dedicated HttpClient with real 1.5s TCP connect timeout so stalled local
+   provider sockets can never hang `bb doctor` or daemon boot (ADR 0119)."
+  (delay (http/client {:connect-timeout 1500})))
+
 (defn- check-provider-reachable [cfg]
   (if (= :fake (:provider cfg))
     (try
@@ -136,8 +141,8 @@
       (try {:status :ok :check :provider-reachable
             :message (str "Provider reachable: " base-url
                           " (status " (:status (http/get base-url {:throw false
-                                                                   :connect-timeout 1500
-                                                                   :request-timeout 3000})) ")")}
+                                                                   :client @probe-http-client
+                                                                   :timeout 3000})) ")")}
            (catch Exception _
              {:status :warning :check :provider-reachable
               :message (str "Provider base-url not reachable right now: " base-url)})))))

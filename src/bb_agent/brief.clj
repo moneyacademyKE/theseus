@@ -191,6 +191,9 @@
 
 ;; ---------- impure: data ----------
 
+(def ^:private brief-http-client
+  (delay (http/client {:connect-timeout 5000})))
+
 (defn tv-fetch
   "One TradingView scanner call for `fields`. Returns the parsed map or
    nil (non-200, unparseable, connection error — all just 'no data')."
@@ -198,7 +201,9 @@
   (try
     (let [url (str "https://scanner.tradingview.com/symbol?symbol="
                    sym "&fields=" fields)
-          {:keys [status body]} (http/get url {:throw false})]
+          {:keys [status body]} (http/get url {:throw false
+                                               :client @brief-http-client
+                                               :timeout 15000})]
       (when (= 200 status)
         (json/parse-string body true)))
     (catch Exception _ nil)))
@@ -275,7 +280,9 @@
     (let [url (str "https://news.google.com/rss/search?q="
                    (java.net.URLEncoder/encode (str ticker " stock") "UTF-8")
                    "%20when:7d&hl=en-US&gl=US&ceid=US:en")
-          {:keys [status body]} (http/get url {:throw false})]
+          {:keys [status body]} (http/get url {:throw false
+                                               :client @brief-http-client
+                                               :timeout 15000})]
       (if (= 200 status)
         (->> (re-seq #"<title>([^<]+)</title>" body)
              (map second)

@@ -22,6 +22,18 @@
   (require 'bb-agent.provider-fake)
   ((resolve 'bb-agent.provider-fake/complete-fake) request))
 
+(def ^:private connect-clients (atom {}))
+
+(defn connect-client
+  "Return a memoized babashka.http-client instance configured with a real
+   TCP `:connect-timeout` of `ms` milliseconds (bounded cache, ADR 0119)."
+  [ms]
+  (let [k (max 100 (long (or ms 15000)))]
+    (or (get @connect-clients k)
+        (let [c (http/client {:connect-timeout k})]
+          (swap! connect-clients (fn [m] (assoc (if (>= (count m) 16) {} m) k c)))
+          c))))
+
 (defn- openai-url [{:keys [base-url]}]
   (str (str/replace (or base-url "") #"/+$" "") "/chat/completions"))
 
@@ -404,8 +416,9 @@
                                                         {"authorization" (str "Bearer " api-key)}))
                                       :throw false
                                       :as :stream
-                                      :connect-timeout (min (effective-timeout-ms config)
-                                                            (long (or (:connect-timeout-ms config) 15000)))
+                                      :client (connect-client
+                                               (min (effective-timeout-ms config)
+                                                    (long (or (:connect-timeout-ms config) 15000))))
                                       :timeout (effective-timeout-ms config)
                                       :body (json/generate-string
                                              (cond-> {:model model
@@ -466,9 +479,10 @@
                                                 (when api-key
                                                   {"authorization" (str "Bearer " api-key)}))
                                 :throw false
-                                :connect-timeout (min (effective-timeout-ms config)
-                                                            (long (or (:connect-timeout-ms config) 15000)))
-                                      :timeout (effective-timeout-ms config)
+                                :client (connect-client
+                                         (min (effective-timeout-ms config)
+                                              (long (or (:connect-timeout-ms config) 15000))))
+                                :timeout (effective-timeout-ms config)
                                 :body (json/generate-string
                                        (cond-> {:model model
                                                 :messages (openai-wire-messages
@@ -710,9 +724,10 @@
                                         "anthropic-version" "2023-06-01"
                                         "content-type" "application/json"}
                               :throw false
-                              :connect-timeout (min (effective-timeout-ms config)
-                                                            (long (or (:connect-timeout-ms config) 15000)))
-                                      :timeout (effective-timeout-ms config)
+                              :client (connect-client
+                                       (min (effective-timeout-ms config)
+                                            (long (or (:connect-timeout-ms config) 15000))))
+                              :timeout (effective-timeout-ms config)
                               :body (json/generate-string payload)})))
         [status body vision-degraded?] (perform-with-vision-fallback post! images)
         content-blocks (:content body)]

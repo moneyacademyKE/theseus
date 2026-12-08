@@ -12,6 +12,7 @@
             [bb-agent.doctor :as doctor]
             [bb-agent.memory :as memory]
             [bb-agent.outbox :as outbox]
+            [bb-agent.provider :as provider]
             [bb-agent.rtk :as rtk]
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
@@ -229,4 +230,30 @@
                             (= :allow (approval/hybrid-gate-decision {:tool-name "read_file" :args {} :confidence :low :autonomy-granted? false}))
                             (= :confirm (approval/hybrid-gate-decision {:tool-name "write_file" :args {} :confidence :low :autonomy-granted? true}))
                             (= :confirm (approval/hybrid-gate-decision {:tool-name "shell" :args {:cmd "git push origin main"} :confidence :high :autonomy-granted? true})))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :provider-connect-client-memoizes-and-enforces-real-connect-timeout
+              #(let [c1 (provider/connect-client 1500)
+                     c2 (provider/connect-client 1500)
+                     c3 (provider/connect-client 2500)]
+                 (and (some? c1)
+                      (identical? c1 c2)
+                      (not (identical? c1 c3)))))
+   (run-probe :doctor-run-checks-never-hangs-on-stalled-provider-socket
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1103-doc-"}))
+                     ss (java.net.ServerSocket. 0)
+                     port (.getLocalPort ss)
+                     acc (future (try (let [s (.accept ss)] (Thread/sleep 6000) (.close s))
+                                      (catch Exception _ :closed)))]
+                 (try
+                   (spit (str (fs/path tmp "config.edn"))
+                         (pr-str {:provider :openai
+                                  :providers {:openai {:base-url (str "http://127.0.0.1:" port "/v1")
+                                                       :api-key "sk-t" :model "m"}}}))
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [checks (deref (future (doctor/run-checks)) 4500 ::hung)]
+                       (and (vector? checks)
+                            (= :warning (:status (first (filter (fn [c] (= :provider-reachable (:check c))) checks)))))))
+                   (finally
+                     (future-cancel acc)
+                     (.close ss)
+                     (fs/delete-tree tmp)))))])

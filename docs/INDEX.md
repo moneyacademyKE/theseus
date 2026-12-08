@@ -92,6 +92,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0116 — Per-Turn Hot-Path Sound `(mtime, size)` Caches for `skill`, `brain`, and `session/list-metadata` (`v1.100.0`)](adr/0116-v1-100-0-per-turn-hot-path-mtime-caches.md)
 - [ADR 0117 — Researched Harness Brainfile Disciplines Bundle: P0 + P1 (`v1.101.0`)](adr/0117-v1-101-0-brainfile-disciplines-p0-p1.md)
 - [ADR 0118 — Opt-In Lazy Tool Schemas (`:tools/lazy?`), Provenance-Tagged Memory & Hybrid Reversibility × Confidence Gate (`v1.102.0`)](adr/0118-v1-102-0-lazy-tools-memory-provenance-hybrid-gate.md)
+- [ADR 0119 — Real `babashka.http-client` Timeouts & Live `doctor` Stall Fix (`v1.103.0`)](adr/0119-v1-103-0-http-client-real-timeouts-and-doctor-hang-fix.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

@@ -27,6 +27,9 @@
   [message]
   {:ok? false :reply (str "🚫 " message)})
 
+(def ^:private models-http-client
+  (delay (http/client {:connect-timeout 1500})))
+
 (defn- advertised-models
   [cfg provider]
   (let [pcfg (get-in cfg [:providers provider])
@@ -38,7 +41,7 @@
                         (and (string? api-key) (not (str/blank? api-key)))
                         (assoc "authorization" (str "Bearer " api-key)))
               response (http/get (str (str/replace base-url #"/+$" "") "/models")
-                                 (cond-> {:throw false :connect-timeout 1500 :timeout 3000}
+                                 (cond-> {:throw false :client @models-http-client :timeout 3000}
                                    (seq headers) (assoc :headers headers)))]
           (when (= 200 (:status response))
             (let [body (json/parse-string (:body response) true)]
