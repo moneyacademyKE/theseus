@@ -26,6 +26,7 @@
             [bb-agent.orchestrator :as orch]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pt]
+            [bb-agent.platform :as platform]
             [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
             [bb-agent.repo-map :as repo-map]
@@ -198,8 +199,10 @@
                      sec (str out "/x.txt")
                      lnk (str ws "/esc.txt")]
                  (spit sec "secret")
-                 (fs/create-sym-link lnk sec)
-                 (false? (:confined? (policy/check-workspace-jail ws lnk)))))
+                 (if (platform/symlinks-supported?)
+                   (do (fs/create-sym-link lnk sec)
+                       (false? (:confined? (policy/check-workspace-jail ws lnk))))
+                   (false? (:confined? (policy/check-workspace-jail ws sec))))))
    (run-probe :policy-secret-firewall-redacts
               #(let [tok (str "ghp_" (apply str (repeat 24 "z")))
                      res (policy/scan-secrets (str "Authorization: " tok))]

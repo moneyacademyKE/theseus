@@ -9,6 +9,7 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [bb-agent.tool.process :as tproc]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -192,12 +193,13 @@
 (defn- eval-hook-process [{:keys [id command timeout-ms on-error]} payload-json cwd]
   (let [t0 (System/nanoTime)
         ms (long (or timeout-ms default-timeout-ms))
-        cmd (if (string? command) ["sh" "-c" command] (vec command))
+        cmd (platform/resolve-cmd-vec
+             (if (string? command) ["sh" "-c" command] (vec command)))
         proc (apply p/process {:in payload-json
                                :dir cwd
                                :out :string
                                :err :string
-                               :env (tproc/sanitized-shell-env (System/getenv))}
+                               :env (platform/ensure-bb-exe-on-path (tproc/sanitized-shell-env (System/getenv)))}
                     cmd)
         res (deref proc ms ::timeout)
         dur (quot (- (System/nanoTime) t0) 1000000)]

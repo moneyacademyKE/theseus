@@ -9,6 +9,7 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.tool.process :as tproc]
             [clojure.edn :as edn]
@@ -172,12 +173,12 @@
       (let [ms (long (or timeout-ms 30000))
             out-sw (java.io.StringWriter.)
             err-sw (java.io.StringWriter.)
-            proc (p/process {:in ""
-                             :dir cwd
-                             :out out-sw
-                             :err err-sw
-                             :env (tproc/sanitized-shell-env (System/getenv))}
-                            "sh" "-c" cmd)
+            proc (apply p/process {:in ""
+                                   :dir cwd
+                                   :out out-sw
+                                   :err err-sw
+                                   :env (platform/ensure-bb-exe-on-path (tproc/sanitized-shell-env (System/getenv)))}
+                        (platform/shell-argv cmd))
             res (deref proc ms ::timeout)]
         (if (= res ::timeout)
           (do (try (p/destroy-tree proc) (catch Exception e

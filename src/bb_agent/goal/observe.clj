@@ -6,14 +6,16 @@
   world map. The world is re-derived from disk EVERY iteration -- never
   trusted from the agent's self-report."
   (:require [babashka.process :refer [sh]]
+            [bb-agent.platform :as platform]
             [clojure.string :as str]))
 
 (defn- run-observer
   "Run one shell command via bash -c (supports pipes/globs), return stdout (trimmed)."
   [cmd opts]
-  (let [res (sh {:out :string :err :string
-                 :dir (:dir opts)
-                 :continue true} "bash" "-c" cmd)]
+  (let [res (apply sh {:out :string :err :string
+                       :dir (:dir opts)
+                       :continue true}
+                   (platform/bash-argv cmd))]
     (-> res :out str/trim)))
 
 (defn- parse

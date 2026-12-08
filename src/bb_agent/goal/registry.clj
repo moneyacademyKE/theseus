@@ -4,8 +4,8 @@
    disk, no authoring/launch knowledge. One goal per topic; the runner's
    lock is per-workdir so this registry is the bridge's own bookkeeping."
   (:require [babashka.fs :as fs]
-            [babashka.process :as p]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [clojure.edn :as edn]
             [clojure.java.io :as io]))
 
@@ -13,9 +13,7 @@
 (defn active-file [] (str (goals-root) "/active.edn"))
 
 (defn pid-alive? [pid]
-  (try
-    (zero? (:exit (p/shell {:continue true :out :string :err :string} "kill" "-0" (str pid))))
-    (catch Exception _ false)))
+  (platform/pid-alive? pid))
 
 (defn- runs-map
   "Registry content → {[chat-id thread-id] entry}. The legacy single-run

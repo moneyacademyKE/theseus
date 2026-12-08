@@ -1,6 +1,7 @@
 (ns bb-agent.telegram-lifecycle-test
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [bb-agent.telegram-lifecycle :as lifecycle]
             [clojure.string :as str]
             [clojure.test :refer [deftest is use-fixtures]])
@@ -24,7 +25,7 @@
   (let [path (str (fs/path (config/home) "state" "poller.pid"))
         ;; a real live pid owned by this user (kill -0 on pid 1 fails with
         ;; EPERM for non-root — permission errors read as "dead")
-        holder (.. (ProcessBuilder. ["sleep" "30"]) start)
+        holder (.. (ProcessBuilder. ^java.util.List (platform/bash-argv "sleep 30")) start)
         live-pid (.pid holder)]
     (try
       (fs/create-dirs (fs/parent path))

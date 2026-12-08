@@ -112,7 +112,7 @@
 (defn tier-of
   "Classify a repo-relative path: :forbidden, :strict, :soft or :unclassified."
   [path]
-  (let [p (str path)
+  (let [p (str/replace (str path) "\\" "/")
         ;; An :instrument entry is home-relative (`theseus/src/...`) while callers
         ;; often hold the repo-relative form; match either, so neither spelling
         ;; reads as :unclassified by accident.

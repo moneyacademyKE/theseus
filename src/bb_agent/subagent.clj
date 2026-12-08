@@ -8,6 +8,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [clojure.string :as str]))
 
 (defn- ->id [x]
@@ -122,7 +123,7 @@
 
 (defn- create-worktree! [repo-dir id]
   (let [wt-dir (str (fs/create-temp-dir {:prefix (str "theseus-wt-" id "-")}))]
-    (fs/delete-tree wt-dir)
+    (platform/delete-tree-safe! wt-dir)
     (let [res (p/sh {:dir repo-dir} "git" "worktree" "add" "--detach" wt-dir "HEAD")]
       (if (zero? (:exit res))
         wt-dir
@@ -134,7 +135,7 @@
     (p/sh {:dir repo-dir} "git" "worktree" "remove" "--force" wt-dir)
     (catch Exception _ nil))
   (when (fs/exists? wt-dir)
-    (try (fs/delete-tree wt-dir) (catch Exception _ nil))))
+    (try (platform/delete-tree-safe! wt-dir) (catch Exception _ nil))))
 
 (def default-max-depth 3)
 

@@ -9,6 +9,7 @@
   full Phase 1 'done-when' criterion exercised as one integrated system."
   (:require [clojure.test :refer [deftest is testing]]
             [bb-agent.goal.core :as core]
+            [bb-agent.platform :as platform]
             [babashka.fs :as fs]
             [babashka.process :refer [sh]]
             [clojure.string :as str]))
@@ -49,7 +50,7 @@
         (shq dir "git" "commit" "-q" "-m" "baseline")
         ;; flaky act script
         (spit (str dir "/act.sh") (flaky-agent-script))
-        (shq dir "chmod" "+x" (str dir "/act.sh"))
+        (when-not platform/windows? (shq dir "chmod" "+x" (str dir "/act.sh")))
         (let [cfg {:name "phase1-rollback-test"
                    :workdir dir
                    :lock (str dir "/.bb-agent.goal.lock")
@@ -73,7 +74,7 @@
           (is (>= (Integer/parseInt (str/trim (slurp (str dir "/calls.txt")))) 5)
               "call counter advanced past the stall phase -- a rollback+retry happened"))
         (finally
-          (fs/delete-tree dir))))))
+          (platform/delete-tree-safe! dir))))))
 
 (deftest already-satisfied-test
   (testing "goal true at iteration 0 (pre-existing artifact) reports :already-satisfied, runs no act"
@@ -82,7 +83,7 @@
         (spit (str dir "/report.txt") "already here\n")
         ;; the act would leave a fingerprint — its absence proves no act ran
         (spit (str dir "/act.sh") "#!/usr/bin/env bash\ntouch \"$(dirname \"$0\")/act-ran\"\n")
-        (shq dir "chmod" "+x" (str dir "/act.sh"))
+        (when-not platform/windows? (shq dir "chmod" "+x" (str dir "/act.sh")))
         (let [cfg {:name "already-satisfied-test"
                    :workdir dir
                    :lock (str dir "/.bb-agent.goal.lock")
@@ -104,7 +105,7 @@
     (let [dir (str (fs/create-temp-dir))]
       (try
         (spit (str dir "/act.sh") "#!/usr/bin/env bash\necho built > \"$(dirname \"$0\")/report.txt\"\n")
-        (shq dir "chmod" "+x" (str dir "/act.sh"))
+        (when-not platform/windows? (shq dir "chmod" "+x" (str dir "/act.sh")))
         (let [cfg {:name "fulfilled-after-work-test"
                    :workdir dir
                    :lock (str dir "/.bb-agent.goal.lock")
@@ -119,7 +120,7 @@
               "goal made true by this run's act — honest :fulfilled")
           (is (pos? (:iterations result))))
         (finally
-          (fs/delete-tree dir))))))
+          (platform/delete-tree-safe! dir))))))
 
 (defn -main
   "Run the Phase 1 runner tests; exit non-zero on any failure or error."

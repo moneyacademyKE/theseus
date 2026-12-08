@@ -7,6 +7,7 @@
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
+            [bb-agent.platform :as platform]
             [bb-agent.provider :as provider]
             [bb-agent.semantic-memory :as semantic-memory]
             [bb-agent.usage :as usage]
@@ -236,7 +237,8 @@
       :pending-turns {:count (+ tg-pending web-pending)
                       :telegram tg-pending
                       :web web-pending}
-      :orchestrator {:total (count runs) :running running-runs}})))
+      :orchestrator {:total (count runs) :running running-runs}
+      :platform (platform/shell-runtime-info)})))
 
 (defn format-runtime-health
   "Render `runtime-health` as a concise multi-line diagnostic report."

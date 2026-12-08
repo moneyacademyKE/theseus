@@ -3,6 +3,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.outbox :as outbox]
+            [bb-agent.platform :as platform]
             [bb-agent.subagent :as sa]
             [bb-agent.telegram-notes :as notes]
             [clojure.edn :as edn]
@@ -15,7 +16,8 @@
       (aio/write-private-file! target (pr-str {:token "abc"}))
       (is (fs/regular-file? target))
       (is (= {:token "abc"} (edn/read-string (slurp (str target)))))
-      (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions target))))
+      (when (platform/posix-perms-supported?)
+        (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions target)))))
       (finally
         (fs/delete-tree dir)))))
 
@@ -40,11 +42,13 @@
       (with-redefs [config/home (constantly (str home))]
         (config/write-config! {:provider :fake :telegram {:token "111:secret"}})
         (config/write-config! {:provider :fake :telegram {:token "222:secret"}})
-        (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions (config/config-file)))))
-        (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions (config/last-good-file)))))
+        (when (platform/posix-perms-supported?)
+          (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions (config/config-file)))))
+          (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions (config/last-good-file))))))
         (config/restore-last-good!)
         (is (= "111:secret" (get-in (config/load-config) [:telegram :token])))
-        (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions (config/config-file))))))
+        (when (platform/posix-perms-supported?)
+          (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions (config/config-file)))))))
       (finally
         (fs/delete-tree home)))))
 

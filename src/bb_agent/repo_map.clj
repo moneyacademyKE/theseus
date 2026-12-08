@@ -6,6 +6,7 @@
    test-to-source pairing, mtime index cache, and stale/duplicate context pruning."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.platform :as platform]
             [bb-agent.tool.path :as tpath]
             [clojure.string :as str]))
 
@@ -373,8 +374,8 @@
           syms (extract-symbols (str target-file) content)
           rel-tests (when (and include_tests root-dir (fs/directory? root-dir))
                       (let [idx (build-index root-dir)
-                            canon-root (str (fs/canonicalize root-dir))
-                            canon-file (str (fs/canonicalize target-file))
+                            canon-root (platform/posix-slashes (fs/canonicalize root-dir))
+                            canon-file (platform/posix-slashes (fs/canonicalize target-file))
                             rel (or rel-file
                                     (when (str/starts-with? canon-file (str canon-root "/"))
                                       (subs canon-file (inc (count canon-root)))))]

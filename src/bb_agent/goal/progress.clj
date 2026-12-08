@@ -29,7 +29,7 @@
   (when (.exists (io/file (registry/goals-root)))
     (->> (fs/list-dir (registry/goals-root))
          (filter #(-> % str io/file .isDirectory))
-         (map #(-> % str (str/split #"/") last))
+         (map #(str (fs/file-name %)))
          (remove #{"logs"})
          (sort)
          (map (fn [n] (str n " — " (name (run-status n))))))))

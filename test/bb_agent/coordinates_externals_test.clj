@@ -62,7 +62,7 @@
       (let [shared (first (filter #(str/ends-with? (:url %) "src/x.py") (:by-url rep)))]
         (is (= 3 (:cited-by shared)) "a.md twice, b.md once")
         (is (= 2 (count (:sources shared))) "two distinct pages")
-        (is (every? #(str/includes? % "knowledge/") (:sources shared)))))))
+        (is (every? #(str/includes? (str/replace % "\\" "/") "knowledge/") (:sources shared)))))))
 
 (deftest check-external-url-reports-not-found-as-fail-never-as-ok
   (testing "a 200 is OK and carries a sha, so a later run can say CHANGED"

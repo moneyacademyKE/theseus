@@ -1,6 +1,6 @@
 {:paths ["src" "test"]
  :deps {com.github.kbosompem/bb-excel {:mvn/version "0.1.1"}}
- :pods {org.babashka/go-sqlite3 {:path "../.pods/pod-babashka-go-sqlite3"}
+ :pods {org.babashka/go-sqlite3 {:version "0.3.13"}
         org.babashka/buddy {:version "0.3.4"}}
  :tasks
  {agent {:doc "Run one agent turn. Usage: bb agent \"say pong\""
@@ -71,6 +71,8 @@
            :task (let [bin (or (System/getenv "KONDO_BIN")
                                (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
                                  "../.tools/bin/clj-kondo")
+                               (when (.exists (java.io.File. "../.tools/bin/clj-kondo.exe"))
+                                 "../.tools/bin/clj-kondo.exe")
                                (some-> (fs/which "clj-kondo") str))
                        targets (if (seq *command-line-args*) *command-line-args* ["src" "test"])]
                    (when-not (and bin (.exists (java.io.File. bin)))
@@ -112,7 +114,15 @@
                       (when (pos? exit) (System/exit exit)))}
    test:fast:internal {:doc "Internal fast suite; use test:fast for an isolated run."
                        :requires ([babashka.fs :as fs])
-                       :task (do (shell "bb" "lint")
+                       :task (do (let [kondo (or (System/getenv "KONDO_BIN")
+                                                 (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
+                                                   "../.tools/bin/clj-kondo")
+                                                 (when (.exists (java.io.File. "../.tools/bin/clj-kondo.exe"))
+                                                   "../.tools/bin/clj-kondo.exe")
+                                                 (some-> (fs/which "clj-kondo") str))]
+                                   (if (and kondo (.exists (java.io.File. kondo)))
+                                     (shell "bb" "lint")
+                                     (println "clj-kondo binary missing; skipping lint")))
                                  (shell "bb" "test:goal")
                                  (shell "bb" "scripts/check_web_graph.bb")
                                  (apply shell "node" "--test" "--test-reporter=tap" (map str (sort (fs/glob "test/web" "*.test.mjs")))))}
@@ -293,7 +303,8 @@
                             [bb-agent.v193-search-and-list-files-fastpath-test]
                             [bb-agent.v194-telegram-group-resilience-and-rst-stream-test]
                             [bb-agent.v195-real-context-telemetry-and-rot-accounting-test]
-                            [bb-agent.v196-systemic-blindspots-sweep-test])
+                            [bb-agent.v196-systemic-blindspots-sweep-test]
+                            [bb-agent.platform-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -467,7 +478,8 @@
                                           'bb-agent.v193-search-and-list-files-fastpath-test
                                           'bb-agent.v194-telegram-group-resilience-and-rst-stream-test
                                           'bb-agent.v195-real-context-telemetry-and-rot-accounting-test
-                                          'bb-agent.v196-systemic-blindspots-sweep-test)]
+                                          'bb-agent.v196-systemic-blindspots-sweep-test
+                                          'bb-agent.platform-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
@@ -513,7 +525,10 @@
              :requires ([bb-agent.version :as version]
                         [babashka.fs :as fs])
              :task (let [tag (or (first *command-line-args*) (str "v" version/v))
-                         out (str (System/getenv "HOME") "/Theseus/build")]
+                         out (str (or (System/getenv "HOME")
+                                      (System/getenv "USERPROFILE")
+                                      (System/getProperty "user.home"))
+                                  "/Theseus/build")]
                      (shell "bash" "script/build-binary.sh" tag "")
                      (let [files (map str (fs/glob out (str "theseus-" tag "-macos-*")))]
                        (assert (seq files) (str "no binary built for " tag))

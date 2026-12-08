@@ -7,6 +7,7 @@
   These pins fail in the suite instead of in a silent service restart loop."
   (:require [babashka.fs :as fs]
             [babashka.process :refer [sh]]
+            [bb-agent.platform :as platform]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]))
 
@@ -44,12 +45,13 @@
   ;; The OPENCRABS_HOME name and the ~/.opencrabs-bb default are gone — a
   ;; fresh process must find its home without any other runtime's env var.
   (testing "default home is ~/theseus when no env override is set"
-    (let [{:keys [exit out]}
-          (sh {:dir "." :continue true}
-              "env" "-u" "THESEUS_HOME" "bb" "-e"
-              "(require '[bb-agent.config :as c]) (print (c/home))")]
+    (let [clean-env (dissoc (into {} (System/getenv)) "THESEUS_HOME")
+          {:keys [exit out]}
+          (apply sh {:dir "." :continue true :env clean-env}
+                 (platform/resolve-cmd-vec
+                  ["bb" "-e" "(require '[bb-agent.config :as c]) (print (c/home))"]))]
       (is (zero? exit))
-      (is (str/includes? out (str (System/getProperty "user.home") "/theseus"))
+      (is (str/includes? out (str (fs/path (System/getProperty "user.home") "theseus")))
           (str "unexpected default home: " out))))
   (testing "$THESEUS_HOME override is honored in a fresh process"
     (let [tmp (str (fs/create-temp-dir {:prefix "theseus-home-"}))

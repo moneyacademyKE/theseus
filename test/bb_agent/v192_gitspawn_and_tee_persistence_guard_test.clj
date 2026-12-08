@@ -5,6 +5,7 @@
    2. shell_lexer blocks tee/cp/mv/install writes targeting persistence paths
       while preserving all benign neighbors (source reads, /tmp, docs, quotes)."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.tool :as tool]
@@ -41,7 +42,7 @@
           (is (not (fs/exists? marker))
               "core.fsmonitor must never execute during read-only git tools")))
       (finally
-        (fs/delete-tree tmp)))))
+        (platform/delete-tree-safe! tmp)))))
 
 (deftest shell-lexer-blocks-tee-cp-mv-install-to-persistence-targets
   (testing "tee / sudo tee targeting persistence files are blocked"

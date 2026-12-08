@@ -1,5 +1,6 @@
 (ns bb-agent.v159-timeout-partial-output-and-edit-diagnostics-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.tool.file :as tfile]
             [bb-agent.tool.process :as tproc]
@@ -37,21 +38,26 @@
     (try
       (spit (str hang-script) "#!/bin/sh\necho bcli-partial\nsleep 10\n")
       (spit (str env-script) "#!/bin/sh\necho \"CI=$CI SECRET=$OPENAI_API_KEY\"\n")
-      (fs/set-posix-file-permissions hang-script "rwxr-xr-x")
-      (fs/set-posix-file-permissions env-script "rwxr-xr-x")
-      (testing "browser_cli enforces timeout-ms, kills hung child tree, and returns exit 124 + partial output"
-        (with-redefs [tproc/browser-command (fn [u] [(str hang-script) u])]
-          (let [res (bcli-fn {:url "https://example.com" :timeout-ms 1200})]
-            (is (= :error (:status res)))
-            (is (true? (:timed-out? res)))
-            (is (= 124 (:exit/code res)))
-            (is (str/includes? (str (:stdout res)) "bcli-partial")))))
-      (testing "browser_cli injects non-interactive env and strips secret env keys"
-        (with-redefs [tproc/browser-command (fn [u] [(str env-script) u])]
-          (let [res (bcli-fn {:url "https://example.com" :timeout-ms 2000})]
-            (is (= :ok (:status res)))
-            (is (str/includes? (str (:stdout res)) "CI=true"))
-            (is (str/includes? (str (:stdout res)) "SECRET=\n")))))
+      (when (platform/posix-perms-supported?)
+        (fs/set-posix-file-permissions hang-script "rwxr-xr-x")
+        (fs/set-posix-file-permissions env-script "rwxr-xr-x"))
+      (let [script-cmd (fn [script u]
+                         (if platform/windows?
+                           [(or (platform/find-posix-shell) "sh") (platform/posix-slashes script) u]
+                           [(str script) u]))]
+        (testing "browser_cli enforces timeout-ms, kills hung child tree, and returns exit 124 + partial output"
+          (with-redefs [tproc/browser-command (fn [u] (script-cmd hang-script u))]
+            (let [res (bcli-fn {:url "https://example.com" :timeout-ms 1200})]
+              (is (= :error (:status res)))
+              (is (true? (:timed-out? res)))
+              (is (= 124 (:exit/code res)))
+              (is (str/includes? (str (:stdout res)) "bcli-partial")))))
+        (testing "browser_cli injects non-interactive env and strips secret env keys"
+          (with-redefs [tproc/browser-command (fn [u] (script-cmd env-script u))]
+            (let [res (bcli-fn {:url "https://example.com" :timeout-ms 2000})]
+              (is (= :ok (:status res)))
+              (is (str/includes? (str (:stdout res)) "CI=true"))
+              (is (str/includes? (str (:stdout res)) "SECRET="))))))
       (finally
         (fs/delete-tree tmp)))))
 

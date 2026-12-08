@@ -345,23 +345,33 @@
              (range (dec (count stages))))))))
 
 (defn- home-rel-suffix [w]
-  (let [u (str (System/getProperty "user.home"))]
+  (let [norm (str/replace (str (or w "")) "\\" "/")
+        u (str (System/getProperty "user.home"))
+        u-norm (str/replace u "\\" "/")
+        ;; Unquoted Windows backslashes (e.g. C:\Users\moe/...) are consumed as
+        ;; escapes by POSIX lexing into C:Usersmoe/...; match that form too.
+        u-stripped (when (str/includes? u "\\") (str/replace u "\\" ""))]
     (cond
-      (str/starts-with? w (str home-marker "/")) (subs w (count home-marker))
-      (str/starts-with? w "$HOME/") (subs w 5)
-      (str/starts-with? w "${HOME}/") (subs w 7)
-      (and (seq u) (str/starts-with? w (str u "/"))) (subs w (count u))
+      (str/starts-with? norm (str home-marker "/")) (subs norm (count home-marker))
+      (str/starts-with? norm "$HOME/") (subs norm 5)
+      (str/starts-with? norm "${HOME}/") (subs norm 7)
+      (str/starts-with? (str/upper-case norm) "%USERPROFILE%/") (subs norm 13)
+      (and (seq u-norm) (str/starts-with? norm (str u-norm "/"))) (subs norm (count u-norm))
+      (and (seq u-stripped) (str/starts-with? norm (str u-stripped "/"))) (subs norm (count u-stripped))
       :else nil)))
 
 (defn- dangerous-persistence-write?
-  "True when a shell redirect (> / >>) or write command targets SSH/shell/git/LaunchAgent persistence paths."
+  "True when a shell redirect (> / >>) or write command targets SSH/shell/git/LaunchAgent/Windows persistence paths."
   [w]
-  (let [t (str (or w ""))
+  (let [t (str/replace (str (or w "")) "\\" "/")
         rel (home-rel-suffix t)]
     (or (and (some? rel)
              (or (contains? home-persistence-rel-paths rel)
                  (= rel "/Library/LaunchAgents")
-                 (str/starts-with? rel "/Library/LaunchAgents/")))
+                 (str/starts-with? rel "/Library/LaunchAgents/")
+                 (= rel "/Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1")
+                 (= rel "/Documents/PowerShell/Microsoft.PowerShell_profile.ps1")
+                 (str/starts-with? rel "/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/")))
         (= t ".git/config")
         (str/ends-with? t "/.git/config")
         (= t ".git/hooks")

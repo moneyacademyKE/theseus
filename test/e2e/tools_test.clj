@@ -1,5 +1,6 @@
 (ns e2e.tools-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [bb-agent.config :as config]
             [bb-agent.tool :as tool]
@@ -48,7 +49,7 @@
 (deftest approved-shell-tool-executes-and-feeds-result-back
   (let [home (fs/create-temp-dir {:prefix "theseus-tools-approve-"})
         side-effect-file (fs/path home "did-exist")
-        command (str "touch " side-effect-file)
+        command (str "touch " (platform/posix-slashes side-effect-file))
         session-file (fs/path home "state" "sessions" "default.edn")]
     (try
       (let [result (run-agent home (str "try approved shell " command))]
@@ -144,24 +145,25 @@
         (fs/delete-tree home)))))
 
 (deftest file-and-document-tools-follow-symlinks
-  (let [home (fs/create-temp-dir {:prefix "theseus-tools-symlink-"})
-        outside (fs/create-temp-dir {:prefix "theseus-secret-"})
-        secret (fs/path outside "secret.txt")
-        link (fs/path home "linked-secret.txt")]
-    (try
-      (spit (str secret) "secret")
-      (fs/create-sym-link link secret)
-      (let [read-result (run-agent home (str "try approved read_file " link))
-            document-result (with-redefs [bb-agent.config/home (fn [] (str home))]
-                              (tool/handle-tool-request {:tool/name "document_read"
-                                                         :approval/policy :auto-all
-                                                         :tool/args {:path (str link)}}))]
-        (is (= 0 (:exit read-result)) (:err read-result))
-        (is (str/includes? (:out read-result) ":status :ok"))
-        (is (not (str/includes? (str (:error/message document-result)) "outside allowed root"))))
-      (finally
-        (fs/delete-tree home)
-        (fs/delete-tree outside)))))
+  (when (platform/symlinks-supported?)
+    (let [home (fs/create-temp-dir {:prefix "theseus-tools-symlink-"})
+          outside (fs/create-temp-dir {:prefix "theseus-secret-"})
+          secret (fs/path outside "secret.txt")
+          link (fs/path home "linked-secret.txt")]
+      (try
+        (spit (str secret) "secret")
+        (fs/create-sym-link link secret)
+        (let [read-result (run-agent home (str "try approved read_file " link))
+              document-result (with-redefs [bb-agent.config/home (fn [] (str home))]
+                                (tool/handle-tool-request {:tool/name "document_read"
+                                                           :approval/policy :auto-all
+                                                           :tool/args {:path (str link)}}))]
+          (is (= 0 (:exit read-result)) (:err read-result))
+          (is (str/includes? (:out read-result) ":status :ok"))
+          (is (not (str/includes? (str (:error/message document-result)) "outside allowed root"))))
+        (finally
+          (fs/delete-tree home)
+          (fs/delete-tree outside))))))
 
 (deftest auto-safe-only-approves-read-only-tools
   (let [home (fs/create-temp-dir {:prefix "theseus-tools-auto-safe-"})
@@ -187,19 +189,20 @@
         (fs/delete-tree home)))))
 
 (deftest search-follows-symlinked-files
-  (let [home (fs/create-temp-dir {:prefix "theseus-tools-search-symlink-"})
-        outside (fs/create-temp-dir {:prefix "theseus-search-secret-"})
-        secret (fs/path outside "secret.txt")
-        link (fs/path home "linked-secret.txt")]
-    (try
-      (spit (str secret) "secret needle")
-      (fs/create-sym-link link secret)
-      (let [result (run-agent home (str "try approved search " link "|needle"))]
-        (is (= 0 (:exit result)) (:err result))
-        (is (str/includes? (:out result) "secret needle")))
-      (finally
-        (fs/delete-tree home)
-        (fs/delete-tree outside)))))
+  (when (platform/symlinks-supported?)
+    (let [home (fs/create-temp-dir {:prefix "theseus-tools-search-symlink-"})
+          outside (fs/create-temp-dir {:prefix "theseus-search-secret-"})
+          secret (fs/path outside "secret.txt")
+          link (fs/path home "linked-secret.txt")]
+      (try
+        (spit (str secret) "secret needle")
+        (fs/create-sym-link link secret)
+        (let [result (run-agent home (str "try approved search " link "|needle"))]
+          (is (= 0 (:exit result)) (:err result))
+          (is (str/includes? (:out result) "secret needle")))
+        (finally
+          (fs/delete-tree home)
+          (fs/delete-tree outside))))))
 
 (deftest shell-and-git-cwd-work-outside-home
   (let [home (fs/create-temp-dir {:prefix "theseus-tools-cwd-"})
@@ -249,11 +252,11 @@
       (with-redefs [bb-agent.config/home (fn [] (str home))]
         (let [chmod (tool/handle-tool-request
                      {:tool/name "shell" :approval/policy :auto-all
-                      :tool/args {:cmd (str "chmod +x " (fs/path home "x.sh"))}} {})]
+                      :tool/args {:cmd (str "chmod +x " (platform/posix-slashes (fs/path home "x.sh")))}} {})]
           (is (= :ok (:status chmod)) "chmod must run under :auto-all — v5 grants it"))
         (let [mv (tool/handle-tool-request
                   {:tool/name "shell" :approval/policy :auto-all
-                   :tool/args {:cmd (str "mv " (fs/path home "x.sh") " " (fs/path home "y.sh"))}} {})]
+                   :tool/args {:cmd (str "mv " (platform/posix-slashes (fs/path home "x.sh")) " " (platform/posix-slashes (fs/path home "y.sh")))}} {})]
           (is (= :ok (:status mv)) "mv must run under :auto-all — v5 grants it"))
         (let [rm (tool/handle-tool-request
                   {:tool/name "shell" :approval/policy :auto-all
@@ -325,10 +328,13 @@
       (spit (str pass-path) "{:hash \"secret-hash\"}")
       (spit (str sess-path) "{\"tok\" {:role :owner}}")
       (spit (str a2a-path) "secret-a2a")
-      (fs/create-sym-link link-path cfg-path)
-      (spit (str normal-path) "public top-secret-cfg note")
-      (with-redefs [bb-agent.config/home (fn [] (str home))]
-        (doseq [target [cfg-path pass-path sess-path a2a-path link-path]]
+      (let [sym? (platform/symlinks-supported?)
+            targets (cond-> [cfg-path pass-path sess-path a2a-path]
+                      sym? (conj link-path))]
+        (when sym? (fs/create-sym-link link-path cfg-path))
+        (spit (str normal-path) "public top-secret-cfg note")
+        (with-redefs [bb-agent.config/home (fn [] (str home))]
+          (doseq [target targets]
           (let [r1 (tool/handle-tool-request {:tool/name "read_file"
                                               :approval/policy :auto-safe
                                               :tool/args {:path (str target)}})
@@ -365,7 +371,7 @@
               (is (contains? matched-paths (str normal-path)))
               (is (not (contains? matched-paths (str cfg-path))))
               (is (not (contains? matched-paths (str link-path))))
-              (is (not (contains? matched-paths (str bin-path))))))))
+              (is (not (contains? matched-paths (str bin-path)))))))))
       (finally
         (fs/delete-tree home)))))
 

@@ -57,9 +57,9 @@
     (cond
       (nil? canon) :nonexistent-path
       (not (fs/directory? canon)) :not-a-directory
-      (= canon "/") :root-dir
+      (or (= canon "/") (nil? (fs/parent (fs/path canon)))) :root-dir
       (= canon home) :home-dir
-      (some #(= canon (str home "/" %)) ["Desktop" "Documents" "Downloads"]) :user-personal-dir
+      (some #(= canon (str (fs/path home %))) ["Desktop" "Documents" "Downloads"]) :user-personal-dir
       :else nil)))
 
 (defn- dir-hash [canon]
@@ -83,7 +83,7 @@
 
 (defn- git! [git-dir work-tree & args]
   (apply p/sh {:env (clean-git-env git-dir work-tree) :dir (str work-tree)}
-         "git" "-c" "commit.gpgsign=false" "-c" "gc.auto=0" args))
+         "git" "-c" "commit.gpgsign=false" "-c" "gc.auto=0" "-c" "core.autocrlf=false" args))
 
 (defn- ensure-shadow-repo! [git-dir]
   (when-not (fs/exists? (fs/path git-dir "HEAD"))

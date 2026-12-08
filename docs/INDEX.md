@@ -100,4 +100,5 @@ Only active, factually accurate documentation for the current codebase is indexe
 
 ## Gap Analysis (Benchmark Bar: OpenCrabs)
 - [Theseus Current Gap Analysis & Delivery Ledger](GAP_ANALYSIS.md) — active audits, learnings, patterns, and verified receipts.
+- [ADR 0113 — Windows Native Platform Layer & Cross-Platform Parity](adr/0113-windows-native-platform-and-cross-platform-parity.md) — cross-platform shell/path/I/O/process primitives and Windows test parity.
 - [Theseus vs OpenCrabs v0.6.0 — Workflows, Tools & LLM Build Mechanics (2026-11-22)](gap-analysis-theseus-vs-opencrabs-2026-11-22.md) — deep side-by-side analysis against OpenCrabs `v0.6.0` (`8666ca2d9`).

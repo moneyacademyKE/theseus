@@ -169,7 +169,7 @@
             row (first (filter #(= "act.sh" (:base %))
                                (concat (:resolved r) (:out-of-range r))))]
         (testing "the absolute target is the file that gets read"
-          (is (= (str outside "/goals/g/act.sh") (:resolved row))
+          (is (= (str (fs/path outside "goals" "g" "act.sh")) (:resolved row))
               "basename matching read the 2-line probe fixture instead")
           (is (= 30 (:lines row)) "line count comes from the cited file"))
         (testing "line 24 of a 30-line file is in range, so no false verdict"
@@ -243,7 +243,7 @@
             row (first (filter #(= 2 (:line %)) (:resolved r)))]
         (testing "an absolute path names exactly one file, so it cannot be a guess"
           (is (nil? (:ambiguous row)))
-          (is (= (str outside "/thing.clj") (:resolved row)))
+          (is (= (str (fs/path outside "thing.clj")) (:resolved row)))
           (is (= 3 (:lines row)) "the same basename inside the index does not disturb it")))
       (finally (fs/delete-tree outside)))))
 
@@ -343,7 +343,7 @@
       (is (nil? (:ambiguous pinned))
           "a fully-pinned relative cite is not a guess: the two suffix matches were the same file, walked twice through nested index dirs"))
     (testing "and it resolved to the real file, with the real line count"
-      (is (= (str *src* "/bb_agent/thing.clj") (:resolved pinned)))
+      (is (= (str (fs/path *src* "bb_agent" "thing.clj")) (:resolved pinned)))
       (is (= 10 (:lines pinned))))
     (testing "a genuinely ambiguous BARE basename is still reported as a guess"
       ;; dedupe removes duplicate identities, not distinct ones: two different

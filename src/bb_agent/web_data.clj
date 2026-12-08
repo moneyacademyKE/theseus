@@ -264,7 +264,7 @@
              top (run "--show-toplevel")
              head (run "--short" "HEAD")
              val {:root (when (and top (zero? (:exit top)))
-                          (str/trim (:out top)))
+                          (str (fs/path (str/trim (:out top)))))
                   :git (when (and head (zero? (:exit head)))
                          (str/trim (:out head)))}]
          (when stamp

@@ -6,6 +6,7 @@
    limits are enforced in the delivery seam before any network call."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [bb-agent.telegram-upload :as upload]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
@@ -25,7 +26,7 @@
                            {:executed? false})
       (try
         (let [raw-path (str (arg args :path))
-              path (if (str/starts-with? raw-path "/")
+              path (if (platform/absolute-path-str? raw-path)
                      raw-path
                      (str (fs/file (or (some-> (arg args :cwd) str) ".") raw-path)))
               kind (if (arg args :photo?) :photo :document)

@@ -9,13 +9,16 @@
 ;; stay off-limits to read/search/export tools even under :auto-safe or :auto-all.
 
 (defn- expand-tilde
-  "Expand exact `~` or leading `~/` to user.home so file tools and path guards
-   never create literal `./~/` directories or miss `~/.ssh/*` checks (ADR 0095)."
+  "Expand exact `~`, leading `~/`, or Windows `~\\` to user.home so file tools
+   and path guards never create literal `./~/` directories or miss `~/.ssh/*`
+   checks (ADR 0095)."
   [p]
   (let [s (str p)]
-    (if (or (= s "~") (str/starts-with? s "~/"))
-      (fs/expand-home s)
-      (fs/path s))))
+    (cond
+      (= s "~") (fs/expand-home s)
+      (str/starts-with? s "~/") (fs/expand-home s)
+      (str/starts-with? s "~\\") (fs/expand-home (str "~/" (subs s 2)))
+      :else (fs/path s))))
 
 (defn- safe-canonical
   "Resolve symlinks for p when possible, including dangling symlinks (via
@@ -76,8 +79,11 @@
          [".config" "gcloud" "application_default_credentials.json"]]))
 
 (defn- user-home-write-protected-paths [user-home]
-  (set (map #(safe-canonical (fs/path user-home %))
-            [".bashrc" ".zshrc" ".bash_profile" ".zprofile" ".profile" ".zshenv" ".gitconfig"])))
+  (set (concat
+        (map #(safe-canonical (fs/path user-home %))
+             [".bashrc" ".zshrc" ".bash_profile" ".zprofile" ".profile" ".zshenv" ".gitconfig"])
+        [(safe-canonical (fs/path user-home "Documents" "WindowsPowerShell" "Microsoft.PowerShell_profile.ps1"))
+         (safe-canonical (fs/path user-home "Documents" "PowerShell" "Microsoft.PowerShell_profile.ps1"))])))
 
 (def ^:private protected-roots-cache (atom {}))
 
@@ -89,6 +95,7 @@
                      :gnupg (safe-canonical (fs/path user-home ".gnupg"))
                      :ssh-dir (safe-canonical (fs/path user-home ".ssh"))
                      :launch-agents (safe-canonical (fs/path user-home "Library" "LaunchAgents"))
+                     :win-startup (safe-canonical (fs/path user-home "AppData" "Roaming" "Microsoft" "Windows" "Start Menu" "Programs" "Startup"))
                      :home-write-protected (user-home-write-protected-paths user-home)
                      :hooks-edn (safe-canonical (fs/path home-str "hooks.edn"))
                      :recipes-dir (safe-canonical (fs/path home-str "recipes"))
@@ -173,7 +180,7 @@
     (let [canon (safe-canonical p)
           home-str (str (config/home))
           user-home (System/getProperty "user.home")
-          {:keys [exact-set gnupg ssh-dir launch-agents home-write-protected
+          {:keys [exact-set gnupg ssh-dir launch-agents win-startup home-write-protected
                   hooks-edn recipes-dir mcp-edn]}
           (protected-roots-for home-str user-home)]
       (boolean
@@ -182,6 +189,7 @@
            (ssh-private-key-in-dir? canon ssh-dir)
            (contains? home-write-protected canon)
            (fs/starts-with? canon launch-agents)
+           (fs/starts-with? canon win-startup)
            (= canon hooks-edn)
            (= canon mcp-edn)
            (= ".mcp.json" (str (fs/file-name canon)))

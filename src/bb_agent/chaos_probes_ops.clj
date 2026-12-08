@@ -10,6 +10,7 @@
             [bb-agent.eval-harness :as eh]
             [bb-agent.mcp-client :as mcp]
             [bb-agent.outbox :as outbox]
+            [bb-agent.platform :as platform]
             [bb-agent.provider :as prov]
             [bb-agent.retry :as retry]
             [bb-agent.schedule :as sched]
@@ -349,11 +350,14 @@
               #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v158-"})]
                  (try
                    (let [gdir (fs/path tmp "repo" ".git")
-                         link (fs/path tmp "ws" "lnk")]
+                         link (fs/path tmp "ws" "lnk")
+                         sym? (platform/symlinks-supported?)]
                      (fs/create-dirs gdir)
                      (fs/create-dirs (fs/parent link))
-                     (fs/create-sym-link link gdir)
-                     (let [nested (fs/path link "hooks" "deep" "pre-commit")
+                     (when sym? (fs/create-sym-link link gdir))
+                     (let [nested (if sym?
+                                    (fs/path link "hooks" "deep" "pre-commit")
+                                    (fs/path gdir "hooks" "deep" "pre-commit"))
                            fake-ghp (str "ghp" "_" (apply str (repeat 36 "a")))
                            res (aw/post-tool-pipeline
                                 {:tool/name "browser_cli" :tool/args {:url "https://example.com"}}

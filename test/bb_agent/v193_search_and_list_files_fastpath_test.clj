@@ -6,6 +6,7 @@
       file skipping on the fast path.
    3. search reads each file at most once and stops lazily at match cap."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as common]
@@ -44,7 +45,8 @@
       (spit secret-file "{:api-key \"needle-secret-value\"}\n")
       (spit ok-file "(def x \"needle-secret-value\")\n")
       (fs/write-bytes bin-file (.getBytes "abc\u0000needle-secret-value\n" "UTF-8"))
-      (fs/create-sym-link sym-file (fs/path secret-file))
+      (when (platform/symlinks-supported?)
+        (fs/create-sym-link sym-file (fs/path secret-file)))
       (with-redefs [config/home (constantly fake-home)]
         (is (false? (tpath/subtree-may-contain-secrets? proj)))
         (let [s (tool/execute-tool-request {:tool/name "search"

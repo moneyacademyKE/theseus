@@ -127,7 +127,7 @@
               ran (shell! home "skill" "run" "echo" "hello" "there")
               unknown (shell! home "skill" "run" "missing")]
           (is (= 0 (:exit listed)) (:err listed))
-          (is (= "echo - Echo the supplied input\n" (:out listed)))
+          (is (= "echo - Echo the supplied input" (str/trim (:out listed))))
           (is (= 0 (:exit ran)) (:err ran))
           (is (str/includes? (:out ran) "Skill body"))
           (is (fs/regular-file? session-file))

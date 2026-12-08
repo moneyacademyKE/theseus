@@ -1,5 +1,6 @@
 (ns bb-agent.v158-ssrf-symlink-and-browser-cli-security-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.config :as config]
             [bb-agent.security :as security]
@@ -69,19 +70,22 @@
         (fs/create-dirs home-dir)
         (fs/create-dirs git-dir)
         (fs/create-dirs ws-dir)
-        (fs/create-sym-link link-git git-dir)
-        (fs/create-sym-link link-home home-dir)
-        (with-redefs [config/home (fn [] home-dir)]
-          (testing "Multi-level non-existent path through symlink to .git/hooks/* is blocked"
-            (let [nested-hook (fs/path link-git "hooks" "deep" "sub" "pre-commit")]
-              (is (not (fs/exists? (fs/parent nested-hook))))
-              (is (true? (tpath/protected-write-path? (str nested-hook))))))
-          (testing "Multi-level non-existent path through symlink to <home>/hooks.edn is blocked"
-            (let [nested-cfg (fs/path link-home "hooks.edn")]
-              (is (true? (tpath/protected-write-path? (str nested-cfg))))))
-          (testing "Benign non-existent path inside workspace remains allowed"
-            (let [ok-path (fs/path ws-dir "src" "new_dir" "file.clj")]
-              (is (false? (tpath/protected-write-path? (str ok-path))))))))
+        (let [sym? (platform/symlinks-supported?)]
+          (when sym?
+            (fs/create-sym-link link-git git-dir)
+            (fs/create-sym-link link-home home-dir))
+          (with-redefs [config/home (fn [] home-dir)]
+            (when sym?
+              (testing "Multi-level non-existent path through symlink to .git/hooks/* is blocked"
+                (let [nested-hook (fs/path link-git "hooks" "deep" "sub" "pre-commit")]
+                  (is (not (fs/exists? (fs/parent nested-hook))))
+                  (is (true? (tpath/protected-write-path? (str nested-hook))))))
+              (testing "Multi-level non-existent path through symlink to <home>/hooks.edn is blocked"
+                (let [nested-cfg (fs/path link-home "hooks.edn")]
+                  (is (true? (tpath/protected-write-path? (str nested-cfg)))))))
+            (testing "Benign non-existent path inside workspace remains allowed"
+              (let [ok-path (fs/path ws-dir "src" "new_dir" "file.clj")]
+                (is (false? (tpath/protected-write-path? (str ok-path)))))))))
       (finally
         (fs/delete-tree tmp)))))
 

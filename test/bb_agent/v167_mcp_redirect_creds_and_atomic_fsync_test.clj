@@ -5,6 +5,7 @@
       ~/.npmrc, ~/.pypirc, ~/.config/gh/hosts.yml, ~/.config/gcloud/*) including symlinks.
    3. atomic-io/write-atomic-file! fsync durability and roundtrip integrity."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.atomic-io :as aio]
             [bb-agent.mcp-client :as mcp]
             [bb-agent.tool.path :as tpath]
@@ -57,10 +58,11 @@
             (is (true? (tpath/protected-write-path? p)) (str "Expected protected-write-path? for " p)))))
 
       (testing "symlink inside workspace pointing to ~/.kube/config is also blocked"
-        (let [link (fs/path tmp "kube-link")
-              target (fs/path home ".kube" "config")]
-          (fs/create-sym-link link target)
-          (is (true? (tpath/protected-secret-path? link)))))
+        (when (platform/symlinks-supported?)
+          (let [link (fs/path tmp "kube-link")
+                target (fs/path home ".kube" "config")]
+            (fs/create-sym-link link target)
+            (is (true? (tpath/protected-secret-path? link))))))
 
       (testing "project-local files with similar names outside user-home stay allowed"
         (doseq [name [".npmrc" "config.json" "hosts.yml"]]

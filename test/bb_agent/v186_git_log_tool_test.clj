@@ -5,6 +5,7 @@
    2. git_log is advertised in tools/definitions, auto-approved, aliased (gitLog),
       allowed in :review/:architect/:research modes, and marked read-only in doom_loop."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [bb-agent.doom-loop :as doom]
             [bb-agent.modes :as modes]
@@ -71,7 +72,7 @@
           (is (true? (:truncated? r-trunc)))
           (is (> (:total-chars r-trunc) 500)))
         (finally
-          (fs/delete-tree repo))))))
+          (platform/delete-tree-safe! repo))))))
 
 (deftest git-log-wired-into-tools-modes-aliases-and-doom-loop
   (testing "advertised schema, auto-approval, alias, read-only modes, and doom-loop classification"

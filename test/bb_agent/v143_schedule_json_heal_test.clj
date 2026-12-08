@@ -46,7 +46,7 @@
       (with-redefs [config/home (constantly home)]
         (let [res (tool/handle-tool-request
                    {:tool/name "read_file" :approval/policy :auto-all
-                    :tool/args (str "```json\n{\"path\": \"" fp "\",}\n```")}
+                    :tool/args (str "```json\n{\"path\": \"" (clojure.string/replace fp "\\" "/") "\",}\n```")}
                    {:session/id "s-jh" :cwd home})]
           (is (= :ok (:status res)))
           (is (= "hello world\n" (:content res))))))))

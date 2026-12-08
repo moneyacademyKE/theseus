@@ -1,5 +1,6 @@
 (ns bb-agent.v165-shell-pipe-wrappers-and-atomic-fsync-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.atomic-io :as aio]
             [bb-agent.shell-lexer :as sl]
             [clojure.test :refer [deftest is testing]]))
@@ -40,7 +41,8 @@
     (try
       (aio/write-private-file! f "{:ok true :v 1}\n")
       (is (= "{:ok true :v 1}\n" (slurp (str f))))
-      (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions f))))
+      (when (platform/posix-perms-supported?)
+        (is (= "rw-------" (fs/posix->str (fs/posix-file-permissions f)))))
       (aio/write-private-file! f "{:ok true :v 2}\n")
       (is (= "{:ok true :v 2}\n" (slurp (str f))))
       (is (= 1 (count (fs/list-dir tmp))) "no leftover .tmp files after atomic rename")

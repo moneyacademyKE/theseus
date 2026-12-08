@@ -8,6 +8,7 @@
             [bb-agent.config :as config]
             [bb-agent.hooks :as hooks]
             [bb-agent.mcp-client :as mcp]
+            [bb-agent.platform :as platform]
             [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
             [bb-agent.retry :as retry]
@@ -32,11 +33,11 @@
                      out-f (fs/path tmp "env.txt")]
                  (try
                    (let [h {:id "c-env" :event :pre-tool-use :tool "shell" :enabled? true
-                            :command ["sh" "-c" (str "printf '%s|%s' \"$CI\" \"$OPENAI_API_KEY\" > " out-f)]}
+                            :command ["sh" "-c" (str "printf '%s|%s' \"$CI\" \"$OPENAI_API_KEY\" > '" (platform/posix-slashes out-f) "'")]}
                          r (hooks/run-hooks! [h] {:event :pre-tool-use :tool "shell" :cwd (str tmp) :input {:cmd "ls"}})]
                      (and (true? (:allowed? r))
                           (= "true|" (slurp (str out-f)))))
-                   (finally (fs/delete-tree tmp)))))
+                   (finally (platform/delete-tree-safe! tmp)))))
    (run-probe :binary-file-guard-parity-across-read-edit-and-document-read
               #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v160-bin-"})
                      f (fs/path tmp "x.bin")
@@ -96,7 +97,7 @@
                               (str/includes? d "ok.txt")
                               (not (str/includes? d "a.bin"))
                               (not (str/includes? d "p.py"))))))
-                   (finally (fs/delete-tree tmp)))))
+                   (finally (platform/delete-tree-safe! tmp)))))
    (run-probe :self-heal-prunes-stale-checkpoints-recipes-and-timelines
               #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v162-gc-"})
                      h (fs/path tmp "home")
@@ -210,15 +211,16 @@
    (run-probe :protected-secret-path-blocks-kube-docker-gh-gcloud-creds
               #(let [home (System/getProperty "user.home")
                      tmp (fs/create-temp-dir {:prefix "theseus-chaos-v167-sym-"})
-                     link (fs/path tmp "dangling-kube")]
+                     link (fs/path tmp "dangling-kube")
+                     sym? (platform/symlinks-supported?)]
                  (try
-                   (fs/create-sym-link link (fs/path home ".kube" "config"))
+                   (when sym? (fs/create-sym-link link (fs/path home ".kube" "config")))
                    (and (true? (tpath/protected-secret-path? (fs/path home ".kube" "config")))
                         (true? (tpath/protected-secret-path? (fs/path home ".docker" "config.json")))
                         (true? (tpath/protected-secret-path? (fs/path home ".config" "gh" "hosts.yml")))
-                        (true? (tpath/protected-secret-path? link))
+                        (or (not sym?) (true? (tpath/protected-secret-path? link)))
                         (false? (tpath/protected-secret-path? (fs/path tmp ".npmrc"))))
-                   (finally (fs/delete-tree tmp)))))
+                   (finally (platform/delete-tree-safe! tmp)))))
    (run-probe :shell-post-tool-strips-ansi-osc-and-c0-on-short-output
               #(let [r (aw/post-tool-pipeline
                         {:tool/name "shell" :tool/args {:cmd "echo ok"}}

@@ -17,6 +17,7 @@
    the owner. No pushes, no PRs, no source edits from a cron lane."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [babashka.http-client :as http]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -533,10 +534,11 @@
    again. The day's analysis material is not recoverable from the search API, so
    overwriting it is the one irreversible move in this lane."
   [dir day]
-  (let [base (fs/path dir (str day ".md"))]
+  (let [safe-day (if platform/windows? (str/replace (str day) ":" "-") (str day))
+        base (fs/path dir (str safe-day ".md"))]
     (if (day-digest-has-blocks? base)
       (first (for [n (range 2 1000)
-                   :let [p (fs/path dir (str day "-r" n ".md"))]
+                   :let [p (fs/path dir (str safe-day "-r" n ".md"))]
                    :when (not (fs/exists? p))]
                p))
       base)))
@@ -623,8 +625,9 @@
         day (iso-day now)
         dir (learning-dir)
         _ (fs/create-dirs dir)
-        base (fs/path dir (str day ".md"))
         path (digest-path-for dir day)
+        safe-day (if platform/windows? (str/replace (str day) ":" "-") (str day))
+        base (fs/path dir (str safe-day ".md"))
         ;; Named AFTER the write, excluding the file just written: today's digest
         ;; is this turn's job, not a hole. See unanalyzed-digests.
         unanalyzed (unanalyzed-digests dir path)

@@ -167,9 +167,9 @@
                               :workdir "work" :lock ".bb-agent.goal.lock" :log-dir "logs"}))
       (let [cfg  (config/load-config (.getPath cfg-file))
             base (.getPath dir)]
-        (is (= (str base "/work") (:workdir cfg)))
-        (is (= (str base "/.bb-agent.goal.lock") (:lock cfg)))
-        (is (= (str base "/logs") (:log-dir cfg))))
+        (is (= (str (java.io.File. base "work")) (:workdir cfg)))
+        (is (= (str (java.io.File. base ".bb-agent.goal.lock")) (:lock cfg)))
+        (is (= (str (java.io.File. base "logs")) (:log-dir cfg))))
       (.delete cfg-file))))
 
 (def base-cfg

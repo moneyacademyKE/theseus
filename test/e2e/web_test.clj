@@ -8,6 +8,7 @@
   wrong / expired / rotated-away sessions 401, real default-iteration
   hashing works in bb, data shapes, static whitelist, 404 elsewhere."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :refer [sh]]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -169,10 +170,11 @@
                                                        (str "Bearer " token)}})))))
           (is (= 401 (:status (do-login deck-pass))))
           (is (= 200 (:status (do-login "new-pass-99"))))
-          (let [perms (str (fs/posix-file-permissions (fs/path home ".web-pass.edn")))]
-            (is (str/includes? perms "OWNER_READ"))
-            (is (str/includes? perms "OWNER_WRITE"))
-            (is (not (str/includes? perms "GROUP")))))))))
+          (when (platform/posix-perms-supported?)
+            (let [perms (str (fs/posix-file-permissions (fs/path home ".web-pass.edn")))]
+              (is (str/includes? perms "OWNER_READ"))
+              (is (str/includes? perms "OWNER_WRITE"))
+              (is (not (str/includes? perms "GROUP"))))))))))
 
 (deftest api-serves-live-state-with-a-session
   (let [home (fixture-home!)]
@@ -417,7 +419,7 @@
                                   (.getBytes "PNGDATA"))]
         (testing "traversal is stripped to a harmless basename under web/"
           (is (= :photo (:kind img)))
-          (is (str/includes? (:path img) "channel_attachments/web"))
+          (is (str/includes? (platform/posix-slashes (:path img)) "channel_attachments/web"))
           (is (str/ends-with? (:path img) "token.png"))
           (is (not (str/includes? (:path img) "..")))
           (is (fs/exists? (fs/path (:path img))))
@@ -694,20 +696,23 @@
           (is (= 401 (:status (web/app (req (str "/api/artifact/" art-id) {})))))
           (is (= 404 (:status (authed "/api/artifact/deadbeef" {})))))
         (testing "a path outside the delivery roots is refused at registration"
-          (is (thrown-with-msg? Exception #"roots"
-                                (artifacts/register! "/etc/hosts" "job-art" nil))))
-        (testing "a symlink swap after registration is refused at serve"
-          (let [outside (fs/create-temp-dir {:prefix "web-outside-"})
-                secret (str (fs/path outside "secret.txt"))
-                _ (spit secret "SECRETS")
-                link-dir (fs/create-temp-dir {:prefix "web-link-"})
-                link (str (fs/path link-dir "innocent.md"))
-                _ (fs/create-sym-link link (fs/path on-disk))
-                art (artifacts/register! link "job-art" nil)]
-            (fs/delete link)
-            (fs/create-sym-link (fs/path link) (fs/path secret))
-            (is (nil? (artifacts/lookup (:artifact/id art)))
-                "serve-time revalidation refuses the swapped path")))))))
+          (let [outside-f (fs/path (fs/create-temp-dir {:prefix "web-out-root-"}) "outside.txt")]
+            (spit (str outside-f) "outside")
+            (is (thrown-with-msg? Exception #"roots"
+                                  (artifacts/register! (str outside-f) "job-art" nil)))))
+        (when (platform/symlinks-supported?)
+          (testing "a symlink swap after registration is refused at serve"
+            (let [outside (fs/create-temp-dir {:prefix "web-outside-"})
+                  secret (str (fs/path outside "secret.txt"))
+                  _ (spit secret "SECRETS")
+                  link-dir (fs/create-temp-dir {:prefix "web-link-"})
+                  link (str (fs/path link-dir "innocent.md"))
+                  _ (fs/create-sym-link link (fs/path on-disk))
+                  art (artifacts/register! link "job-art" nil)]
+              (fs/delete link)
+              (fs/create-sym-link (fs/path link) (fs/path secret))
+              (is (nil? (artifacts/lookup (:artifact/id art)))
+                  "serve-time revalidation refuses the swapped path"))))))))
 
 ;; ---------- goals: detail reader + control verbs ----------
 
@@ -1149,11 +1154,11 @@
       (spit (str (fs/path home "config.edn")) "{:provider :fake}")
       (let [secret-md (str (fs/path home "leak.md"))
             svg-path (str (fs/path home "chart.svg"))
-            weird-path (str (fs/path home "odd\"name.txt"))
+            weird-path (when-not platform/windows? (str (fs/path home "odd\"name.txt")))
             tok (str "sk-" "AbCdEf0123456789wxyz")]
         (spit secret-md (str "token=" tok "\n"))
         (spit svg-path "<svg><script>alert(1)</script></svg>")
-        (spit weird-path "hello")
+        (when weird-path (spit weird-path "hello"))
         (is (thrown-with-msg? Exception #"protected secret"
                               (artifacts/register! (str (fs/path home "config.edn")) "job-s" nil)))
         (is (thrown-with-msg? Exception #"protected secret"
@@ -1165,14 +1170,15 @@
             (is (= 403 (:status (ex-data e))))
             (is (not (str/includes? (ex-message e) tok)))))
         (let [svg-art (artifacts/register! svg-path "job-s" nil)
-              weird-art (artifacts/register! weird-path "job-s" nil)
               token (:token (body-json (do-login deck-pass)))
               svg-res (web/app (req (str "/api/artifact/" (:artifact/id svg-art))
-                                    {:headers {"authorization" (str "Bearer " token)}}))
-              weird-res (web/app (req (str "/api/artifact/" (:artifact/id weird-art))
-                                      {:headers {"authorization" (str "Bearer " token)}}))]
+                                    {:headers {"authorization" (str "Bearer " token)}}))]
           (is (= "text/plain; charset=utf-8" (get-in svg-res [:headers "Content-Type"])))
-          (is (not (str/includes? (get-in weird-res [:headers "Content-Disposition"]) "odd\"name"))))))))
+          (when weird-path
+            (let [weird-art (artifacts/register! weird-path "job-s" nil)
+                  weird-res (web/app (req (str "/api/artifact/" (:artifact/id weird-art))
+                                          {:headers {"authorization" (str "Bearer " token)}}))]
+              (is (not (str/includes? (get-in weird-res [:headers "Content-Disposition"]) "odd\"name"))))))))))
 
 (deftest auth-revocation-hashing-and-fail-closed-roles
   (let [home (fixture-home!)]

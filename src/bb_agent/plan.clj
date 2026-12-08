@@ -7,6 +7,7 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [clojure.string :as str]))
 
 (def ^:private gated-tools
@@ -88,7 +89,7 @@
 (defn- run-verify-cmd [cmd cwd]
   (let [dir (if (and (string? cwd) (fs/directory? cwd)) cwd (str (config/home)))]
     (try
-      (let [proc (p/process ["bash" "-c" cmd] {:dir dir :out :string :err :string :continue true})
+      (let [proc (p/process (platform/bash-argv cmd) {:dir dir :out :string :err :string :continue true})
             res (deref proc 30000 ::timeout)]
         (if (= ::timeout res)
           (do (p/destroy-tree proc)
