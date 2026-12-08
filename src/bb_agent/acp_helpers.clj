@@ -8,11 +8,11 @@
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.model :as model]
+            [bb-agent.platform :as platform]
             [bb-agent.skill :as skill]
             [bb-agent.tool.common :as tool-common]
             [clojure.string :as str])
-  (:import [java.net URI]
-           [java.util Base64 UUID]))
+  (:import [java.util Base64 UUID]))
 
 (def available-modes
   [{:id "supervised" :name "Supervised"}
@@ -162,17 +162,16 @@
         [{:path p}]))))
 
 (defn- read-file-uri [uri]
-  (when (and (string? uri) (str/starts-with? uri "file://"))
+  (when-let [p (platform/file-uri->path uri)]
     (try
-      (let [p (fs/path (URI. uri))]
-        (when (fs/regular-file? p)
-          (let [content (slurp (str p))
-                trimmed (if (> (count content) max-resource-chars)
-                          (str (subs content 0 max-resource-chars)
-                               "\n[truncated — full file (" (count content) " chars) at " p
-                               "; inspect remaining content with read_file]")
-                          content)]
-            (str "[file: " p "]\n" trimmed))))
+      (when (fs/regular-file? p)
+        (let [content (slurp (str p))
+              trimmed (if (> (count content) max-resource-chars)
+                        (str (subs content 0 max-resource-chars)
+                             "\n[truncated — full file (" (count content) " chars) at " p
+                             "; inspect remaining content with read_file]")
+                        content)]
+          (str "[file: " p "]\n" trimmed)))
       (catch Exception _ nil))))
 
 (defn extract-user-text-only

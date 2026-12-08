@@ -3,6 +3,7 @@
    sanitization, and user-home shell profile write protection with full
    benign-neighbor false-positive coverage."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.a2a-client :as a2a]
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.tool.path :as tpath]
@@ -48,10 +49,11 @@
               (str p " must remain readable via read_file"))))
 
       (testing "blocks symlink pointing to ~/.zshrc"
-        (let [uh (System/getProperty "user.home")
-              link (fs/path tmp "innocent.sh")]
-          (fs/create-sym-link link (fs/path uh ".zshrc"))
-          (is (true? (tpath/protected-write-path? link)))))
+        (when (platform/symlinks-supported?)
+          (let [uh (System/getProperty "user.home")
+                link (fs/path tmp "innocent.sh")]
+            (fs/create-sym-link link (fs/path uh ".zshrc"))
+            (is (true? (tpath/protected-write-path? link))))))
 
       (testing "allows repo-local dotfiles and similarly named files without false positives"
         (doseq [p [(fs/path tmp "dotfiles" ".zshrc")

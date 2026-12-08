@@ -1,6 +1,7 @@
 (ns bb-agent.policy-test
   "Red/green TDD tests for v1.21.0 Declarative Permission Policy & Secret Firewall."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.policy :as policy]
             [clojure.string :as str]
@@ -35,10 +36,11 @@
         secret-file (str outside "/secret.txt")
         link-file (str ws "/escape-link.txt")]
     (spit secret-file "top-secret\n")
-    (fs/create-sym-link link-file secret-file)
     (is (true? (:confined? (policy/check-workspace-jail ws (str ws "/ok.txt")))))
     (is (false? (:confined? (policy/check-workspace-jail ws "../../etc/passwd"))))
-    (is (false? (:confined? (policy/check-workspace-jail ws link-file))))))
+    (when (platform/symlinks-supported?)
+      (fs/create-sym-link link-file secret-file)
+      (is (false? (:confined? (policy/check-workspace-jail ws link-file)))))))
 
 (deftest secret-firewall-detects-redacts-and-audits-safely
   (let [home (tmp-dir "home")

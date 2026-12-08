@@ -1,5 +1,6 @@
 (ns bb-agent.duskbot-tier3-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.checkpoints :as ckpt]
             [bb-agent.config :as config]
             [bb-agent.state-hygiene :as hygiene]
@@ -27,5 +28,5 @@
               (is (= "v1\n" (slurp (str (fs/path work "note.txt")))))
               (is (empty? (hygiene/violations (fs/path home "state"))))))))
       (finally
-        (fs/delete-tree home)
-        (fs/delete-tree work)))))
+        (platform/delete-tree-safe! home)
+        (platform/delete-tree-safe! work)))))

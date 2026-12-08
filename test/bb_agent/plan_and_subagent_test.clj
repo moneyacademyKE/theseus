@@ -1,5 +1,6 @@
 (ns bb-agent.plan-and-subagent-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [bb-agent.config :as config]
             [bb-agent.plan :as plan]
@@ -15,7 +16,7 @@
       (with-redefs [config/home (constantly (str dir))]
         (f dir))
       (finally
-        (fs/delete-tree dir)))))
+        (platform/delete-tree-safe! dir)))))
 
 (deftest plan-lifecycle-verification-and-mechanical-gate
   (with-tmp-home

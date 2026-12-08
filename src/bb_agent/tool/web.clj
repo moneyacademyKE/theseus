@@ -6,6 +6,7 @@
   authenticated download chip. Outside a web turn it refuses, exactly
   as telegram_send_file refuses outside Telegram."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.tool.common :as common]
             [bb-agent.web-artifacts :as artifacts]
             [clojure.string :as str]))
@@ -24,7 +25,7 @@
                            {:executed? false})
       (try
         (let [raw-path (str (:path args))
-              path (if (str/starts-with? raw-path "/")
+              path (if (platform/absolute-path-str? raw-path)
                      raw-path
                      (str (fs/file (or (some-> (:cwd args) str) ".") raw-path)))
               art (artifacts/register! path job-id (arg args :caption))]

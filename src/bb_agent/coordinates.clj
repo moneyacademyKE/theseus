@@ -48,6 +48,7 @@
    Report-only by construction: nothing here writes, archives or rewrites."
   (:require [babashka.fs :as fs]
             [babashka.http-client :as http]
+            [bb-agent.platform :as platform]
             [clojure.java.io :as io]
             [clojure.string :as str]))
 
@@ -56,7 +57,7 @@
 (def coord-re
   "A `path.ext:LINE` or `path.ext:LINE-END` citation. The extension is what
    keeps prose ratios (\"4:5\") and clock times out of the measurement."
-  #"([A-Za-z0-9_./-]+\.(?:clj|cljc|cljs|md|sh|bb|edn|json|txt|yml|yaml|py|ts|tsx|js|jsx|rs|go|rb|java|toml|sql)):(\d+)(?:-(\d+))?")
+  #"((?:[A-Za-z]:[/\\])?[A-Za-z0-9_./\\-]+\.(?:clj|cljc|cljs|md|sh|bb|edn|json|txt|yml|yaml|py|ts|tsx|js|jsx|rs|go|rb|java|toml|sql)):(\d+)(?:-(\d+))?")
 
 (def corpus-extensions
   "Extensions this repo actually contains, so a citation naming one CAN
@@ -126,8 +127,8 @@
    dead receipt as \"undecidable\" is the wrong answer anyway —
    coordinate-discipline.md says to EMBED such a receipt, not to excuse it."
   [cited]
-  (let [p (str cited)]
-    (and (not (str/starts-with? p "/"))
+  (let [p (platform/posix-slashes cited)]
+    (and (not (platform/absolute-path-str? p))
          (let [seg (first (str/split p #"/"))]
            (boolean (and (seq seg) (Character/isUpperCase (first seg))))))))
 
@@ -162,7 +163,7 @@
        (mapcat #(file-seq (io/file (str %))))
        (filter #(.isFile ^java.io.File %))
        (mapv str)
-       (remove #(str/includes? % "/.git/"))
+       (remove #(str/includes? (platform/posix-slashes %) "/.git/"))
        distinct
        sort))
 
@@ -210,8 +211,8 @@
    the live file, which is why the report's negative scope says so."
   [cited indexed by-base digests]
   (let [base (fs/file-name (fs/path cited))
-        tail (str "/" cited)
-        suffix (filterv #(str/ends-with? % tail) indexed)
+        tail (str "/" (platform/posix-slashes cited))
+        suffix (filterv #(str/ends-with? (platform/posix-slashes %) tail) indexed)
         names (get by-base base [])
         deciding (cond (seq suffix) suffix
                        (= 1 (count names)) names
@@ -420,7 +421,7 @@
                                   ;; 24) and the report printed OUT OF RANGE
                                   ;; against a 22-line probe fixture under
                                   ;; .bin/ — the first of 33 act.sh files.
-                                  direct (when (str/starts-with? cited "/")
+                                  direct (when (platform/absolute-path-str? cited)
                                            (let [q (fs/path cited)]
                                              (when (fs/regular-file? q) (str q))))
                                   picked (pick cited indexed by-base digests)

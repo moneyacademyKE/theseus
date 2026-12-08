@@ -3,6 +3,7 @@
             [babashka.process :as p]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
             [cheshire.core :as json]
@@ -57,9 +58,10 @@
     "GIT_SSH_COMMAND" "GIT_PROXY_COMMAND" "GIT_ASKPASS" "SSH_ASKPASS"})
 
 (defn- stripped-env-key? [k]
-  (let [s (str (or k ""))]
-    (or (contains? stripped-secret-env-keys s)
-        (contains? stripped-injection-env-keys s)
+  (let [s (str (or k ""))
+        u (str/upper-case s)]
+    (or (contains? stripped-secret-env-keys u)
+        (contains? stripped-injection-env-keys u)
         (boolean (re-find #"(?i)(?:_SECRET|_API_KEY|_BOT_TOKEN|_PASSWORD)$" s)))))
 
 (def ^:private non-interactive-shell-env
@@ -103,7 +105,7 @@
                       :out out-sw
                       :err err-sw
                       :continue true
-                      :env (sanitized-shell-env (System/getenv))}
+                      :env (platform/ensure-bb-exe-on-path (sanitized-shell-env (System/getenv)))}
                dir (assoc :dir (str dir)))
         proc (p/process cmd-vec opts)
         res (deref proc timeout ::timeout)]
@@ -316,7 +318,7 @@
         cwd*
         (if background
           (start-background-job! cmd cwd*)
-          (let [r (run-bounded-process! ["sh" "-c" cmd]
+          (let [r (run-bounded-process! (platform/shell-argv cmd)
                                         {:dir cwd* :timeout-ms timeout-ms})
                 body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
                             :cwd (str cwd*))]
@@ -345,7 +347,7 @@
    "-c" "core.fsmonitor=false"
    "-c" "core.pager=cat"
    "-c" "core.sshCommand=false"
-   "-c" "core.hooksPath=/dev/null"
+   "-c" (str "core.hooksPath=" platform/null-device)
    "-c" "diff.external="
    "-c" "protocol.ext.allow=never"])
 

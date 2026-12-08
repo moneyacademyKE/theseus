@@ -7,6 +7,7 @@
             [bb-agent.schedule :as schedule]
             [bb-agent.tool :as tool]
             [bb-agent.tool-name-heal :as tnh]
+            [clojure.string]
             [clojure.test :refer [deftest is testing]])
   (:import (java.time Instant ZoneId ZonedDateTime)))
 
@@ -46,7 +47,7 @@
       (with-redefs [config/home (constantly home)]
         (let [res (tool/handle-tool-request
                    {:tool/name "read_file" :approval/policy :auto-all
-                    :tool/args (str "```json\n{\"path\": \"" fp "\",}\n```")}
+                    :tool/args (str "```json\n{\"path\": \"" (clojure.string/replace fp "\\" "/") "\",}\n```")}
                    {:session/id "s-jh" :cwd home})]
           (is (= :ok (:status res)))
           (is (= "hello world\n" (:content res))))))))

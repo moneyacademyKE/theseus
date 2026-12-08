@@ -34,6 +34,7 @@
    is the same shape as our 2026-10-16 `verified-empty?` fix, so no change
    was needed here."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [clojure.string :as str]))
 
 (def ^:private private-key-re
@@ -307,7 +308,7 @@
                :when (and (fs/regular-file? p)
                           (contains? outbound-scan-exts
                                      (some-> (fs/extension p) str/lower-case))
-                          (not (re-find outbound-skip-re (str p))))]
+                          (not (re-find outbound-skip-re (platform/posix-slashes p))))]
            p)
          (map str)
          sort)))
@@ -329,7 +330,7 @@
               (for [[i line] (map-indexed vector lines)
                     :let [hits (filterv #(str/includes? line %) outbound-endpoints)]
                     :when (seq hits)]
-                {:file (str (fs/relativize base (fs/path f)))
+                {:file (platform/posix-slashes (fs/relativize base (fs/path f)))
                  :line (inc i)
                  :text (str/trim line)
                  :endpoints hits

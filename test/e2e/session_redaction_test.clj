@@ -4,6 +4,7 @@
    the seam redacts. Known-secret shapes (Telegram bot tokens, sk- API keys)
    must be replaced before write, and the file must be owner-only (0600)."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [clojure.string :as str]
@@ -33,9 +34,10 @@
     (try
       (with-redefs [config/home (constantly home)]
         (session/append-turn! "redact-2" {:user/input "hi" :assistant/final "hello"})
-        (let [perms (set (map str (fs/posix-file-permissions (session/session-file "redact-2"))))]
-          (is (= #{"OWNER_READ" "OWNER_WRITE"} perms)
-              "session files must be born 0600, not chmodded later")))
+        (when (platform/posix-perms-supported?)
+          (let [perms (set (map str (fs/posix-file-permissions (session/session-file "redact-2"))))]
+            (is (= #{"OWNER_READ" "OWNER_WRITE"} perms)
+                "session files must be born 0600, not chmodded later"))))
       (finally (fs/delete-tree home)))))
 
 (deftest extended-secret-patterns-are-redacted

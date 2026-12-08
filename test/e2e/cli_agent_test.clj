@@ -1,5 +1,6 @@
 (ns e2e.cli-agent-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [clojure.edn :as edn]
             [cheshire.core :as json]
@@ -27,7 +28,7 @@
         session-file (fs/path home "state" "sessions" "default.edn")]
     (try
       (is (= 0 (:exit result)) (:err result))
-      (is (= "pong\n" (:out result)))
+      (is (= "pong" (str/trim (:out result))))
       (is (fs/regular-file? session-file))
       (let [turns (edn/read-string (slurp (str session-file)))]
         (is (= 1 (count turns)))
@@ -70,7 +71,7 @@
       (let [result (run-agent home "say pong")
             req (deref captured 1000 nil)]
         (is (= 0 (:exit result)) (:err result))
-        (is (= "pong-http\n" (:out result)))
+        (is (= "pong-http" (str/trim (:out result))))
         (is (= :post (:request-method req)))
         (is (= "/v1/chat/completions" (:uri req)))
         (is (= "Bearer test-key" (get-in req [:headers "authorization"])))
@@ -200,7 +201,7 @@
       (let [result (run-agent home "read note with explanation")
             turn (first (edn/read-string (slurp (str session-file))))]
         (is (= 0 (:exit result)) (:err result))
-        (is (= "read complete after tool\n" (:out result)))
+        (is (= "read complete after tool" (str/trim (:out result))))
         (is (= 2 @calls))
         (is (= ["read_file"] (mapv :tool/name (:tool/requests turn))))
         (is (= [:ok] (mapv :status (:tool/results turn))))
@@ -226,7 +227,7 @@
         (is (= 0 (:exit usage-result)) (:err usage-result))
         (is (str/includes? (:out current) ":provider :fake"))
         (is (str/includes? (:out list-result) ":session/id \"default\""))
-        (is (str/includes? (:out set-cwd) (str workspace)))
+        (is (= (str workspace) (:cwd (edn/read-string (:out set-cwd)))))
         (let [report (edn/read-string (:out usage-result))]
           (is (zero? (:usage/events report))
               "the fake provider is a fixture, not a billable turn")
@@ -238,7 +239,7 @@
 (deftest ask-flag-approves-one-tool-interactively
   (let [home (fs/create-temp-dir {:prefix "theseus-ask-"})
         side-effect-file (fs/path home "approved")
-        command (str "touch " side-effect-file)]
+        command (str "touch " (platform/posix-slashes side-effect-file))]
     (try
       (let [result (p/process ["bb" "agent" "--ask" (str "try denied shell " command)]
                               {:out :string

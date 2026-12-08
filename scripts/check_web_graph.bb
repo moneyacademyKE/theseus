@@ -71,7 +71,7 @@
 ;; - Ban transition: all in web/css/*.css
 (doseq [f files
         :let [src (strip-comments (slurp f))]]
-  (when (and (not (str/ends-with? f "/md.js")) (re-find #"\.innerHTML\s*=" src))
+  (when (and (not= "md.js" (str (fs/file-name f))) (re-find #"\.innerHTML\s*=" src))
     (swap! slop conj (str f ": forbidden .innerHTML assignment (use DOM nodes or md.js)")))
   (when (re-find #"\b(?:prompt|alert|eval)\s*\(" src)
     (swap! slop conj (str f ": forbidden blocking/unsafe call (prompt/alert/eval)")))

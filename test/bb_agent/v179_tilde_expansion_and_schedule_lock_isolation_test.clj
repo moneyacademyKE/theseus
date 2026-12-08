@@ -26,7 +26,7 @@
 
     (testing "non-leading tilde filenames are left untouched"
       (let [p (tpath/checked-write-path "write_file" "notes/backup~.txt")]
-        (is (= "notes/backup~.txt" (str p)))))))
+        (is (= "notes/backup~.txt" (str/replace (str p) "\\" "/")))))))
 
 (deftest schedule-cross-process-lock-and-stale-reclaim-test
   (let [home (fs/create-temp-dir {:prefix "theseus-v179-sched-"})]

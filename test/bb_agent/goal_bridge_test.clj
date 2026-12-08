@@ -7,6 +7,7 @@
             [bb-agent.goal.progress :as progress]
             [bb-agent.goal.registry :as registry]
             [bb-agent.model :as model]
+            [bb-agent.platform :as platform]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -35,7 +36,7 @@
    permission-denied for users on macOS; bash-backgrounded children die with
    their session here — so spawn directly and read the raw java pid.)"
   []
-  (.pid (:proc (p/process "sleep" "30"))))
+  (.pid (:proc (apply p/process (platform/bash-argv "sleep 30")))))
 
 (deftest registry-test
   (testing "no registry file → empty"
@@ -46,7 +47,7 @@
       (spit (registry/active-file) (pr-str {:pid pid :name "live" :chat-id 7 :thread-id 9}))
       (is (= "live" (:name (registry/active-run-for 7 9))))
       (is (nil? (registry/active-run-for 7 10)) "a different topic sees nothing")
-      (p/shell {:continue true} "kill" (str pid))))
+      (platform/terminate-pid! pid)))
   (testing "dead pid → nil and the entry is cleared"
     (spit (registry/active-file)
           (pr-str {[7 9] {:pid 99999999 :name "stale" :chat-id 7 :thread-id 9}}))
@@ -68,7 +69,7 @@
         (registry/unregister-run! "goal-a")
         (is (nil? (registry/active-run-for 1 196)))
         (is (= "goal-b" (:name (registry/active-run-for 1 200)))))
-      (p/shell {:continue true} "kill" (str pid-b))
+      (platform/terminate-pid! pid-b)
       (is (nil? (registry/active-run-for 1 200)) "dead pid self-clears")
       (is (not (.exists (io/file (registry/active-file))))
           "last entry cleared → registry file removed")))
@@ -173,7 +174,7 @@
           (is (str/includes? reply "busy-goal")
               "the queue reply names what it waits behind"))
         (is (nil? (registry/active-run-for 3 4)) "a different topic is free to launch"))
-      (p/shell {:continue true} "kill" (str pid))
+      (platform/terminate-pid! pid)
       (registry/unregister-run! "busy-goal"))) ; explicit cleanup: later tests in this deftest assert an empty registry
   (testing "blank spec → usage (a trimmed blank IS bare /goal)"
     (is (str/includes? (bridge/handle-request! "/goal    " 1 2) "Usage:"))
@@ -317,7 +318,7 @@
                              "HALT: cancelled by operator")
               "the watcher will announce ⛔ with attribution, not 'gave up'")
           (is (nil? (registry/active-run-for 55 66)) "unregistered")
-          (p/shell {:continue true} "kill" (str pid)))))
+          (platform/terminate-pid! pid))))
     (testing "a dead-pid registry entry is pruned on read — cancel sees nothing"
       (registry/register-run! 55 66 {:pid 4000000000 :name "ghost" :chat-id 55 :thread-id 66})
       (is (str/includes? (bridge/cancel! 55 66) "No goal is running"))
@@ -335,7 +336,7 @@
       (spit (str ws "/run.log") "iteration 2 ok\n")
       (registry/register-run! 71 72 {:pid pid :name "active-status" :chat-id 71 :thread-id 72})
       (is (str/includes? (bridge/handle-request! "/goal status" 71 72) "running"))
-      (p/shell {:continue true} "kill" (str pid))
+      (platform/terminate-pid! pid)
       (registry/unregister-run! "active-status")))
   (testing "/goal cancel never reaches the spec dispatcher"
     (let [spawned (atom false)]
@@ -588,7 +589,7 @@
         (is (fs/exists? log)
             "stdout is redirected, not inherited — that redirect is what closes the pipe")
         (finally
-          (p/shell {:continue true :out :string :err :string} "kill" (str pid)))))))
+          (platform/terminate-pid! pid))))))
 
 (deftest watch-attaches-to-running-goal
   (testing "watch! spawns a watcher, records its pid, and refuses duplicates"

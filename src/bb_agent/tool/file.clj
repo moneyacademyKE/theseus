@@ -9,6 +9,7 @@
             [bb-agent.knowledge :as knowledge]
             [bb-agent.knowledge-usage :as ku]
             [bb-agent.path-lock :as path-lock]
+            [bb-agent.platform :as platform]
             [bb-agent.repl :as repl]
             [bb-agent.session :as session]
             [bb-agent.tool.path :as path]
@@ -227,7 +228,7 @@
       :else
       (let [full (slurp (str target))
             tstr (str target)
-            _ (when (and (str/includes? tstr "/brain/knowledge/")
+            _ (when (and (str/includes? (platform/posix-slashes tstr) "/brain/knowledge/")
                          (str/ends-with? tstr ".md"))
                 (ku/record! {:page (str (fs/file-name target))
                              :action :read
@@ -1033,7 +1034,7 @@
               (let [rel (fs/relativize base-p file)]
                 (when (or (nil? matchers)
                           (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))
-                  (.add found (str rel)))))
+                  (.add found (platform/posix-slashes rel)))))
             :continue)
           :visit-file-failed (fn [_ _] :continue)})
         (let [all-sorted (vec (sort found))

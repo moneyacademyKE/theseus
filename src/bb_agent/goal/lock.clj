@@ -17,6 +17,7 @@
   but Babashka's sci sandbox refuses .release on sun.nio.ch classes.)"
   (:require [bb-agent.atomic-io :as aio]
             [clojure.java.io :as io]
+            [bb-agent.platform :as platform]
             [clojure.string :as str]))
 
 (def ^:private pid-read-deadline-ms 500)
@@ -29,12 +30,9 @@
        (catch Exception _ (int (rand-int 100000)))))
 
 (defn- process-alive?
-  "True if a process with pid is currently running (kill -0)."
+  "True if a process with pid is currently running (ProcessHandle)."
   [pid]
-  (try
-    (-> (ProcessBuilder. ["kill" "-0" (str pid)])
-        .start .waitFor zero?)
-    (catch Exception _ false)))
+  (platform/pid-alive? pid))
 
 (defn- parse-pid
   "Long pid from lockfile content, or nil."

@@ -42,7 +42,7 @@
       (let [result (run-agent home "say pong")
             req (deref captured 1000 nil)]
         (is (= 0 (:exit result)) (:err result))
-        (is (= "pong-anthropic\n" (:out result)))
+        (is (= "pong-anthropic" (clojure.string/trim (:out result))))
         (is (= :post (:request-method req)))
         (is (= "/v1/messages" (:uri req)))
         (is (= "test-anthropic-key" (get-in req [:headers "x-api-key"])))
@@ -142,7 +142,7 @@
                                   :api-key "test-anthropic-key"}}}))
       (let [result (run-agent home "read the note")]
         (is (= 0 (:exit result)) (:err result))
-        (is (= "note says: hello from anthropic\n" (:out result)))
+        (is (= "note says: hello from anthropic" (clojure.string/trim (:out result))))
         (is (= 2 (count @reqs)))
         (let [r1 (first @reqs)
               r2 (second @reqs)]

@@ -1,5 +1,6 @@
 (ns bb-agent.v162-checkpoint-excludes-and-self-heal-gc-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
             [bb-agent.self-heal :as self-heal]
@@ -31,7 +32,7 @@
           (is (not (str/includes? diff "artifact.bin")) "build/ artifacts must be excluded from shadow-git")
           (is (not (str/includes? diff "pkg.py")) ".venv/ must be excluded from shadow-git")))
       (finally
-        (fs/delete-tree tmp)))))
+        (platform/delete-tree-safe! tmp)))))
 
 (deftest self-heal-prunes-stale-checkpoints-recipe-runs-and-timelines-test
   (let [tmp (fs/create-temp-dir {:prefix "theseus-v162-gc-"})
@@ -81,4 +82,4 @@
               (is (fs/exists? fresh-rr))
               (is (fs/exists? fresh-tl))))))
       (finally
-        (fs/delete-tree tmp)))))
+        (platform/delete-tree-safe! tmp)))))

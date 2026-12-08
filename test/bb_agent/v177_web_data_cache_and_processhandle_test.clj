@@ -2,6 +2,7 @@
   "ADR 0093 (v1.77.0): Stat-keyed EDN & tool-rows caching in web-data,
    in-process ProcessHandle PID liveness, and stat-keyed checkout-identity."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [bb-agent.config :as config]
             [bb-agent.web-data :as data]
@@ -71,4 +72,4 @@
           (is (not= (:git id1) (:git id2))
               "new commit must invalidate checkout-identity cache immediately")))
       (finally
-        (fs/delete-tree tmp)))))
+        (platform/delete-tree-safe! tmp)))))

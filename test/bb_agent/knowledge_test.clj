@@ -1,5 +1,6 @@
 (ns bb-agent.knowledge-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.knowledge :as k]
             [bb-agent.knowledge-routing :as routing]
@@ -95,8 +96,8 @@
     (spit (str *dir* "/dupe.md") "# Old\nlast-reviewed: 2026-09-01\n")
     (let [r (k/curator-candidates *dir* opts)]
       (is (contains? (set (map (comp str fs/path :file) (:problems r)))
-                     (str *dir* "/old.md")))
-      (is (= [{:title "Old" :files [(str *dir* "/dupe.md") (str *dir* "/old.md")]}]
+                     (str (fs/path *dir* "old.md"))))
+      (is (= [{:title "Old" :files [(str (fs/path *dir* "dupe.md")) (str (fs/path *dir* "old.md"))]}]
              (:duplicate-titles r)))
       ;; dry-run: nothing archived, nothing written
       (is (= 4 (count (fs/glob *dir* "*.md")))))))
@@ -1414,80 +1415,84 @@
           "a definite negative, and the only one that licenses 'create it'")
       (is (= :absent (:kind (k/probe-path (str d "/a/b/c/deep/nope.md"))))
           "an absent file under readable parents is still absent"))
-    (testing "an unreadable PARENT makes the child unknown, not absent"
-      (lock! dir "---------")
-      (is (= :unknown (:kind (k/probe-path inside)))
-          "stat cannot answer; that is not the same as 'nothing is there'")
-      (is (= :unknown (:kind (k/probe-path (str child "/nope.md"))))
-          "nor is it absence-of-the-child — either way the process could not find out")
-      (is (some? (:detail (k/probe-path inside)))
-          "keeps the cause so a caller names it instead of guessing"))
-    (testing "a probe never raises — the observation failing is one of its outcomes"
-      (is (map? (k/probe-path inside)))
-      (is (map? (k/probe-path (str d "/does/not/exist")))))
-    (lock! dir "rwx------")
+    (when (platform/posix-perms-supported?)
+      (testing "an unreadable PARENT makes the child unknown, not absent"
+        (lock! dir "---------")
+        (is (= :unknown (:kind (k/probe-path inside)))
+            "stat cannot answer; that is not the same as 'nothing is there'")
+        (is (= :unknown (:kind (k/probe-path (str child "/nope.md"))))
+            "nor is it absence-of-the-child — either way the process could not find out")
+        (is (some? (:detail (k/probe-path inside)))
+            "keeps the cause so a caller names it instead of guessing"))
+      (testing "a probe never raises — the observation failing is one of its outcomes"
+        (is (map? (k/probe-path inside)))
+        (is (map? (k/probe-path (str d "/does/not/exist")))))
+      (lock! dir "rwx------"))
     (fs/delete-tree (fs/path d))))
 
 (deftest sha256-verbatim-distinguishes-an-unreadable-file-from-an-absent-one-test
-  (let [d (str (fs/create-temp-dir {:prefix "k-sha3"}))
-        real (str (fs/path d "r.clj"))
-        _ (spit real "(ns r)\n")
-        locked (str (fs/path d "l.clj"))
-        _ (spit locked "(ns l)\n")
-        _ (lock! locked "---------")
-        absent (str (fs/path d "gone.clj"))]
-    (testing "a mode-000 file STATS fine, so the read is the layer that must not throw"
-      (is (= :file (:kind (k/probe-path locked)))))
-    (testing "sha256-verbatim reports the three states as data"
-      (is (= :file (:kind (k/sha256-verbatim real))))
-      (is (= 64 (count (:digest (k/sha256-verbatim real)))))
-      (is (= :absent (:kind (k/sha256-verbatim absent))))
-      (is (= :unknown (:kind (k/sha256-verbatim locked)))
-          "not-found and could-not-read call for opposite responses, never one nil")
-      (is (str/includes? (str (:detail (k/sha256-verbatim locked))) "unreadable")))
-    (testing "the nil-only form still holds for callers that do not need the split"
-      (is (= 64 (count (k/sha256-file real))))
-      (is (nil? (k/sha256-file absent)))
-      (is (nil? (k/sha256-file locked))
-          "it no longer THROWS on a file it cannot read — that is what ate the census"))
-    (lock! locked "rw-------")
-    (fs/delete-tree (fs/path d))))
+  (when (platform/posix-perms-supported?)
+    (let [d (str (fs/create-temp-dir {:prefix "k-sha3"}))
+          real (str (fs/path d "r.clj"))
+          _ (spit real "(ns r)\n")
+          locked (str (fs/path d "l.clj"))
+          _ (spit locked "(ns l)\n")
+          _ (lock! locked "---------")
+          absent (str (fs/path d "gone.clj"))]
+      (testing "a mode-000 file STATS fine, so the read is the layer that must not throw"
+        (is (= :file (:kind (k/probe-path locked)))))
+      (testing "sha256-verbatim reports the three states as data"
+        (is (= :file (:kind (k/sha256-verbatim real))))
+        (is (= 64 (count (:digest (k/sha256-verbatim real)))))
+        (is (= :absent (:kind (k/sha256-verbatim absent))))
+        (is (= :unknown (:kind (k/sha256-verbatim locked)))
+            "not-found and could-not-read call for opposite responses, never one nil")
+        (is (str/includes? (str (:detail (k/sha256-verbatim locked))) "unreadable")))
+      (testing "the nil-only form still holds for callers that do not need the split"
+        (is (= 64 (count (k/sha256-file real))))
+        (is (nil? (k/sha256-file absent)))
+        (is (nil? (k/sha256-file locked))
+            "it no longer THROWS on a file it cannot read — that is what ate the census"))
+      (lock! locked "rw-------")
+      (fs/delete-tree (fs/path d)))))
 
 (deftest instrument-rows-reports-an-unreadable-grader-test
-  (let [d (str (fs/create-temp-dir {:prefix "k-inst-unread"}))
-        inst (str (fs/path d "theseus" "src" "bb_agent" "coordinates.clj"))
-        _ (fs/create-dirs (fs/path d "theseus" "src" "bb_agent"))
-        _ (spit inst "(ns coordinates)\n")
-        _ (lock! inst "---------")
-        rows (k/instrument-rows d)
-        row (first (filter #(= "theseus/src/bb_agent/coordinates.clj" (:rel %)) rows))]
-    (testing "a mode-000 instrument is :unreadable, never :missing"
-      (is (= :unreadable (:verdict row))
-          "absent says 'create it'; unreadable says 'fix the permission'")
-      (is (nil? (:digest row)))
-      (is (some? (:detail row)) "names the cause"))
-    (testing "one unreadable file does not eat the census of the other four"
-      (is (= 5 (count rows)))
-      (is (= 4 (count (filter #(= :missing (:verdict %)) rows)))))
-    (lock! inst "rw-------")
-    (fs/delete-tree (fs/path d))))
+  (when (platform/posix-perms-supported?)
+    (let [d (str (fs/create-temp-dir {:prefix "k-inst-unread"}))
+          inst (str (fs/path d "theseus" "src" "bb_agent" "coordinates.clj"))
+          _ (fs/create-dirs (fs/path d "theseus" "src" "bb_agent"))
+          _ (spit inst "(ns coordinates)\n")
+          _ (lock! inst "---------")
+          rows (k/instrument-rows d)
+          row (first (filter #(= "theseus/src/bb_agent/coordinates.clj" (:rel %)) rows))]
+      (testing "a mode-000 instrument is :unreadable, never :missing"
+        (is (= :unreadable (:verdict row))
+            "absent says 'create it'; unreadable says 'fix the permission'")
+        (is (nil? (:digest row)))
+        (is (some? (:detail row)) "names the cause"))
+      (testing "one unreadable file does not eat the census of the other four"
+        (is (= 5 (count rows)))
+        (is (= 4 (count (filter #(= :missing (:verdict %)) rows)))))
+      (lock! inst "rw-------")
+      (fs/delete-tree (fs/path d)))))
 
 (deftest tiers-cli-survives-an-unreadable-instrument-test
-  (let [d (str (fs/create-temp-dir {:prefix "k-tiers-unread"}))
-        inst (str (fs/path d "theseus" "src" "bb_agent" "knowledge.clj"))
-        _ (fs/create-dirs (fs/path d "theseus" "src" "bb_agent"))
-        _ (spit inst "(ns knowledge)\n")
-        _ (lock! inst "---------")
-        out (binding [k/*tiers-baseline* (str (fs/path d "brain" "tier-baseline.edn"))]
-              (with-out-str (is (= 1 (k/-main ["tiers" d])))))]
-    (testing "the CLI prints a census instead of a stack trace"
-      (is (str/includes? out "INSTRUMENT UNREADABLE"))
-      (is (str/includes? out "theseus/src/bb_agent/knowledge.clj"))
-      (is (str/includes? out "instruments:")
-          "the report still runs; the unreadable row is inside it")
-      (is (str/includes? out "fix the permission")
-          "names the response that absent does not license")
-      (is (not (str/includes? out "----- Error"))
-          "no exception escapes a report whose whole job is to observe"))
-    (lock! inst "rw-------")
-    (fs/delete-tree (fs/path d))))
+  (when (platform/posix-perms-supported?)
+    (let [d (str (fs/create-temp-dir {:prefix "k-tiers-unread"}))
+          inst (str (fs/path d "theseus" "src" "bb_agent" "knowledge.clj"))
+          _ (fs/create-dirs (fs/path d "theseus" "src" "bb_agent"))
+          _ (spit inst "(ns knowledge)\n")
+          _ (lock! inst "---------")
+          out (binding [k/*tiers-baseline* (str (fs/path d "brain" "tier-baseline.edn"))]
+                (with-out-str (is (= 1 (k/-main ["tiers" d])))))]
+      (testing "the CLI prints a census instead of a stack trace"
+        (is (str/includes? out "INSTRUMENT UNREADABLE"))
+        (is (str/includes? out "theseus/src/bb_agent/knowledge.clj"))
+        (is (str/includes? out "instruments:")
+            "the report still runs; the unreadable row is inside it")
+        (is (str/includes? out "fix the permission")
+            "names the response that absent does not license")
+        (is (not (str/includes? out "----- Error"))
+            "no exception escapes a report whose whole job is to observe"))
+      (lock! inst "rw-------")
+      (fs/delete-tree (fs/path d)))))

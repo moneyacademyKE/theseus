@@ -1,6 +1,5 @@
 (ns e2e.phase6-test
   (:require [babashka.fs :as fs]
-            [babashka.process :as p]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.memory :as memory]
@@ -8,7 +7,8 @@
             [bb-agent.tool.process]
             [bb-agent.ui :as ui]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is use-fixtures]]))
+            [clojure.test :refer [deftest is use-fixtures]]
+            [pod.babashka.go-sqlite3 :as sqlite]))
 
 (defn- temp-home []
   (str (fs/create-temp-dir {:prefix "bb-agent-phase6-"})))
@@ -47,9 +47,7 @@
       (is (not (fs/exists? default-path)))
       (is (= "sqlite-backed memory" (:memory/text (first (memory/load-memories)))))
       (is (= "sqlite-backed memory"
-             (str/trim (:out (p/shell {:out :string}
-                                      "sqlite3" (str sqlite-path)
-                                      "SELECT text FROM memories;"))))))))
+             (:text (first (sqlite/query (str sqlite-path) ["SELECT text FROM memories;"]))))))))
 
 (deftest sqlite-memory-preserves-special-chars-and-resists-injection
   (let [home (config/home)

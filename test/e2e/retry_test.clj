@@ -9,6 +9,7 @@
             [bb-agent.provider]
             [bb-agent.retry :as retry]
             [cheshire.core :as json]
+            [clojure.string]
             [clojure.test :refer [deftest is testing]]
             [org.httpkit.server :as server]))
 
@@ -142,7 +143,7 @@
                                :extra-env {"THESEUS_HOME" (str home)}}
                               "bb" "agent" "say pong")]
           (is (= 0 (:exit result)) (:err result))
-          (is (= "pong-retry\n" (:out result)))
+          (is (= "pong-retry" (clojure.string/trim (:out result))))
           (is (= 3 @hits) "two transient failures absorbed by retry"))
         (finally
           (stop-server)

@@ -1,6 +1,7 @@
 (ns e2e.web-a2a-test
   "A2A compatibility pins against OpenCrabs' actual a2a_send wire shape."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.web :as web]
             [bb-agent.web-turn :as turn]
@@ -70,11 +71,12 @@
         (is (= 401 (:status (rpc {:jsonrpc "2.0" :id 1
                                   :method "tasks/get"
                                   :params {:id "missing"}}))))
-        (let [token-path (fs/path home "state" "a2a-token")
-              permissions (str (fs/posix-file-permissions token-path))]
+        (let [token-path (fs/path home "state" "a2a-token")]
           (is (fs/regular-file? token-path))
-          (is (str/includes? permissions "OWNER_READ"))
-          (is (not (str/includes? permissions "GROUP")))))
+          (when (platform/posix-perms-supported?)
+            (let [permissions (str (fs/posix-file-permissions token-path))]
+              (is (str/includes? permissions "OWNER_READ"))
+              (is (not (str/includes? permissions "GROUP")))))))
       (let [token (str/trim (slurp (str (fs/path home "state" "a2a-token"))))]
         (testing "OpenCrabs' bare text part and contextId are accepted"
           (let [response (rpc {:jsonrpc "2.0" :id 1

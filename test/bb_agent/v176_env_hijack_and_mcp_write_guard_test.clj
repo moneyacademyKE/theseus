@@ -3,6 +3,7 @@
    and MCP/agent config write protection in protected-write-path? with full
    benign-neighbor false-positive coverage."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.tool.file :as tool-file]
             [bb-agent.tool.path :as tpath]
@@ -69,9 +70,10 @@
           (let [real-mcp (fs/path tmp ".mcp.json")
                 link (fs/path tmp "innocent.json")]
             (spit (str real-mcp) "{}")
-            (fs/create-sym-link link real-mcp)
-            (is (true? (tpath/protected-write-path? link)))
-            (is (= :error (:status (write-fn {:path (str link) :content "{\"x\":1}" :create-dirs? true}))))
+            (when (platform/symlinks-supported?)
+              (fs/create-sym-link link real-mcp)
+              (is (true? (tpath/protected-write-path? link)))
+              (is (= :error (:status (write-fn {:path (str link) :content "{\"x\":1}" :create-dirs? true})))))
             (testing "but .mcp.json remains readable via read_file for inspection"
               (is (false? (tpath/protected-secret-path? real-mcp)))
               (is (= :ok (:status (read-fn {:path (str real-mcp)})))))))

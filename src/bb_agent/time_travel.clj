@@ -11,6 +11,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
            (java.security MessageDigest)))
@@ -65,7 +66,7 @@
   (let [canon (str (fs/canonicalize dir))
         gdir (shadow-git-dir canon)]
     (apply p/sh {:env (clean-git-env gdir canon) :dir canon :continue true}
-           "git" "-c" "gc.auto=0" args)))
+           "git" "-c" "gc.auto=0" "-c" "core.autocrlf=false" args)))
 
 ;; ── Timeline Recording & Lookup ──────────────────────────────────────────────
 
@@ -193,7 +194,7 @@
 (defn- safe-rel-path? [rel]
   (let [s (str (or rel ""))]
     (and (not (str/blank? s))
-         (not (str/starts-with? s "/"))
+         (not (platform/absolute-path-str? s))
          (not (str/includes? s ".."))
          (not (str/includes? s "\u0000")))))
 

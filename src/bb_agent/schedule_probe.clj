@@ -7,12 +7,15 @@
    deterministic-jitter exponential backoff."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.platform :as platform]
             [cheshire.core :as json]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
            (java.security MessageDigest)))
 
-(def ^:private base-env-names #{"PATH" "HOME" "LANG" "LC_ALL" "TMPDIR" "USER" "SHELL"})
+(def ^:private base-env-names
+  #{"PATH" "HOME" "LANG" "LC_ALL" "TMPDIR" "USER" "SHELL"
+    "SYSTEMROOT" "WINDIR" "COMSPEC" "USERPROFILE" "TEMP" "TMP" "PATHEXT"})
 (def boot-hold-ms (* 2 60 1000))
 (def ^:private min-backoff-ms (* 15 60 1000))
 (def ^:private max-backoff-ms (* 4 60 60 1000))
@@ -25,7 +28,7 @@
 (defn sanitized-env
   "Strip all API keys and secrets; keep only safe base shell variables."
   [env-map]
-  (into {} (filter (fn [[k _]] (contains? base-env-names (str k))) env-map)))
+  (into {} (filter (fn [[k _]] (contains? base-env-names (str/upper-case (str k)))) env-map)))
 
 (defn seatbelt-profile
   "Generate a macOS Seatbelt SBPL profile: read-only root, scratch-only writes,
@@ -98,7 +101,7 @@
                            (fs/exists? "/usr/bin/sandbox-exec"))
         argv (if use-seatbelt?
                ["/usr/bin/sandbox-exec" "-p" (seatbelt-profile scratch) "bash" "-c" script]
-               ["bash" "-c" script])
+               (platform/bash-argv script))
         proc (p/process argv {:out :string
                               :err :string
                               :extra-env nil

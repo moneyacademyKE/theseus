@@ -7,6 +7,7 @@
             [bb-agent.core :as core]
             [bb-agent.cron :as cron]
             [bb-agent.outbox :as outbox]
+            [bb-agent.platform :as platform]
             [bb-agent.queue-brake :as queue-brake]
             [bb-agent.schedule-probe :as schedule-probe]
             [clojure.string :as str]))
@@ -208,9 +209,11 @@
   :schedule/deliver-on-success false so operational stdout never posts
   on success either."
   [cfg {:keys [schedule/command cwd schedule/deliver-to schedule/deliver-on-success] :as _schedule} schedule-id at]
-  (let [res (p/shell {:dir (or cwd (System/getProperty "user.dir"))
-                      :out :string :err :string :continue true}
-                     command)
+  (let [opts {:dir (or cwd (System/getProperty "user.dir"))
+              :out :string :err :string :continue true}
+        res (if (and platform/windows? (string? command))
+              (apply p/shell opts (platform/shell-argv command))
+              (p/shell opts command))
         exit (:exit res)
         out (str/trim (str (:out res)))
         err (str/trim (str (:err res)))

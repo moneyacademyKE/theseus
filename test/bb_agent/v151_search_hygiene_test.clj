@@ -34,7 +34,7 @@
                 paths (mapv :path (:matches root-res))]
             (is (= :ok (:status root-res)))
             (is (= 1 (count paths)))
-            (is (str/ends-with? (first paths) "src/app.clj"))
+            (is (str/ends-with? (str/replace (first paths) "\\" "/") "src/app.clj"))
             (is (nil? (:truncated? root-res))))
           ;; Explicitly targeting dist/ must still search inside dist/
           (let [dist-res (tool/handle-tool-request
@@ -42,7 +42,7 @@
                           cfg)]
             (is (= :ok (:status dist-res)))
             (is (= 1 (count (:matches dist-res))))
-            (is (str/ends-with? (:path (first (:matches dist-res))) "dist/bundle.js"))))))))
+            (is (str/ends-with? (str/replace (:path (first (:matches dist-res))) "\\" "/") "dist/bundle.js"))))))))
 
 (deftest search-clips-minified-giant-lines-around-match-test
   (testing "A 10,000-char minified line is clipped around the matched token and flagged :line/truncated?"

@@ -21,6 +21,7 @@
             [bb-agent.goal.budget :as budget]
             [bb-agent.goal.decision :as decision]
             [bb-agent.human-context :as human-context]
+            [bb-agent.platform :as platform]
             [bb-agent.rework-control :as rework-control]
             [babashka.process :refer [sh check]]
             [clojure.string :as str]))
@@ -77,8 +78,9 @@
             timeout (act-timeout-ms cfg act)]
         (log/event! (:log-dir cfg) :info "acting"
                     {:cmd cmd :attempt attempt :prompt-index pidx :model model})
-        (let [res (sh {:out :string :err :string :dir (:workdir cfg ".")
-                       :continue true :timeout timeout} "bash" "-c" cmd)]
+        (let [res (apply sh {:out :string :err :string :dir (:workdir cfg ".")
+                             :continue true :timeout timeout}
+                         (platform/bash-argv cmd))]
           (if (not (zero? (long (or (:exit res) 0))))
             (assoc res :rework/decision
                    (rework-control/decide-failure
@@ -264,8 +266,8 @@
                                 (do (when-let [rs (:reseed cfg)]
                                       (let [cmd (render-template (:sh rs) world)]
                                         (log/event! log-dir :info "reseed" {:cmd cmd})
-                                        (sh {:out :string :err :string :dir workdir
-                                             :continue true} "bash" "-c" cmd)))
+                                        (apply sh {:out :string :err :string :dir workdir
+                                                   :continue true} (platform/bash-argv cmd))))
                                     base-state)
                                 :reframe
                                 (let [idx (inc (or (:prompt-index state 0) 0))]

@@ -3,6 +3,7 @@
    staged/stat/path/ref support, flag-injection rejection, bounded output, and
    read-only mode wiring."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :as p]
             [bb-agent.modes :as modes]
             [bb-agent.tool :as tool]
@@ -78,7 +79,7 @@
           (is (> (:total-chars r) 500))
           (is (<= (count (:stdout r)) 620))))
       (finally
-        (fs/delete-tree tmp)))))
+        (platform/delete-tree-safe! tmp)))))
 
 (deftest git-diff-wiring-schema-safe-auto-modes-and-aliases-test
   (let [by-name (into {} (map (fn [d] [(get-in d [:function :name]) (:function d)])

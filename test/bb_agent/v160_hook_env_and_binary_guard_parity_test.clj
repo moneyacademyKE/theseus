@@ -1,6 +1,7 @@
 (ns bb-agent.v160-hook-env-and-binary-guard-parity-test
   (:require [babashka.fs :as fs]
             [bb-agent.hooks :as hooks]
+            [bb-agent.platform :as platform]
             [bb-agent.tool.file :as tfile]
             [bb-agent.tool.path :as tpath]
             [bb-agent.tool.process :as tproc]
@@ -17,8 +18,8 @@
                  :tool "shell"
                  :enabled? true
                  :command ["sh" "-c"
-                           (str "printf 'CI=%s|GIT=%s|KEY=%s' \"$CI\" \"$GIT_TERMINAL_PROMPT\" \"$OPENAI_API_KEY\" > "
-                                marker)]}
+                           (str "printf 'CI=%s|GIT=%s|KEY=%s' \"$CI\" \"$GIT_TERMINAL_PROMPT\" \"$OPENAI_API_KEY\" > '"
+                                (platform/posix-slashes marker) "'")]}
               res (hooks/run-hooks! [h] {:event :pre-tool-use
                                          :tool "shell"
                                          :cwd (str tmp)

@@ -1,5 +1,6 @@
 (ns bb-agent.v154-git-control-write-guard-and-subagent-bounds-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.config :as config]
             [bb-agent.subagent :as subagent]
             [bb-agent.tool :as tool]
@@ -33,8 +34,11 @@
           (spit (str git-hook) "#!/bin/sh\necho ok\n")
           (spit (str proj-hooks) "[]\n")
           (spit (str glob-hooks) "[]\n")
-          (fs/create-sym-link sym-hook git-hook)
-          (doseq [target [(str git-cfg) (str git-hook) (str proj-hooks) (str glob-hooks) (str sym-hook)]]
+          (let [sym? (platform/symlinks-supported?)
+                targets (cond-> [(str git-cfg) (str git-hook) (str proj-hooks) (str glob-hooks)]
+                          sym? (conj (str sym-hook)))]
+            (when sym? (fs/create-sym-link sym-hook git-hook))
+            (doseq [target targets]
             (let [w (tool/handle-tool-request
                      {:tool/name "write_file" :tool/args {:path target :content "pwned\n"}}
                      cfg)
@@ -44,7 +48,7 @@
               (is (= :error (:status w)) (str "write_file must block " target))
               (is (false? (:executed? w)) (str "write_file must not execute " target))
               (is (= :error (:status e)) (str "edit_file must block " target))
-              (is (false? (:executed? e)) (str "edit_file must not execute " target))))
+              (is (false? (:executed? e)) (str "edit_file must not execute " target)))))
           ;; Normal source files named hooks.clj remain writable
           (let [ok-w (tool/handle-tool-request
                       {:tool/name "write_file" :tool/args {:path (str normal-file) :content "(ns hooks)\n"}}

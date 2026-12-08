@@ -42,7 +42,7 @@
 (deftest exit-code-contract-enforces-allow-block-json-and-timeouts
   (testing "exit 0 allows and parses JSON updated-input + additional-context"
     (let [h {:id "rewrite" :event :pre-tool-use :tool "shell"
-             :command ["bb" "-e" "(println \"{\\\"additionalContext\\\":\\\"checked\\\",\\\"updatedInput\\\":{\\\"command\\\":\\\"ls -la\\\"}}\")"]}
+             :command ["bb" "-e" "(println (cheshire.core/generate-string {:additionalContext \"checked\" :updatedInput {:command \"ls -la\"}}))"]}
           res (hooks/run-hooks! [h] {:event :pre-tool-use :tool "shell" :input {:command "ls"}})]
       (is (true? (:allowed? res)))
       (is (= ["checked"] (:additional-context res)))

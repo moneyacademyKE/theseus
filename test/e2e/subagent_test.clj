@@ -5,6 +5,7 @@
   id-or-record; pending/claimed return records."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.platform :as platform]
             [bb-agent.subagent :as sa]
             [clojure.edn :as edn]
             [clojure.string :as str]
@@ -95,11 +96,11 @@
                           "(sa/complete! \"t1\" \"all done\")"
                           "(println :shell-ok)"])]
     (try
-      (let [r (p/shell {:out :string
-                        :err :string
-                        :continue true
-                        :extra-env {"THESEUS_HOME" (str home)}}
-                       "bb" "-e" script)]
+      (let [r (apply p/shell {:out :string
+                              :err :string
+                              :continue true
+                              :extra-env {"THESEUS_HOME" (str home)}}
+                       (platform/resolve-cmd-vec ["bb" "-e" script]))]
         (is (= 0 (:exit r)) (:err r))
         (is (.contains ^String (:out r) "shell-ok"))
         (let [ledger (edn/read-string (slurp (str (fs/path home "state" "subagents.edn"))))]

@@ -6,6 +6,7 @@
       via tilde paths) while staying readable, and benign repo neighbors stay writable.
    3. ~/.git-credentials is both read-protected and write-protected."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [clojure.test :refer [deftest is testing]]))
@@ -28,11 +29,12 @@
         (fs/create-dirs (fs/path root "src"))
         (fs/create-dirs (fs/path root "config"))
         (spit tasks "{\"version\":\"2.0.0\"}\n")
-        (fs/create-sym-link sym tasks)
         (is (true? (tpath/protected-write-path? tasks)))
         (is (true? (tpath/protected-write-path? mcp)))
         (is (true? (tpath/protected-write-path? settings)))
-        (is (true? (tpath/protected-write-path? sym)) "symlink to .vscode/tasks.json blocked")
+        (when (platform/symlinks-supported?)
+          (fs/create-sym-link sym tasks)
+          (is (true? (tpath/protected-write-path? sym)) "symlink to .vscode/tasks.json blocked"))
         ;; Readable via read_file
         (is (false? (tpath/protected-secret-path? tasks)))
         (let [rd (tool/execute-tool-request {:tool/name "read_file" :tool/args {:path tasks}})

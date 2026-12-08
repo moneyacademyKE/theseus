@@ -9,6 +9,7 @@
   (:require [clojure.test :as t :refer [deftest is testing use-fixtures]]
             [bb-agent.goal.core :as core]
             [bb-agent.goal.git :as git]
+            [bb-agent.platform :as platform]
             [babashka.fs :as fs]
             [babashka.process :refer [sh]]))
 
@@ -26,6 +27,7 @@
     (shq dir "git" "init" "-q")
     (shq dir "git" "config" "user.email" "goal@test")
     (shq dir "git" "config" "user.name" "goal-test")
+    (shq dir "git" "config" "core.autocrlf" "false")
     (spit (str dir "/marker") "GOOD\n")
     (shq dir "git" "add" "marker")
     (shq dir "git" "commit" "-q" "-m" "known-good baseline")
@@ -35,7 +37,7 @@
   (fn [run-tests]
     (reset! repo (fresh-repo))
     (run-tests)
-    (some-> @repo fs/delete-tree)))
+    (some-> @repo platform/delete-tree-safe!)))
 
 (deftest tag-and-rollback-restores-byte-identical-state
   (testing "a corrupting working-tree change is undone by rollback! to last-good"

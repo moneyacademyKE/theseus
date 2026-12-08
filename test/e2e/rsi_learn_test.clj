@@ -1,5 +1,6 @@
 (ns e2e.rsi-learn-test
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [babashka.process :refer [sh]]
             [bb-agent.config]
             [bb-agent.rsi-learn :as learn]
@@ -331,13 +332,17 @@
        (str/join "\n" (map #(str "filler line %03d" %) (range 900)))))
 
 (defn- shasum-12
-  "Expected fingerprints come from the shell command a human would run, not from
-   the code under test — an independent SHA-1 implementation, so a change in
+  "Expected fingerprints come from an independent SHA-1 implementation (`shasum`
+   when available on PATH, else Java MessageDigest SHA-1) so a change in
    readme-fingerprint cannot make its own test pass."
   [s]
-  (let [f (fs/create-temp-file)]
-    (spit (str f) s)
-    (-> (sh "shasum" (str f)) :out (str/split #"\s+") first (subs 0 12))))
+  (if (fs/which "shasum")
+    (let [f (fs/create-temp-file)]
+      (spit (str f) s)
+      (-> (sh "shasum" (str f)) :out (str/split #"\s+") first (subs 0 12)))
+    (let [md (java.security.MessageDigest/getInstance "SHA-1")
+          bs (.digest md (.getBytes (str s) "UTF-8"))]
+      (subs (apply str (map #(format "%02x" (bit-and 0xff (long %))) bs)) 0 12))))
 
 (deftest fetch-readme-returns-the-whole-readme-so-the-row-is-reproducible
   "Measured defect: fetch-readme truncated to max-readme-chars BEFORE
@@ -435,26 +440,28 @@
 ;; not-found reported as done, in this lane's own bookkeeping.
 
 (deftest unanalyzed-digests-names-the-ones-nobody-read-test
-  (let [dir (str (fs/create-temp-dir {:prefix "unanalyzed-"}))
-        _ (spit (str dir "/2026-10-19T00:00:00Z.md") "# d1\n## a/b\n")
-        _ (spit (str dir "/2026-10-19T00:00:00Z-r2.md") "# d2\n## c/d\n")
-        _ (spit (str dir "/2026-10-19T00:00:00Z-r3.md") "# d3\n## e/f\n")
-        _ (spit (str dir "/2026-10-18T00:00:00Z.md") "# yesterday\n")
-        _ (spit (str dir "/2026-10-18T00:00:00Z-recommendations.md") "## a/b\n- act: code\n")]
+  (let [d19 (if platform/windows? "2026-10-19T00-00-00Z" "2026-10-19T00:00:00Z")
+        d18 (if platform/windows? "2026-10-18T00-00-00Z" "2026-10-18T00:00:00Z")
+        dir (str (fs/create-temp-dir {:prefix "unanalyzed-"}))
+        _ (spit (str dir "/" d19 ".md") "# d1\n## a/b\n")
+        _ (spit (str dir "/" d19 "-r2.md") "# d2\n## c/d\n")
+        _ (spit (str dir "/" d19 "-r3.md") "# d3\n## e/f\n")
+        _ (spit (str dir "/" d18 ".md") "# yesterday\n")
+        _ (spit (str dir "/" d18 "-recommendations.md") "## a/b\n- act: code\n")]
     (testing "a digest with no recommendations sibling is unanalyzed"
-      (is (= ["2026-10-19T00:00:00Z-r2.md"
-              "2026-10-19T00:00:00Z-r3.md"
-              "2026-10-19T00:00:00Z.md"]
+      (is (= [(str d19 "-r2.md")
+              (str d19 "-r3.md")
+              (str d19 ".md")]
              (mapv #(fs/file-name (fs/path %))
                    (learn/unanalyzed-digests dir)))
           "yesterday's has a sibling, so it is analyzed; today's three do not"))
     (testing "the sibling name follows the real on-disk convention, -rN included"
       (is (str/ends-with? (str (learn/recommendations-for
-                                (str dir "/2026-10-19T00:00:00Z-r2.md")))
-                          "2026-10-19T00:00:00Z-r2-recommendations.md")))
+                                (str dir "/" d19 "-r2.md")))
+                          (str d19 "-r2-recommendations.md"))))
     (testing "`except` drops the digest this turn is about to analyze"
       (is (= 2 (count (learn/unanalyzed-digests dir
-                                                (str dir "/2026-10-19T00:00:00Z-r3.md"))))))
+                                                (str dir "/" d19 "-r3.md"))))))
     (testing "recommendations files are never themselves listed"
       (is (empty? (filter #(str/ends-with? % "-recommendations.md")
                           (learn/unanalyzed-digests dir)))))
@@ -464,10 +471,11 @@
 
 (deftest fetch-reports-unanalyzed-earlier-digests-test
   (testing "fetch!'s result names the digests a previous turn left unread"
-    (let [home (str (fs/create-temp-dir {:prefix "fetch-unanalyzed-"}))
+    (let [d19 (if platform/windows? "2026-10-19T00-00-00Z" "2026-10-19T00:00:00Z")
+          home (str (fs/create-temp-dir {:prefix "fetch-unanalyzed-"}))
           dir (str home "/state/rsi/learn")]
       (fs/create-dirs dir)
-      (spit (str dir "/2026-10-19T00:00:00Z.md") "# earlier\n## a/b\n")
+      (spit (str dir "/" d19 ".md") "# earlier\n## a/b\n")
       (let [res (with-redefs [bb-agent.config/home (constantly home)]
                   (learn/fetch! {:now (java.time.Instant/parse "2026-10-19T09:40:00Z")
                                  :search-fn (constantly [])
@@ -475,7 +483,7 @@
                                  :dry-run? true}))]
         (is (= 1 (count (:unanalyzed res)))
             "the earlier digest is named; the one just written is not a hole yet")
-        (is (str/ends-with? (first (:unanalyzed res)) "2026-10-19T00:00:00Z.md"))))))
+        (is (str/ends-with? (first (:unanalyzed res)) (str d19 ".md")))))))
 
 ;; 2026-11-02 — the seen-ledger dedupe defect, reproduced from a live refetch.
 ;; GitHub canonicalized `0xSneaks/SUSHILOOP` -> `0xSneaks/sushiloop` (a rename;

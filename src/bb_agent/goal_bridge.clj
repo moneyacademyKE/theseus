@@ -21,7 +21,8 @@
             [bb-agent.goal.predicates :as predicates]
             [bb-agent.goal.progress :as progress]
             [bb-agent.goal.registry :as registry]
-            [bb-agent.model :as model]))
+            [bb-agent.model :as model]
+            [bb-agent.platform :as platform]))
 
 (def max-spec-chars 400)
 
@@ -405,11 +406,7 @@ Do NOT run the goal. Write files only.")
    it would erase the evidence of why an earlier attempt died. A caller that
    owns a verdict-scraped log truncates it itself (see launch!)."
   [dir cmd log]
-  (let [res (p/shell {:dir dir :out :string :err :string :continue true}
-                     "bash" "-c" (str "nohup " cmd " >> " log " 2>&1 & echo $!"))]
-    (if (zero? (:exit res))
-      (str/trim (:out res))
-      (throw (ex-info (str "spawn failed: " (:err res)) {:exit (:exit res)})))))
+  (platform/spawn-detached! dir cmd log))
 
 (defn promote-config
   "Authored config + the bridge-owned keys: :notify (the halt transport,
@@ -465,7 +462,7 @@ Do NOT run the goal. Write files only.")
         (pr-str {:name name :home (str (config/home))
                  :chat-id chat-id :thread-id thread-id :pid runner-pid}))
   (let [wpid (spawn-detached! (str (fs/cwd))
-                              (str "bb scripts/goal_watch.bb " ws "/watch-args.edn")
+                              (str "bb scripts/goal_watch.bb " (platform/posix-slashes ws) "/watch-args.edn")
                               (str ws "/watch.log"))]
     (spit (watcher-pid-file ws) (str wpid))
     wpid))
@@ -510,7 +507,7 @@ Do NOT run the goal. Write files only.")
         ;; before reset, always.
         _ (fs/create-dirs (str ws "/logs"))
         _ (spit (str ws "/logs/acts.log") "")
-        pid (spawn-detached! repo (str "bb goal " cfg-path) log-path)
+        pid (spawn-detached! repo (str "bb goal " (platform/posix-slashes cfg-path)) log-path)
         ;; the registry carries the routing needed to recover this run after
         ;; a poller/daemon restart — pid+name alone orphaned every run that
         ;; outlived its process (amnesia class, 2026-09-08). Keyed by
@@ -590,7 +587,7 @@ Do NOT run the goal. Write files only.")
           (pr-str {:name name :spec spec :home (str (config/home))
                    :chat-id chat-id :thread-id thread-id}))
     (let [pid (spawn-detached! (str (fs/cwd))
-                               (str "bb scripts/goal_launch.bb " ws "/launch-args.edn")
+                               (str "bb scripts/goal_launch.bb " (platform/posix-slashes ws) "/launch-args.edn")
                                (str ws "/launch.log"))]
       ;; STAMP the authoring pid. It was discarded here, which is why a goal
       ;; that died DURING authoring was invisible to every boundary:
@@ -703,7 +700,7 @@ Do NOT run the goal. Write files only.")
     (spit args-file (pr-str {:name name :home (str (config/home))
                              :chat-id chat-id :thread-id thread-id}))
     (let [pid (spawn-detached! (str (fs/cwd))
-                               (str "bb scripts/goal_resume.bb " args-file)
+                               (str "bb scripts/goal_resume.bb " (platform/posix-slashes args-file))
                                (str ws "/resume.log"))]
       ;; Same stamp as spawn-launch!: a resume IS an authoring, and an
       ;; unstamped resume dies as invisibly as the 2026-10-09 dispatch did.
@@ -777,7 +774,7 @@ Do NOT run the goal. Write files only.")
                      (java.time.Instant/now) "\n")
                   :append true)
           (catch Exception _))
-        (p/shell {:continue true} "kill" (str pid))
+        (platform/terminate-pid! pid)
         (registry/unregister-run! name)
         (str "⛔ Goal `" name "` cancelled — workspace kept, `/goal resume " name "` to continue."))
     "No goal is running in this topic."))

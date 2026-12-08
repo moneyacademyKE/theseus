@@ -94,11 +94,12 @@
   (testing "committed fixture through the installed reader (poppler)"
     (let [fixture "test/fixtures/doc-ingest.pdf"]
       (is (fs/exists? fixture))
-      (let [text (extract/extract-text {:kind :document :path fixture
-                                        :mime-type "application/pdf"})]
-        (is (string? text))
-        (is (str/includes? (str/lower-case (str text))
-                           "pack my box with five dozen liquor jugs"))))))
+      (when (fs/which "pdftotext")
+        (let [text (extract/extract-text {:kind :document :path fixture
+                                          :mime-type "application/pdf"})]
+          (is (string? text))
+          (is (str/includes? (str/lower-case (str text))
+                             "pack my box with five dozen liquor jugs")))))))
 
 (deftest extract-text-reads-a-real-xlsx
   (testing "committed fixture through bb-excel, sheets as row lines"

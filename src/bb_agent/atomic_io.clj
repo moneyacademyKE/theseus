@@ -68,6 +68,24 @@
         (.write ch buf))
       (.force ch true))))
 
+(defn- move-with-retry!
+  "Move tmp -> target atomically, falling back to REPLACE_EXISTING and retrying
+   briefly on transient Windows AccessDeniedException (Defender / indexer lock)."
+  [^java.nio.file.Path tmp ^java.nio.file.Path target]
+  (loop [attempt 0]
+    (let [err (try
+                (try
+                  (Files/move tmp target atomic-move-opts)
+                  (catch Exception _
+                    (Files/move tmp target replace-move-opts)))
+                nil
+                (catch java.io.IOException e e))]
+      (when err
+        (if (< attempt 5)
+          (do (Thread/sleep (* 15 (inc attempt)))
+              (recur (inc attempt)))
+          (throw err))))))
+
 (defn write-private-file!
   "Atomically write UTF-8 content to path with owner-only (0600) permissions
    from birth and fsync before rename (ADR 0081). Cleans up temp file on error."
@@ -76,7 +94,7 @@
         parent (.getParent target)]
     (when parent
       (Files/createDirectories parent empty-attrs))
-    (let [tmp (Paths/get (str parent)
+    (let [tmp (Paths/get (str (or parent "."))
                          (into-array String [(str "." (.getFileName target)
                                                   ".tmp." (System/nanoTime)
                                                   "-" (rand-int 100000))]))
@@ -84,10 +102,7 @@
       (try
         (create-private-file! tmp)
         (write-and-fsync! tmp bytes)
-        (try
-          (Files/move tmp target atomic-move-opts)
-          (catch Exception _
-            (Files/move tmp target replace-move-opts)))
+        (move-with-retry! tmp target)
         (finally
           (try (Files/deleteIfExists tmp)
                (catch Exception _e
@@ -103,17 +118,14 @@
         parent (.getParent target)]
     (when parent
       (Files/createDirectories parent empty-attrs))
-    (let [tmp (Paths/get (str parent)
+    (let [tmp (Paths/get (str (or parent "."))
                          (into-array String [(str "." (.getFileName target)
                                                   ".tmp." (System/nanoTime)
                                                   "-" (rand-int 100000))]))
           bytes (.getBytes (str content) StandardCharsets/UTF_8)]
       (try
         (Files/write tmp bytes empty-open-opts)
-        (try
-          (Files/move tmp target atomic-move-opts)
-          (catch Exception _
-            (Files/move tmp target replace-move-opts)))
+        (move-with-retry! tmp target)
         (finally
           (try (Files/deleteIfExists tmp)
                (catch Exception _e
