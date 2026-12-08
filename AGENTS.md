@@ -22,6 +22,11 @@ Every rule below is indexed to a real incident; the full ledger lives in
    branch state, or test counts — other sessions move the tree between turns.
    Re-read before every edit and every claim.
 
+> **Boot & self-maintenance doctrine lives in the brain, not here.**
+> `BOOT.md` is a breadcrumb to `../brain/knowledge/boot-and-self-maintenance.md`,
+> which owns the boot ritual, when to write things down, the launchd/service
+> lifecycle, and the upgrade path. Do not fork that doctrine into a second copy.
+
 ## Verification — Before Any Claim of Done
 
 4. **Read the file, not the grep.** An absence claim ("X doesn't exist",
