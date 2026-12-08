@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.101.0 - 2026-12-08
+
+### Added — Researched Harness Brainfile Disciplines Bundle: P0 + P1 (Pillar B, ADR `0117`)
+
+- **Fail-Closed Brain-File Anchor Gate (`bb-agent.brain-verify`, `bb-agent.tool.file`):** Added `brain-verify/check-brain-write` wired into `write_file`, rejecting autonomous writes under `<home>/brain/*.md` (excluding append-only ledgers and generated briefs) that strip H1 headings (`# Title`) or `Owns:` ownership headers.
+- **Live Deterministic Compaction Retention Probe (`bb-agent.compression`):** Wired `retention-report` + delta file-path anchor extraction directly into `compress-session-turns!`, preserving dropped file/decision anchors across compaction boundaries at zero extra LLM cost.
+- **Phantom-Tool / Broken-Provider Sticky-Swap (`bb-agent.truncation`, `bb-agent.core`):** Added `phantom-tool-signal` detecting raw XML `<function_calls>` / `<invoke>` pseudo-tools and hallucinated stop-tool names (`done`, `stop`, `STOP-LOOP-FINAL`, `halt-logging`), stripping fake stop-tools and triggering sticky failover via `loop-break/promote-next-fallback` on broken providers.
+- **Ralph-Loop Criteria Verification Gate (`bb-agent.beads`):** Extended `add-bead!` with `:acceptance-criteria` and `close-bead!` with `:criteria-policy` (`:downgrade` default | `:strict` | `:off`) so criteria-bearing beads closed without a `:witness` record `:verification/status :uncertain` ("silence is not proof") or reject in `:strict` mode.
+- **95% Wilson Lower-Bound Skill Trust & Quarantine (`bb-agent.skill-trust`, `bb-agent.skill`, `bb-agent.state-hygiene`):** Added pure 95% Wilson score lower-bound scoring (`:new` <5, `:trusted` ≥5 & ≥0.60, `:provisional` ≥0.40, `:low` <0.40), atomic `skill-outcomes.edn` ledger, and `:trust :quarantined` parsing in `SKILL.md` frontmatter.
+- **In-Place Schedule Update & Typed Subagent Role Presets (`bb-agent.schedule`, `bb-agent.subagent`):** Added `schedule/update-schedule!` (atomic patch preserving ID & run history) and 6 typed `subagent/role-presets` (`:reviewer`, `:researcher`, `:security-auditor`, `:architect`, `:tester`, `:release-manager`) with least-privilege `:read-only?` defaults.
+- **170-Probe Chaos Milestone (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1101_brainfile_disciplines_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 168 to **170 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`266/266`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`170/170 probes passed`), `bb test:bb-agent` (`867` tests / `5044` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.100.0 - 2026-12-08
 
 ### Performance — Sound `(mtime, size)` Hot-Path Caches for `skill`, `brain`, and `session/list-metadata` (`12.2×` Combined Speedup, Pillar A, ADR `0116`)
