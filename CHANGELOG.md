@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.104.0 - 2026-12-08
+
+### Hardened — Multi-Record DNS SSRF, Dangling-Symlink Workspace Jail & Lexer-Backed Reversibility Classification (Pillar D, ADR `0120`)
+
+- **Multi-Record DNS SSRF Guard (`bb-agent.ssrf`, `bb-agent.security`, `bb-agent.browser-tool`, `bb-agent.a2a-tool`):** Added `ssrf/check-resolved` and `security/check-url-ssrf-resolved` inspecting **every** IP returned by `InetAddress/getAllByName` plus rejecting `.local`/`.internal` hostnames, closing split-record DNS bypasses in `browser_read` and DNS-rebinding (`nip.io`/`localtest.me`) bypasses in `a2a_task` while preserving multi-record public DNS and explicit `http://127.0.0.1` local OpenCrabs bridges.
+- **Dangling-Symlink Workspace Jail Confinement (`bb-agent.policy`):** Upgraded `policy/canonicalize-nonexistent` to resolve leaf and intermediate dangling symlinks up to 16 hops (failing closed with `:reason :symlink-loop` on cycles), closing workspace jail escapes via dangling symlinks to non-existent external targets while keeping in-workspace relative symlinks confined.
+- **Lexer-Backed Reversibility Classification (`bb-agent.shell-subcmd`, `bb-agent.shell-lexer`, `bb-agent.approval`):** Replaced raw `irreversible-shell-re` with sound-prefiltered `shell-lexer/irreversible-command?`, closing flag-interleaved bypasses (`git -C /repo push`, `terraform -chdir=infra apply`, `kubectl --context=prod delete`, `env rm`, unclosed quotes) while eliminating false positives on benign quoted strings and `--dry-run`/`-n` (`classify-reversibility` `2.44 µs/op` on benign commands).
+- **176-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1104_precision_hardening_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 174 to **176 probes** (`:ssrf-resolved-blocks-split-record-dns-and-allows-public-multi-record`, `:workspace-jail-blocks-dangling-symlink-and-lexer-reversibility-precision`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`269/269`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`176/176 probes passed`), `bb test:bb-agent` (`877` tests / `5111` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.103.0 - 2026-12-08
 
 ### Fixed — Real `babashka.http-client` Timeouts & Live `doctor` Stall Fix (Pillar C, ADR `0119`)
