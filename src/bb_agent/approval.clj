@@ -6,6 +6,41 @@
 
 (def ^:private empty-state {:pending {} :decisions {} :approve-rest #{}})
 
+(def ^:private reversible-tools
+  #{"read_file" "search" "list_files" "git_status" "git_diff" "git_log"
+    "document_read" "repo_map" "read_session_turns" "discover_tools"
+    "web_search" "browser_read"})
+
+(def ^:private irreversible-shell-re
+  #"(?i)(?:\b(?:rm|trash)\s+|\b(?:git\s+push|deploy|gh\s+release\s+create|gh\s+pr\s+merge|kubectl\s+delete|terraform\s+(?:apply|destroy)|drop\s+table)\b)")
+
+(defn classify-reversibility
+  "Classify an action into :reversible | :costly-reversible | :irreversible
+   (OpenCrabs Earned-Autonomy 3-class model, ADR 0118)."
+  [tool-name args]
+  (let [t (str (or tool-name ""))
+        cmd (str (or (:cmd args) (:command args) ""))]
+    (cond
+      (contains? reversible-tools t) :reversible
+      (or (contains? #{"telegram_send" "send_message" "delete_file"} t)
+          (and (= "shell" t) (boolean (re-find irreversible-shell-re cmd))))
+      :irreversible
+      :else :costly-reversible)))
+
+(defn hybrid-gate-decision
+  "Hybrid reversibility x confidence gate (ADR 0118):
+   - :reversible        -> :allow
+   - :costly-reversible -> :allow iff autonomy-granted? AND confidence != :low
+   - :irreversible      -> ALWAYS :confirm (never blanket-overridden)"
+  [{:keys [tool-name args confidence autonomy-granted?]}]
+  (let [cls (classify-reversibility tool-name args)]
+    (case cls
+      :reversible :allow
+      :irreversible :confirm
+      :costly-reversible (if (and autonomy-granted? (not= :low confidence))
+                           :allow
+                           :confirm))))
+
 (defn approvals-file []
   (fs/path (config/home) "state" "approvals.edn"))
 

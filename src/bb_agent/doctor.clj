@@ -87,7 +87,7 @@
    died on a single-provider path that looked guarded. Keep this list
    current in the same change that adds a new top-level config key."
   #{:providers :provider :model :session/id :provider/fallbacks
-    :tools/enable-optional :nudge-final-rounds :nudge-interval :max-tool-rounds :max-rounds
+    :tools/enable-optional :tools/lazy? :nudge-final-rounds :nudge-interval :max-tool-rounds :max-rounds
     :vision-chain :vision-model :goal :goal/max-authoring-rounds
     :policy :policy/secret-firewall? :approval/mode :notify :telegram :web :miniapp
     :retry :cwd :max-tokens :max-cost-usd :reasoning-effort :repl/enforce

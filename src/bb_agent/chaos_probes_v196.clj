@@ -3,18 +3,21 @@
    every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
+            [bb-agent.approval :as approval]
             [bb-agent.beads :as beads]
             [bb-agent.brain :as brain]
             [bb-agent.brain-verify :as bv]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
+            [bb-agent.memory :as memory]
             [bb-agent.outbox :as outbox]
             [bb-agent.rtk :as rtk]
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.skill :as skill]
             [bb-agent.skill-trust :as st]
+            [bb-agent.tools :as tools]
             [bb-agent.truncation :as trunc]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as tg-extract]
@@ -201,4 +204,29 @@
                     (= :low (st/classify-tier 1 6))
                     (= :phantom-xml (:kind (trunc/phantom-tool-signal "<function_calls><invoke name=\"x\"/></function_calls>" [] #{"shell"})))
                     (= :phantom-stop-tool (:kind (trunc/phantom-tool-signal "" [{:tool/name "STOP-LOOP-FINAL"}] #{"shell"})))
-                    (nil? (trunc/phantom-tool-signal "all good" [{:tool/name "shell"}] #{"shell"}))))])
+                    (nil? (trunc/phantom-tool-signal "all good" [{:tool/name "shell"}] #{"shell"}))))
+   (run-probe :lazy-tools-mode-defers-extended-schemas-and-unlocks-on-search
+              #(let [eager (tools/active-definitions {})
+                     lazy (tools/active-definitions {:tools/lazy? true})
+                     lnames (set (map (fn [d] (get-in d [:function :name])) lazy))
+                     hits (set (map (fn [d] (get-in d [:function :name]))
+                                    (tools/search-deferred-tools {:tools/lazy? true} "workflow")))
+                     unlocked (set (map (fn [d] (get-in d [:function :name]))
+                                        (tools/active-definitions {:tools/lazy? true :tools/discovered #{"run_workflow"}})))]
+                 (and (< (count lazy) (count eager))
+                      (contains? lnames "discover_tools")
+                      (not (contains? lnames "run_workflow"))
+                      (contains? hits "run_workflow")
+                      (contains? unlocked "run_workflow"))))
+   (run-probe :memory-provenance-ranks-confidence-and-hybrid-gate-protects-irreversibles
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1102-mh-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [_ (memory/add-memory! "Port 8080 unverified" {:src :unverified :conf :low})
+                           hi (memory/add-memory! "Port 9090 verified" {:src "docs/ops.md" :conf :high})
+                           top (first (memory/search-memories "Port" 5))]
+                       (and (= (:memory/id hi) (:memory/id top))
+                            (= :allow (approval/hybrid-gate-decision {:tool-name "read_file" :args {} :confidence :low :autonomy-granted? false}))
+                            (= :confirm (approval/hybrid-gate-decision {:tool-name "write_file" :args {} :confidence :low :autonomy-granted? true}))
+                            (= :confirm (approval/hybrid-gate-decision {:tool-name "shell" :args {:cmd "git push origin main"} :confidence :high :autonomy-granted? true})))))
+                   (finally (fs/delete-tree tmp)))))])

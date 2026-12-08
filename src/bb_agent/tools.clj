@@ -233,6 +233,7 @@
      :parameters
      {:type "object"
       :properties {"prompt" {:type "string" :description "Clear task brief for the subagent"}
+                   "role" {:type "string" :description "Optional typed role preset: reviewer, researcher, security-auditor, architect, tester, release-manager"}
                    "worktree" {:type "boolean" :description "Isolate execution in a temporary detached git worktree (default false)"}
                    "max_rounds" {:type "integer" :description "Optional max tool rounds (1-12, default 8)"}}
       :required ["prompt"]}}}
@@ -339,13 +340,23 @@
        (map (fn [x] (if (keyword? x) (name x) (str x))))
        set))
 
+(def core-lazy-tools
+  "Core coding tools always advertised on turn 1 when `:tools/lazy? true` (ADR 0118).
+   All other non-dormant tools stay deferred behind `discover_tools` until searched."
+  #{"read_file" "write_file" "edit_file" "search" "list_files"
+    "shell" "git_status" "git_diff" "git_log"})
+
 (defn deferred-definitions
-  "Optional tools that cfg opted into, deferred behind discover_tools."
+  "Tools deferred behind `discover_tools`: opted-in optional tools (under
+   `:tools/defer-optional`) plus all non-core tools when `:tools/lazy? true`."
   [cfg]
-  (let [enabled (enabled-set cfg)]
+  (let [enabled (enabled-set cfg)
+        lazy? (boolean (:tools/lazy? cfg))]
     (filterv (fn [d]
                (let [n (get-in d [:function :name])]
-                 (and (optional-tools n) (contains? enabled n))))
+                 (if (optional-tools n)
+                   (contains? enabled n)
+                   (and lazy? (not (contains? core-lazy-tools n))))))
              definitions)))
 
 (defn search-deferred-tools
@@ -367,21 +378,29 @@
 
 (defn active-definitions
   "The tool list a turn advertises: `definitions` with dormant optional tools
-   removed. When :tools/defer-optional is true, opted-in optional tools stay
-   hidden behind discover_tools until unlocked in :tools/discovered."
+   removed. When `:tools/defer-optional` or `:tools/lazy?` is true, deferred
+   tools stay hidden behind `discover_tools` until unlocked in `:tools/discovered`."
   [cfg]
   (let [enabled (enabled-set cfg)
-        defer? (boolean (:tools/defer-optional cfg))
+        defer-opt? (boolean (:tools/defer-optional cfg))
+        lazy? (boolean (:tools/lazy? cfg))
         discovered (discovered-set cfg)
         base (into []
                    (remove (fn [d]
                              (let [n (get-in d [:function :name])]
-                               (and (optional-tools n)
-                                    (or (not (contains? enabled n))
-                                        (and defer? (not (contains? discovered n))))))))
+                               (cond
+                                 (optional-tools n)
+                                 (or (not (contains? enabled n))
+                                     (and (or defer-opt? lazy?) (not (contains? discovered n))))
+
+                                 lazy?
+                                 (and (not (contains? core-lazy-tools n))
+                                      (not (contains? discovered n)))
+
+                                 :else false))))
                    definitions)]
     (vec (sort-by #(get-in % [:function :name])
-                  (if (and defer? (seq (deferred-definitions cfg)))
+                  (if (and (or defer-opt? lazy?) (seq (deferred-definitions cfg)))
                     (conj base discover-tools-definition)
                     base)))))
 

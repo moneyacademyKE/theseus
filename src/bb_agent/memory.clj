@@ -108,9 +108,11 @@
                    (sec/memory-trust-verdict text (:exposure opts) (:user-messages opts)))]
      (if (and verdict (not (:allowed? verdict)))
        {:blocked? true :reason (:reason verdict) :verdict verdict}
-       (let [entry {:memory/id (str (random-uuid))
-                    :memory/text text
-                    :memory/kind kind}
+       (let [entry (cond-> {:memory/id (str (random-uuid))
+                            :memory/text text
+                            :memory/kind kind}
+                     (some? (:src opts)) (assoc :memory/src (:src opts))
+                     (some? (:conf opts)) (assoc :memory/conf (:conf opts)))
              [entries saved] (beliefs/upsert-belief (load-memories) entry)]
          (save-memories! entries)
          saved)))))
@@ -151,6 +153,14 @@
 (defn- kind-rank [entry]
   (if (= :curated (:memory/kind entry)) 0 1))
 
+(defn- conf-rank [entry]
+  (case (:memory/conf entry)
+    :high 0
+    :medium 1
+    nil 1
+    :low 2
+    1))
+
 (defn search-memories
   ([query] (search-memories query 5))
   ([query limit]
@@ -159,7 +169,7 @@
         (map (fn [entry]
                (assoc entry :memory/score (score-entry query entry))))
         (filter #(pos? (:memory/score % 0)))
-        (sort-by (fn [entry] [(kind-rank entry) (- (:memory/score entry)) (:memory/id entry)]))
+        (sort-by (fn [entry] [(kind-rank entry) (conf-rank entry) (- (:memory/score entry)) (:memory/id entry)]))
         (take limit)
         vec)))
 

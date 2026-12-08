@@ -298,7 +298,8 @@
                             [bb-agent.v198-lossless-truncation-offload-test]
                             [bb-agent.v199-zero-lossiness-test]
                             [bb-agent.v1100-hot-path-caches-test]
-                            [bb-agent.v1101-brainfile-disciplines-test])
+                            [bb-agent.v1101-brainfile-disciplines-test]
+                            [bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -477,7 +478,8 @@
                                           'bb-agent.v198-lossless-truncation-offload-test
                                           'bb-agent.v199-zero-lossiness-test
                                           'bb-agent.v1100-hot-path-caches-test
-                                          'bb-agent.v1101-brainfile-disciplines-test)]
+                                          'bb-agent.v1101-brainfile-disciplines-test
+                                          'bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
