@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.106.0 - 2026-12-08
+
+### Added — 4-Surface Beads Task Plane, Canonical Roots Context, Native `bb_eval`, Background Shell Jobs & Loop-Guard Repeat-Cache
+
+- **Unified 4-Surface Git-Native Beads Task Plane (`bb-agent.beads`, `bb-agent.beads-cli`, `bb-agent.beads-context`, `bb-agent.tool.beads`, `bb-agent.web-beads`, `web/js/agent-canvas.js`, `bb-agent.telegram-intake`, `bb-agent.telegram-cockpit`):** Unified CLI (`bb beads`), in-process `beads` agent tool, Telegram commands, Web Deck `/api/beads` + Agent Canvas controls, and harness-written `## TASK PLANE (harness)` prompt block backed by one data model.
+- **Canonical Roots Prompt Block & Path-Miss Suggestions (`bb-agent.canonical-roots`, `bb-agent.autonomy-wiring`, `bb-agent.tool.path`, `bb-agent.tool.file`):** States repo root vs data home vs brain once per turn (`## CANONICAL ROOTS (harness)`) and answers path misses with nearest real candidates instead of bare "not found".
+- **Native `bb_eval` Tool (`bb-agent.tool.bb-eval`, `bb-agent.tools`, `bb-agent.tool`, `bb-agent.policy`):** Writes Babashka code to a temp `.clj` file and executes `bb <file>` directly via argv (eliminating double shell-quoting failures), with `sanitized-shell-env`, temp-file cleanup logging, and policy/sandbox enforcement.
+- **Background Shell Jobs, Loop-Guard Repeat-Cache & Ergonomics (`bb-agent.tool.process`, `bb-agent.core`, `bb-agent.repl`, `bb-agent.net-search`, `bb-agent.tool.common`, `bb-agent.tool.goal`, `bb-agent.tool.telegram`, `bb-agent.telegram-guard`, `bb-agent.provider-fake`):** Added background shell job management, cacheable-read repeat-cache returning prior results alongside a loop-guard warning instead of wasting round-trips, actionable denial messages, REPL/net-search improvements, and `:user`-role prompt extraction in `provider-fake`.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`274/274`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`178/178 probes passed`), `bb test:bb-agent` (`929` tests / `5351` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.105.0 - 2026-12-08
 
 ### Performance — Bounded `(mtime, size)` Search Text Cache & O(1) `web-data` Aggregates (Pillar A, ADR `0121`)
