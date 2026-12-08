@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.105.0 - 2026-12-08
+
+### Performance — Bounded `(mtime, size)` Search Text Cache & O(1) `web-data` Aggregates (Pillar A, ADR `0121`)
+
+- **Bounded `(mtime, size)` Searchable-Text Cache (`bb-agent.tool.file`):** Added a memory-capped (`max 2,048` entries / `24 MB` chars) searchable-text cache keyed by `BasicFileAttributes` `(mtime, size)` already obtained during `glob-files` (zero extra `stat` syscalls, caches `:binary` sentinels too) with immediate write-through eviction on `write_file` and `edit_file`. Repeated `tool/search` drops from `41.121 ms/op` → **`15.843 ms/op`** (`2.6×` faster) across the full repo (1,073 files) and `20.882 ms/op` → **`6.443 ms/op`** (`3.2×` faster) across `src/bb_agent`.
+- **O(1) `web-data` Event Aggregates & Direct `:goal-count` (`bb-agent.web-data`):** Cached `status` event summaries and `usage-series` by reference identity on the cached `events` vector, and replaced `(count (goal-rows))` in `status` with a direct directory count (`count-goal-dirs`), accelerating `web-data/status` from `8.634 ms/op` → **`0.287 ms/op`** (**`30.1×` faster**) and `web-data/usage-series` from `1.825 ms/op` → **`0.006 ms/op`** (**`304×` faster**).
+- **Bounded `RandomAccessFile` Tail Read for `goal-rows` (`bb-agent.web-data`):** Replaced full-file `slurp` + `split-lines` on `run.log` with a bounded 4 KB `RandomAccessFile` tail read plus `(mtime, size)` per-goal metadata caching (keeping `:active` PID liveness live), accelerating `web-data/goal-rows` from `4.670 ms/op` → **`0.845 ms/op`** (**`5.5×` faster**).
+- **178-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1105_hot_path_speed_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 176 to **178 probes** (`:search-text-cache-hits-and-write-evicts-immediately`, `:web-data-o1-aggregates-and-goal-tail-read-invalidate-cleanly`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`270/270`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`178/178 probes passed`), `bb test:bb-agent` (`879` tests / `5136` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.104.0 - 2026-12-08
 
 ### Hardened — Multi-Record DNS SSRF, Dangling-Symlink Workspace Jail & Lexer-Backed Reversibility Classification (Pillar D, ADR `0120`)
