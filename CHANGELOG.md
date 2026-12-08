@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.107.0 - 2026-12-08
+
+### Added — Native Cross-Platform & Windows Platform Layer (PR `#41`, Merge `04c4d4e`)
+
+- **Native Platform Abstraction (`bb-agent.platform`, `test/bb_agent/platform_test.clj`):** Merged PR `#41` (`feat/windows-native-parity`) introducing `bb-agent.platform` (`shell-argv`, `file-uri->path`, `pid-alive?`, `terminate-pid!`, `posix-perms-supported?`, `symlinks-supported?`, `shell-runtime-info`) and cross-platform path/process/shell parity across 87 source and test files.
+- **Deterministic Process Termination (`bb-agent.platform`):** Hardened `platform/terminate-pid!` with a bounded `.onExit` wait (500ms after `.destroy`, escalating to `.destroyForcibly` + 200ms) eliminating dead-PID reaping races across macOS, Linux, and Windows.
+- **Cross-Platform Shell & ACP Integration (`bb-agent.tool.process`, `bb-agent.acp-helpers`, `bb.edn`):** Wired `(platform/shell-argv cmd)` alongside background shell jobs and actionable timeout hints, combined `platform/file-uri->path` with lossless ACP truncation hints, and resolved 4 pre-existing lint warnings.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`275/275`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`178/178 probes passed`), `bb test:bb-agent` (`932` tests / `5399` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.106.0 - 2026-12-08
 
 ### Added — 4-Surface Beads Task Plane, Canonical Roots Context, Native `bb_eval`, Background Shell Jobs & Loop-Guard Repeat-Cache
