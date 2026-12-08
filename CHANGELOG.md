@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.102.0 - 2026-12-08
+
+### Added — Opt-In Lazy Tool Schemas (`:tools/lazy?`), Provenance-Tagged Memory & Hybrid Reversibility × Confidence Gate (Pillar B, ADR `0118`)
+
+- **Opt-In Lazy Tool Schemas (`bb-agent.tools`, `bb-agent.doctor`):** Added `core-lazy-tools` (9 core coding tools) and `:tools/lazy? true` support in `deferred-definitions` / `active-definitions` so extended tool schemas stay hidden behind `discover_tools` until searched & unlocked (also advertised `role` on `spawn_subagent` and registered `:tools/lazy?` in `doctor/known-config-keys`).
+- **Provenance-Tagged Memory & Confidence Ranking (`bb-agent.memory`):** Extended `add-memory!` to persist optional `:memory/src` and `:memory/conf` (`:high` | `:medium` | `:low`) and updated `search-memories` to rank grounded high-confidence memories above low-confidence unverified entries.
+- **Hybrid Reversibility × Confidence Gate (`bb-agent.approval`):** Added `classify-reversibility` (`:reversible` | `:costly-reversible` | `:irreversible`) and `hybrid-gate-decision` ensuring irreversible actions ALWAYS require confirmation and low-confidence costly actions confirm even under granted autonomy.
+- **172-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1102_lazy_tools_provenance_hybrid_gate_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 170 to **172 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`267/267`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`172/172 probes passed`), `bb test:bb-agent` (`870` tests / `5069` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.101.0 - 2026-12-08
 
 ### Added — Researched Harness Brainfile Disciplines Bundle: P0 + P1 (Pillar B, ADR `0117`)
