@@ -490,3 +490,14 @@
    Fails closed (:catastrophic? true :synced? false) when syntax cannot be lexed."
   [cmd]
   (catastrophic-command?* cmd 0))
+
+(defn irreversible-command?
+  "Lexer-backed irreversibility classifier (ADR 0120)."
+  [cmd]
+  (let [s (str (or cmd ""))]
+    (and (not (str/blank? s))
+         (let [low (str/lower-case s)]
+           (and (boolean (some #(>= (.indexOf ^String low ^String %) 0) subcmd/irreversible-prefilter-needles))
+                (let [{:keys [synced? commands]} (lex s)]
+                  (or (not synced?)
+                      (boolean (some #(subcmd/irreversible-cmd-texts? (unwrap-cmd-texts %) (git-subcommand-and-args %)) commands)))))))))

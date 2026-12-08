@@ -47,19 +47,42 @@
 (defn- normalize-path-str [p]
   (when p (str/replace (str p) #"\\" "/")))
 
+(defn- resolve-tail [base tail]
+  (reduce (fn [^java.nio.file.Path acc seg]
+            (.resolve acc (str seg)))
+          base
+          (reverse tail)))
+
 (defn- canonicalize-nonexistent
-  "Resolve canonical path even when leaf doesn't exist yet by canonicalizing deepest existing ancestor."
-  [p]
-  (let [p-obj (fs/path p)]
-    (if (fs/exists? p-obj {:nofollow-links false})
-      (fs/canonicalize p-obj)
-      (loop [cur p-obj tail []]
-        (cond
-          (nil? cur) (.normalize (.toAbsolutePath p-obj))
-          (fs/exists? cur) (reduce (fn [acc seg] (.resolve ^java.nio.file.Path acc (str seg)))
-                                   (fs/canonicalize cur)
-                                   (reverse tail))
-          :else (recur (fs/parent cur) (conj tail (fs/file-name cur))))))))
+  "Resolve canonical path even when leaf or intermediate dirs don't exist yet,
+   following dangling symlinks up to 16 hops so dangling symlink escapes cannot
+   bypass `check-workspace-jail`. Returns `:symlink-loop` on cycles (fail-closed)."
+  ([p] (canonicalize-nonexistent p 0))
+  ([p depth]
+   (if (>= depth 16)
+     :symlink-loop
+     (let [p-obj (.toAbsolutePath (fs/path p))]
+       (if (fs/exists? p-obj {:nofollow-links false})
+         (fs/canonicalize p-obj)
+         (loop [cur p-obj tail []]
+           (cond
+             (nil? cur)
+             (.normalize p-obj)
+
+             (fs/sym-link? cur)
+             (let [link-target (fs/read-link cur)
+                   parent (or (fs/parent cur) (fs/path "/"))
+                   resolved-link (if (.isAbsolute link-target)
+                                   (.normalize link-target)
+                                   (.normalize (.resolve parent link-target)))
+                   next-path (resolve-tail resolved-link tail)]
+               (canonicalize-nonexistent next-path (inc depth)))
+
+             (fs/exists? cur)
+             (resolve-tail (fs/canonicalize cur) tail)
+
+             :else
+             (recur (fs/parent cur) (conj tail (fs/file-name cur))))))))))
 
 (defn check-workspace-jail
   "Verify `target-path` resolves canonically inside `workspace` without .. or symlink escape."
@@ -67,11 +90,15 @@
   (let [ws-canon (fs/canonicalize workspace)
         raw (fs/path (str target-path))
         joined (if (.isAbsolute raw) raw (.normalize (.resolve ws-canon raw)))
-        resolved (canonicalize-nonexistent joined)
-        confined? (fs/starts-with? resolved ws-canon)]
-    {:confined? (boolean confined?)
-     :workspace (str ws-canon)
-     :resolved (str resolved)}))
+        resolved (canonicalize-nonexistent joined)]
+    (if (= :symlink-loop resolved)
+      {:confined? false
+       :reason :symlink-loop
+       :workspace (str ws-canon)
+       :resolved (str joined)}
+      {:confined? (boolean (fs/starts-with? resolved ws-canon))
+       :workspace (str ws-canon)
+       :resolved (str resolved)})))
 
 (defn- rule-matches? [rule {:keys [tool path command domain]}]
   (let [t-pat (:tool rule)

@@ -138,3 +138,32 @@
       (if (seq explicit)
         explicit
         (when (>= (count pos) 2) [(peek pos)])))))
+
+(def irreversible-prefilter-needles
+  ["rm" "trash" "push" "deploy" "publish" "release" "merge"
+   "delete" "apply" "destroy" "drop" "\"" "'" "`" "<<"])
+
+(def ^:private sql-cli-cmds #{"psql" "sqlite3" "mysql" "duckdb"})
+
+(defn- dry-run-flag? [args]
+  (boolean (some #(or (= % "--dry-run") (= % "-n") (str/starts-with? % "--dry-run=")) args)))
+
+(defn irreversible-cmd-texts?
+  "Classify a single unwrapped command vector + optional [git-sub git-args] as irreversible (ADR 0120)."
+  [texts git-sub-and-args]
+  (let [cmd0 (some-> (first texts) str/lower-case)
+        args (vec (rest texts))
+        non-flags (vec (remove #(str/starts-with? % "-") args))]
+    (case cmd0
+      ("rm" "trash") (boolean (seq args))
+      "git" (when-let [[sub sub-args] git-sub-and-args]
+              (and (= "push" (str/lower-case sub)) (not (dry-run-flag? sub-args))))
+      "gh" (let [[a b] (map str/lower-case (take 2 non-flags))]
+             (or (and (= "release" a) (= "create" b)) (and (= "pr" a) (= "merge" b))))
+      "kubectl" (and (= "delete" (some-> (first non-flags) str/lower-case))
+                     (not (dry-run-flag? args)))
+      ("terraform" "tofu") (contains? #{"apply" "destroy"} (some-> (first non-flags) str/lower-case))
+      "deploy" true
+      "wrangler" (contains? #{"deploy" "publish"} (some-> (first non-flags) str/lower-case))
+      (boolean (and (contains? sql-cli-cmds cmd0)
+                    (some #(re-find #"(?i)\bdrop\s+table\b" %) args))))))

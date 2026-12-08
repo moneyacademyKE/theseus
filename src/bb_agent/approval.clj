@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.shell-lexer :as shell-lexer]
             [clojure.string :as str]))
 
 (def ^:private empty-state {:pending {} :decisions {} :approve-rest #{}})
@@ -11,19 +12,17 @@
     "document_read" "repo_map" "read_session_turns" "discover_tools"
     "web_search" "browser_read"})
 
-(def ^:private irreversible-shell-re
-  #"(?i)(?:\b(?:rm|trash)\s+|\b(?:git\s+push|deploy|gh\s+release\s+create|gh\s+pr\s+merge|kubectl\s+delete|terraform\s+(?:apply|destroy)|drop\s+table)\b)")
-
 (defn classify-reversibility
   "Classify an action into :reversible | :costly-reversible | :irreversible
-   (OpenCrabs Earned-Autonomy 3-class model, ADR 0118)."
+   (OpenCrabs Earned-Autonomy 3-class model, ADR 0118; lexer-backed shell
+   classification in ADR 0120)."
   [tool-name args]
   (let [t (str (or tool-name ""))
         cmd (str (or (:cmd args) (:command args) ""))]
     (cond
       (contains? reversible-tools t) :reversible
       (or (contains? #{"telegram_send" "send_message" "delete_file"} t)
-          (and (= "shell" t) (boolean (re-find irreversible-shell-re cmd))))
+          (and (= "shell" t) (shell-lexer/irreversible-command? cmd)))
       :irreversible
       :else :costly-reversible)))
 

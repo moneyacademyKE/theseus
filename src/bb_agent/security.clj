@@ -5,7 +5,8 @@
    Pure data transformations: an Exposure map tracks untrusted reads,
    suspicious signals, and seen URLs across a turn (and into spawned
    subagents) without mutating read file bytes."
-  (:require [clojure.string :as str]))
+  (:require [bb-agent.ssrf :as ssrf]
+            [clojure.string :as str]))
 
 ;; ---------- Tool classifications ----------
 
@@ -264,6 +265,14 @@
              {:allowed? true :host host :scheme scheme}))
          (catch Exception e
            {:allowed? false :reason :malformed-url :detail (.getMessage e)}))))))
+
+(defn resolve-host-ips [host] (ssrf/resolve-host-ips host))
+(defn check-url-ssrf-resolved
+  ([url] (check-url-ssrf-resolved url {}))
+  ([url opts]
+   (ssrf/check-resolved check-url-ssrf
+                        #(or (some? (parse-ipv4-octets %)) (some? (expand-ipv6-groups %)))
+                        url (update opts :resolve-fn #(or % resolve-host-ips)))))
 
 (defn shannon-entropy
   "Shannon entropy (bits/char) of string s."

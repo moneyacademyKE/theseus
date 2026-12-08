@@ -10,23 +10,10 @@
 (def mcp-url "http://127.0.0.1:9210/mcp")
 (def max-output-chars 20000)
 
-(defn- ip-url [ip]
-  (if (str/includes? ip ":")
-    (str "https://[" ip "]/")
-    (str "https://" ip "/")))
-
-(defn- resolved-ip-allowed? [host]
-  (try
-    (let [^java.net.InetAddress addr (java.net.InetAddress/getByName (str host))]
-      (true? (:allowed? (security/check-url-ssrf (ip-url (.getHostAddress addr))))))
-    (catch Throwable _t true)))
-
 (defn- valid-url? [url]
-  (let [chk (security/check-url-ssrf url)]
+  (let [chk (security/check-url-ssrf-resolved url)]
     (and (true? (:allowed? chk))
-         (= "https" (:scheme chk))
-         (not (str/ends-with? (str (:host chk)) ".local"))
-         (resolved-ip-allowed? (:host chk)))))
+         (= "https" (:scheme chk)))))
 
 (defn- ok? [result]
   (and (true? (:ok? result)) (not (true? (get-in result [:result :isError])))))

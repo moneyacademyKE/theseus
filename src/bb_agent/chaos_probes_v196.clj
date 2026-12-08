@@ -12,8 +12,10 @@
             [bb-agent.doctor :as doctor]
             [bb-agent.memory :as memory]
             [bb-agent.outbox :as outbox]
+            [bb-agent.policy :as policy]
             [bb-agent.provider :as provider]
             [bb-agent.rtk :as rtk]
+            [bb-agent.security :as security]
             [bb-agent.session :as session]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.skill :as skill]
@@ -256,4 +258,25 @@
                    (finally
                      (future-cancel acc)
                      (.close ss)
-                     (fs/delete-tree tmp)))))])
+                     (fs/delete-tree tmp)))))
+   (run-probe :ssrf-resolved-blocks-split-record-dns-and-allows-public-multi-record
+              #(and (false? (:allowed? (security/check-url-ssrf-resolved
+                                        "https://dual.example.com/"
+                                        {:resolve-fn (fn [_] ["93.184.216.34" "169.254.169.254"])})))
+                    (true? (:allowed? (security/check-url-ssrf-resolved
+                                       "https://example.com/"
+                                       {:resolve-fn (fn [_] ["93.184.216.34" "2606:2800:220:1:248:1893:25c8:1946"])})))))
+   (run-probe :workspace-jail-blocks-dangling-symlink-and-lexer-reversibility-precision
+              #(let [root (fs/create-temp-dir {:prefix "theseus-chaos-v1104-jail-"})
+                     ws (fs/path root "ws")
+                     outside (fs/path root "out")]
+                 (try
+                   (fs/create-dirs ws)
+                   (fs/create-dirs outside)
+                   (let [esc (fs/path ws "esc.txt")]
+                     (fs/create-sym-link esc (fs/path outside "future.txt"))
+                     (and (false? (:confined? (policy/check-workspace-jail (str ws) (str esc))))
+                          (= :irreversible (approval/classify-reversibility "shell" {:cmd "git -C /repo push origin main"}))
+                          (= :costly-reversible (approval/classify-reversibility "shell" {:cmd "echo \"rm -rf /tmp/foo\""}))
+                          (= :costly-reversible (approval/classify-reversibility "shell" {:cmd "git push --dry-run origin main"}))))
+                   (finally (fs/delete-tree root)))))])

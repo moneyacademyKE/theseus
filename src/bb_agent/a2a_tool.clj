@@ -86,7 +86,7 @@
       (common/error-result "a2a_task" "timeout-ms must be a positive integer"
                            {:executed? false})
       :else
-      (let [ssrf (when-not (localhost? url) (sec/check-url-ssrf url))]
+      (let [ssrf (when-not (localhost? url) (sec/check-url-ssrf-resolved url))]
         (if (and ssrf (not (:allowed? ssrf)))
           (common/error-result "a2a_task"
                                (str "Refused: SSRF guard blocked a2a_task target ("
