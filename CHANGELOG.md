@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.103.0 - 2026-12-08
+
+### Fixed — Real `babashka.http-client` Timeouts & Live `doctor` Stall Fix (Pillar C, ADR `0119`)
+
+- **Fixed Live `doctor` / Daemon Boot Hang (`bb-agent.doctor`):** Replaced silently-ignored `:connect-timeout 1500 :request-timeout 3000` keys in `check-provider-reachable` with a dedicated `probe-http-client` (`http/client {:connect-timeout 1500}`) + real `:timeout 3000`, so a stalled provider socket times out cleanly in `~3001ms` (`:warning`) instead of hanging `bb doctor` and `com.theseus.telegram` boot indefinitely.
+- **Real TCP Connect Timeouts Across Provider & Model Discovery (`bb-agent.provider`, `bb-agent.model-commands`):** Added bounded memoized `provider/connect-client [ms]` (`HttpClient` pool reuse) and wired it into all 3 provider POST sites (`openai` stream, `openai` non-stream, `anthropic`) plus `model_commands` `/models`, replacing the ignored request-map `:connect-timeout` key.
+- **Bounded Hourly Brief HTTP Calls (`bb-agent.brief`):** Added `brief-http-client` (`:connect-timeout 5000`) + `:timeout 15000` to both previously unbounded `http/get` calls (`tv-fetch`, `fetch-headlines`).
+- **174-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1103_http_timeout_hardening_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 172 to **174 probes** (`:provider-connect-client-memoizes-and-enforces-real-connect-timeout`, `:doctor-run-checks-never-hangs-on-stalled-provider-socket`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`268/268`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`174/174 probes passed`), `bb test:bb-agent` (`872` tests / `5075` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.102.0 - 2026-12-08
 
 ### Added — Opt-In Lazy Tool Schemas (`:tools/lazy?`), Provenance-Tagged Memory & Hybrid Reversibility × Confidence Gate (Pillar B, ADR `0118`)
