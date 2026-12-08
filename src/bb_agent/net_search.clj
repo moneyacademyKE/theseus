@@ -47,6 +47,27 @@
     (catch Exception e
       {:status -1 :error (or (ex-message e) (.getName (class e)))})))
 
+(def ^:private retry-statuses
+  "Transient failures worth a second attempt: the rate limiter and the
+  5xx family. A 404 or a 200 with unrelated results is not retried — the
+  answer would be the same."
+  #{429 500 502 503 504})
+
+(def ^:private retry-delay-ms 1200)
+
+(defn fetch-with-retry
+  "`fetch`, with one retry after a short pause on a rate limit, a 5xx, or a
+  transport failure. Session audit 2026-12-08 (P2-8): 11 of 27 web_search
+  calls died on HTTP 429, and the engine answers on the second try; a single
+  backoff is the whole fix. Still fail-closed — the last attempt's result is
+  what the model sees, success or not."
+  [url]
+  (let [first-try (fetch url)]
+    (if (contains? retry-statuses (:status first-try))
+      (do (try (Thread/sleep retry-delay-ms) (catch Exception _ nil))
+          (fetch url))
+      first-try)))
+
 (defn- safe-code-point [raw digits radix]
   (try
     (let [cp (Integer/parseInt digits radix)]
@@ -164,11 +185,14 @@
         query (str/trim (str (or (:query args) (get args "query") "")))]
     (if (str/blank? query)
       (common/error-result tool-name "query must not be empty" {:executed? false})
-      (let [{:keys [status body]} (fetch (str search-url
+      (let [{:keys [status body error]} (fetch-with-retry
+                                        (str search-url
                                              (java.net.URLEncoder/encode query "UTF-8")))]
         (if (not= 200 status)
           (common/error-result tool-name
-                               (str "search failed (HTTP " status ")")
+                               (str "search failed (HTTP " status ")"
+                                    (when error (str ": " error))
+                                    " — retried once; report the failure instead of guessing")
                                {:http/status status})
           (let [results (->> (parse-results body)
                              (filter #(relevant? % (query-terms query)))

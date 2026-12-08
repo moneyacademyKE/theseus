@@ -9,8 +9,9 @@
             [bb-agent.aci :as aci]
             [bb-agent.action-receipts :as action-receipts]
             [bb-agent.anti-slop :as anti-slop]
-            [bb-agent.beads :as beads]
+            [bb-agent.beads-context :as beads-ctx]
             [bb-agent.blackboard :as blackboard]
+            [bb-agent.canonical-roots :as roots-ctx]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
@@ -27,6 +28,7 @@
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.tool-breaker :as tool-breaker]
+            [bb-agent.tool.beads :as beads-tool]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
 
@@ -298,21 +300,6 @@
 
 ;; ── Native Autonomy Tools for LLM Dispatch ───────────────────────────────────
 
-(defn- handle-beads-tool [args]
-  (let [ws (or (:workspace args) (:cwd args) (System/getProperty "user.dir"))
-        act (str (or (:action args) "ready"))]
-    (case act
-      "add" (let [b (beads/add-bead! ws {:title (or (:title args) "Untitled")
-                                         :priority (keyword (or (:priority args) "p2"))})]
-              (common/ok-result "beads_task" {:bead b :output (str "Added bead " (:id b))}))
-      "done" (let [b (beads/close-bead! ws (:id args) (or (:witness args) "agent"))]
-               (common/ok-result "beads_task" {:bead b :output (str "Closed bead " (:id args))}))
-      "ready" (let [q (beads/ready-queue ws)]
-                (common/ok-result "beads_task" {:ready q :output (str (count q) " ready bead(s)")}))
-      "list" (let [all (beads/list-beads ws)]
-               (common/ok-result "beads_task" {:beads all :output (str (count all) " total bead(s)")}))
-      (common/error-result "beads_task" (str "Unknown beads action: " act) {}))))
-
 (defn- handle-blackboard-tool [args]
   (let [act (str (or (:action args) "status"))
         owner (str (or (:owner args) "agent"))]
@@ -360,7 +347,7 @@
 (defn tool-handlers
   "Return handler map for native autonomy tools."
   []
-  {"beads_task" handle-beads-tool
+  {"beads_task" beads-tool/legacy-tool
    "blackboard_ops" handle-blackboard-tool
    "run_recipe" handle-recipe-tool
    "episodic_memory" handle-episodic-tool})
@@ -397,7 +384,11 @@
                       t (some-> s str/trim)]
                   (when (and t (not (str/blank? t)) (not= "[Episodic Memory]" t))
                     t))
+        roots-block (roots-ctx/roots-block cwd)
+        beads-block (beads-ctx/task-plane-block cwd)
         parts (cond-> []
+                roots-block (conj roots-block)
+                beads-block (conj beads-block)
                 (not= :code mode) (conj mode-addendum)
                 (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
                 ep-text (conj (str "## Episodic Recall\n" ep-text)))

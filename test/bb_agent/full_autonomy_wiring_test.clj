@@ -199,3 +199,26 @@
                            :turn/ok true})]
           (is (pos? (count rfiles)))
           (is (= [:send] (:unbacked-claims turn-audit))))))))
+
+;; ---------------------------------------------------------------------------
+;; A detached lane has no human to approve (session audit round 2, P2-9): the
+;; eval session showed 6 denials that read "requires explicit approval" with no
+;; approver present, each ending a turn nobody could unblock, and 87 retries.
+;; The denial now names that condition distinctly so the loop can recover.
+;; ---------------------------------------------------------------------------
+
+(deftest no-approver-denial-is-distinct-from-a-pending-approval-test
+  (let [ws (fs/create-temp-dir {:prefix "theseus-noapprover-"})]
+    (try
+      (testing "a :ask policy with no approver names :no-approver, not :approval"
+        (let [res (tool/handle-tool-request
+                   {:tool/name "write_file" :approval/policy :ask
+                    :tool/args {:path (str (fs/path ws "a.txt")) :content "hi"}}
+                   {:session/id "s-detached" :cwd (str ws)})]
+          (is (= :denied (:status res)))
+          (is (= :no-approver (:denial/source res))
+              "a pending-approval denial means a human is waiting; this one means nobody is")
+          (is (str/includes? (str (:error/message res)) "no approver"))
+          (is (str/includes? (str (:error/message res)) "Do NOT wait")
+              "the model must be told to continue, not to stall")))
+      (finally (fs/delete-tree ws)))))

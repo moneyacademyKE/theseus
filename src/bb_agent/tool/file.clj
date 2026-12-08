@@ -204,7 +204,7 @@
                            {:path path :start-line s-line :end-line e-line})
 
       (not (fs/exists? target))
-      (common/error-result "read_file" (str "File not found: " path) {:path path})
+      (path/not-found-error "read_file" path)
 
       (fs/directory? target)
       (common/error-result "read_file" (str "Path is a directory: " path) {:path path})
@@ -591,7 +591,7 @@
                            {:path path :executed? false})
 
       (not (fs/exists? target))
-      (common/error-result "edit_file" (str "File not found: " path) {:path path})
+      (path/not-found-error "edit_file" path)
 
       (fs/directory? target)
       (common/error-result "edit_file" (str "Path is a directory: " path) {:path path})

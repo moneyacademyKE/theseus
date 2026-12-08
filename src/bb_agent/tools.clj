@@ -47,13 +47,24 @@
    {:type "function"
     :function
     {:name "shell"
-     :description "Run a shell command and return stdout/stderr (subject to approval policy)."
+     :description "Run a shell command and return stdout/stderr (subject to approval policy). Prefer bb_eval over shell for Babashka/Clojure snippets (no shell quoting). For anything expected to run longer than ~30s (test suites, builds, renders), pass background=true: it returns a job id immediately and you poll with job_output instead of blocking a turn or sleeping inside the command."
      :parameters
      {:type "object"
       :properties {"cmd" {:type "string" :description "The shell command to run"}
                    "cwd" {:type "string" :description "Working directory (optional)"}
-                   "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional)"}}
+                   "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional)"}
+                   "background" {:type "boolean" :description "Run detached and return a job id (default false). Poll with job_output, stop with job_kill."}}
       :required ["cmd"]}}}
+   {:type "function"
+    :function
+    {:name "bb_eval"
+     :description "Run Babashka (Clojure) code from a temp script file and return stdout/stderr/exit code. Prefer this over shell with `bb -e`: the code never passes through a shell, so nested quotes need no escaping. Use for data munging, JSON/EDN work, file rewrites, and multi-step scripts. Print what you want to see."
+     :parameters
+     {:type "object"
+      :properties {"code" {:type "string" :description "Babashka code to run, exactly as you would write it in a .clj file"}
+                   "cwd" {:type "string" :description "Working directory for the script (optional, defaults to the data home)"}
+                   "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional, default 60000)"}}
+      :required ["code"]}}}
    {:type "function"
     :function
     {:name "search"
@@ -79,6 +90,23 @@
                    "max_depth" {:type "integer" :description "Maximum traversal depth (1-20, default 3)"}
                    "max_results" {:type "integer" :description "Maximum files to return (1-500, default 100)"}}
       :required []}}}
+   {:type "function"
+    :function
+    {:name "job_output"
+     :description "Read the current stdout/stderr of a background shell job started with shell {background: true}, plus its status (:running, :done with exit code, or :finished-no-exit-code)."
+     :parameters
+     {:type "object"
+      :properties {"id" {:type "string" :description "Job id returned by shell {background: true}"}
+                   "max_chars" {:type "integer" :description "Tail size in characters per stream (default 8000, max 64000)"}}
+      :required ["id"]}}}
+   {:type "function"
+    :function
+    {:name "job_kill"
+     :description "Terminate a background shell job and its whole process tree."
+     :parameters
+     {:type "object"
+      :properties {"id" {:type "string" :description "Job id returned by shell {background: true}"}}
+      :required ["id"]}}}
    {:type "function"
     :function
     {:name "git_status"
@@ -303,7 +331,33 @@
                    "query" {:type "string" :description "Search query (for recall)"}
                    "id" {:type "string" :description "Memory ID (for forget)"}
                    "tier" {:type "string" :description "Tier: core, working, archival"}}
-      :required ["action"]}}}])
+      :required ["action"]}}}
+   {:type "function"
+    :function
+    {:name "beads"
+     :description "Repo-native task graph in .beads/tasks.edn (no daemon, no socket). Actions: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board. Use this for work that belongs to ONE repo — claim a bead before starting multi-step work, and complete it with a witness once verified. Cross-repo queues and semantic recall stay on the bankai_* tools."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board"}
+                   "repo" {:type "string" :description "Repo path (default: $THESEUS_BEADS_REPO, else the git root of the working directory)"}
+                   "id" {:type "string" :description "Bead id, e.g. bd-57d4"}
+                   "title" {:type "string" :description "Title (action=add)"}
+                   "description" {:type "string" :description "Longer description (action=add)"}
+                   "priority" {:type "string" :description "p0 | p1 | p2 | p3 (action=add)"}
+                   "epic" {:type "string" :description "Epic/group name"}
+                   "owner" {:type "string" :description "Owner (action=add or list filter)"}
+                   "depends_on" {:type "array" :items {:type "string"} :description "Bead ids this bead depends on (action=add)"}
+                   "labels" {:type "array" :items {:type "string"} :description "Labels (action=add)"}
+                   "acceptance_criteria" {:type "array" :items {:type "string"} :description "Checkable criteria; closing without a witness is recorded as uncertain"}
+                   "worker" {:type "string" :description "Worker identity for claim/renew (default: agent)"}
+                   "ttl_min" {:type "integer" :description "Lease minutes for claim/renew"}
+                   "witness" {:type "string" :description "Evidence recorded on complete"}
+                   "status" {:type "string" :description "List filter: open | in-progress | done"}
+                   "label" {:type "string" :description "List filter by label"}
+                   "dep" {:type "string" :description "Dependency target (action=dep)"}
+                   "max_parallel" {:type "integer" :description "Per-wave cap (action=waves)"}}
+      :required ["action"]}}}
+   ])
 
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per

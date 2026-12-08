@@ -142,3 +142,39 @@
           (is (= :ok (:status chk)))))
       (finally
         (fs/delete-tree home)))))
+
+;; ---------------------------------------------------------------------------
+;; Nested-require hoisting (session audit round 2, 2026-12-08)
+;;
+;; After the top-level split landed, repl_eval still failed on the shape the
+;; model writes naturally: a require inside a `let`. SCI analyses the whole
+;; body before evaluating any of it, so the alias is unresolvable. The fix
+;; hoists require/use/import from ANY depth to top level.
+;; ---------------------------------------------------------------------------
+
+(deftest nested-require-is-hoisted-so-the-alias-resolves-test
+  (let [r (repl/eval-code! {:code "(let [x 1] (require '[clojure.string :as s]) (s/upper-case \"a\"))"
+                            :cwd (str (fs/cwd))
+                            :timeout-ms 20000})]
+    (is (true? (:ok? r)) (str "nested require must not fail analysis: " (:error r)))
+    (is (= "\"A\"" (str (:value r))))))
+
+(deftest require-in-a-do-block-is-hoisted-test
+  (let [r (repl/eval-code! {:code "(do (require '[clojure.set :as st]) (st/union #{1} #{2}))"
+                            :cwd (str (fs/cwd))
+                            :timeout-ms 20000})]
+    (is (true? (:ok? r)) (str "require inside do must resolve: " (:error r)))
+    (is (= "#{1 2}" (str (:value r))))))
+
+(deftest quoted-require-data-is-not-executed-test
+  (let [r (repl/eval-code! {:code "(quote (require '[clojure.string :as s]))"
+                            :cwd (str (fs/cwd))
+                            :timeout-ms 20000})]
+    (is (true? (:ok? r)))
+    (is (str/includes? (str (:value r)) "clojure.string")
+        "quoted data that merely looks like a require must be returned as data")))
+
+(deftest plain-arithmetic-is-untouched-by-the-hoist-test
+  (let [r (repl/eval-code! {:code "(+ 1 2)" :cwd (str (fs/cwd)) :timeout-ms 20000})]
+    (is (true? (:ok? r)))
+    (is (= "3" (str (:value r))))))

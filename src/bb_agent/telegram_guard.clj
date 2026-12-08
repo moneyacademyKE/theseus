@@ -25,6 +25,13 @@
                    (get-in cfg [:telegram :allowed-chat-ids]))
            user-id))
 
+(defn operator?
+  "True when the user is a configured global operator (allowed-user-ids or
+   allowed-chat-ids). Operators may run mutating chat commands; per-group and
+   open-group members are authorized to talk but not to change shared state."
+  [cfg user-id]
+  (global-user? cfg user-id))
+
 (defn- authorize
   "One policy for every actor: global users anywhere, per-group users in
    that group, open groups only when operators are configured, bots never."

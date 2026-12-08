@@ -315,8 +315,10 @@
   "Answer a chat command without an LLM turn. Public: shared verbatim
   with the web turn lane (bb-agent.web-turn) — one implementation of
   /new /usage /model /models /goals /skills /stop, two channels."
-  [cmd session-id text chat-id thread-id]
-  (case cmd
+  ([cmd session-id text chat-id thread-id]
+   (handle-chat-command cmd session-id text chat-id thread-id nil))
+  ([cmd session-id text chat-id thread-id opts]
+   (case cmd
     ;; :goal-request/:build-goal are intercepted in the dispatch before this
     ;; runs (V1a: detached authoring, no flow wrapper needed) — deliberately
     ;; NOT cased here so an un-intercepted goal request can never silently
@@ -344,7 +346,7 @@
     :anti-slop (let [arg (str/trim (str/replace (str (or text "")) #"^/antislop(?:@\S+)?\s*" ""))
                      targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
                  (anti-slop/format-report (anti-slop/scan-paths targets)))
-    :beads (beads/handle-command! text (config/home))
+    :beads (beads/handle-command! text (beads/repo-root) opts)
     :modes (modes/format-modes-list session-id)
     :mode (let [arg (str/trim (str/replace (str (or text "")) #"^/mode(?:@\S+)?\s*" ""))]
             (if (str/blank? arg)
@@ -495,7 +497,7 @@
               (if (seq lines)
                 (str native "\n🧩 Skills (" (count skills) ") — /<name> <input> runs one:\n"
                      (str/join "\n" lines))
-                (str native "\nNo skills found.")))))
+                (str native "\nNo skills found."))))))
 
 (defn- format-turn-failure [e]
   (let [m (or (.getMessage e) (str (type e)))
@@ -767,7 +769,12 @@
                                  :goal-request (goal-bridge/handle-request! text chat-id thread-id)
                                  :build-goal (goal-bridge/route-build-request! text chat-id thread-id)
                                  nil)
-                               (handle-chat-command cmd session-id text chat-id thread-id))
+                               (handle-chat-command
+                                cmd session-id text chat-id thread-id
+                                ;; Mutating chat commands need an operator: an
+                                ;; authorized group member may talk, not
+                                ;; rewrite the task plane.
+                                {:operator? (guard/operator? cfg (get-in message [:from :id]))}))
                   markup (when (= :deck cmd) (miniapp/deck-button (config/load-config)))
                   sent (delivery/send-message!
                         telegram-cfg chat-id reply-text

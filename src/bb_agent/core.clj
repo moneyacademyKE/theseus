@@ -43,7 +43,10 @@
   (str "\u26a1 Checkpoint \u2014 you've used " consumed " of " max-rounds " tool rounds. "
        "Take stock before continuing: what's done, what remains? Prioritize "
        "the fastest path to finishing; avoid re-reading files you already "
-       "know or re-running exploratory commands."))
+       "know or re-running exploratory commands. If you still need several "
+       "read-only probes (grep, ls, cat, sed), batch them into one script "
+       "(bb_eval or a temp file) instead of one call each \u2014 946 of 5,648 "
+       "shell calls in the last audit were single probes that belonged in one pass."))
 
 (defn- final-nudge-message
   "The extension window's opening message: converge now."
@@ -778,6 +781,37 @@
                                   k [tname (canonical-args (:tool/args req))]
                                   cacheable? (contains? cacheable-read-tools tname)]
                               (cond
+                                ;; A repeat of a read whose result is already in
+                                ;; hand returns that result instead of an error
+                                ;; (session audit 2026-12-08, P2-6: 62 loop-guard
+                                ;; notices per session, each spending a round-trip
+                                ;; to learn nothing new). Non-cacheable tools keep
+                                ;; the nudge: for shell, identical args after a
+                                ;; mutation is a legitimate re-run, and for a
+                                ;; write it is a mistake worth naming.
+                                (and cacheable? (contains? cache k))
+                                (do (safe-emit active-cfg {:status :tool/call :tool tname :args (:tool/args req)})
+                                    (safe-emit active-cfg {:status :tool/done :tool tname :args {:ok? true :cached? true :loop-guard :repeat-cached}})
+                                    {:results (conj results
+                                                    (assoc (get cache k)
+                                                           :cached? true
+                                                           :loop-guard :repeat-cached
+                                                           ;; The data AND the warning: a
+                                                           ;; silent cache hit teaches the
+                                                           ;; model nothing, and the old
+                                                           ;; error-only nudge made it pay a
+                                                           ;; round-trip to re-learn a result
+                                                           ;; it already had.
+                                                           :loop-guard/message
+                                                           (str "⚠️ Loop guard notice: `" tname
+                                                                "` was called again with identical "
+                                                                "arguments. Its previous result is "
+                                                                "reproduced below — the result will not "
+                                                                "change. Do not call it a third time: "
+                                                                "use this, change approach, or answer now.")))
+                                     :cache cache
+                                     :exp exp})
+
                                 (and (pos? (get seen-calls k 0))
                                      (>= (get seen-calls k 0) (dec nudge-threshold)))
                                 (do (safe-emit active-cfg {:status :tool/call :tool tname :args (:tool/args req)})
@@ -791,13 +825,6 @@
                                                                      tname
                                                                      (inc (get seen-calls k 0))
                                                                      threshold)})
-                                     :cache cache
-                                     :exp exp})
-
-                                (and cacheable? (contains? cache k))
-                                (do (safe-emit active-cfg {:status :tool/call :tool tname :args (:tool/args req)})
-                                    (safe-emit active-cfg {:status :tool/done :tool tname :args {:ok? true :cached? true}})
-                                    {:results (conj results (assoc (get cache k) :cached? true))
                                      :cache cache
                                      :exp exp})
 

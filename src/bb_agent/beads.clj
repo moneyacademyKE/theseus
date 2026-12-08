@@ -18,6 +18,23 @@
 (defn- lock-path [ws] (str (fs/path ws ".beads" ".tasks.lock")))
 (defn- now-iso [] (str (java.time.Instant/now)))
 
+(defn repo-root
+  "Working repo for a beads call: an explicit path wins, then
+   $THESEUS_BEADS_REPO, then the nearest ancestor of $PWD holding `.git`.
+   Falling back to $PWD keeps the call honest outside a checkout instead of
+   writing a task store somewhere surprising."
+  ([] (repo-root nil))
+  ([explicit]
+   (or (not-empty (str explicit))
+       (not-empty (str (System/getenv "THESEUS_BEADS_REPO")))
+       (let [start (fs/path (System/getProperty "user.dir"))]
+         (or (->> (iterate fs/parent start)
+                  (take-while some?)
+                  (filter #(fs/exists? (fs/path % ".git")))
+                  first
+                  str)
+             (str start))))))
+
 (defn load-store
   "Read `.beads/tasks.edn` safely; returns {:beads {}} on missing or corrupt data."
   [ws]
@@ -348,45 +365,73 @@
                                  (:title b)))
                           (take 15 all)))))))
 
+;; ── Chat surface ─────────────────────────────────────────────────────────────
+;; Telegram's `/beads` and the Web Deck call this. The CLI owns argv parsing and
+;; rendering, so this must not grow a second verb table: beads-cli requires this
+;; namespace, which is why the resolve below is late (a top-level require would
+;; be a cycle).
+
+(def ^:private max-reply-chars
+  "Telegram caps a message at 4096 characters; 3900 leaves room for the note."
+  3900)
+
+(defn- truncate-reply [s]
+  (let [s (str/trim (str s))
+        n (count s)]
+    (if (<= n max-reply-chars)
+      s
+      (str (subs s 0 max-reply-chars)
+           "\n… truncated (" n " chars). `bb beads` prints the whole thing."))))
+
+(defn- run-cli
+  "Invoke the CLI in-process and capture its stdout. Returns {:code :text} —
+   the same functions and exit codes the shell surface uses."
+  [argv]
+  (let [w (java.io.StringWriter.)
+        code (binding [*out* w]
+               ((requiring-resolve 'bb-agent.beads-cli/run) argv))]
+    {:code code :text (str w)}))
+
+(def ^:private mutating-commands
+  "Verbs that change the store. Read-only verbs stay open to any authorized
+   sender; these need an operator."
+  #{"add" "claim" "renew" "reclaim" "complete" "done" "dep"})
+
+(defn- decorate
+  "The CLI prints a bare id for `add` because scripts capture it; a chat
+   surface should say what happened."
+  [cmd out]
+  (let [t (str/trim (str out))]
+    (if (and (= "add" cmd) (re-matches #"bd-[A-Za-z0-9]+" t))
+      (str "✅ Added `" t "`")
+      t)))
+
 (defn handle-command!
-  "Shared `/beads` command for Telegram & Web Deck."
-  [text ws]
-  (let [arg (str/trim (str/replace (str (or text "")) #"^/beads(?:@\S+)?\s*" ""))]
-    (cond
-      (or (str/blank? arg) (= "board" arg) (= "list" arg)) (format-board ws)
-      (= "ready" arg)
-      (let [r (ready-queue ws)]
-        (if (seq r)
-          (str "🟢 Ready beads:\n" (str/join "\n" (map #(str "• `" (:id %) "` " (:title %)) r)))
-          "No ready beads."))
-      (= "waves" arg)
-      (let [{:keys [waves blocked]} (plan-waves-report ws {:max-parallel 4})]
-        (if (and (empty? waves) (empty? blocked))
-          "No open beads to schedule."
-          (str "🌊 Beads Execution Waves (" (count waves) " wave(s), " (count blocked) " blocked):\n"
-               (str/join "\n"
-                         (map-indexed (fn [i w]
-                                        (str "Wave " (inc i) ": "
-                                             (str/join ", " (map #(str "`" (:id %) "` " (:title %)) w))))
-                                      waves))
-               (when (seq blocked)
-                 (str "\n⛔ Blocked: "
-                      (str/join ", " (map #(str "`" (:id %) "` " (:title %)) blocked)))))))
-      (str/starts-with? arg "add ")
-      (let [b (add-bead! ws {:title (str/trim (subs arg 4))})]
-        (str "✅ Added `" (:id b) "`: " (:title b)))
-      (str/starts-with? arg "done ")
-      (if-let [b (close-bead! ws (str/trim (subs arg 5)))]
-        (str "☑️ Closed `" (:id b) "`.")
-        "❓ Bead not found.")
-      :else (format-board ws))))
+  "Shared `/beads` command for Telegram & Web Deck.
+
+   Delegates to bb-agent.beads-cli, so a verb means one thing whether it came
+   from a terminal, the agent tool, or a chat window: one parser, one set of
+   verbs, one set of exit codes. Mutating verbs need {:operator? true} in opts
+   and refuse otherwise rather than silently no-opping. Replies are truncated to
+   Telegram's message cap."
+  ([text ws] (handle-command! text ws {}))
+  ([text ws opts]
+   (let [arg (str/trim (str/replace (str (or text "")) #"^/beads(?:@\S+)?\s*" ""))
+         argv (if (str/blank? arg) [] (str/split arg #"\s+"))
+         cmd (first argv)]
+     (cond
+       (and (contains? mutating-commands cmd) (not (:operator? opts)))
+       (str "🔒 `" cmd "` changes the task plane — operators only.\n"
+            "Read-only verbs: board, list, ready, waves, show, blocked.")
+
+       :else
+       (let [{:keys [code text]} (run-cli (cond-> (vec argv) ws (conj "--repo" (str ws))))
+             rendered (str (decorate cmd text)
+                           (when-not (zero? code) (str "\n(exit " code ")")))]
+         (truncate-reply (if (str/blank? rendered) "✅ done" rendered)))))))
 
 (defn -main [& args]
-  (let [[cmd & more] args
-        ws (System/getProperty "user.dir")]
-    (case cmd
-      "add" (println (:id (add-bead! ws {:title (str/join " " more)})))
-      "ready" (doseq [b (ready-queue ws)] (println (:id b) (:title b)))
-      "done" (println (boolean (close-bead! ws (first more))))
-      "waves" (println (pr-str (mapv #(mapv :id %) (plan-waves ws))))
-      (println (format-board ws)))))
+  ;; Dispatch lives in bb-agent.beads-cli (argv parsing + rendering); this
+  ;; namespace stays the data layer. Resolved at call time because beads-cli
+  ;; requires beads — a top-level require would be a cycle.
+  (System/exit ((requiring-resolve 'bb-agent.beads-cli/run) (vec args))))

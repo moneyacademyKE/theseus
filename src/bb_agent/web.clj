@@ -10,6 +10,7 @@
             [bb-agent.web-auth :as auth]
             [bb-agent.web-a2a :as a2a]
             [bb-agent.web-data :as data]
+            [bb-agent.web-beads :as web-beads]
             [bb-agent.web-extras :as extras]
             [bb-agent.web-http :as http]
             [bb-agent.web-routes :as routes]
@@ -553,10 +554,10 @@
         (routes/handle-outbox-replay req)
 
         (and (= :get request-method) (= "/api/beads" uri))
-        (routes/handle-beads-list req)
+        (web-beads/handle-beads-list req)
 
         (and (= :post request-method) (= "/api/beads" uri))
-        (routes/handle-beads-action req)
+        (web-beads/handle-beads-action req)
 
         (and (= :get request-method) (= "/api/modes" uri))
         (routes/handle-modes-list req)

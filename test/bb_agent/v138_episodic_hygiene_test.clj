@@ -20,7 +20,10 @@
     (with-redefs [config/home (constantly home)]
       (testing "empty episodic store does not inject noisy bare header"
         (let [prep (aw/enrich-turn-context {:session/id "s-ep0" :hooks/enabled? false} "hello" [])]
-          (is (nil? (:extra-system prep)))))
+          ;; The assertion is about episodic recall, not about :extra-system being
+          ;; empty overall — the harness legitimately adds other blocks there
+          ;; (canonical roots, task plane).
+          (is (not (str/includes? (str (:extra-system prep)) "Episodic Recall")))))
       (testing "remembered fact is injected into :extra-system during enrich-turn-context"
         (ep/remember! "Always use Babashka for scripting instead of Python" {:tier :core :pinned? true})
         (let [prep (aw/enrich-turn-context {:session/id "s-ep1" :hooks/enabled? false} "write a script" [])]

@@ -138,11 +138,13 @@
            "the model heeds the nudge and answers")
        (is (= 1 handler-calls)
            "the identical repeat is NOT executed — the warning rides back as its result")
-       (is (some #(= :nudged (:loop-guard %)) (:tool/results turn))
-           "the skipped call is marked :loop-guard :nudged in the turn record")
+       (is (some #(= :repeat-cached (:loop-guard %)) (:tool/results turn))
+           "the repeat is marked :loop-guard :repeat-cached in the turn record")
        (is (str/includes? (all-text requests) "Loop guard notice")
            "the model must SEE the warning")
-       (is (str/includes? (all-text requests) "result will not change"))))))
+       (is (str/includes? (all-text requests) "result will not change"))
+       (is (str/includes? (all-text requests) "file-bytes")
+           "and must get the data too — a repeat returns the result it already had, not an error that forces a third call to re-fetch it")))))
 
 (deftest repetition-ladder-ends-at-the-kill-line
   (with-temp-home
@@ -456,3 +458,26 @@
                 "second read served from cache; write invalidates cache so third read executes")
             (is (true? (:cached? (second (:tool/results turn)))))))))))
 
+
+(deftest no-approver-denial-does-not-end-the-turn
+  (testing "a detached lane has nobody to ask (session audit round 2, P2-9):
+            a :no-approver denial must let the model continue, not park the
+            turn waiting for a human who does not exist"
+    (with-temp-home
+     (fn []
+       (let [rounds (atom 0)]
+         (with-redefs [provider/complete
+                       (fn [_provider _request]
+                         (if (< (swap! rounds inc) 3)
+                           {:content nil
+                            :tool/requests [{:tool/name "shell"
+                                             :tool/args {:cmd (str "echo " @rounds)}}]}
+                           {:content "finished without it"}))
+                       tool/handle-tool-request
+                       (fn [req _cfg] (tool/deny-result req :no-approver))]
+           (let [turn (core/run-turn! {:provider :fake :model "m" :react-ack false}
+                                      "do the thing")]
+             (is (= "finished without it" (:assistant/final turn))
+                 "the model got the denial and kept working")
+             (is (= 3 @rounds) "the loop did not short-circuit on the denial")
+             (is (not (str/includes? (:assistant/final turn) "needs your approval"))))))))))

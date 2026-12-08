@@ -1,0 +1,106 @@
+(ns bb-agent.tool.bb-eval
+  "`bb_eval`: run Babashka code from a temp script file.
+
+   Why this exists: `shell {cmd: \"bb -e '...'\"}` re-parses the code through a
+   shell layer, so every nested quote has to be escaped twice. Session audit
+   (2026-12-08) measured 62 stderr blobs that were quoting failures, not logic
+   failures. Here the code goes to a file and `bb` is invoked with that path as
+   argv, so the shell never sees the code at all.
+
+   This executes arbitrary code, so it is classified `:costly-reversible` by
+   bb-agent.approval (same gate as write_file) and must be denied by any
+   sandbox profile that denies `shell`."
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [bb-agent.aci :as aci]
+            [bb-agent.config :as config]
+            [bb-agent.tool.common :as common]
+            [bb-agent.tool.path :as path]
+            [bb-agent.tool.process :as process]
+            [clojure.string :as str]))
+
+(def ^:private max-output-chars 16000)
+(def ^:private default-timeout-ms 60000)
+
+(defn- arg [args k]
+  (or (get args k) (get args (name k))))
+
+(defn- bounded [s]
+  (:text (aci/bounded-with-offload! s max-output-chars
+                                    {:tag "bb_eval"
+                                     :label "...[truncated]"
+                                     :strict-cap? true})))
+
+(defn- tmp-dir []
+  (fs/path (config/home) "state" "tmp"))
+
+(defn- resolve-dir
+  "Directory the script runs in. Defaults to the data home, same as shell."
+  [cwd]
+  (let [raw (when (and (some? cwd) (not (str/blank? (str cwd)))) (str cwd))]
+    (if raw
+      (let [r (path/checked-read-path "bb_eval" raw)]
+        (if (= :error (:status r)) r (str r)))
+      (str (config/home)))))
+
+(defn- cleanup! [f]
+  (try (fs/delete-if-exists f)
+       (catch Exception e
+         (binding [*out* *err*]
+           (println "[bb_eval] temp cleanup failed:" (str f) (.getMessage e)))
+         nil)))
+
+(defn run-bb-eval!
+  "Write `code` to a temp .clj file and run it with `bb`. No shell, no quoting."
+  [args]
+  (let [code (str (or (arg args :code) ""))
+        timeout-ms (common/safe-timeout-ms (or (arg args :timeout-ms) default-timeout-ms))
+        dir (resolve-dir (arg args :cwd))]
+    (cond
+      (str/blank? code)
+      (common/error-result "bb_eval" "bb_eval requires non-blank :code" {:executed? false})
+
+      (= :error (:status dir))
+      dir
+
+      :else
+      (let [started (System/nanoTime)
+            file (str (fs/create-temp-file {:dir (str (fs/create-dirs (tmp-dir)))
+                                            :prefix "bbeval-"
+                                            :suffix ".clj"}))]
+        (try
+          (spit file code)
+          (let [proc (p/process ["bb" file]
+                                {:dir dir
+                                 :in ""
+                                 :out :string
+                                 :err :string
+                                 :continue true
+                                 :env (process/sanitized-shell-env (System/getenv))})
+                res (deref proc timeout-ms ::timeout)
+                ms (long (/ (- (System/nanoTime) started) 1000000))]
+            (if (= ::timeout res)
+              (do (p/destroy-tree proc)
+                  (common/error-result "bb_eval"
+                                       (str "bb_eval timed out after " timeout-ms "ms")
+                                       {:executed? true :ms ms :cwd dir
+                                        :hint "for long work use shell {background: true}"}))
+              (let [body {:stdout (bounded (str (:out res)))
+                          :stderr (bounded (str (:err res)))
+                          :exit/code (:exit res)
+                          :ms ms
+                          :cwd dir}]
+                (if (zero? (:exit res))
+                  (common/ok-result "bb_eval" body)
+                  (common/error-result "bb_eval"
+                                       (str "bb_eval exited " (:exit res))
+                                       body)))))
+          (catch Exception e
+            (common/error-result "bb_eval"
+                                 (or (ex-message e) (.getName (class e)))
+                                 {:executed? false :cwd dir}))
+          (finally
+            (cleanup! file)))))))
+
+(def handlers
+  {"bb_eval" run-bb-eval!})

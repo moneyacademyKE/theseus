@@ -15,7 +15,8 @@
 
 
 (defn complete-fake [{:keys [messages] :as request}]
-  (let [prompt (:content (last messages))
+  (let [prompt (or (some->> messages reverse (filter #(= :user (:role %))) first :content)
+                   (:content (last messages)))
         tool-results (parse-tool-results messages)
         memory-texts (memory-match-texts request)]
     (cond

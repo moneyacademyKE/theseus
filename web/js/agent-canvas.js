@@ -5,6 +5,11 @@ import { get, post } from './api.js';
 import { getActiveSession } from './cockpit.js';
 import { showToast } from './ops-drawer.js';
 
+// Last beads command result, kept across the board re-render that follows a
+// successful verb: refreshing the kanban replaces the pane, and a confirmation
+// that vanishes with it is not a confirmation.
+let lastBeadsOutput = '';
+
 export function groupBeadsByColumn(beads, readyIds = []) {
   const readySet = new Set((readyIds || []).map(String));
   const cols = { ready: [], in_progress: [], blocked: [], done: [] };
@@ -124,6 +129,43 @@ function renderKanbanTab(pane, data, refresh) {
     grid.appendChild(col);
   }
   pane.appendChild(grid);
+
+  // The full `bb beads` verb table, reachable from the deck. The board above
+  // covers add/done; everything else (claim, renew, reclaim, complete --witness,
+  // dep, show, blocked, waves) runs here through the same parser the terminal
+  // and Telegram use, so no verb needs a second UI.
+  const cmdForm = el('form', 'ops-inline-form');
+  const cmdIn = document.createElement('input');
+  cmdIn.type = 'text';
+  cmdIn.placeholder = 'beads <verb> [args] — e.g. claim bd-123 moe';
+  cmdIn.setAttribute('aria-label', 'Beads command');
+  const cmdBtn = el('button', null, 'Run');
+  cmdBtn.type = 'submit';
+  const cmdOut = el('pre', 'mono dim');
+  cmdOut.setAttribute('aria-live', 'polite');
+  cmdOut.textContent = lastBeadsOutput;
+  cmdForm.append(cmdIn, cmdBtn);
+  cmdForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const argv = cmdIn.value.trim().split(/\s+/).filter(Boolean);
+    if (argv.length === 0) return;
+    cmdOut.textContent = 'running…';
+    try {
+      const r = await post('/api/beads', { action: 'cli', argv });
+      lastBeadsOutput = r.output || '(no output)';
+      if (r.ok) {
+        cmdIn.value = '';
+        refresh();
+      } else {
+        cmdOut.textContent = lastBeadsOutput;
+      }
+    } catch (ex) {
+      lastBeadsOutput = `error: ${ex.message}`;
+      cmdOut.textContent = lastBeadsOutput;
+    }
+  });
+  pane.appendChild(cmdForm);
+  pane.appendChild(cmdOut);
 }
 
 function renderContextTab(pane, budget, costGuard, toolBreakers, refresh) {

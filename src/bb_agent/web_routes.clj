@@ -8,8 +8,7 @@
     scheduler daemon reads (parity row 20)
   - account: logout, password rotation, the optional read-only
     password (parity rows 18-19). Write routes demand the owner role."
-  (:require [bb-agent.beads :as beads]
-            [bb-agent.blackboard :as blackboard]
+  (:require [bb-agent.blackboard :as blackboard]
             [bb-agent.brain :as brain]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
@@ -301,29 +300,6 @@
   "POST /api/outbox/replay — owner-only atomic replay of dead-lettered messages."
   [req]
   (http/guarded-owner req (fn [] (outbox/replay-dead! {}))))
-
-(defn handle-beads-list
-  "GET /api/beads — list git-native beads DAG + ready queue."
-  [req]
-  (http/guarded req (fn []
-                      (let [ws (config/home)]
-                        {:beads (beads/list-beads ws)
-                         :ready (mapv :id (beads/ready-queue ws))}))))
-
-(defn handle-beads-action
-  "POST /api/beads {action: add|done|claim, ...} — owner-only bead mutations."
-  [req]
-  (http/guarded-owner
-   req
-   (fn []
-     (let [p (http/parse-json-body req)
-           ws (config/home)
-           act (str (:action p))]
-       (case act
-         "add" (beads/add-bead! ws {:title (or (:title p) "Untitled")
-                                    :priority (keyword (or (:priority p) "p2"))})
-         "done" (beads/close-bead! ws (:id p) (:witness p))
-         (throw (ex-info "invalid bead action" {:status 400})))))))
 
 (defn handle-modes-list
   "GET /api/modes?session=... — list all modes + session active mode."

@@ -1,5 +1,6 @@
 (ns bb-agent.tool.path
   (:require [babashka.fs :as fs]
+            [bb-agent.canonical-roots :as roots-ctx]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
@@ -191,6 +192,24 @@
                 (contains? #{"authorized_keys" "config"}
                            (str (fs/file-name canon)))))))))
 
+(defn not-found-error
+  "A miss that carries the answer.
+
+   Session audit (2026-12-08): 34 calls went to paths that differed from the
+   real one by a directory level or by data-home-vs-checkout. A bare 'File not
+   found' costs a whole round-trip; naming the nearest existing candidates ends
+   the search in the same call."
+  [tool-name path]
+  (let [candidates (try (roots-ctx/nearest-candidates path)
+                        (catch Exception _ nil))]
+    (common/error-result tool-name
+                         (if (seq candidates)
+                           (str "File not found: " path
+                                ". Did you mean: " (str/join " | " candidates))
+                           (str "File not found: " path))
+                         (cond-> {:path path}
+                           (seq candidates) (assoc :candidates candidates)))))
+
 (defn checked-read-path [tool-name path]
   (cond
     (str/blank? (or path ""))
@@ -200,7 +219,7 @@
     (let [target (expand-tilde path)]
       (if (fs/exists? target)
         target
-        (common/error-result tool-name (str "File not found: " path) {:path path})))))
+        (not-found-error tool-name path)))))
 
 (defn checked-write-path [tool-name path]
   (if (str/blank? (or path ""))

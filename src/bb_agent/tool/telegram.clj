@@ -21,8 +21,13 @@
         chat-id (:chat-id session)]
     (if (or (nil? chat-id) (str/blank? (str chat-id)))
       (common/error-result tool-name
-                           "telegram_send_file is only available inside a Telegram session"
-                           {:executed? false})
+                           (str "telegram_send_file is only available inside a Telegram session: "
+                                "this turn has no chat binding, so there is no channel to attach to. "
+                                "Write the file to a report path with write_file instead "
+                                "(e.g. " (config/home) "/research/<name>.md) and name that path in your reply; "
+                                "a scheduled or RSI turn is delivered as text, and the file stays on disk.")
+                           {:executed? false
+                            :alternative "write_file"})
       (try
         (let [raw-path (str (arg args :path))
               path (if (str/starts-with? raw-path "/")

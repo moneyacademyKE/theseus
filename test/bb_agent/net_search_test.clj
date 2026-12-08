@@ -114,3 +114,49 @@
       (is (= :ok (:status result)))
       (is (true? (:executed? result)))
       (is (= 2 (:count result))))))
+
+;; ---------------------------------------------------------------------------
+;; One retry with backoff on 429 / 5xx (session audit round 2, 2026-12-08: 11 of
+;; 27 web_search calls died on HTTP 429 and the engine answers on the second
+;; try). Still fail-closed: the LAST attempt is what the model sees.
+;; ---------------------------------------------------------------------------
+
+(deftest fetch-retries-once-on-429
+  (let [calls (atom 0)]
+    (with-redefs [net-search/fetch
+                  (fn [_url]
+                    (if (= 1 (swap! calls inc))
+                      {:status 429 :body ""}
+                      {:status 200 :body fixture}))]
+      (let [r (net-search/fetch-with-retry "http://example.invalid")]
+        (is (= 200 (:status r)) "the second attempt is returned")
+        (is (= 2 @calls) "exactly one retry, not a loop")))))
+
+(deftest fetch-retries-on-5xx
+  (let [calls (atom 0)]
+    (with-redefs [net-search/fetch
+                  (fn [_url] (swap! calls inc) {:status 503 :body ""})]
+      (let [r (net-search/fetch-with-retry "http://example.invalid")]
+        (is (= 503 (:status r)) "a persistently failing endpoint stays failed")
+        (is (= 2 @calls) "one retry, then give up")))))
+
+(deftest fetch-does-not-retry-a-real-answer
+  (let [calls (atom 0)]
+    (with-redefs [net-search/fetch
+                  (fn [_url] (swap! calls inc) {:status 200 :body fixture})]
+      (is (= 200 (:status (net-search/fetch-with-retry "http://example.invalid"))))
+      (is (= 1 @calls) "a 200 is never retried — that would double every search"))))
+
+(deftest fetch-does-not-retry-a-404
+  (let [calls (atom 0)]
+    (with-redefs [net-search/fetch
+                  (fn [_url] (swap! calls inc) {:status 404 :body ""})]
+      (is (= 404 (:status (net-search/fetch-with-retry "http://example.invalid"))))
+      (is (= 1 @calls) "a permanent failure is not retried"))))
+
+(deftest search-failure-names-the-retry
+  (with-redefs [net-search/fetch (fn [_url] {:status 429 :body ""})]
+    (let [r (net-search/search {:query "babashka http client"})]
+      (is (= :error (:status r)))
+      (is (str/includes? (str (:error/message r)) "retried once")
+          "the model must know a retry already happened, so it does not blindly repeat the call"))))

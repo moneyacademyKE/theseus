@@ -16,6 +16,8 @@
             [bb-agent.browser-tool :as browser-tool]
             [bb-agent.tools :as tools]
             [bb-agent.tool.common :as common]
+            [bb-agent.tool.bb-eval :as bb-eval]
+            [bb-agent.tool.beads :as beads]
             [bb-agent.tool-hints :as hints]
             [bb-agent.tool-name-heal :as name-heal]
             [bb-agent.tool.file :as file]
@@ -35,7 +37,8 @@
 (def ^:private handlers
   (merge file/handlers process/handlers telegram/handlers goal/handlers
          web/handlers net-search/handlers browser-tool/handlers
-         a2a-tool/handlers datalog/handlers repl/handlers
+         a2a-tool/handlers datalog/handlers repl/handlers beads/handlers
+         bb-eval/handlers
          (repo-map/handlers-map) (aw/tool-handlers)))
 
 (def ^:private known-tool-names
@@ -113,7 +116,7 @@
          request (cond-> request
                    (and (:cwd cfg)
                         (contains? #{"shell" "git_status" "git_diff" "git_log" "telegram_send_file"
-                                     "web_send_file" "repl_eval"}
+                                     "web_send_file" "repl_eval" "beads"}
                                    (:tool/name request))
                         (nil? (get-in request [:tool/args :cwd])))
                    ;; A stale/missing session cwd (e.g. a pre-migration
@@ -143,7 +146,13 @@
                    (assoc-in [:tool/args :goal/send-context]
                              (cond-> (select-keys (:telegram/send-context cfg)
                                                   [:chat-id :thread-id])
-                               (:status/emit cfg) (assoc :goal/emit (:status/emit cfg)))))
+                               (:status/emit cfg) (assoc :goal/emit (:status/emit cfg))))
+                   ;; launch_goal binds its own bead, so it needs the repo the
+                   ;; turn is working in — the same :cwd every other
+                   ;; cwd-relative tool already receives.
+                   (and (:cwd cfg)
+                        (= "launch_goal" (:tool/name request)))
+                   (assoc-in [:tool/args :cwd] (:cwd cfg)))
          approver (:approval/ask cfg)
          ;; Only an omitted request policy may inherit a configured mode.
          decision-request (if (and (nil? requested-policy)
@@ -204,7 +213,7 @@
                         :approved (run-discover-tools (:tool/args request) cfg)
                         :ask (if (and approver (= :approved (approver request)))
                                (run-discover-tools (:tool/args request) cfg)
-                               (deny-result request))
+                               (deny-result request (if approver :approval :no-approver)))
                         :denied (deny-result request))
 
                       (tools/dormant? cfg (:tool/name request))
@@ -249,7 +258,7 @@
                         :approved (run-request! request)
                         :ask (if (and approver (= :approved (approver request)))
                                (run-request! request)
-                               (deny-result request))
+                               (deny-result request (if approver :approval :no-approver)))
                         :denied (deny-result request)))
          redacted-result (redact/redact-deep raw-result)
          [_exp scan] (sec/note-exposure (:security/exposure cfg) (:tool/name request) redacted-result)

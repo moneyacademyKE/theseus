@@ -16,7 +16,7 @@
    {:id :strict-readonly
     :label "Strict Read-Only"
     :rules [{:id "ro-deny-writes" :decision :deny
-             :tool #{"write_file" "edit_file" "shell" "launch_goal"}}
+             :tool #{"write_file" "edit_file" "shell" "bb_eval" "launch_goal"}}
             {:id "ro-allow-reads" :decision :allow :tool "*"}]}
 
    :workspace-write
@@ -24,7 +24,7 @@
     :label "Workspace Write"
     :require-jail? true
     :rules [{:id "ww-deny-env" :decision :deny :tool "*" :path-glob "**/.env*"}
-            {:id "ww-ask-shell" :decision :ask :tool "shell"}
+            {:id "ww-ask-shell" :decision :ask :tool #{"shell" "bb_eval"}}
             {:id "ww-allow-all" :decision :allow :tool "*"}]}
 
    :autonomous-safe

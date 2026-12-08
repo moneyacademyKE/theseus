@@ -24,7 +24,7 @@
      aci {:doc "Semantically compress verbose test/build/diff tool output from file or stdin. Usage: bb aci [file]"
           :requires ([bb-agent.aci :as aci])
           :task (apply aci/-main *command-line-args*)}
-     beads {:doc "Git-native Beads DAG tasks. Usage: bb beads add|ready|done|waves|board"
+     beads {:doc "Git-native Beads DAG tasks. Usage: bb beads add|list|ready|show|blocked|claim|renew|reclaim|complete|dep|waves|board [--repo DIR]"
             :requires ([bb-agent.beads :as beads])
             :task (apply beads/-main *command-line-args*)}
      episodic {:doc "Tiered episodic memory (remember/recall/stats). Usage: bb episodic remember|recall|stats [args]"
@@ -302,7 +302,11 @@
                             [bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test]
                             [bb-agent.v1103-http-timeout-hardening-test]
                             [bb-agent.v1104-precision-hardening-test]
-                            [bb-agent.v1105-hot-path-speed-test])
+                            [bb-agent.v1105-hot-path-speed-test]
+                            [bb-agent.p1-background-jobs-test]
+                            [bb-agent.p1-bb-eval-test]
+                            [bb-agent.p1-canonical-roots-test]
+                            [bb-agent.denial-message-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.goal-bridge-test
@@ -485,7 +489,11 @@
                                           'bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test
                                           'bb-agent.v1103-http-timeout-hardening-test
                                           'bb-agent.v1104-precision-hardening-test
-                                          'bb-agent.v1105-hot-path-speed-test)]
+                                          'bb-agent.v1105-hot-path-speed-test
+                                          'bb-agent.p1-background-jobs-test
+                                          'bb-agent.p1-bb-eval-test
+                                          'bb-agent.p1-canonical-roots-test
+                                          'bb-agent.denial-message-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

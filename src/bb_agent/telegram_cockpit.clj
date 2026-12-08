@@ -112,7 +112,7 @@
               :doctor (doctor/format-runtime-health (doctor/runtime-health))
               :replay (let [{:keys [replayed]} (outbox/replay-dead! {})]
                         (str "📬 Replayed " replayed " dead-letter(s)."))
-              :beads (beads/handle-command! "/beads ready" (config/home))
+              :beads (beads/handle-command! "/beads ready" (beads/repo-root))
               :modes "🎭 Pick a persona mode:"
               :mode (let [spec (modes/set-session-mode! session-id (keyword arg))]
                       (str "🎭 Switched mode to `" (name (:id spec)) "` (" (:label spec) ")."))

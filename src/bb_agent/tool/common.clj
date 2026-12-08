@@ -52,7 +52,7 @@
 (def max-write-bytes 1000000)
 (def max-search-results 50)
 (def max-doc-chars 20000)
-(def safe-auto-tools #{"read_file" "search" "list_files" "document_read" "git_status" "git_diff" "git_log" "web_search" "read_session_turns" "query_graph" "repo_map" "discover_tools" "plan" "run_workflow" "beads_task" "blackboard_ops" "episodic_memory"})
+(def safe-auto-tools #{"read_file" "search" "list_files" "document_read" "git_status" "git_diff" "git_log" "web_search" "read_session_turns" "query_graph" "repo_map" "discover_tools" "plan" "run_workflow" "beads" "beads_task" "blackboard_ops" "episodic_memory"})
 
 (defn arg-schema
   "tool name -> {arg keyword -> declared :type}, derived from the definitions the
@@ -267,19 +267,48 @@
         :approval (str "Tool " name " requires explicit approval and no approver is "
                        "present in this turn. Recourse: ask the user to approve, or "
                        "report this step as skipped — do not silently retry.")
+        :no-approver (str "Tool " name " requires approval, but this session has no "
+                          "approver to ask (detached lane: goal, cron, eval, or a "
+                          "channel with no human attached). Do NOT wait and do NOT "
+                          "retry: continue the task without this call, or finish and "
+                          "report this step as skipped.")
         :taint (str "Tool " name " requires explicit approval because this turn "
                     "is tainted or flagged for exfiltration risk"
                     (when reason (str ": " reason))
                     ". Recourse: ask the user to approve before continuing.")
         :repl-gate (or reason
                        (str "REPL-driven gate: evaluate and verify your hypothesis with repl_eval before calling " name "."))
+        ;; These four were falling through to the default branch, which dropped
+        ;; the reason and told the model "requires explicit approval" — a
+        ;; denial mislabelled as a pending human decision. Measured
+        ;; 2026-12-08: the string "Plan gate" appears in ZERO session files,
+        ;; so the one message that tells the model to call plan/init had never
+        ;; once reached it.
+        :plan-gate (or reason
+                       "Plan gate: call plan(action=\"init\", ...) before further edits.")
+        :skill-gate (or reason
+                        (str "Skill gate: read and follow the named skill before editing " name "."))
+        :tool-breaker (or reason
+                          (str "Circuit breaker open for " name
+                               ": it failed repeatedly this turn. Do not retry — "
+                               "use a different approach or report the step as blocked."))
+        :ssrf-guard (or reason
+                        (str "Outbound request blocked by the SSRF guard for " name "."))
         :mode-fence (or reason (str "Active mode blocks tool " name "."))
         :shell-safety (or reason "Shell safety floor blocked catastrophic or unsynced shell command.")
         :secret-firewall (or reason (str "Secret firewall blocked outbound credential in " name "."))
         :policy-deny (or reason (str "Permission policy profile denied " name "."))
         :hook-block (or reason (str "Lifecycle hook exited 2 blocking " name "."))
         :direction-forbid (or reason (str "Repository direction rule forbids content written by " name "."))
-        (str "Tool " name " requires explicit approval" detail))}
+        ;; No source means the approval decision was :denied outright — there is
+        ;; no human pending. Saying "requires explicit approval" sent the model
+        ;; to wait for a reply that would never arrive.
+        nil (or reason
+                (str "Tool " name " was denied by policy"
+                     (when rule (str " (rule " rule ")"))
+                     ". No approval is pending — do not retry; use an alternative "
+                     "or report this step as skipped."))
+        (or reason (str "Tool " name " requires explicit approval" detail)))}
        (some? rule) (assoc :denial/rule rule)
        (some? category) (assoc :denial/category category)
        (some? reason) (assoc :denial/reason reason)))))

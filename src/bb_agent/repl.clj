@@ -111,14 +111,90 @@
 
 (def ^:private bb-val-marker "__THESEUS_REPL_VAL__:")
 
+(defn- read-code-forms
+  "Read every top-level form in `code`, or nil when the reader fails.
+
+   Requires MUST be emitted at top level: SCI analyses an entire `let` body
+   before evaluating any of it, so a `require` nested inside one is invisible
+   to the alias forms that follow it in the same body."
+  [code]
+  (try
+    (edamame/parse-string-all (str code)
+                              {:all true
+                               :auto-resolve {:current 'user}
+                               :readers (fn [_] identity)})
+    (catch Exception _ nil)))
+
+(def ^:private hoistable-heads
+  "Forms that establish a var or alias. Hoisted to top level before eval."
+  '#{require use import refer-clojure})
+
+(defn- hoist-requires
+  "Return require/use/import forms found at ANY depth in `code` as text to
+   emit BEFORE it, or nil when there are none.
+
+   Why this exists (session audit, 2026-12-08): after the top-level split
+   landed, repl_eval still failed 53% of the time on one shape the model
+   writes naturally —
+
+     (let [x 1] (require '[clojure.string :as s]) (s/upper-case \"a\"))
+
+   SCI (and the Clojure compiler) analyse the whole `let` body before
+   evaluating any of it, so `s/upper-case` cannot resolve: the alias does not
+   exist at analysis time. Hoisting the require to top level makes the alias
+   visible; leaving the original in place is harmless because require is
+   idempotent. Quoted forms are skipped so data that merely looks like a
+   require is never executed."
+  [code]
+  (when-let [forms (read-code-forms code)]
+    (let [found (atom [])]
+      (letfn [(walk* [f]
+                (cond
+                  (not (coll? f)) nil
+                  (and (seq? f) (= 'quote (first f))) nil
+                  (and (seq? f) (symbol? (first f))
+                       (contains? hoistable-heads (first f)))
+                  (swap! found conj f)
+                  :else (do (doseq [x (if (map? f) (mapcat identity f) f)]
+                              (walk* x))
+                            nil)))]
+        (doseq [f forms] (walk* f))
+        (let [uniq (distinct (map pr-str @found))]
+          (when (seq uniq)
+            ;; Each hoisted form is failure-tolerant: a require that would have
+            ;; thrown inside a `try` at its original site must not now abort the
+            ;; whole eval from top level. If the namespace genuinely cannot be
+            ;; loaded the alias stays unresolved and the original analysis error
+            ;; surfaces — the same error the caller would have seen anyway.
+            (str/join "\n" (map #(str "(try " % " (catch Exception _ nil))") uniq))))))))
+
+(defn- bb-wrapper
+  "Build the `bb -e` program: namespace prefix and every form but the last at
+   top level, the final form wrapped only for value capture. Falls back to the
+   legacy single-form wrapper if the reader cannot split the code."
+  [code ns-name]
+  (let [ns-prefix (if (and (string? ns-name) (not (str/blank? ns-name)))
+                    (str "(try (require '" ns-name ") (in-ns '" ns-name ") (catch Exception _ nil))")
+                    "")
+        forms (read-code-forms code)]
+    (if (nil? forms)
+      (str "(let [res (do " ns-prefix " " code ")] "
+           "(println) (print " (pr-str bb-val-marker) ") (pr res))")
+      (let [body (if (seq forms) forms [nil])
+            last-form (peek body)
+            prefix-forms (pop body)]
+        (str/join "\n"
+                  (remove str/blank?
+                          (concat [ns-prefix]
+                                  (map pr-str prefix-forms)
+                                  ["(println)"
+                                   (str "(print " (pr-str bb-val-marker) ")")
+                                   (str "(pr " (pr-str last-form) ")")])))))))
+
 (defn- bb-eval [code ns-name cwd timeout-ms]
   (let [started (System/nanoTime)
         dir (if (and (string? cwd) (fs/directory? cwd)) cwd (str (config/home)))
-        ns-prefix (if (and (string? ns-name) (not (str/blank? ns-name)))
-                    (str "(try (require '" ns-name ") (in-ns '" ns-name ") (catch Exception _ nil)) ")
-                    "")
-        wrapper (str "(let [res (do " ns-prefix code ")] "
-                     "(println) (print " (pr-str bb-val-marker) ") (pr res))")]
+        wrapper (bb-wrapper code ns-name)]
     (try
       (let [proc (p/process ["bb" "-e" wrapper]
                             {:dir dir :out :string :err :string :continue true})
@@ -156,7 +232,9 @@
     (let [check (parse-check-clojure code)]
       (if-not (:ok? check)
         {:ok? false :error (str "Clojure syntax error: " (:error check))}
-        (let [t-ms (min max-timeout-ms (max 500 (long (or timeout-ms default-timeout-ms))))
+        (let [hoisted (hoist-requires code)
+              code (if hoisted (str hoisted "\n" code) code)
+              t-ms (min max-timeout-ms (max 500 (long (or timeout-ms default-timeout-ms))))
               port (or (when (integer? nrepl-port) nrepl-port)
                        (discover-nrepl-port cwd))]
           (if port

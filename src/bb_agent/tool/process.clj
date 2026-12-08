@@ -1,5 +1,6 @@
 (ns bb-agent.tool.process
-  (:require [babashka.process :as p]
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
@@ -121,7 +122,190 @@
        :stderr (.toString err-sw)
        :timeout-ms timeout})))
 
-(defn- run-shell! [{:keys [cmd cwd timeout-ms]}]
+(def ^:private job-tail-chars 8000)
+
+(defn- jobs-dir []
+  (fs/path (config/home) "state" "shell-jobs"))
+
+(defn- tail-file
+  "Last `max-chars` characters of `path`, read from the end so a multi-gigabyte
+   log never lands in memory whole."
+  [path max-chars]
+  (let [f (fs/file path)]
+    (if-not (fs/exists? f)
+      ""
+      (try
+        (with-open [raf (java.io.RandomAccessFile. f "r")]
+          (let [len (.length raf)
+                want (long (min len (* 8 (long max-chars))))]
+            (if (zero? len)
+              ""
+              (do
+                (.seek raf (- len want))
+                (let [buf (byte-array want)]
+                  (.readFully raf buf)
+                  (let [s (String. buf "UTF-8")]
+                    (if (> (count s) max-chars)
+                      (str "...[truncated]\n" (subs s (- (count s) max-chars)))
+                      s)))))))
+        (catch Exception e
+          (str "[unreadable log: " (or (ex-message e) (.getName (class e))) "]"))))))
+
+(defn- process-alive? [pid]
+  (try
+    (boolean
+     (and pid
+          (some-> (java.lang.ProcessHandle/of (long pid))
+                  (.orElse nil)
+                  (.isAlive))))
+    (catch Exception _ false)))
+
+(defn- read-exit-code [job-dir]
+  (let [f (fs/path job-dir "exit")]
+    (when (fs/exists? f)
+      (try
+        (parse-long (str/trim (slurp (fs/file f))))
+        (catch Exception _ nil)))))
+
+(defn- job-dir-for [job-id]
+  (let [safe (str/replace (str job-id) #"[^A-Za-z0-9._-]" "")]
+    (when-not (str/blank? safe)
+      (fs/path (jobs-dir) safe))))
+
+(defn- job-record [job-dir]
+  (let [f (fs/path job-dir "meta.edn")]
+    (when (fs/exists? f)
+      (try (read-string (slurp (fs/file f)))
+           (catch Exception _ nil)))))
+
+(def ^:private job-retention-ms
+  "Job directories older than this are pruned when a new job starts. Logs are
+   the only unbounded thing a background job leaves behind, so the sweep lives
+   on the write path rather than in a scheduler."
+  (* 7 24 60 60 1000))
+
+(defn- prune-old-jobs!
+  "Best-effort: drop job directories older than `job-retention-ms`. Never throws
+   — a failed sweep must not stop a job from starting."
+  []
+  (try
+    (let [dir (jobs-dir)
+          cutoff (- (System/currentTimeMillis) job-retention-ms)]
+      (when (fs/exists? dir)
+        (doseq [p (fs/list-dir dir)]
+          (when (and (fs/directory? p)
+                     (< (fs/file-time->millis (fs/last-modified-time p)) cutoff))
+            (try (fs/delete-tree p)
+                 (catch Exception _ nil))))))
+    (catch Exception _ nil)))
+
+(defn- start-background-job!
+  "Spawn `cmd` detached and return a job handle immediately.
+
+   The command runs from a generated script file, so quoting in the original
+   command is never re-parsed by a shell layer. A sentinel file records the
+   exit code, which is what makes `job_output` able to distinguish `:done`
+   from `:running` without holding the process handle across turns."
+  [cmd cwd]
+  (try
+    (prune-old-jobs!)
+    (let [id (str "sh-" (System/currentTimeMillis) "-" (format "%04d" (rand-int 10000)))
+          dir (fs/path (jobs-dir) id)
+          _ (fs/create-dirs dir)
+          out-path (str (fs/path dir "stdout.log"))
+          err-path (str (fs/path dir "stderr.log"))
+          exit-path (str (fs/path dir "exit"))
+          run-path (str (fs/path dir "run.sh"))
+          script (str "#!/bin/sh\n"
+                      cmd "\n"
+                      "__theseus_rc=$?\n"
+                      "printf '%s' \"$__theseus_rc\" > '" exit-path "'\n"
+                      "exit \"$__theseus_rc\"\n")
+          _ (spit run-path script)
+          proc (p/process ["sh" run-path]
+                          {:in ""
+                           :out (fs/file out-path)
+                           :err (fs/file err-path)
+                           :dir (str cwd)
+                           :continue true
+                           :env (sanitized-shell-env (System/getenv))})
+          pid (try (some-> proc :proc (.pid)) (catch Exception _ nil))
+          _ (spit (str (fs/path dir "meta.edn"))
+                  (pr-str {:job/id id
+                           :cmd cmd
+                           :cwd (str cwd)
+                           :pid pid
+                           :started (str (java.time.Instant/now))
+                           :stdout out-path
+                           :stderr err-path}))]
+      (common/ok-result "shell"
+                        {:job/id id
+                         :status :running
+                         :pid pid
+                         :cmd cmd
+                         :cwd (str cwd)
+                         :stdout out-path
+                         :stderr err-path
+                         :note "poll with job_output {id}, stop with job_kill {id}"}))
+    (catch Exception e
+      (common/error-result "shell"
+                           (str "Could not start background job: "
+                                (or (ex-message e) (.getName (class e))))
+                           {:executed? false}))))
+
+(defn- job-status [job-dir]
+  (let [code (read-exit-code job-dir)
+        rec (job-record job-dir)
+        pid (:pid rec)
+        killed? (fs/exists? (fs/path job-dir "killed"))]
+    (cond
+      killed? {:status :killed}
+      (some? code) {:status :done :exit/code code}
+      (process-alive? pid) {:status :running}
+      :else {:status :finished-no-exit-code})))
+
+(defn- job-output! [{:keys [id max_chars]}]
+  (if-let [dir (job-dir-for id)]
+    (if-not (fs/exists? dir)
+      (common/error-result "job_output" (str "No such job: " id) {:job/id id})
+      (let [cap (long (or (when (integer? max_chars) max_chars)
+                          (when (string? max_chars) (parse-long max_chars))
+                          job-tail-chars))
+            cap (max 500 (min 64000 cap))
+            st (job-status dir)]
+        (common/ok-result "job_output"
+                          (merge {:job/id (str id)
+                                  :stdout (tail-file (fs/path dir "stdout.log") cap)
+                                  :stderr (tail-file (fs/path dir "stderr.log") cap)}
+                                 st))))
+    (common/error-result "job_output" "job_output requires a valid :id" {:executed? false})))
+
+(defn- job-kill! [{:keys [id]}]
+  (if-let [dir (job-dir-for id)]
+    (if-not (fs/exists? dir)
+      (common/error-result "job_kill" (str "No such job: " id) {:job/id id})
+      (let [rec (job-record dir)
+            pid (:pid rec)
+            killed?
+            (try
+              (if-let [ph (some-> (when pid (java.lang.ProcessHandle/of (long pid)))
+                                  (.orElse nil))]
+                (do (doseq [d (iterator-seq (.iterator (.descendants ph)))]
+                      (try (.destroyForcibly d) (catch Exception _ nil)))
+                    (try (.destroyForcibly ph) (catch Exception _ nil))
+                    true)
+                false)
+              (catch Exception _ false))]
+        (when killed?
+          (try (spit (str (fs/path dir "killed")) (str (java.time.Instant/now)))
+               (catch Exception _ nil)))
+        (common/ok-result "job_kill"
+                          {:job/id (str id)
+                           :killed? killed?
+                           :status (if killed? :killed :not-running)})))
+    (common/error-result "job_kill" "job_kill requires a valid :id" {:executed? false})))
+
+(defn- run-shell! [{:keys [cmd cwd timeout-ms background]}]
   (if (never-auto-shell-command? cmd)
     (common/error-result "shell"
                          "Denied unsafe shell command"
@@ -130,21 +314,28 @@
     (let [cwd* (checked-cwd "shell" cwd)]
       (if (= :error (:status cwd*))
         cwd*
-        (let [r (run-bounded-process! ["sh" "-c" cmd]
-                                      {:dir cwd* :timeout-ms timeout-ms})
-              body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
-                          :cwd (str cwd*))]
-          (cond
-            (:timed-out? r)
-            (common/error-result "shell"
-                                 "Timed out shell command"
-                                 (assoc body :timed-out? true))
+        (if background
+          (start-background-job! cmd cwd*)
+          (let [r (run-bounded-process! ["sh" "-c" cmd]
+                                        {:dir cwd* :timeout-ms timeout-ms})
+                body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
+                            :cwd (str cwd*))]
+            (cond
+              (:timed-out? r)
+              (common/error-result "shell"
+                                   (str "Timed out shell command after "
+                                        (:timeout-ms r) "ms — do NOT retry the same "
+                                        "foreground command or sleep-poll it. Long work "
+                                        "belongs in the background: call shell with "
+                                        "{:background true} (returns a job id immediately), "
+                                        "then read it with job_output and stop it with job_kill.")
+                                   (assoc body :timed-out? true))
 
-            (zero? (:exit/code r))
-            (common/ok-result "shell" body)
+              (zero? (:exit/code r))
+              (common/ok-result "shell" body)
 
-            :else
-            (common/error-result "shell" "Shell command failed" body)))))))
+              :else
+              (common/error-result "shell" "Shell command failed" body))))))))
 
 (def ^:private safe-git-prefix
   "Read-only Git invocation prefix neutralizing GitSpawn repo-local hooks
@@ -427,6 +618,8 @@
 
 (def handlers
   {"shell" run-shell!
+   "job_output" job-output!
+   "job_kill" job-kill!
    "git_status" git-status!
    "git_diff" git-diff!
    "git_log" git-log!
