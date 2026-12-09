@@ -78,3 +78,23 @@
     (is (some? @captured) "the album produced a turn")
     (is (= 2 (count (:user/images @captured))) "both photos ride :user/images")
     (is (every? :path (:user/images @captured)))))
+
+(deftest photo-with-generic-or-missing-mime-still-reads-as-an-image
+  (testing "a photo whose mime came back generic is viewable, not unreadable"
+    (let [ctx (intake/attachment-context {} {:kind :document
+                                             :path "/tmp/a.jpg"
+                                             :mime-type "application/octet-stream"
+                                             :bytes 10})]
+      (is (.contains ^String ctx "image attached"))
+      (is (not (.contains ^String ctx "text extraction unavailable")))))
+  (testing "a photo with no mime at all is viewable"
+    (let [ctx (intake/attachment-context {} {:kind :photo :path "/tmp/a.PNG" :bytes 10})]
+      (is (.contains ^String ctx "image attached"))
+      (is (not (.contains ^String ctx "text extraction unavailable")))))
+  (testing "a real document still takes the extraction path"
+    (let [ctx (intake/attachment-context {} {:kind :document
+                                             :path "/tmp/a.pdf"
+                                             :mime-type "application/pdf"
+                                             :bytes 10})]
+      (is (.contains ^String ctx "Telegram attachment"))
+      (is (not (.contains ^String ctx "image attached"))))))

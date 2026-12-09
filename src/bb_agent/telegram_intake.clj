@@ -55,6 +55,27 @@
             [bb-agent.usage :as usage]
             [clojure.string :as str]))
 
+(def ^:private default-max-turn-images 6)
+
+(def ^:private image-mime-by-extension
+  {"jpg" "image/jpeg" "jpeg" "image/jpeg" "png" "image/png" "webp" "image/webp"
+   "gif" "image/gif" "heic" "image/heic" "heif" "image/heif" "bmp" "image/bmp"})
+
+(defn- photo-mime
+  "The mime to send for one persisted attachment, or nil when it is not an image.
+
+   Telegram reports some photos as application/octet-stream, and older persisted
+   records carry no mime at all; filtering on `image/*` alone silently dropped
+   those out of the vision lane (2026-12-09). Evidence order: a declared image
+   mime, then the file extension, then the descriptor's :photo kind."
+  [saved]
+  (let [declared (some-> (:mime-type saved) str/lower-case)
+        ext (some-> (:path saved) (str/split #"\.") last str/lower-case)]
+    (or (when (str/starts-with? (or declared "") "image/")
+          declared)
+        (get image-mime-by-extension ext)
+        (when (= :photo (:kind saved)) "image/jpeg"))))
+
 (defn attachment-context
   "One persisted attachment rendered as bounded turn-input context. Public:
   the web lane persists its own uploads as the same descriptor shape
@@ -63,15 +84,16 @@
   [telegram-cfg saved]
   (when saved
     (let [voice-kind? (contains? #{:voice} (:kind saved))
-          image? (or (= :photo (:kind saved))
-                     (str/starts-with? (or (:mime-type saved) "") "image/"))
+          ;; One predicate decides "is this an image", shared with the vision
+          ;; lane. When the renderer used a narrower test than the descriptor
+          ;; builder, a photo with a generic mime got "extraction unavailable"
+          ;; in the prompt while its bytes rode the vision lane — and the model
+          ;; dutifully reported it could not read the image (2026-12-09).
+          image? (some? (photo-mime saved))
           body (cond
                  voice-kind?
                  (voice/annotation telegram-cfg saved)
 
-                 ;; A photo rides :user/images to the vision model; there is
-                 ;; nothing to extract, and "extraction unavailable" read as a
-                 ;; failure to both the model and the owner (2026-12-09).
                  image?
                  "[image attached — view it directly; text extraction does not apply to images]"
 
@@ -89,26 +111,6 @@
            "\n[Attachment content begin]\n"
            body
            "\n[Attachment content end]"))))
-
-(def ^:private default-max-turn-images 6)
-
-(def ^:private image-mime-by-extension
-  {"jpg" "image/jpeg" "jpeg" "image/jpeg" "png" "image/png" "webp" "image/webp"
-   "gif" "image/gif" "heic" "image/heic" "heif" "image/heif" "bmp" "image/bmp"})
-
-(defn- photo-mime
-  "The mime to send for one persisted attachment, or nil when it is not an image.
-
-   Telegram reports some photos as application/octet-stream, and older persisted
-   records carry no mime at all; filtering on `image/*` alone silently dropped
-   those out of the vision lane (2026-12-09). Evidence order: a declared image
-   mime, then the file extension, then the descriptor's :photo kind."
-  [saved]
-  (let [declared (some-> (:mime-type saved) str/lower-case)
-        ext (some-> (:path saved) (str/split #"\.") last str/lower-case)]
-    (or (when (str/starts-with? (or declared "") "image/") declared)
-        (get image-mime-by-extension ext)
-        (when (= :photo (:kind saved)) "image/jpeg"))))
 
 (defn- image-descriptors
   "Provider-ready image descriptors for persisted attachments, bounded to
@@ -692,9 +694,13 @@
               :thread-id thread-id
               :message-id reply-to-id
               :group? (group/group-chat? input-message)
-              :update-ids (:theseus/update-ids input-message)
-              :resume-count existing-resumes
-              :prompt prompt-str})
+               :update-ids (:theseus/update-ids input-message)
+               :resume-count existing-resumes
+               :prompt prompt-str
+               ;; 2026-12-09: a photo turn that dies mid-flight must come back
+               ;; with its photo, or the resumed model answers about an image
+               ;; it can no longer see.
+               :user/images (:user/images input-message)})
             (catch Exception _ nil))
         turn (try
                (presence/with-typing-heartbeat
@@ -738,6 +744,15 @@
                       :thread-id thread-id))
       delivered)))
 
+(defn- surviving-images
+  "Images from a persisted pending turn that still exist on disk. A resumed turn
+   must never point the vision lane at a file that is gone."
+  [images]
+  (->> images
+       (filter #(some? (:path %)))
+       (filter #(.exists (java.io.File. (str (:path %)))))
+       vec))
+
 (defn resume-pending-turn!
   "Auto-resume an interrupted Telegram turn recovered from pending-turns.edn
    after a daemon restart. Caps retries via pending-turns/bump-resume! so a
@@ -764,13 +779,17 @@
                 :attempt (:resume-count bumped)
                 :max-attempts pending-turns/max-resumes
                 :reason "auto-resume after restart"})
-            synthetic-msg (cond-> {:chat {:id chat-id
-                                          :type (if (:group? bumped) "supergroup" "private")}
-                                   :message_id (or reply-to-id 0)
-                                   :theseus/auto-resume? true
-                                   :theseus/update-ids (:update-ids bumped)
-                                   :text (pending-turns/continuation-prompt bumped)}
-                            thread-id (assoc :message_thread_id thread-id))]
+             synthetic-msg (cond-> {:chat {:id chat-id
+                                           :type (if (:group? bumped) "supergroup" "private")}
+                                    :message_id (or reply-to-id 0)
+                                    :theseus/auto-resume? true
+                                    :theseus/update-ids (:update-ids bumped)
+                                    :text (pending-turns/continuation-prompt bumped)}
+                             thread-id (assoc :message_thread_id thread-id)
+                             ;; Re-attach only attachments that still exist on disk;
+                             ;; a vanished temp file must drop, never point at nothing.
+                             (seq (:user/images bumped))
+                             (assoc :user/images (surviving-images (:user/images bumped))))]
         (try
           (run-telegram-turn! cfg bot telegram-cfg turn-flow synthetic-msg reply-to-id)
           (catch Exception e

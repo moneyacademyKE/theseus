@@ -20,6 +20,7 @@
 (def max-age-ms (* 6 60 60 1000)) ; 6 hours
 (def max-tools-per-turn 24)
 (def max-prompt-chars 4000)
+(def max-images 6)
 
 (defn- state-path []
   (str (fs/path (config/home) "state" "pending-turns.edn")))
@@ -65,7 +66,7 @@
   "Persist an in-flight turn entry keyed by :session/id. Stamps :owner/pid and
    :updated/at-ms for zombie-turn liveness tracking (ADR 0107). Preserves
    existing :resume-count if this is a resumed attempt."
-  [{:keys [session/id channel chat-id thread-id message-id job-id prompt resume-count update-ids]
+  [{:keys [session/id channel chat-id thread-id message-id job-id prompt resume-count update-ids images]
     :as entry}]
   (when id
     (let [now (System/currentTimeMillis)
@@ -85,7 +86,13 @@
                 message-id (assoc :message-id message-id)
                 job-id (assoc :job-id (str job-id))
                 (seq update-ids) (assoc :update-ids (vec update-ids))
-                (:group? entry) (assoc :group? true))]
+                (:group? entry) (assoc :group? true)
+                ;; 2026-12-09: an image turn that dies mid-flight must come back
+                ;; with its images. Without this a resumed turn keeps the text
+                ;; note describing a photo the model can no longer see, and the
+                ;; answer degrades to "I can't read the attached image".
+                (seq images) (assoc :user/images (mapv #(select-keys % [:kind :path :mime-type])
+                                                       (take max-images images))))]
       (mutate! #(assoc % (str id) rec))
       rec)))
 
