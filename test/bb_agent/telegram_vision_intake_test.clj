@@ -22,6 +22,17 @@
     (let [ctx (intake/attachment-context {} photo)]
       (is (.contains ^String ctx "image attached"))
       (is (not (.contains ^String ctx "text extraction unavailable")))))
+  (testing "the image note never names text extraction at all"
+    ;; 2026-12-09: the note read "image attached — view it directly; text
+    ;; extraction does not apply to images". The bytes were riding the vision
+    ;; lane and were perfectly readable, but the model read the words "text
+    ;; extraction" and answered "I can't extract text from the attached
+    ;; photo" — four times in a row. Naming a failure mode in the prompt is
+    ;; how you cause it; say what to do with the image instead.
+    (let [ctx (intake/attachment-context {} photo)]
+      (is (not (re-find #"(?i)text extraction" ctx))
+          "the prompt must not teach the model that images cannot be read")
+      (is (re-find #"(?i)image" ctx))))
   (testing "a voice note still routes through the transcriber seam"
     (is (.contains ^String (intake/attachment-context {} {:kind :voice :path "/tmp/a.ogg"
                                                           :mime-type "audio/ogg" :bytes 1})

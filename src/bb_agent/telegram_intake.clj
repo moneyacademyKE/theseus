@@ -95,7 +95,14 @@
                  (voice/annotation telegram-cfg saved)
 
                  image?
-                 "[image attached — view it directly; text extraction does not apply to images]"
+                 ;; Never name the failure mode in the prompt. This note used
+                 ;; to read "...; text extraction does not apply to images" —
+                 ;; the bytes rode the vision lane and were perfectly
+                 ;; readable, but the model read the words "text extraction"
+                 ;; and answered "I can't extract text from the attached
+                 ;; photo" (2026-12-09, four times). Say what to DO with the
+                 ;; image, not what cannot be done to it.
+                 "[image attached — read the image itself and describe what it shows]"
 
                  :else
                  (or (extract/extract-text
