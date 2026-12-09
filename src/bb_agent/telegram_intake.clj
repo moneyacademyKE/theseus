@@ -92,6 +92,24 @@
 
 (def ^:private default-max-turn-images 6)
 
+(def ^:private image-mime-by-extension
+  {"jpg" "image/jpeg" "jpeg" "image/jpeg" "png" "image/png" "webp" "image/webp"
+   "gif" "image/gif" "heic" "image/heic" "heif" "image/heif" "bmp" "image/bmp"})
+
+(defn- photo-mime
+  "The mime to send for one persisted attachment, or nil when it is not an image.
+
+   Telegram reports some photos as application/octet-stream, and older persisted
+   records carry no mime at all; filtering on `image/*` alone silently dropped
+   those out of the vision lane (2026-12-09). Evidence order: a declared image
+   mime, then the file extension, then the descriptor's :photo kind."
+  [saved]
+  (let [declared (some-> (:mime-type saved) str/lower-case)
+        ext (some-> (:path saved) (str/split #"\.") last str/lower-case)]
+    (or (when (str/starts-with? (or declared "") "image/") declared)
+        (get image-mime-by-extension ext)
+        (when (= :photo (:kind saved)) "image/jpeg"))))
+
 (defn- image-descriptors
   "Provider-ready image descriptors for persisted attachments, bounded to
    :vision/max-images (default 6). Returns [descriptors skipped-count]:
@@ -101,8 +119,10 @@
   (let [limit (max 1 (long (or (:vision/max-images telegram-cfg)
                                default-max-turn-images)))
         imgs (->> saved-coll
-                  (filter #(str/starts-with? (or (:mime-type %) "") "image/"))
-                  (mapv (fn [s] {:path (:path s) :mime-type (:mime-type s)})))]
+                  (keep (fn [s]
+                          (when-let [mime (photo-mime s)]
+                            {:path (:path s) :mime-type mime})))
+                  vec)]
     [(vec (take limit imgs)) (max 0 (- (count imgs) limit))]))
 
 (defn handle-reaction!

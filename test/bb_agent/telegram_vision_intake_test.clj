@@ -37,6 +37,26 @@
     (let [[imgs _] (#'intake/image-descriptors {} (repeat 9 photo))]
       (is (= 6 (count imgs))))))
 
+(deftest a-photo-rides-the-vision-lane-even-with-a-generic-mime
+  (testing "Telegram reports some photos as application/octet-stream"
+    (let [[imgs skipped] (#'intake/image-descriptors {} [{:kind :photo :path "/tmp/a.jpg"
+                                                          :mime-type "application/octet-stream"
+                                                          :bytes 10}])]
+      (is (= 1 (count imgs)) "a photo must not vanish from the vision lane")
+      (is (= "image/jpeg" (:mime-type (first imgs))) "mime inferred from the extension")
+      (is (zero? skipped))))
+  (testing "a photo with no mime at all still rides the lane"
+    (let [[imgs _] (#'intake/image-descriptors {} [{:kind :photo :path "/tmp/b.png"}])]
+      (is (= 1 (count imgs)))
+      (is (= "image/png" (:mime-type (first imgs))))))
+  (testing "a photo with an unknown extension still defaults to jpeg, not dropped"
+    (let [[imgs _] (#'intake/image-descriptors {} [{:kind :photo :path "/tmp/c"}])]
+      (is (= 1 (count imgs)))
+      (is (= "image/jpeg" (:mime-type (first imgs))))))
+  (testing "a real document is still excluded"
+    (let [[imgs _] (#'intake/image-descriptors {} [doc])]
+      (is (empty? imgs)))))
+
 (deftest album-turn-attaches-images
   (let [captured (atom nil)
         batch {:messages [{:chat {:id 42 :type "private"}
