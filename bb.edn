@@ -227,6 +227,7 @@
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
+                               [bb-agent.vision-chain-test]
                                [bb-agent.chaos-certification-test]
                                [bb-agent.hooks-test]
                                [bb-agent.policy-test]
@@ -417,6 +418,7 @@
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test
+                                             'bb-agent.vision-chain-test
                                              'bb-agent.chaos-certification-test
                                              'bb-agent.hooks-test
                                              'bb-agent.policy-test

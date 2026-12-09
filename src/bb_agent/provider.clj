@@ -390,6 +390,18 @@
          (reset! finished? true)
          (.interrupt watchdog))))))
 
+(defn- assert-vision-content!
+  "A vision turn whose assistant message carries no content and no tool calls
+   has not answered: reasoning-only (or fully blank) responses are how flaky
+   vision models fail (glm-4.6v returns HTTP 200 with blank content
+   intermittently — 2026-12-09 probe). Throwing lets the fallback chain
+   advance to the next entry instead of ending the turn silently blank.
+   No-op for text turns, where blank answers are the stream reader's problem."
+  [images msg]
+  (when (and (seq images) (str/blank? (:content msg)) (empty? (:tool/requests msg)))
+    (throw (ex-info "Vision model returned no content for an image turn"
+                    {:status 502 :vision/empty-response? true}))))
+
 (defn- complete-openai-compatible
   [provider {:keys [model messages images provider/config]
              :as request}]
@@ -451,8 +463,13 @@
                             (cond-> {:status status :body (redact/redact-secrets err-body)}
                               retry-after (assoc :retry-after-ms retry-after))))))
         (if (str/includes? ctype "text/event-stream")
-          (cond-> (read-openai-sse-stream! (:body resp) status on-delta (:stream-idle-timeout-ms config))
-            inf-meta (assoc :infered/meta inf-meta))
+          (let [msg (cond-> (read-openai-sse-stream! (:body resp) status on-delta (:stream-idle-timeout-ms config))
+                      inf-meta (assoc :infered/meta inf-meta))]
+            ;; A vision model that answers with reasoning only (or nothing) has
+            ;; not described the image. Left alone the turn ends silently blank;
+            ;; throwing makes the vision chain advance to the next entry.
+            (assert-vision-content! images msg)
+            msg)
           ;; Proxy ignored stream:true and returned plain JSON — decode cleanly
           (let [raw (slurp (:body resp))
                 body (safe-parse-json raw)
