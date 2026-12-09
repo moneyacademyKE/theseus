@@ -225,6 +225,7 @@
                                [bb-agent.time-travel-test]
                                [bb-agent.episodic-test]
                                [bb-agent.telegram-cockpit-test]
+                               [bb-agent.telegram-vision-intake-test]
                                [bb-agent.chaos-certification-test]
                                [bb-agent.hooks-test]
                                [bb-agent.policy-test]
@@ -413,6 +414,7 @@
                                              'bb-agent.time-travel-test
                                              'bb-agent.episodic-test
                                              'bb-agent.telegram-cockpit-test
+                                             'bb-agent.telegram-vision-intake-test
                                              'bb-agent.chaos-certification-test
                                              'bb-agent.hooks-test
                                              'bb-agent.policy-test

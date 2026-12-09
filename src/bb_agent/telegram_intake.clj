@@ -63,8 +63,19 @@
   [telegram-cfg saved]
   (when saved
     (let [voice-kind? (contains? #{:voice} (:kind saved))
-          body (if voice-kind?
+          image? (or (= :photo (:kind saved))
+                     (str/starts-with? (or (:mime-type saved) "") "image/"))
+          body (cond
+                 voice-kind?
                  (voice/annotation telegram-cfg saved)
+
+                 ;; A photo rides :user/images to the vision model; there is
+                 ;; nothing to extract, and "extraction unavailable" read as a
+                 ;; failure to both the model and the owner (2026-12-09).
+                 image?
+                 "[image attached — view it directly; text extraction does not apply to images]"
+
+                 :else
                  (or (extract/extract-text
                       saved
                       {:max-chars (or (:attachment-text-max-chars telegram-cfg)
@@ -78,6 +89,21 @@
            "\n[Attachment content begin]\n"
            body
            "\n[Attachment content end]"))))
+
+(def ^:private default-max-turn-images 6)
+
+(defn- image-descriptors
+  "Provider-ready image descriptors for persisted attachments, bounded to
+   :vision/max-images (default 6). Returns [descriptors skipped-count]:
+   albums persist every member, but one turn must not ship twenty base64
+   images to the provider."
+  [telegram-cfg saved-coll]
+  (let [limit (max 1 (long (or (:vision/max-images telegram-cfg)
+                               default-max-turn-images)))
+        imgs (->> saved-coll
+                  (filter #(str/starts-with? (or (:mime-type %) "") "image/"))
+                  (mapv (fn [s] {:path (:path s) :mime-type (:mime-type s)})))]
+    [(vec (take limit imgs)) (max 0 (- (count imgs) limit))]))
 
 (defn handle-reaction!
   "Record a bounded reaction note (👍 on message #N) as session context —
@@ -820,14 +846,10 @@
                                           composed-text
                                           (attachment-context telegram-cfg saved)))
 
-                input-message (if (and saved
-                                       (str/starts-with?
-                                        (or (:mime-type saved) "")
-                                        "image/"))
-                                (assoc input-message :user/images
-                                       [{:path (:path saved)
-                                         :mime-type (:mime-type saved)}])
-                                input-message)]
+                input-message (let [[imgs _] (image-descriptors telegram-cfg
+                                                                 (when saved [saved]))]
+                                (cond-> input-message
+                                  (seq imgs) (assoc :user/images imgs)))]
             (run-telegram-turn! cfg bot telegram-cfg turn-flow
                                 input-message (:message_id message))))))
 
@@ -866,9 +888,13 @@
             contexts (str (apply str (map #(attachment-context telegram-cfg %) persisted))
                           (when (pos? skipped)
                             (str "\n[" skipped " attachment(s) skipped: cumulative turn media limit exceeded]")))
-
-            input-message (assoc primary :text
-                                 (str history-context edit-context text contexts))]
+            [images images-skipped] (image-descriptors telegram-cfg persisted)
+            image-note (when (pos? images-skipped)
+                         (str "\n[" images-skipped " image(s) not attached: per-turn image limit "
+                              "(vision/max-images)]"))
+            input-message (cond-> (assoc primary :text
+                                         (str history-context edit-context text contexts image-note))
+                            (seq images) (assoc :user/images images))]
         (run-telegram-turn! cfg bot telegram-cfg turn-flow
                             input-message (:message_id primary))))
 
