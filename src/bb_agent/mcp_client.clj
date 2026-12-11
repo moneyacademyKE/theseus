@@ -241,6 +241,15 @@
                                     (let [{:keys [text]} (aci/bounded-with-offload!
                                                           clean-txt cap
                                                           {:tag "mcp_tool"
+                                                           ;; strict-cap?: `max-result-chars`
+                                                           ;; is a promise about the size the
+                                                           ;; model receives. Without it the
+                                                           ;; lossless pointer (label + absolute
+                                                           ;; spill path) is appended ON TOP of
+                                                           ;; the cap, so a 200-char budget could
+                                                           ;; deliver 500. The pointer rides
+                                                           ;; inside the cap instead.
+                                                           :strict-cap? true
                                                            :label (str "[MCP result truncated: " (count clean-txt) " -> " cap " chars]")})]
                                       (vreset! truncated? true)
                                       (assoc item :text text))
