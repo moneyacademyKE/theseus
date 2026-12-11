@@ -14,13 +14,12 @@
             "---\nOwns: babashka shell arity\n---\nAlways use varargs with babashka.process/shell.\n")
       (with-redefs [config/home (constantly (str home))]
         (ku/record! {:page "repl-driven-development.md" :action :read :surface :chat})
-        (ku/record! {:page "repl-driven-development.md" :action :cited :surface :chat})
         ;; brain-hints automatically records :search-hit when returning snippets
         (is (string? (bh/hints-for "babashka.process shell arity varargs")))
         (let [agg (get (ku/aggregate) "repl-driven-development.md")]
           (is (= 1 (:read agg)))
-          (is (= 1 (:cited agg)))
+          (is (= 2 (:hits agg)))
           (is (>= (:search-hit agg) 1))
-          (is (>= (:total agg) 3))))
+          (is (>= (:total agg) 2))))
       (finally
         (fs/delete-tree home)))))

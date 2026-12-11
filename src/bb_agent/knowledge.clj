@@ -10,6 +10,7 @@
             [bb-agent.coordinates :as coordinates]
             [bb-agent.brain :as brain]
             [bb-agent.knowledge-routing :as routing]
+            [bb-agent.knowledge-usage :as ku]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str])
@@ -657,11 +658,24 @@
   "Every page in a dir, measured against the ledgers. Sorted by events
    ascending, then fires, then slug — the never-fired rise to the top, which is
    the point of the report, and a page cited 20 times in one entry no longer
-   outranks one cited twice on two separate days."
-  [dir ledger-paths]
-  (->> (fs/glob (str dir) "*.md")
-       (map #(page-fires % ledger-paths))
-       (sort-by (juxt :events :fires :slug))))
+   outranks one cited twice on two separate days.
+
+   `usage` (optional) is the runtime telemetry map from
+   knowledge-usage/hits: page → hit count. It is a SECOND measurement of the
+   same question — did this page earn its keep — and the two disagree, which is
+   the reason to join them rather than pick one. Prose citations are what the
+   ledgers say about a page; hits are how often the page's text actually
+   reached a prompt. A page with 3,549 hits and 0 citations is load-bearing and
+   undiscussed; a page with 8 citations and 0 hits was written about and never
+   used. Neither number alone can tell those apart.
+
+   A page absent from `usage` gets :hits nil — not-measured, never zero."
+  ([dir ledger-paths] (fire-counts dir ledger-paths nil))
+  ([dir ledger-paths usage]
+   (->> (fs/glob (str dir) "*.md")
+        (map #(let [row (page-fires % ledger-paths)]
+                (assoc row :hits (get usage (:slug row)))))
+        (sort-by (juxt :events :fires :slug)))))
 
 (defn never-fired
   "The pages the ledgers have never cited, measured: the prune's question
@@ -699,15 +713,18 @@
        (filterv #(and (zero? (:fires %)) (not (:verified %))))))
 
 (defn- prune-report
-  "One line per page: `slug  events=N  fires=N  last=DATE  [NEVER]|[DATELESS]|[UNVERIFIED]`.
-   Two units are printed because they mean different things: `fires` counts
+  "One line per page: `slug  events=N  fires=N  hits=N  last=DATE  [flag]`.
+   Three units are printed because they mean different things: `fires` counts
    citing lines, `events` counts distinct dated ledger entries — the observation
-   unit our crystallization gate actually demands. NEVER is a measured zero;
-   DATELESS means cited but undatable, so recurrence cannot be judged;
-   UNVERIFIED is an admission that nothing was read."
+   unit our crystallization gate actually demands — and `hits` counts runtime
+   uses from the telemetry ledger (nil = no telemetry for that page, printed
+   `-`, never 0). NEVER is a measured zero; DATELESS means cited but undatable,
+   so recurrence cannot be judged; UNVERIFIED is an admission that nothing was
+   read."
   [counts]
-  (mapv (fn [{:keys [slug fires events last-fired verified]}]
-          (format "%-38s events=%-3d fires=%-3d last=%s%s" slug events fires
+  (mapv (fn [{:keys [slug fires events hits last-fired verified]}]
+          (format "%-38s events=%-3d fires=%-3d hits=%-6s last=%s%s" slug events fires
+                  (if (nil? hits) "-" (str hits))
                   (or last-fired "-")
                   (cond
                     (pos? events) ""
@@ -1069,7 +1086,8 @@
             bad (or (and (not (fs/exists? (str dir))) (str dir)) (missing-path paths))]
         (if bad
           (do (println "knowledge prune: no such path —" bad) 2)
-          (let [counts (fire-counts dir paths)
+          (let [usage (try (ku/hits) (catch Exception _ nil))
+                counts (fire-counts dir paths usage)
                 missing (or (:ledgers-missing (first counts)) 0)]
             (doseq [line (prune-report counts)] (println line))
             (println (str "prune: " (count counts) " pages | "
@@ -1077,6 +1095,15 @@
                           (count (dateless dir paths)) " dateless | "
                           (count (unverified-zero dir paths)) " unverifiable | ledgers: "
                           (str/join ", " (map #(fs/file-name (fs/path %)) paths))))
+            (println (str "runtime: " (count usage) " page(s) with telemetry"
+                          (when (seq usage)
+                            (str " — top: "
+                                 (str/join ", "
+                                           (->> usage (sort-by val >) (take 3)
+                                                (map (fn [[p n]] (str p " " n)))))))
+                          ". hits = runtime uses (search-hit + read); a page with hits and no"
+                          " citations is load-bearing and undiscussed, the reverse was written"
+                          " about and never used."))
             (println "units: fires = citing lines, events = distinct DATED ledger entries.
   A page cited only under undated headings (propose blocks are filed as
   `## owner/repo`) is DATELESS, not never fired — its recurrence is not
