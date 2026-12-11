@@ -1470,9 +1470,14 @@
             "absent says 'create it'; unreadable says 'fix the permission'")
         (is (nil? (:digest row)))
         (is (some? (:detail row)) "names the cause"))
-      (testing "one unreadable file does not eat the census of the other four"
-        (is (= 5 (count rows)))
-        (is (= 4 (count (filter #(= :missing (:verdict %)) rows)))))
+      (testing "one unreadable file does not eat the census of the others"
+        ;; Counts derive from the instrument list rather than a literal: the
+        ;; property under test is relative (one unreadable row must never
+        ;; swallow the rest), so a legitimate new grader must not fail this
+        ;; test the way a hardcoded 5 did when delivery_target was miscast.
+        (let [n (count (:instrument k/protection-tiers))]
+          (is (= n (count rows)))
+          (is (= (dec n) (count (filter #(= :missing (:verdict %)) rows))))))
       (lock! inst "rw-------")
       (fs/delete-tree (fs/path d)))))
 
