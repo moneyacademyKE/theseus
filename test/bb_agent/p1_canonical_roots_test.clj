@@ -120,29 +120,67 @@
           (str "a path hint must not enumerate an autofs root (took " elapsed "ms)")))))
 
 (deftest invented-home-is-rerooted-onto-the-real-home-test
-  (testing "the four usernames the model invented all resolve to the real tree"
-    (doseq [p ["/Users/design/theseus/src/bb_agent/repl.clj"
-               "/Users/moyi/theseus/src/bb_agent/repl.clj"
-               "/Users/mohammed/theseus/src/bb_agent/repl.clj"
-               "/home/oai/theseus/src/bb_agent/repl.clj"]]
-      (let [c (roots/nearest-candidates p)]
-        (is (seq c) (str "no candidate for " p))
-        (is (every? #(fs/exists? %) c))
-        (is (some #(str/ends-with? % "repl.clj") c)
-            (str "candidate should keep the requested file: " (pr-str c)))))))
+  ;; Hermetic: bind the data home to a fixture that actually holds
+  ;; theseus/src/bb_agent/repl.clj, and give user.home a different name, so the
+  ;; test exercises the rerooting logic instead of whatever user.home an
+  ;; earlier suite in the same process left behind (it passed alone and failed
+  ;; in the full sweep — the classic ambient-state test).
+  (let [tmp (fs/create-temp-dir {:prefix "theseus-roots-invented-"})
+        home (fs/path tmp "datahome")
+        real-user-dir (fs/path tmp "moe")
+        old-home (System/getProperty "user.home")]
+    (try
+      (fs/create-dirs (fs/path home "theseus" "src" "bb_agent"))
+      (spit (str (fs/path home "theseus" "src" "bb_agent" "repl.clj")) "(ns bb-agent.repl)\n")
+      (fs/create-dirs real-user-dir)
+      (System/setProperty "user.home" (str real-user-dir))
+      (with-redefs [config/home (fn [] home)]
+        (testing "the four usernames the model invented all resolve to the real tree"
+          (doseq [p ["/Users/design/theseus/src/bb_agent/repl.clj"
+                     "/Users/moyi/theseus/src/bb_agent/repl.clj"
+                     "/Users/mohammed/theseus/src/bb_agent/repl.clj"
+                     "/home/oai/theseus/src/bb_agent/repl.clj"]]
+            (let [c (roots/nearest-candidates p)]
+              (is (seq c) (str "no candidate for " p))
+              (is (every? #(fs/exists? %) c))
+              (is (some #(str/ends-with? % "repl.clj") c)
+                  (str "candidate should keep the requested file: " (pr-str c)))))))
+      (finally
+        (if old-home
+          (System/setProperty "user.home" old-home)
+          (System/clearProperty "user.home"))
+        (fs/delete-tree tmp)))))
 
 (deftest invented-home-does-not-shadow-a-real-path-test
-  (testing "a path that already exists gets no hint at all"
-    (let [real (str (fs/path (config/home) "theseus" "src" "bb_agent" "repl.clj"))]
-      (is (fs/exists? real) "precondition: the checkout path is real")
-      (is (nil? (roots/nearest-candidates real))))))
+  ;; Hermetic: the suite runs under a disposable THESEUS_HOME, so this binds its
+  ;; own fixture rather than assuming the author's real checkout is the home.
+  (let [tmp (fs/create-temp-dir {:prefix "theseus-roots-noshadow-"})
+        home (fs/path tmp "datahome")]
+    (try
+      (fs/create-dirs (fs/path home "theseus" "src" "bb_agent"))
+      (spit (str (fs/path home "theseus" "src" "bb_agent" "repl.clj")) "(ns bb-agent.repl)\n")
+      (with-redefs [config/home (fn [] home)]
+        (testing "a path that already exists gets no hint at all"
+          (let [real (str (fs/path home "theseus" "src" "bb_agent" "repl.clj"))]
+            (is (fs/exists? real) "precondition: the checkout path is real")
+            (is (nil? (roots/nearest-candidates real))))))
+      (finally
+        (fs/delete-tree tmp)))))
 
 (deftest invented-home-hint-reaches-the-error-message-test
-  (testing "a miss on an invented home names the correction in one call"
-    (let [e (path-tool/not-found-error "read_file"
-                                       "/home/oai/theseus/src/bb_agent/repl.clj")]
-      (is (str/includes? (str (:error/message e)) "Did you mean"))
-      (is (seq (:candidates e))))))
+  (let [tmp (fs/create-temp-dir {:prefix "theseus-roots-hint-"})
+        home (fs/path tmp "datahome")]
+    (try
+      (fs/create-dirs (fs/path home "theseus" "src" "bb_agent"))
+      (spit (str (fs/path home "theseus" "src" "bb_agent" "repl.clj")) "(ns bb-agent.repl)\n")
+      (with-redefs [config/home (fn [] home)]
+        (testing "a miss on an invented home names the correction in one call"
+          (let [e (path-tool/not-found-error "read_file"
+                                             "/home/oai/theseus/src/bb_agent/repl.clj")]
+            (is (str/includes? (str (:error/message e)) "Did you mean"))
+            (is (seq (:candidates e))))))
+      (finally
+        (fs/delete-tree tmp)))))
 
 (deftest nearest-candidate-never-hangs-on-a-net-path-test
   (let [t0 (System/currentTimeMillis)
