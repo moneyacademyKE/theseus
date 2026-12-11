@@ -122,7 +122,14 @@
                    (finally (fs/delete-tree tmp)))))
    (run-probe :rtk-and-compression-overflow-spill-full-content-losslessly
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v199-rc-"}))
-                     raw-ps (str (str/join "\n" (map (fn [i] (str "proc-" i)) (range 55))) "\nLAST-PROC-199")
+                     ;; Each line is long enough that capping 55 lines to the
+                     ;; rule's 30 is a genuine reduction: the lossless pointer
+                     ;; carries an absolute path, so on a tiny payload the
+                     ;; pointer can cost more than the dropped lines saved and
+                     ;; rtk now declines to compact (nothing lost, nothing
+                     ;; gained). The property under test is the spill, so the
+                     ;; fixture must be a case where compaction actually wins.
+                     raw-ps (str (str/join "\n" (map (fn [i] (str "proc-" i "-" (apply str (repeat 160 "p")))) (range 55))) "\nLAST-PROC-199")
                      huge-msg (str "H-" (apply str (repeat 1000 "0123456789")) "-MID-199-T")]
                  (try
                    (with-redefs [config/home (constantly tmp)]

@@ -65,13 +65,43 @@
       (let [result (tool/handle-tool-request
                     {:tool/name "shell"
                      :approval/policy :auto-all
-                     :tool/args {:cmd "printf 'a\\nDROPME-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\nb\\nDROPME-yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\\nc\\nd\\n'"}}
+                     ;; Big enough that dropping lines genuinely wins: the
+                     ;; lossless notice carries an absolute path, so on a tiny
+                     ;; output it can cost more than the dropped lines saved.
+                     :tool/args {:cmd (str "printf 'a\\n"
+                                           (apply str (repeat 40 "DROPME-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n"))
+                                           "b\\nc\\nd\\n'")}}
                     {:rtk {:enabled true}})]
         (is (= :ok (:status result)))
         (is (not (str/includes? (:stdout result) "DROPME")))
-        (is (str/includes? (:stdout result) "[rtk: 4\u21922 lines]"))
+        (is (str/includes? (:stdout result) "[rtk: 4→2 lines]")
+            "four kept lines capped to two, and the cap is announced")
         (is (= "noisy" (get-in result [:rtk :rule])))
-        (is (> (get-in result [:rtk :raw-chars]) (get-in result [:rtk :out-chars])))))))
+        (is (> (get-in result [:rtk :raw-chars]) (get-in result [:rtk :out-chars])))
+        (is (some? (:rtk/offload-path result))
+            "the dropped lines are recoverable from the spill file")))))
+
+(deftest shell-e2e-skips-compaction-that-would-grow-the-payload
+  ;; Measured 2026-12-11: an 88-char output compacted to 261 chars, because the
+  ;; lossless notice (with its absolute path) outweighed two dropped lines. A
+  ;; pointer is only worth it when it is SHORTER than what it replaces.
+  (let [home (temp-home!)
+        rules-edn "[{:name \"noisy\" :cmd #\"^printf\\b\"
+                     :drop-lines [#\"^DROPME\"] :max-lines 2}]"]
+    (spit (str (fs/path home "rtk-filters.edn")) rules-edn)
+    (with-redefs [config/home (constantly home)]
+      (let [result (tool/handle-tool-request
+                    {:tool/name "shell"
+                     :approval/policy :auto-all
+                     :tool/args {:cmd "printf 'a\\nDROPME-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\nb\\nc\\nd\\n'"}}
+                    {:rtk {:enabled true}})]
+        (is (= :ok (:status result)))
+        (is (nil? (:rtk result))
+            "no rule is reported as applied when the compacted form would be bigger")
+        (is (str/includes? (:stdout result) "DROPME")
+            "the raw bytes come back untouched: nothing lost, nothing gained")
+        (is (nil? (:rtk/offload-path result))
+            "and no spill file is left behind for a non-compaction")))))
 
 (deftest shell-e2e-raw-when-disabled
   (let [home (temp-home!)

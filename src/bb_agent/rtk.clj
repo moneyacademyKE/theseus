@@ -137,14 +137,27 @@
                    out)
             out-err* (if err-path
                        (str out-err "\n[rtk compacted — full stderr (" (count raw-err) " chars) saved: " err-path " (inspect with read_file)]")
-                       out-err)]
-        (cond-> (-> result
-                    (assoc :stdout out*)
-                    (assoc :stderr out-err*)
-                    (assoc :rtk {:rule (:name rule)
-                                 :raw-chars (count raw)
-                                 :out-chars (count out*)}))
-          out-path (assoc :rtk/offload-path out-path)
-          err-path (assoc :rtk/stderr-offload-path err-path)))
+                       out-err)
+            ;; A compaction that GROWS the payload is a loss with no gain: the
+            ;; lossless notice carries a path, so on a small output it can cost
+            ;; more than the dropped lines saved (measured 2026-12-11: 88 raw
+            ;; chars became 261). Only a strict reduction on every stream in
+            ;; play is worth replacing the raw bytes with a pointer.
+            gained? (and (or (not out-lost?) (< (count out*) (count raw)))
+                         (or (not err-lost?) (< (count out-err*) (count raw-err))))]
+        (if-not gained?
+          ;; Nothing was lost — the raw result goes back untouched, and the
+          ;; spills just written are discarded rather than left as litter.
+          (do (doseq [p (keep identity [out-path err-path])]
+                (try (fs/delete (fs/path p)) (catch Exception _ nil)))
+              result)
+          (cond-> (-> result
+                      (assoc :stdout out*)
+                      (assoc :stderr out-err*)
+                      (assoc :rtk {:rule (:name rule)
+                                   :raw-chars (count raw)
+                                   :out-chars (count out*)}))
+            out-path (assoc :rtk/offload-path out-path)
+            err-path (assoc :rtk/stderr-offload-path err-path))))
       result)
     result))
