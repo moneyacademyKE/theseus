@@ -5,7 +5,7 @@
             [bb-agent.rsi :as rsi]
             [bb-agent.usage :as usage]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is]]))
+            [clojure.test :refer [deftest is testing]]))
 
 (defn- temp-home! []
   (let [dir (str (fs/create-temp-dir))]
@@ -256,3 +256,55 @@
         (is (= "rescuer-y" (:model op)) "the opportunity names what actually answered")
         (is (str/includes? (:suggestion op) "rescuer-y")
             "the suggestion is actionable: it names a model to promote")))))
+
+;; ── tool signal: self-noise exclusion ────────────────────────────────────
+;; Measured 2026-12-11 on the live ledger before this filter existed:
+;; chaos/probe/test session families were 31.5% of all hard tool failures,
+;; and for edit_file and write_file they were ~95% and ~97% respectively.
+;; Every cycle for five days read "0 added, 5 skipped" because the only
+;; signals RSI could see were its own fixtures.
+
+(defn- tool-event [session-id tool ok?]
+  {:usage/event :tool
+   :session/id session-id
+   :tool/name tool
+   :ok (boolean ok?)
+   :tool/status (if ok? :ok :error)
+   :created/at "2026-12-11T00:00:00Z"})
+
+(deftest probe-sessions-are-excluded-from-the-tool-signal
+  (let [events [(tool-event "chaos-abc" :edit_file false)
+                (tool-event "c-pag-1234" :edit_file false)
+                (tool-event "c-mt-9876" :write_file false)
+                (tool-event "sess-abc" :edit_file false)
+                (tool-event "probe-jobs" :write_file false)
+                (tool-event "dogfood-lh" :edit_file false)
+                (tool-event "telegram-1608111860" :edit_file false)]]
+    (is (= 1 (count (rsi/tool-signal events)))
+        "only the real chat session survives the filter")
+    (is (= "telegram-1608111860" (:session/id (first (rsi/tool-signal events)))))))
+
+(deftest real-session-failures-still-reach-the-tool-table
+  (testing "exclusion must not silence the world"
+    (let [events (into [(tool-event "telegram-1608111860" :edit_file false)
+                        (tool-event "telegram-1608111860" :edit_file false)
+                        (tool-event "telegram-1608111860" :edit_file true)
+                        (tool-event "telegram-1608111860" :edit_file true)
+                        (tool-event "telegram-1608111860" :edit_file true)
+                        (tool-event "chaos-1" :edit_file false)
+                        (tool-event "chaos-2" :edit_file false)]
+                       [])
+          table (rsi/tools-aggregate events)]
+      (is (= 5 (:calls (get table :edit_file))))
+      (is (= 2 (:fail (get table :edit_file)))
+          "the chaos failures are gone; the two real ones remain"))))
+
+(deftest exclusion-is-config-driven
+  (with-redefs [bb-agent.config/load-config
+                (constantly {:rsi/exclude-session-prefixes #{"internal-"}})]
+    (is (= #{"internal-"} (rsi/excluded-session-prefixes))
+        "config replaces the default set, it doesn't add to it")
+    (let [events [(tool-event "internal-1" :shell false)
+                  (tool-event "chaos-1" :shell false)]]
+      (is (= 1 (count (rsi/tool-signal events)))
+          "with config set, chaos is back in the signal and internal- is out"))))

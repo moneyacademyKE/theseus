@@ -40,6 +40,47 @@
   []
   (set (or (:rsi/exclude-providers (config/load-config)) #{:fake})))
 
+(def ^:private default-excluded-session-prefixes
+  "Session families that are machinery probing the machinery, not the world.
+   Every prefix below is produced by a chaos probe, a test fixture, or a
+   dogfood run — verified against the source that mints them:
+
+     chaos*            chaos harness
+     c-stale-/c-staleed-/c-mt-/c-pag-   chaos_probes_ops.clj
+     s-                chaos_harness.clj
+     sess-             test fixtures (sess-v149-, sess-v172-, sess-tt)
+     probe-            probe jobs
+     dogfood-          the agent editing its own repo: maintenance, not a
+                       reusable pitfall (brain/knowledge/self-noise-boundary.md)
+
+   Measured 2026-12-11 before this existed: these families were 31.5% of all
+   hard tool failures, which is why every cycle for five days read '0 added,
+   5 skipped' — the only signals it could see were its own fixtures."
+  #{"chaos" "c-stale-" "c-staleed-" "c-mt-" "c-pag-" "s-" "sess-" "probe-" "dogfood-"})
+
+(defn excluded-session-prefixes
+  "Config-driven like excluded-providers: :rsi/exclude-session-prefixes in
+   config.edn replaces the default set outright."
+  []
+  (set (or (:rsi/exclude-session-prefixes (config/load-config))
+           default-excluded-session-prefixes)))
+
+(defn- probe-session?
+  [session-id]
+  (let [s (str session-id)]
+    (boolean (some #(str/starts-with? s %) (excluded-session-prefixes)))))
+
+(defn- tool-events [events]
+  (filter #(= :tool (:usage/event %)) events))
+
+(defn tool-signal
+  "The tool events RSI is allowed to reason about. One filter, one place:
+   tools-aggregate builds from this, so every tool opportunity downstream
+   inherits the same exclusion with no second implementation to drift.
+   Event counts stay honest — only the tool table and its signals filter."
+  [events]
+  (remove #(probe-session? (:session/id %)) (tool-events events)))
+
 (defn provider-signal
   "The per-provider aggregate that RSI is allowed to reason about. One
    filter, one place: digest builds its table from this, so analyze,
@@ -60,16 +101,13 @@
   [event]
   (boolean (and (:fallback/served event) (seq (:fallback/tried event)))))
 
-(defn- tool-events [events]
-  (filter #(= :tool (:usage/event %)) events))
-
 (defn tools-aggregate
   "Per-tool outcome counts from the funnel's :usage/event :tool entries.
   :fail counts non-recoverable :error results only — a :denied call is a policy
   outcome, and a :tool/recoverable? error (environmental shell miss, stale edit
   anchor) stays queryable in :recoverable without poisoning the tool-defect rate."
   [events]
-  (->> (tool-events events)
+  (->> (tool-signal events)
        (group-by :tool/name)
        (map (fn [[t xs]]
               [t {:calls (count xs)
