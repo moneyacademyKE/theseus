@@ -21,7 +21,14 @@
    [:billing ["402" "insufficient_quota" "insufficient quota" "billing_hard_limit"
               "spend_limit_exceeded" "spend limit" "credit balance is too low"
               "out of credits" "payment required"]]
-   [:rate-limit ["429" "rate limit" "too many requests"]]
+   ;; "quota exceeded" is a TRANSIENT quota, not a terminal one: Google-style
+   ;; providers say it when a per-minute quota is hit and it clears on backoff.
+   ;; ADR 0069 (ef774f7) moved the bare "quota" pattern into :billing and left
+   ;; this wording matching nothing, so it classified :unknown — not retryable,
+   ;; so a burst of 429s advanced the fallback chain instead of waiting. The
+   ;; terminal spellings ("insufficient_quota", "insufficient quota") stay in
+   ;; :billing above, which is checked first, so the split is unambiguous.
+   [:rate-limit ["429" "rate limit" "too many requests" "quota exceeded"]]
    ;; "timed out" beside "timeout": that is the wording the JVM and
    ;; http-client actually emit, and missing it filed real provider
    ;; timeouts as :unknown — unretryable, and invisible to rsi as infra.

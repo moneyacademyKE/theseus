@@ -63,7 +63,16 @@
   (testing "unrecognized input"
     (let [{:keys [kind reason]} (ec/classify "something novel happened")]
       (is (= :unknown kind))
-      (is (= "something novel happened" reason)))))
+      (is (= "something novel happened" reason))))
+  (testing "transient quota retries; terminal quota does not"
+    ;; ADR 0069 split these and dropped the bare "quota" pattern, which left
+    ;; "quota exceeded" matching nothing at all (:unknown is not retryable), so
+    ;; a per-minute quota burst advanced the fallback chain instead of backing
+    ;; off. Both halves are pinned here so the split cannot silently collapse.
+    (is (= :rate-limit (:kind (ec/classify "quota exceeded for project"))))
+    (is (true? (ec/retryable? (ec/classify "quota exceeded for project"))))
+    (is (= :billing (:kind (ec/classify "insufficient_quota"))))
+    (is (false? (ec/retryable? (ec/classify "insufficient_quota"))))))
 
 (deftest retryable-policy-matches-classification
   (is (true? (ec/retryable? {:kind :infra})))
