@@ -106,7 +106,8 @@
                 "theseus/src/bb_agent/knowledge.clj"
                 "theseus/src/bb_agent/preflight.clj"
                 "theseus/src/bb_agent/test_roster.clj"
-                "theseus/src/bb_agent/goal_liveness.clj"]
+                "theseus/src/bb_agent/goal_liveness.clj"
+                "theseus/src/bb_agent/delivery_target.clj"]
    :strict ["brain/"]
    :soft ["state/"]})
 
