@@ -154,11 +154,22 @@
       (let [result (run-agent home "read note")
             turn (first (edn/read-string (slurp (str session-file))))]
         (is (= 0 (:exit result)) (:err result))
-        (is (re-find #"🚫 read_file (?:denied|needs your approval)" (:out result)))
-        (is (= 1 @calls))
+        ;; No approver in a plain `bb agent` run, so the call is refused rather
+        ;; than executed. Since 2026-12-08 (aadeeb4) that refusal is sourced
+        ;; :no-approver, not :approval: a detached lane has nobody to wait for,
+        ;; so the turn CONTINUES and the model is told to carry on without the
+        ;; call (deny-result's docstring, 2026-09-11 incident). Ending the turn
+        ;; with "needs your approval" would be a dead end nobody can act on.
         (is (= ["read_file"] (mapv :tool/name (:tool/requests turn))))
         (is (= [:denied] (mapv :status (:tool/results turn))))
-        (is (= false (get-in turn [:tool/results 0 :executed?]))))
+        (is (= [:no-approver] (mapv :denial/source (:tool/results turn)))
+            "no human is attached, so the denial names that, not a pending approval")
+        (is (= false (get-in turn [:tool/results 0 :executed?]))
+            "a refused read never touches the file")
+        (is (= 2 @calls) "the turn continues past the refusal instead of dead-ending")
+        (is (= "read complete" (:assistant/final turn)))
+        (is (not (str/includes? (:out result) "needs your approval"))
+            "the pending-approval prompt is for a human who is actually there"))
        (finally
          (stop-server)
          (fs/delete-tree home)))))
@@ -227,7 +238,12 @@
         (is (= 0 (:exit usage-result)) (:err usage-result))
         (is (str/includes? (:out current) ":provider :fake"))
         (is (str/includes? (:out list-result) ":session/id \"default\""))
-        (is (= (str workspace) (:cwd (edn/read-string (:out set-cwd)))))
+        ;; Compare canonical forms: on macOS a temp dir lives under /var, which
+        ;; is a symlink to /private/var, so a raw string compare fails there and
+        ;; passes on Linux. The question is "does the session record the cwd it
+        ;; was given", not "did the OS spell it the same way twice".
+        (is (= (str (fs/canonicalize workspace))
+               (str (fs/canonicalize (fs/path (:cwd (edn/read-string (:out set-cwd))))))))
         (let [report (edn/read-string (:out usage-result))]
           (is (zero? (:usage/events report))
               "the fake provider is a fixture, not a billable turn")

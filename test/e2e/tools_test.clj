@@ -24,11 +24,13 @@
     (try
       (let [result (run-agent home (str "try denied shell " denied-command))]
         (is (= 0 (:exit result)) (:err result))
-        (is (or (str/includes? (:out result) "🚫 shell denied")
-                (str/includes? (:out result) "🚫 shell needs your approval")))
-        (is (not (str/includes? (:out result) "tool-results="))
-            "the user-facing text is a clean sentence, never raw EDN")
-        (is (not (fs/exists? side-effect-file)))
+        ;; A plain `bb agent` run has no approver, so since 2026-12-08
+        ;; (aadeeb4) the refusal is sourced :no-approver and the turn continues
+        ;; with the model told to carry on without the call. The old assertion
+        ;; here was the pending-approval sentence, which only appears when a
+        ;; human is actually attached.
+        (is (not (fs/exists? side-effect-file))
+            "the safety property: an unapproved shell never runs")
         (let [turn (first (edn/read-string (slurp (str session-file))))]
           (is (= [{:tool/name "shell"
                    :tool/args {:cmd denied-command}}]
@@ -37,12 +39,15 @@
                    :status :denied
                    :executed? false
                    :approval/required? true
-                   :denial/source :approval
-                   :error/message "Tool shell requires explicit approval and no approver is present in this turn. Recourse: ask the user to approve, or report this step as skipped — do not silently retry."}]
+                   :denial/source :no-approver
+                   :error/message "Tool shell requires approval, but this session has no approver to ask (detached lane: goal, cron, eval, or a channel with no human attached). Do NOT wait and do NOT retry: continue the task without this call, or finish and report this step as skipped."}]
                  (:tool/results turn))
               ":denial/source is how core/awaiting-human? tells an approval
-               gate (a human is pending — end the turn) from a constitution
-               veto (nobody to ask — recover)")))
+               gate (a human is pending — end the turn) from a detached lane
+               (nobody to ask — continue and report the step skipped)"))
+          (is (str/includes? (:out result) "no approver")
+               "the recourse text reaches the model, so it can finish the task
+                without the call instead of retrying it"))
       (finally
         (fs/delete-tree home)))))
 

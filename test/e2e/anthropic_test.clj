@@ -95,13 +95,14 @@
       (let [result (run-agent home "read note")
             turn (first (edn/read-string (slurp (str session-file))))]
         (is (= 0 (:exit result)) (:err result))
-        (is (or (str/includes? (:out result) "🚫 read_file denied")
-                (str/includes? (:out result) "🚫 read_file needs your approval"))
-            "user-facing denial is a clean sentence, never raw EDN")
-        (is (= 1 @calls))
+        ;; No approver in a plain run, so the refusal is sourced :no-approver
+        ;; and the turn continues (aadeeb4, 2026-12-08). The pending-approval
+        ;; sentence only appears when a human is attached to ask.
         (is (= ["read_file"] (mapv :tool/name (:tool/requests turn))))
         (is (= [:denied] (mapv :status (:tool/results turn))))
-        (is (= false (get-in turn [:tool/results 0 :executed?]))))
+        (is (= [:no-approver] (mapv :denial/source (:tool/results turn))))
+        (is (= false (get-in turn [:tool/results 0 :executed?])))
+        (is (= 2 @calls) "the turn continues past the refusal, it does not dead-end"))
       (finally
         (stop-server)
         (fs/delete-tree home)))))

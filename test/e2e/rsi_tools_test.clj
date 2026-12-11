@@ -55,7 +55,10 @@
           (is (= :denied (:status denied)))
           (let [events (usage/load-events)]
             (is (= 2 (count events)))
-            (is (= {:tool/name "shell" :ok false :denial/source :approval}
+            ;; :ask with no approver attached is :no-approver, not :approval
+            ;; (aadeeb4, 2026-12-08): the ledger must distinguish "a human is
+            ;; pending" from "nobody to ask", because only the first ends a turn.
+            (is (= {:tool/name "shell" :ok false :denial/source :no-approver}
                    (select-keys (second events) [:tool/name :ok :denial/source])))))))))
 
 (deftest attribution-is-the-price-of-admission
