@@ -33,6 +33,15 @@
 
 (defn- last-messages [] (last @captured))
 
+(defn- conversation
+  "The captured wire without the harness grounding note(s): the grounding
+   system message (CANONICAL ROOTS) is injected after the prompt by design, so
+   a test about history ordering must not fail when that note changes shape."
+  [msgs]
+  (vec (remove #(and (= :system (:role %))
+                     (str/includes? (str (:content %)) "CANONICAL ROOTS"))
+               msgs)))
+
 (deftest prior-turns-are-replayed-before-the-prompt
   (with-capture
     (fn []
@@ -50,7 +59,7 @@
                     {:role :user :content "second question"}
                     {:role :assistant :content "second answer"}
                     {:role :user :content "third question"}]
-                   (last-messages))
+                   (conversation (last-messages)))
                 "prior turns replay in order ahead of the new prompt"))
           (finally
             (fs/delete-tree home)))))))
@@ -99,8 +108,9 @@
           (with-redefs [config/home (constantly (str home))]
             (core/run-turn! {:provider :fake :model "m" :session/id "hist-3"}
                             "fresh question")
-            (is (= [{:role :user :content "fresh question"}] (last-messages))
-                "no session history means no extra messages"))
+            (is (= [{:role :user :content "fresh question"}]
+                   (conversation (last-messages)))
+                "no session history means no extra conversation messages"))
           (finally
             (fs/delete-tree home)))))))
 

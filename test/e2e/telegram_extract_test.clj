@@ -81,12 +81,24 @@
 (deftest extract-text-bounds-long-content
   (let [dir (fs/create-temp-dir {:prefix "theseus-extract-"})]
     (try
-      (let [path (temp-file! dir "big.txt" (.getBytes (apply str (repeat 500 "x")) "UTF-8"))
+      (let [full (apply str (repeat 500 "x"))
+            path (temp-file! dir "big.txt" (.getBytes full "UTF-8"))
             result (extract/extract-text {:kind :document :path path :mime-type "text/plain"}
-                                         {:max-chars 100})]
-        (is (str/starts-with? result "xxx"))
-        (is (str/ends-with? result "[truncated]"))
-        (is (< (count result) 120)))
+                                         {:max-chars 400})]
+        ;; Since c62006d (2026-12-08, ADR 0114/0115) truncation is LOSSLESS: the
+        ;; text is bounded, but the full bytes are spilled to a file the notice
+        ;; names. The old assertions here (starts "xxx", ends "[truncated]")
+        ;; encoded the pre-ADR lossy shape and would now pass only by accident.
+        (is (<= (count result) 400) "the bound still holds")
+        (is (str/starts-with? result "xxx") "a preview survives, not just a notice")
+        (is (str/includes? result "[truncated]") "the truncation is announced")
+        (let [saved (some->> result
+                             (re-find #"saved: (\S+)")
+                             second)]
+          (is (some? saved) "the notice names where the full text went")
+          (is (= (count full) (count (slurp saved)))
+              "no bytes are silently discarded — that is the whole point of ADR 0114")
+          (when saved (fs/delete (fs/path saved)))))
       (finally
         (fs/delete-tree dir)))))
 
