@@ -54,13 +54,12 @@
             [bb-agent.brief-universe :as universe]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
+            [bb-agent.delivery-target :as delivery-target]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-upload :as upload]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
-(def ^:private chat-id "-1003995594829") ; Sly Theseus group
-(def ^:private thread-id 239)             ; ai-stock-briefs topic
 (def lock-stale-minutes 60) ; backstop only — a dead pid releases the lock at once
 (def generation-timeout-ms 900000) ; per pass, at the wire; the old top-level 600s never left the config
 (def ^:private universe-stale-ms (* 24 60 60 1000)) ; membership drifts slowly — a day is plenty
@@ -348,15 +347,16 @@
    saved by the caller first), then the Executive Summary as an in-thread
    message. Returns a drain-map shape {:sent n :dead d} for the state gate."
   [telegram-cfg path ticker today summary-text]
-  (let [doc (upload/send-file! telegram-cfg chat-id path
+  (let [{:keys [chat-id thread-id]} (delivery-target/target :briefs)
+        doc (upload/send-file! telegram-cfg chat-id path
                                :document {:thread-id thread-id
                                           :caption (report-caption ticker today)})
         msg (delivery/post-api telegram-cfg "sendMessage"
                                {:headers {"content-type" "application/json"}
                                 :body (json/generate-string
-                                       {:chat_id chat-id
-                                        :message_thread_id thread-id
-                                        :text summary-text})}
+                                       (cond-> {:chat_id chat-id
+                                                :text summary-text}
+                                         thread-id (assoc :message_thread_id thread-id)))}
                                {:chat-id chat-id :thread-id thread-id}
                                delivery/default-runtime)]
     (if (and (:message-id doc) (:message-id msg))

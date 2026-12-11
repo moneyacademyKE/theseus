@@ -7,12 +7,16 @@
 ;; of quoting: its own. Wraps goal-bridge/dispatch-spec! (spec guard,
 ;; authoring lock, DETACHED authoring — the runner supervises from there).
 ;; Usage: bb scripts/dispatch_goal.bb <spec-path> [chat-id] [thread-id]
-;; Defaults: chat -1003995594829 (Theseus group), thread 5 (RSI topic).
+;; Defaults come from bb-agent.delivery-target (:goals lane) — config-driven,
+;; because the old hardcoded group was deleted and every ack was refused with
+;; "chat not found" for ten days while 13 goals sat DELIVERY-BLIND.
 ;; Exit 0 = dispatched (reply on stdout); 2 = usage/missing file.
 
-(require '[bb-agent.goal-bridge :as gb])
+(require '[bb-agent.goal-bridge :as gb]
+         '[bb-agent.delivery-target :as dt])
 
-(let [[spec-path chat thread] *command-line-args*]
+(let [[spec-path chat thread] *command-line-args*
+      {:keys [chat-id thread-id]} (dt/target :goals)]
   (cond
     (nil? spec-path)
     (do (println "usage: bb scripts/dispatch_goal.bb <spec-path> [chat-id] [thread-id]")
@@ -24,5 +28,5 @@
 
     :else
     (println (gb/dispatch-spec! (slurp spec-path)
-                                (parse-long (or chat "-1003995594829"))
-                                (parse-long (or thread "5"))))))
+                                (parse-long (or chat (str chat-id)))
+                                (if thread (parse-long thread) thread-id)))))

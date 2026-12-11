@@ -150,6 +150,7 @@
                                [bb-agent.telegram-lifecycle-test]
                                [bb-agent.goal.author-progress-test]
                                [bb-agent.brief-test]
+                               [bb-agent.delivery-target-test]
                                [bb-agent.knowledge-test]
                                [bb-agent.preflight-test]
                                [bb-agent.coordinates-test]
@@ -320,6 +321,7 @@
                             [bb-agent.p1-bb-eval-test]
                             [bb-agent.p1-canonical-roots-test]
                             [bb-agent.denial-message-test]
+                            [bb-agent.plan-forecast-test]
                             [bb-agent.platform-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
@@ -511,6 +513,7 @@
                                           'bb-agent.p1-bb-eval-test
                                           'bb-agent.p1-canonical-roots-test
                                           'bb-agent.denial-message-test
+                            'bb-agent.plan-forecast-test
                                           'bb-agent.platform-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
