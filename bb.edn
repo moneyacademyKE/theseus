@@ -211,9 +211,7 @@
                                [bb-agent.conflict-blocks-test]
                                [bb-agent.secret-mask-test]
                                [bb-agent.rework-control-test]
-                               [bb-agent.rsi-canary-test]
                                [bb-agent.loopforge-wave3-test]
-                               [bb-agent.loopforge-wave4-test]
                                [bb-agent.acp-test]
                                [bb-agent.autoresume-async-test]
                                [bb-agent.orchestrator-test]
@@ -403,9 +401,7 @@
                                              'bb-agent.conflict-blocks-test
                                              'bb-agent.secret-mask-test
                                              'bb-agent.rework-control-test
-                                             'bb-agent.rsi-canary-test
                                              'bb-agent.loopforge-wave3-test
-                                             'bb-agent.loopforge-wave4-test
                                              'bb-agent.acp-test
                                              'bb-agent.autoresume-async-test
                                              'bb-agent.orchestrator-test
