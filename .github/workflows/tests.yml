@@ -114,5 +114,12 @@ jobs:
       - name: Lint (clj-kondo)
         run: bb lint
 
+      # A roster entry naming a test file that is not committed kills the whole
+      # run at load, before one test executes, while every local run stays green
+      # because the file sits on the author's disk. Reached main twice on
+      # 2026-12-11; this is the cheapest place to catch it.
+      - name: Test roster has no ghost entries
+        run: bb test-roster . --fail-on-ghost
+
       - name: Run e2e test suite
         run: bb test:e2e:all

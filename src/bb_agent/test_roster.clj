@@ -91,8 +91,13 @@
 
    * :never-run — on disk, and no runner names it. The quiet one: it looks
      fully covered because the suite beside it is green.
-   * :ghost — named by a runner, no file declares it. An accounting of intent
-     with no execution behind it.
+   * :ghost — named by the harness, no file declares it. Covers BOTH ways a
+     roster entry can point at nothing: a `run-tests` name and a `:requires`
+     entry. The `:requires` form is the fatal one — the whole run dies at load
+     before a single test executes, while every local run stays green because
+     the file sits on the author's disk (2026-12-11, twice on main:
+     plan-forecast-test and rsi_canary). An accounting of intent with no
+     execution behind it.
    * :run-but-not-required — named by `run-tests` but loaded by no `:require`,
      so the name would not resolve unless something else loaded it first.
    * :unparsed — a file whose ns could not be read. Kept out of :on-disk and
@@ -115,7 +120,10 @@
        :on-disk identified
        :executed-ns named
        :never-run (->> files (filterv #(and (:ns %) (not (named (:ns %))))))
-       :ghost (vec (sort (set/difference named identified)))
+       ;; A ghost is any promise of a test file with no file behind it: a
+       ;; run-tests name OR a :requires entry. The :requires form is the one
+       ;; that kills the run at load, so both share one verdict.
+       :ghost (vec (sort (set/difference (set/union named required) identified)))
        :run-but-not-required (vec (sort (set/difference named required)))
        :unparsed unparsed})))
 
@@ -150,9 +158,30 @@
      ["evidence class: a static read of bb.edn and the runner files. A name in a run-tests call proves the suite is NAMED, not that any suite passed and not that the task that names it is reachable from CI."
       "negative scope: no suite was executed here; a runner reached only through a path this scan does not read (a shell string built at runtime, a cron script outside test/) would leave a suite looking never-run."])))
 
+(defn exit-code
+  "The process code for a roster. 2 = root missing (not-found is not an empty
+   roster), 1 = `strict?` and a GHOST is present, else 0.
+
+   Only a ghost earns a nonzero code under `strict?`: a runner naming a test
+   file that does not exist is never legitimate, and it kills the whole run at
+   load, before a single test executes (2026-12-11: 65b17f9 registered
+   plan-forecast-test while the file stayed uncommitted; CI died on
+   \"Could not locate bb_agent/plan_forecast_test\" and stayed red while every
+   local run was green because the file was sitting on the author's disk).
+   NEVER-RUN and RUN-BUT-NOT-REQUIRED stay report-only under either flag: both
+   are judgment calls a human makes, not facts that fail a build."
+  [r strict?]
+  (cond
+    (= :missing (:status r)) 2
+    (and strict? (seq (:ghost r))) 1
+    :else 0))
+
 (defn -main
-  "Usage: bb test-roster [repo-root]. Exit 0 = report printed, 2 = missing root."
+  "Usage: bb test-roster [repo-root] [--fail-on-ghost]. Exit 0 = report
+   printed, 1 = a ghost under --fail-on-ghost, 2 = missing root."
   [args]
-  (let [root (or (first args) ".")]
-    (doseq [line (roster-report (roster root))] (println line))
-    (if (= :missing (:status (roster root))) 2 0)))
+  (let [strict? (boolean (some #{"--fail-on-ghost"} args))
+        root (or (first (remove #(str/starts-with? (str %) "--") args)) ".")
+        r (roster root)]
+    (doseq [line (roster-report r)] (println line))
+    (exit-code r strict?)))

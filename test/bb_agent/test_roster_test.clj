@@ -8,7 +8,7 @@
   `Unable to resolve symbol: tr/roster` before src/bb_agent/test_roster.clj existed."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is]]
+            [clojure.test :refer [deftest is testing]]
             [bb-agent.test-roster :as tr]))
 
 (defn- fixture!
@@ -135,4 +135,62 @@
                              :task (t/run-tests 'x.one-test)}}}"
                 {"x/one_test.clj" "(ns x.one-test)\n"})
       (is (= 0 (tr/-main [(str home)])))
+      (finally (fs/delete-tree home)))))
+
+(deftest ghost-exits-nonzero-only-under-strict
+  ;; A GHOST is a roster entry naming a test file that does not exist. It is
+  ;; never legitimate: the whole run dies at load before a single test runs,
+  ;; which is how CI stayed red for days while every local run was green
+  ;; (2026-12-11, plan-forecast-test registered but never committed).
+  (let [home (fs/create-temp-dir {:prefix "roster-ghost-"})]
+    (try
+      (fixture! home
+                "{:tasks {a {:requires ([x.one-test] [x.ghost-test])
+                             :task (t/run-tests 'x.one-test 'x.ghost-test)}}}"
+                {"x/one_test.clj" "(ns x.one-test)\n"})
+      (let [r (tr/roster (str home))]
+        (is (= ["x.ghost-test"] (:ghost r)))
+        (testing "report-only by default: a human reads the line"
+          (is (= 0 (tr/exit-code r false))))
+        (testing "--fail-on-ghost turns it into a build failure"
+          (is (= 1 (tr/exit-code r true))))
+        (testing "and the CLI flag reaches that same verdict"
+          (is (= 1 (tr/-main [(str home) "--fail-on-ghost"])))
+          (is (= 0 (tr/-main [(str home)])))))
+      (finally (fs/delete-tree home)))))
+
+(deftest never-run-and-run-but-not-required-never-fail-the-build
+  ;; Both are judgment calls about coverage, not facts: a suite nobody names
+  ;; may be a work-in-progress, and a run-tests name with no :require still
+  ;; resolves when something else loaded it first. Neither may fail CI.
+  (let [home (fs/create-temp-dir {:prefix "roster-soft-"})]
+    (try
+      (fixture! home
+                "{:tasks {a {:requires ([x.one-test])
+                             :task (t/run-tests 'x.one-test 'x.two-test)}}}"
+                {"x/one_test.clj" "(ns x.one-test)\n"
+                 "x/two_test.clj" "(ns x.two-test)\n"
+                 "x/three_test.clj" "(ns x.three-test)\n"})
+      (let [r (tr/roster (str home))]
+        (is (seq (:never-run r)) "x.three-test is on disk and unnamed")
+        (is (seq (:run-but-not-required r)) "x.two-test is run but not required")
+        (is (empty? (:ghost r)))
+        (is (= 0 (tr/exit-code r true))
+            "neither soft finding may fail a build, even under strict"))
+      (finally (fs/delete-tree home)))))
+
+(deftest a-requires-entry-with-no-file-is-a-ghost
+  ;; The fatal shape, and the one that actually reached main: `:requires` loads
+  ;; the ns BEFORE any test runs, so a missing file kills the entire run at
+  ;; load. `run-tests` alone never showed it, because the name is never reached.
+  (let [home (fs/create-temp-dir {:prefix "roster-req-"})]
+    (try
+      (fixture! home
+                "{:tasks {a {:requires ([x.one-test] [x.ghost-test])
+                             :task (t/run-tests 'x.one-test)}}}"
+                {"x/one_test.clj" "(ns x.one-test)\n"})
+      (let [r (tr/roster (str home))]
+        (is (= ["x.ghost-test"] (:ghost r))
+            "required but absent is a ghost, not a clean 'assigned' count")
+        (is (= 1 (tr/exit-code r true))))
       (finally (fs/delete-tree home)))))
