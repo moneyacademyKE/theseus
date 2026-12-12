@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed — Orphaned `plan-forecast` Module and Two Never-Run Test Suites
+
+- **`bb-agent.plan-forecast` now ships with a runner (`src/bb_agent/plan_forecast.clj`, `test/bb_agent/plan_forecast_test.clj`, `bb.edn`):** The pure deadline-feasibility module and its 7-test spec existed only in the working tree, named by no `run-tests` call. Both are now required and run by `bb test:bb-agent`.
+- **`delivery-target-test` no longer runs zero times (`bb.edn`):** The suite shipped in `65b17f9` was required by `bb.edn` but named by no runner, so `bb test-roster` reported it as never-run. It is now named in the `run-tests` list.
+- **Runtime state kept out of `git add -A` (`.gitignore`):** `.bankai/` (holds `service-auth.key`) and `Mnesia.*/` are now ignored, so a blanket `git add` can no longer stage a local secret.
+- **Verified receipts:** `bb test-roster` (`278/278`, `never-run: 0`), `bb lint`, `bb test:bb-agent` green.
+
 ## v1.107.0 - 2026-12-08
 
 ### Added — Native Cross-Platform & Windows Platform Layer (PR `#41`, Merge `04c4d4e`)

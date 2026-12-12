@@ -13,3 +13,7 @@ bin/
 *.pre-*
 scratch/
 .clj-kondo/.cache/
+
+# Local runtime state — never source. .bankai/service-auth.key is a secret.
+.bankai/
+Mnesia.*/
