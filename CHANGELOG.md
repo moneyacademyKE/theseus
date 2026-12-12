@@ -2,12 +2,14 @@
 
 ## Unreleased
 
-### Fixed — Orphaned `plan-forecast` Module and Two Never-Run Test Suites
+## v1.108.0 - 2026-12-13
 
-- **`bb-agent.plan-forecast` now ships with a runner (`src/bb_agent/plan_forecast.clj`, `test/bb_agent/plan_forecast_test.clj`, `bb.edn`):** The pure deadline-feasibility module and its 7-test spec existed only in the working tree, named by no `run-tests` call. Both are now required and run by `bb test:bb-agent`.
-- **`delivery-target-test` no longer runs zero times (`bb.edn`):** The suite shipped in `65b17f9` was required by `bb.edn` but named by no runner, so `bb test-roster` reported it as never-run. It is now named in the `run-tests` list.
-- **Runtime state kept out of `git add -A` (`.gitignore`):** `.bankai/` (holds `service-auth.key`) and `Mnesia.*/` are now ignored, so a blanket `git add` can no longer stage a local secret.
-- **Verified receipts:** `bb test-roster` (`278/278`, `never-run: 0`), `bb lint`, `bb test:bb-agent` green.
+### Fixed & Improved — Telegram Vision Lane, Unified Unattended Delivery, RSI/Knowledge Telemetry & Test Isolation (`v1.107.0`..`b63f720`, 23 commits)
+
+- **Telegram Photo & Vision Lane (`bb-agent.telegram-intake`, `bb-agent.pending-turns`, `bb-agent.provider`):** Photos (including generic MIME types) route cleanly into the vision lane instead of failed text extraction, survive daemon restarts with their photo payload intact, stop injecting false "cannot read images" instructions, and fall through blank vision answers to the next fallback-chain entry.
+- **Unified Unattended Delivery & RSI/Knowledge Hygiene (`bb-agent.delivery-target`, `bb-agent.knowledge`, `bb-agent.rsi`):** Added one config-driven delivery target for unattended lanes, excluded probe/test sessions from RSI tool signal, joined runtime telemetry into knowledge prune ranking, re-baselined the tier guard, and removed dead `rsi_canary`/`rsi_triage` code.
+- **Runtime, `plan-forecast` & Test-Suite Hardening (`bb-agent.rtk`, `bb-agent.mcp-client`, `bb-agent.error-classifier`, `bb-agent.test-roster`, `bb-agent.plan-forecast`, `bb-agent.beads`, `.gitignore`):** Made transient `quota exceeded` errors retryable, prevented `rtk` from replacing output with a larger pointer, enforced `mcp` `max-result-chars` on model-visible output, strengthened `test-roster` ghost detection, shipped `plan-forecast` and wired `delivery-target-test` into `bb.edn`, ignored `.bankai/` and `Mnesia.*/` in `.gitignore`, isolated tests with fixture homes, and tracked `.beads/tasks.edn` without test pollution.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`278/278`, `never-run: 0`, `ghost: 0`), `bb chaos` (`178/178 probes passed`), `bb test:bb-agent` (`957` tests / `5465` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
 
 ### Fixed — Test Suites Were Writing Junk Beads Into the Production Task Store
 
