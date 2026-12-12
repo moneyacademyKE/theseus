@@ -1,0 +1,47 @@
+{:beads
+ {"bd-1a56"
+  {:description "",
+   :verification/status :verified,
+   :labels [],
+   :witness
+   {:note
+    "lint 0/0; bb test:bb-agent 883 tests 5190 assertions 0 failures; routing THIN 0 COLLISION 0; autonomy_wiring 551->487 LOC split"},
+   :acceptance-criteria
+   ["TASK PLANE rule in 20-owner.md;harness injects queue block;goal launches auto-bind a bead;lint and bb test:bb-agent green"],
+   :history [{:event :created, :at "2026-12-08T07:43:17.505741Z"}],
+   :claimed/at "2026-12-08T07:43:21.082818Z",
+   :updated/at "2026-12-08T07:55:31.822100Z",
+   :title "Beads task plane autonomous on all platforms",
+   :priority :p1,
+   :status :done,
+   :id "bd-1a56",
+   :epic nil,
+   :claimed-by "agent",
+   :closed/at "2026-12-08T07:55:31.821335Z",
+   :depends-on [],
+   :created/at "2026-12-08T07:43:17.505758Z",
+   :owner nil,
+   :lease-until-ms 1796716701082},
+  "bd-c0e0"
+  {:description
+   "Fetch returned 3 new repos (xxd-ryh/hardwon, LameGz/Hermes-PPT, amurru/hakase), 312 seen. Digest: state/rsi/learn/2026-12-11T00:00:00Z.md. Gap-analyze via Rich Hickey lens, run propose, write act:knowledge pages, dispatch act:code specs with concrete steals.",
+   :verification/status :verified,
+   :labels ["rsi" "scout" "daily"],
+   :witness
+   {:note
+    "fetch: 3 new repos, 312 seen. propose: \"3 added, 0 skipped\"; rerun \"0 added, 3 skipped\"; grep headings=1 for xxd-ryh/hardwon, LameGz/Hermes-PPT, amurru/hakase. Ledger 2078 lines / 853,884 b / 273 repo headings. Sweep: 333 digests, 0 unledgered blocks. Pages: brain/knowledge/corpus-write-gate.md (3,795 b, new) + Extension 2026-12-11 in governed-evidence-stamps.md (2,312->4,227 b) and holdout-verification.md (->4,432 b). Corpus 54 pages / 307,229 b. Goal add-bb-knowledge-polluti-776460 dispatched from spec state/rsi/learn/2026-12-11-corpus-write-gate-spec.txt (391 chars), pid 47249 authoring; launch.log shows Telegram sendMessage \"chat not found\" so progress notices did not land."},
+   :history [{:event :created, :at "2026-12-11T05:50:17.991291Z"}],
+   :claimed/at "2026-12-11T05:50:20.995919Z",
+   :updated/at "2026-12-11T06:04:00.115948Z",
+   :title
+   "Daily RSI scout 2026-12-11: analyze 3 new repos, propose, materialize actions",
+   :priority :p1,
+   :status :done,
+   :id "bd-c0e0",
+   :epic nil,
+   :claimed-by "agent",
+   :closed/at "2026-12-11T06:04:00.110941Z",
+   :depends-on [],
+   :created/at "2026-12-11T05:50:17.991295Z",
+   :owner nil,
+   :lease-until-ms 1796973620990}}}

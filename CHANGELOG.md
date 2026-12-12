@@ -9,6 +9,14 @@
 - **Runtime state kept out of `git add -A` (`.gitignore`):** `.bankai/` (holds `service-auth.key`) and `Mnesia.*/` are now ignored, so a blanket `git add` can no longer stage a local secret.
 - **Verified receipts:** `bb test-roster` (`278/278`, `never-run: 0`), `bb lint`, `bb test:bb-agent` green.
 
+### Fixed — Test Suites Were Writing Junk Beads Into the Production Task Store
+
+- **`launch_goal` tests now bind into a throwaway repo (`test/bb_agent/tool_goal_test.clj`):** Every test passes an explicit `:cwd` pointing at a temp git checkout, so `beads/repo-root` no longer falls back to `user.dir` (the real checkout) during a suite run.
+- **New regression guard `goal-beads-land-in-the-session-repo-not-the-checkout`:** asserts both halves — the bead lands in the session repo *and* the checkout's `.beads/tasks.edn` is byte-identical afterwards.
+- **Purged 102 test artifacts from `.beads/tasks.edn`:** 51 × `a file named x.txt containing hi`, 50 × `build the thing`, 1 × `isolation probe`, all `:in-progress` and leased by `goal-runner`. Backup at `/tmp/tasks.edn.before-wire`.
+- **`.beads/tasks.edn` is now tracked, its lock is not (`.gitignore`):** ADR 0029 calls for a version-controlled task graph; `.beads/*.lock` is runtime state and is ignored.
+- **Verified receipts:** `bb test:bb-agent` (`957` tests / `5465` assertions, `0` failures, `0` errors), `bb lint` (`exit 0`), `.beads/tasks.edn` sha256 identical before and after a full suite run (`04d9374…`).
+
 ## v1.107.0 - 2026-12-08
 
 ### Added — Native Cross-Platform & Windows Platform Layer (PR `#41`, Merge `04c4d4e`)

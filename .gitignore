@@ -17,3 +17,5 @@ scratch/
 # Local runtime state — never source. .bankai/service-auth.key is a secret.
 .bankai/
 Mnesia.*/
+## beads task store: tasks.edn is tracked (ADR 0029), runtime lock is not
+.beads/*.lock
