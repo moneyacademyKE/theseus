@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.117.0 - 2026-12-13
+
+### Security — Pillar D Precision Shell RCE/Exfil Hardening & Agent Config Protection (ADR `0128`)
+
+- **`git -c` RCE Config Guard (`bb-agent.shell-lexer`):** Added `:git-config-exec` blocking `git -c` / `--config-env=` overrides of executable hook/command config keys (`core.sshcommand`, `core.fsmonitor`, `core.hookspath`, `core.pager`, `core.editor`, `credential.helper`, `diff.external`, `sequence.editor`, `alias.*`) while allowing benign options (`git -c color.ui=false status`, `git -c diff.algorithm=histogram diff`).
+- **`find -exec` Abuse Guard (`bb-agent.shell-lexer`):** Added `:find-exec-abuse` blocking `find -exec`/`-execdir`/`-ok`/`-okdir` dispatching shells/interpreters (`pipe-exec-sinks`) or `rm`/`chmod`/`chown` while allowing read-only invocations (`find src -name "*.clj" -exec wc -l {} +`).
+- **`curl` Secret-File Exfiltration Guard (`bb-agent.shell-lexer`):** Added `:secret-exfil` blocking `curl` `-d @`/`--data* @`/`-F =@`/`-T`/`--upload-file` targeting secret paths (`.env`, `.ssh/*`, `.aws/*`, `.gnupg/*`, `id_rsa`/`id_ed25519`, `.netrc`, `.git-credentials`, `/etc/passwd|shadow`, `theseus/config.edn`, `*.pem|key`) while allowing benign payloads (`curl -d @payload.json`, `curl -d "hello=world"`, quoted strings). Hot-path latency verified: `0.0776 ms` → `0.0886 ms/call` (~11 µs delta).
+- **Agent Auto-Exec Config Write Protection (`bb-agent.tool.path`):** Extended `protected-adjacent-write-pairs` with `[".codex" "config.toml"]` and `[".gemini" "settings.json"]` alongside `.claude/*`, `.cursor/mcp.json`, and `.vscode/*` (benign neighbors `web/settings.json`, `docs/gemini-guide.md` allowed).
+- **192-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 190 to **192 probes** (`:shell-lexer-blocks-git-c-find-exec-and-curl-secret-exfil-allows-benign`, `:protected-write-path-blocks-codex-and-gemini-configs-allows-benign`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`297/297`, `never-run: 0`, `ghost: 0`), `bb chaos` (`192/192` probes passed), `bb test:bb-agent` (`1033` tests / `5988` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.116.0 - 2026-12-13
 
 ### Fixed & Added — Pillar C Write-Ahead Persistence, Outbox Idempotency & DLQ Purge (ADR `0127`)
