@@ -356,4 +356,40 @@
                  (and (true? (:ok? ok))
                       (str/includes? (:content ok) ";; top comment")
                       (str/includes? (:content ok) "(inc x)")
-                      (false? (:ok? bad)))))])
+                      (false? (:ok? bad)))))
+   (run-probe :lazy-tools-includes-rdd-and-clj-edit-preserves-unrelated-search-cache
+              #(let [active (set (map (fn [d] (get-in d [:function :name]))
+                                      (tools/active-definitions {:tools/lazy? true})))
+                     tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1110-sc-"}))
+                     f1 (fs/path tmp "a.clj")
+                     f2 (fs/path tmp "b.clj")]
+                 (try
+                   (tf/clear-search-text-cache!)
+                   (spit (str f1) "(ns a)\n(def x 1)\n")
+                   (spit (str f2) "(ns b)\n(def y 2)\n")
+                   ((get tf/handlers "search") {:path tmp :query "y"})
+                   (clj-edit/clj-edit! {:path (str f1) :op "replace_form" :symbol "x" :form "(def x 2)" :cwd tmp})
+                   (and (contains? active "repl_eval")
+                        (contains? active "clj_edit")
+                        (>= (:entries (tf/search-text-cache-stats)) 1))
+                   (finally
+                     (tf/clear-search-text-cache!)
+                     (fs/delete-tree tmp)))))
+   (run-probe :run-test-file-discovery-and-buffered-taps-fastpath
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1110-rt-"}))
+                     sid "chaos-rt"
+                     sf (fs/path tmp "src" "c" "m.clj")
+                     tf* (fs/path tmp "test" "c" "m_test.clj")]
+                 (try
+                   (fs/create-dirs (fs/parent sf))
+                   (fs/create-dirs (fs/parent tf*))
+                   (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src" "test"]}))
+                   (spit (str sf) "(ns c.m)\n(defn f [x] (inc x))\n")
+                   (spit (str tf*) "(ns c.m-test (:require [clojure.test :refer [deftest is]] [c.m :as m]))\n(deftest f-t (is (= 2 (m/f 1))))\n")
+                   (let [r (repl/run-repl-tool! {:action "test" :file (str sf) :cwd tmp :session/id sid})]
+                     (and (= :ok (:status r))
+                          (= "c.m-test" (:test/ns r))
+                          (= 1 (get-in r [:test/summary :pass]))))
+                   (finally
+                     (repl-session/stop-server! tmp)
+                     (fs/delete-tree tmp)))))])

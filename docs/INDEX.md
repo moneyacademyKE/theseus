@@ -96,6 +96,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0120 — Precision Hardening: Multi-Record DNS SSRF, Dangling-Symlink Workspace Jail & Lexer-Backed Reversibility Classification (`v1.104.0`)](adr/0120-v1-104-0-precision-ssrf-symlink-reversibility-hardening.md)
 - [ADR 0121 — Bounded `(mtime, size)` Search Text Cache & O(1) `web-data` Aggregates (`v1.105.0`)](adr/0121-v1-105-0-search-text-cache-and-web-data-o1-aggregates.md)
 - [ADR 0122 — Full REPL-Driven Development: Persistent nREPL Sessions, Live Introspection & `tap>`, Millisecond `:reload`/`test-var`, and Structural `clj_edit` (`v1.109.0`)](adr/0122-v1-109-0-full-repl-driven-development.md)
+- [ADR 0123 — Eliminating All 7 Codebase Bottlenecks to Fluid REPL-Driven Development (`v1.110.0`)](adr/0123-v1-110-0-rdd-bottleneck-elimination.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

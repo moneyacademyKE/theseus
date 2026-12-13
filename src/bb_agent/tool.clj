@@ -117,7 +117,7 @@
          request (cond-> request
                    (and (:cwd cfg)
                         (contains? #{"shell" "git_status" "git_diff" "git_log" "telegram_send_file"
-                                     "web_send_file" "repl_eval" "clj_edit" "beads"}
+                                     "web_send_file" "repl_eval" "clj_edit" "write_file" "edit_file" "beads"}
                                    (:tool/name request))
                         (nil? (get-in request [:tool/args :cwd])))
                    ;; A stale/missing session cwd (e.g. a pre-migration
@@ -198,7 +198,12 @@
                                     (execute-tool-request req))]
                           (when (and (= "repl_eval" (:tool/name req))
                                      (= :ok (:status res))
-                                     (:repl/evals cfg))
+                                     (:repl/evals cfg)
+                                     (let [act (some-> (or (get-in req [:tool/args :action])
+                                                           (get-in req [:tool/args "action"])
+                                                           "eval")
+                                                       name clojure.string/lower-case)]
+                                       (contains? #{"eval" "test" "reload" "inspect" "taps"} act)))
                             (swap! (:repl/evals cfg) inc))
                           res))
          gate (when-not (:tool/args-malformed? request)

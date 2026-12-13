@@ -50,11 +50,14 @@
         res))))
 
 (defn read-taps!
-  "Read captured `tap>` entries from the live nREPL session."
+  "Read captured `tap>` entries from the live nREPL session.
+   Only sleeps briefly when buffer is empty so buffered reads return in ~1ms (ADR 0123)."
   [{:keys [cwd session-id limit timeout-ms nrepl-port] :or {limit 20 timeout-ms 5000}}]
   (ensure-taps! {:cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port})
   (let [n (max 1 (min 64 (long (or limit 20))))
-        code (str "(do (Thread/sleep 20) (pr-str (vec (take-last " n " @@(find-var 'theseus.repl.taps/buf)))))")
+        code (str "(let [b @(find-var 'theseus.repl.taps/buf)]"
+                  " (when (empty? @b) (Thread/sleep 10))"
+                  " (pr-str (vec (take-last " n " @b))))")
         res (rs/eval-in-session! {:code code
                                   :cwd cwd
                                   :session-id session-id
@@ -91,22 +94,50 @@
                                       :nrepl-port nrepl-port})]
         (assoc res :action :reload :reloaded-ns ns-s)))))
 
+(defn extract-file-ns
+  "Read the top-level `(ns ...)` symbol name from a Clojure source file via edamame, or nil."
+  [file-path]
+  (when (and file-path (fs/regular-file? file-path))
+    (try
+      (let [forms (edamame/parse-string-all (slurp (str file-path))
+                                            {:all true
+                                             :auto-resolve {:current 'user}
+                                             :readers (fn [_] identity)})
+            ns-form (first (filter #(and (seq? %) (= 'ns (first %))) forms))]
+        (when (and ns-form (symbol? (second ns-form)))
+          (str (second ns-form))))
+      (catch Exception _e nil))))
+
+(defn- resolve-test-ns-from-file [file cwd]
+  (when (and (string? file) (not (str/blank? file)))
+    (let [p (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
+              file
+              (str (fs/path (or cwd ".") file)))]
+      (when-let [declared (extract-file-ns p)]
+        (if (str/ends-with? declared "-test")
+          declared
+          (str declared "-test"))))))
+
 (defn run-test!
-  "Run a single test var (`:var` e.g. `my.ns/my-test` or `:ns` + `:var`) or
-   an entire test namespace (`:ns`) inside the live nREPL session in milliseconds."
-  [{:keys [ns var cwd session-id reload? timeout-ms nrepl-port]
+  "Run a single test var (`:var`), a test namespace (`:ns`), or auto-discover
+   the matching `*-test` namespace from `:file` inside the live nREPL session.
+   When reloading a `*-test` ns, also reloads its matching source ns first (ADR 0123)."
+  [{:keys [ns var file cwd session-id reload? timeout-ms nrepl-port]
     :or {reload? true timeout-ms 15000}}]
   (let [var-s (some-> var str str/trim)
         ns-s (or (some-> ns str str/trim)
                  (when (and var-s (str/includes? var-s "/"))
-                   (first (str/split var-s #"/" 2))))
+                   (first (str/split var-s #"/" 2)))
+                 (resolve-test-ns-from-file file cwd))
         full-var (cond
                    (and var-s (str/includes? var-s "/")) var-s
                    (and var-s ns-s) (str ns-s "/" var-s)
-                   :else nil)]
+                   :else nil)
+        src-ns (when (and reload? ns-s (str/ends-with? ns-s "-test"))
+                 (subs ns-s 0 (- (count ns-s) 5)))]
     (cond
       (and (nil? ns-s) (nil? full-var))
-      {:ok? false :action :test :error "test requires :ns and/or :var"}
+      {:ok? false :action :test :error "test requires :ns, :var, or :file"}
 
       (and ns-s (not (valid-sym-str? ns-s)))
       {:ok? false :action :test :error (str "Invalid test namespace: " ns-s)}
@@ -115,7 +146,9 @@
       {:ok? false :action :test :error (str "Invalid test var: " full-var)}
 
       :else
-      (let [req-form (str "(require 'clojure.test '" ns-s (when reload? " :reload") ")")
+      (let [src-reload (when (and src-ns (valid-sym-str? src-ns))
+                         (str "(try (require '" src-ns " :reload) (catch Exception _e :no-src-ns)) "))
+            req-form (str src-reload "(require 'clojure.test '" ns-s (when reload? " :reload") ")")
             run-form (if full-var
                        (str "(let [v (resolve '" full-var ")]"
                             " (if-not v {:error \"test var not found: " full-var "\"}"
@@ -181,20 +214,6 @@
                                       :timeout-ms timeout-ms
                                       :nrepl-port nrepl-port})]
         (assoc res :action :inspect :inspect/kind k :inspect/target t)))))
-
-(defn extract-file-ns
-  "Read the top-level `(ns ...)` symbol name from a Clojure source file via edamame, or nil."
-  [file-path]
-  (when (and file-path (fs/regular-file? file-path))
-    (try
-      (let [forms (edamame/parse-string-all (slurp (str file-path))
-                                            {:all true
-                                             :auto-resolve {:current 'user}
-                                             :readers (fn [_] identity)})
-            ns-form (first (filter #(and (seq? %) (= 'ns (first %))) forms))]
-        (when (and ns-form (symbol? (second ns-form)))
-          (str (second ns-form))))
-      (catch Exception _e nil))))
 
 (defn try-reload-file-ns!
   "If a live nREPL server is ALREADY active for `cwd`, reload the namespace

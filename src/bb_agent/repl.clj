@@ -218,7 +218,8 @@
                                   :nrepl-port port
                                   :auto-start? (if (contains? args :auto-start?) (:auto-start? args) true)})
               "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
-              "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :cwd cwd :session-id sid
+              "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :file (arg args :file)
+                                          :cwd cwd :session-id sid
                                           :reload? (if (some? (arg args :reload?)) (boolean (arg args :reload?)) true)
                                           :timeout-ms (or t-ms 15000) :nrepl-port port})
               "inspect" (repl-ops/inspect! {:kind (arg args :kind) :target (arg args :target) :ns (arg args :ns)

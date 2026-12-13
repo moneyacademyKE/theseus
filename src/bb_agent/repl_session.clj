@@ -159,8 +159,7 @@
           {:port dot-port :managed? false :external? true :cwd k}
           (let [existing (get @managed-servers k)]
             (if (and existing
-                     (some-> (:proc existing) :proc (.isAlive))
-                     (port-reachable? (:port existing)))
+                     (some-> (:proc existing) :proc (.isAlive)))
               (do
                 (swap! managed-servers assoc-in [k :last-used-ms] (System/currentTimeMillis))
                 {:port (:port existing) :managed? true :pid (:pid existing) :cwd k})

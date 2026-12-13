@@ -205,7 +205,9 @@
                   (path-lock/with-path-lock
                     (str target)
                     (fn [_] (aio/write-atomic-file! target updated)))
-                  (tool-file/clear-search-text-cache!)
+                  (tool-file/evict-search-text-cache! target)
+                  (when sid
+                    (tool-file/mark-fully-read! sid target updated))
                   (let [reload-info (when-not (false? (arg args :reload?))
                                       (repl-ops/try-reload-file-ns! target cwd sid))]
                     (common/ok-result "clj_edit"

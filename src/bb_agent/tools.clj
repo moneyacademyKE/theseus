@@ -240,6 +240,7 @@
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
                    "var" {:type "string" :description "Test var name or ns/var (for action=test)"}
+                   "file" {:type "string" :description "Source or test Clojure file path (for action=test; auto-discovers matching *-test namespace)"}
                    "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, apropos, meta, last-error"}
                    "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
                    "limit" {:type "integer" :description "Max tap> entries to return (for action=taps, default 20)"}
@@ -414,10 +415,10 @@
        set))
 
 (def core-lazy-tools
-  "Core coding tools always advertised on turn 1 when `:tools/lazy? true` (ADR 0118).
-   All other non-dormant tools stay deferred behind `discover_tools` until searched."
-  #{"read_file" "write_file" "edit_file" "search" "list_files"
-    "shell" "git_status" "git_diff" "git_log"})
+  "Core coding tools always advertised on turn 1 when `:tools/lazy? true` (ADR 0118, ADR 0123).
+   Includes `repl_eval` and `clj_edit` so lazy mode never deadlocks `:repl-gate`."
+  #{"read_file" "write_file" "edit_file" "clj_edit" "repl_eval"
+    "search" "list_files" "shell" "git_status" "git_diff" "git_log"})
 
 (defn deferred-definitions
   "Tools deferred behind `discover_tools`: opted-in optional tools (under

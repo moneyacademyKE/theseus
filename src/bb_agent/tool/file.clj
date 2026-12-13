@@ -298,7 +298,9 @@
 (defn- search-cache-key [p]
   (str (.normalize (.toAbsolutePath (fs/path p)))))
 
-(defn- evict-search-text-cache! [p]
+(defn evict-search-text-cache!
+  "Evict a single path from the bounded searchable-text cache (ADR 0123)."
+  [p]
   (let [k (search-cache-key p)]
     (swap! search-text-cache
            (fn [{:keys [entries chars] :as st}]
@@ -390,7 +392,12 @@
                                               (:snapshot guard))]
                 (when (and sid (not append?) (= :ok (:status res)))
                   (mark-fully-read! sid target content))
-                res))))))))
+                (if (and (not append?) (= :ok (:status res)) (repl/clojure-file? target))
+                  (merge res (repl-ops/try-reload-file-ns!
+                              target
+                              (or (:cwd args) (System/getProperty "user.dir"))
+                              sid))
+                  res)))))))))
 
 ;; ---------- surgical edit_file ----------
 
