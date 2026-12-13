@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.118.0 - 2026-12-13
+
+### Added — Pillar 1 RDD Zero-Friction Introspection & File/`:reload-all` Reload (ADR `0129`)
+
+- **Auto-Require Cold Namespaces on `inspect` (`bb-agent.repl-ops`):** `repl_eval {:action "inspect" :kind "doc"|"source"|"meta"|"sample" :target "ns/sym"}` now safely auto-requires the qualifier namespace before resolving, eliminating cold-namespace `nil`/unresolved failures in one round-trip.
+- **Ghost-State Inventory (`ns-vars`) & Bounded Live Atom Sampling (`sample`) (`bb-agent.repl-ops`, `bb-agent.tools`):** Added `:ns-vars` (returns up to 100 interned vars with `:name`, `:kind` `:atom`/`:macro`/`:fn`/`:value`, `:private?`, `:arglists` to expose stale scratch `def`s) and `:sample` (resolves var, auto-derefs `IDeref` atoms, clips `pr-str` to 1,000 chars).
+- **File-Driven & Transitive `:reload-all` (`bb-agent.repl-ops`, `bb-agent.repl`, `bb-agent.tools`):** `reload-ns!` now accepts `:file` (auto-discovering `(ns ...)` via `extract-file-ns`) and `:all? true` (`:reload-all`), returning `:reloaded-ns` and `:reload-mode`.
+- **Live Test Outbox Leak Fixed (`test/bb_agent/telegram_flow_test.clj`):** Isolated `config/home` and `:outbox-root` in async Telegram flow tests so `bb test:bb-agent` never leaks `chat 123` dead-letters into live `/Users/moe/theseus/state/outbox/`.
+- **194-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 192 to **194 probes** (`:rdd-inspect-auto-requires-cold-ns-and-samples-live-atom`, `:rdd-reload-supports-file-and-reload-all`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`298/298`, `never-run: 0`, `ghost: 0`), `bb chaos` (`194/194` probes passed), `bb test:bb-agent` (`1035` tests / `6005` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.117.0 - 2026-12-13
 
 ### Security — Pillar D Precision Shell RCE/Exfil Hardening & Agent Config Protection (ADR `0128`)
