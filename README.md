@@ -52,7 +52,11 @@ To use goals in a forum group: add the bot to the group, then `/goal <spec>` in 
 
 ## Commands
 
-- `bb agent [--ask] <prompt>` runs one agent turn.
+- `bb agent [--ask] <prompt>` runs one agent turn (defaults `:cwd` to caller's `user.dir`).
+- `bb archetypes` lists the 9 talk-grounded agent archetypes (`bb-agent.archetypes`), read-only flags, and primary lineages.
+- `bb repl:eval '<expr>'` evaluates Clojure/Babashka via the persistent managed nREPL (`repl_eval` + structural `clj_edit` inside turns).
+- `bb certify` runs the Rich Hickey release-certification scorecard (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`, `web-graph`).
+- `bb benchmark` runs the offline exit-0 benchmark harness (`plain-turn`, `memory-recall`, `tool-denial`, `retry-absorb`).
 - `bb goal <config.edn> [--max-iters N] [--once]` runs a goal workspace directly; `bb goal status|pause|resume|stop <config.edn>` controls it. (The usual entry point is chat: `/goal <spec>` in a topic — see below.)
 - `bb skill list` lists validated `skills/<name>/SKILL.md` workflows.
 - `bb skill run <name> [input...]` runs a skill through the existing agent loop.
@@ -97,7 +101,7 @@ Durable state lives in `state/` (a hygiene gate in `bb-agent.state-hygiene` pins
 - `state/digest.edn`, `state/memory.edn`, `state/memory.sqlite`, `state/search.db`
 - `state/approvals.edn`, `state/approvals.edn.lock` (companion lock for cross-process approval serialization)
 - `state/web-lane.edn`, `state/web-sessions.edn` (web deck jobs and SHA-256-hashed session tokens)
-- `state/a2a-token`, `state/a2a-opencrabs-token`, `state/skill-research/`, `state/subagents.edn`
+- `state/a2a-token`, `state/a2a-opencrabs-token`, `state/skill-research/`, `state/subagents.edn`, `state/repl-journal.edn`
 - `goals/` (registry `active.edn` + one workspace per goal: spec, config, ledgers, run.log, verdicts)
 - `skills/<name>/SKILL.md` (YAML frontmatter plus inert workflow prompt body)
 - `channel_attachments/telegram/<chat-id>/[topic-<thread-id>/]` (authorized inbound files, inert bytes)

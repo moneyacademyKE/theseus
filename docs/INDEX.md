@@ -17,6 +17,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0011 — 17-Point Runtime Robustness Hardening Wave](babashka-rewrite/adr/0011-runtime-robustness-17-hardening-wave.md)
 - [ADR 0012 — Wave 2: 17-Point Runtime Robustness Hardening](babashka-rewrite/adr/0012-runtime-robustness-wave2-17.md)
 - [ADR 0013 — Enforced REPL-Driven Development (`bb-agent.repl`, `:repl-gate` & Pre-Write Parse Check)](babashka-rewrite/adr/0013-enforced-repl-driven-development.md)
+- [ADRs 0014–0019 — OpenCrabs Behavioral Ticks (Waves A–C), Telegram Admin Auto-Registration & Loopforge Governance/Deep Cuts](adr/0014-opencrabs-behavioral-ticks-wave-a.md)
 - [ADRs 0020–0035 — Autonomous Orchestrator, Web Deck Pinball/Ops, Anti-Slop, Repo Map, ACI, Beads, Modes, Time Travel, Episodic, Telegram Cockpit & Chaos Certification v1 (`v1.10.0`–`v1.19.0`)](adr/)
 - [ADRs 0036–0045 — Lifecycle Hooks, Permission Policy/Secret Firewall, Glob Rules, 7-Slot Context/Cache/Rot, Eval Harness, Multi-Lens Review Queue, Typed Recipes, Swarm Blackboard/TTL Leases, Agent Canvas & Self-Heal Certification v2 (`v1.20.0`–`v1.29.0`)](adr/0045-v1-29-0-self-healing-chaos-30-and-certification-v2.md)
 - [ADR 0046 — Full Autonomy Nervous System: Live Spine Wiring (`v1.30.0`)](adr/0046-v1-30-0-full-autonomy-nervous-system.md)
@@ -87,6 +88,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0111 — Real 7-Slot Context Telemetry, Tool-Schema Token Accounting & Model-Aware Context-Window Rot Scoring (`v1.95.0`)](adr/0111-v1-95-0-real-7-slot-context-telemetry-and-model-window-accounting.md)
 - [ADR 0112 — Systemic Blindspot Sweep: Durable `send-or-enqueue!`, Real Web Context-Budget Telemetry, Bounded `:tool/requests` Persistence & Clean `doctor` Config-Key Parity (`v1.96.0`)](adr/0112-v1-96-0-systemic-blindspots-outbox-telemetry-session-doctor.md)
 - [ADR 0113 — Bounded Recursive Shell Sub-Command (`sh -c` / `eval` / `$(...)` / `` `...` ``) & Process-Substitution (`bash <(curl ...)`) Hardening (`v1.97.0`)](adr/0113-v1-97-0-shell-lexer-recursive-subshell-and-process-substitution-guards.md)
+- [ADR 0113b — Windows Native Platform Layer & Cross-Platform Parity (`v1.107.0`)](adr/0113-windows-native-platform-and-cross-platform-parity.md)
 - [ADR 0114 — Lossless Spill-to-Disk Truncation (`aci/bounded-with-offload!`) Across All 8 Lossy Sites (`v1.98.0`)](adr/0114-v1-98-0-lossless-truncation-offload-across-all-8-sites.md)
 - [ADR 0115 — Eliminate All Remaining Sources of Lossiness (`v1.99.0`)](adr/0115-v1-99-0-eliminate-all-remaining-lossiness.md)
 - [ADR 0116 — Per-Turn Hot-Path Sound `(mtime, size)` Caches for `skill`, `brain`, and `session/list-metadata` (`v1.100.0`)](adr/0116-v1-100-0-per-turn-hot-path-mtime-caches.md)
@@ -97,6 +99,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0121 — Bounded `(mtime, size)` Search Text Cache & O(1) `web-data` Aggregates (`v1.105.0`)](adr/0121-v1-105-0-search-text-cache-and-web-data-o1-aggregates.md)
 - [ADR 0122 — Full REPL-Driven Development: Persistent nREPL Sessions, Live Introspection & `tap>`, Millisecond `:reload`/`test-var`, and Structural `clj_edit` (`v1.109.0`)](adr/0122-v1-109-0-full-repl-driven-development.md)
 - [ADR 0123 — Eliminating All 7 Codebase Bottlenecks to Fluid REPL-Driven Development (`v1.110.0`)](adr/0123-v1-110-0-rdd-bottleneck-elimination.md)
+- [ADR 0124 — Talk-Transcripts Agent Archetypes, Personalities, Skills & Persistent REPL Journal (`v1.111.0`)](adr/0124-talk-transcripts-archetypes-and-rdd-journal.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
@@ -106,10 +109,11 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [17-Point Runtime Robustness Gap Analysis (2026-11-24)](audits/robustness-17-gap-analysis-2026-11-24.md) — 17 verified runtime crash/corruption fixes across 12 namespaces.
 - [Wave 2: 17 More Runtime Robustness Upgrades (2026-11-24)](audits/robustness-wave2-17-gap-analysis-2026-11-24.md) — 17 additional crash/corruption fixes across 14 namespaces.
 - [Enforced REPL-Driven Development Gap Analysis (2026-11-27)](audits/repl-driven-development-gap-analysis-2026-11-27.md) — `repl_eval` tool, `:repl-gate`, and pre-write `edamame` syntax guard.
+- [ShellBench Benchmark Audit (2026-12-04)](audits/shellbench-benchmark-2026-12-04.md) — long-horizon ShellBench evaluation and hillclimb findings.
+- [RSI Knowledge Repair Risks](rsi-knowledge-repair-risks.md) — guardrails and failure modes for automated knowledge-corpus curation.
 - [Hot-Code Reload](hot-reload.md) — opt-in launchd development supervisor (`THESEUS_HOT_RELOAD=1`).
 - [Goal Runner × OpenCode Dogfood Ladder](opencode-dogfood.md) — dogfood contract pinned by `test/bb_agent/goal/phase9_opencode_dogfood_test.clj`.
 
 ## Gap Analysis (Benchmark Bar: OpenCrabs)
 - [Theseus Current Gap Analysis & Delivery Ledger](GAP_ANALYSIS.md) — active audits, learnings, patterns, and verified receipts.
-- [ADR 0113 — Windows Native Platform Layer & Cross-Platform Parity](adr/0113-windows-native-platform-and-cross-platform-parity.md) — cross-platform shell/path/I/O/process primitives and Windows test parity.
 - [Theseus vs OpenCrabs v0.6.0 — Workflows, Tools & LLM Build Mechanics (2026-11-22)](gap-analysis-theseus-vs-opencrabs-2026-11-22.md) — deep side-by-side analysis against OpenCrabs `v0.6.0` (`8666ca2d9`).
