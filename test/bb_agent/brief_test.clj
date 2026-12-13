@@ -1,8 +1,20 @@
 (ns bb-agent.brief-test
   (:require [bb-agent.brief :as brief]
             [bb-agent.brief-universe :as universe]
+            [babashka.fs :as fs]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing use-fixtures]]))
+
+;; No test in this namespace may write to the live ops log. `generate-dossier!`
+;; logs once per pass, and the lane log is the only forensic record a real run
+;; leaves — 4,362 of its 22,053 lines were this suite's stub passes before
+;; 2026-12-13, reading exactly like a provider returning a six-character error.
+;; A test that wants to assert on diagnostics binds `*log-sink*` itself; that
+;; inner binding wins, and nothing reaches the file either way.
+(use-fixtures :each
+  (fn [run]
+    (binding [brief/*log-sink* (fn [_line] nil)]
+      (run))))
 
 (def sample-state
   "# AI-tech-stock hourly brief — rotation state
@@ -307,6 +319,25 @@ ORCL
       (is (not (universe/fresh? {:tokens [] :fetched-ms now} now stale-ms)))
       (is (not (universe/fresh? {:tokens [{:underlying "NVDA"}]} now stale-ms))))))
 
+(deftest lock-collision-names-the-holder-test
+  ;; A refused lock must say who holds it and how old it is. The bare
+  ;; "lock held by a live run" line cost a wrong diagnosis on 2026-12-13: read
+  ;; without a pid or age it looked like starvation, when it was the :05 launchd
+  ;; trigger colliding with the :00 run that was still working.
+  (let [now 1765590000000
+        msg (#'brief/lock-skip-message (str "pid=90839 at=" (- now 483000)) now)]
+    (is (re-find #"pid 90839" msg))
+    (is (re-find #"483s ago" msg))
+    (is (re-find #"duplicate trigger" msg))
+    (testing "an unparsable lock still refuses, it just cannot name the holder"
+      (let [m (#'brief/lock-skip-message "garbage" now)]
+        (is (re-find #"SKIP brief" m))
+        (is (not (re-find #"pid" m)))))
+    (testing "a legacy bare-millis lock has an age but no pid to name"
+      (let [m (#'brief/lock-skip-message (str (- now 120000)) now)]
+        (is (re-find #"120s ago" m))
+        (is (not (re-find #"pid" m)))))))
+
 (deftest refill-queue-test
   (let [u {:tokens [{:underlying "NVDA"} {:underlying "TSLA"} {:underlying "AAPL"}]}
         state {:covered [["NVDA" "2026-10-05"] ["MSFT" "2026-10-06"]] :queue []}
@@ -351,3 +382,37 @@ ORCL
         (is (str/includes? (brief/prior-excerpt short) "Small."))))
     (testing "the cut is announced, never silent"
       (is (str/includes? ex "[excerpted")))))
+
+
+;; --- diagnostics must not leak into production state (2026-12-13) ---
+;;
+;; `log!` appended to ~/theseus/state/ai-brief/brief.log unconditionally, and
+;; `generate-dossier-test` above exercises `generate-dossier!`, which logs once
+;; per pass. By 2026-12-13 the lane log held 22,053 lines and 4,362 of them read
+;; "dossier pass N/3 done (6 chars)" — the six characters of that test's
+;; "PART-1" stub. The noise cost a diagnosis: it looked exactly like a provider
+;; returning a six-character error body, which is a plausible enough failure that
+;; it was chased as one. An ops log a test can forge is not evidence.
+
+(deftest diagnostics-do-not-write-the-production-log-test
+  (let [log-path (#'brief/log-file)
+        line-count (fn [] (if (fs/exists? log-path)
+                            (count (str/split-lines (slurp log-path)))
+                            0))
+        before (line-count)
+        seen (atom [])]
+    (binding [brief/*log-sink* (fn [line] (swap! seen conj line))]
+      (brief/generate-dossier!
+       (fn [_ _] {:assistant/final "PART"})
+       {:model "stub"}
+       "Tick: {{TICKER}} Prior: {{PRIOR_COVERAGE}} Ask: {{SECTION_ASK}} Earlier: {{EARLIER_PASSES}}"
+       "AMD"
+       {:close 1.0 :currency "USD"}
+       ["- a headline"]
+       "2026-12-13"
+       nil))
+    (testing "a bound sink collects one diagnostic per pass"
+      (is (= 3 (count @seen)))
+      (is (every? #(str/includes? % "dossier pass") @seen)))
+    (testing "and the live lane log gains nothing"
+      (is (= before (line-count))))))

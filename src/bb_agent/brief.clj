@@ -89,11 +89,22 @@
 (defn- log-file [] (str (config/home) "/state/ai-brief/brief.log"))
 (defn- lock-file [] (str (config/home) "/state/ai-brief/brief.lock"))
 
+(def ^:dynamic *log-sink*
+  "Where diagnostic lines go. nil means append to the live ops log.
+
+  Tests bind this to a collector. Without the seam, `generate-dossier-test`
+  wrote its stub passes into brief.log on every suite run: 4,362 forged lines
+  by 2026-12-13, three at a time, reading exactly like a provider returning a
+  six-character error string. An ops log a test can forge is not evidence."
+  nil)
+
 (defn- log! [msg]
-  (fs/create-dirs (str (config/home) "/state/ai-brief"))
   (let [line (str (java.time.OffsetDateTime/now) " " msg)]
-    (spit (log-file) (str line "\n") :append true)
-    (println line)))
+    (if-let [sink *log-sink*]
+      (sink line)
+      (do (fs/create-dirs (str (config/home) "/state/ai-brief"))
+          (spit (log-file) (str line "\n") :append true)
+          (println line)))))
 
 ;; ---------- pure: rotation state ----------
 
@@ -569,18 +580,43 @@
     (catch Exception _
       false)))
 
+(defn- lock-holder
+  "Who holds the lock and since when, from the lock text. nil when unparsable."
+  [lock-text]
+  (when-let [text (some-> lock-text str str/trim not-empty)]
+    {:pid (some-> (re-find #"pid=(\d+)" text) second parse-long)
+     :at  (or (some-> (re-find #"at=(\d+)" text) second parse-long)
+              (when (re-find #"^\d+$" text) (parse-long text)))}))
+
+(defn- lock-skip-message
+  "A refused lock is a duplicate trigger, not starvation. Say which."
+  [lock-text now-ms]
+  (let [{:keys [pid at]} (lock-holder lock-text)]
+    (str "SKIP brief: previous run still holds the lock"
+         (when pid (str " (pid " pid ")"))
+         (when at (str ", started " (quot (- now-ms at) 1000) "s ago"))
+         " — duplicate trigger, nothing to do.")))
+
 (defn- with-lock
   "Single-writer for the lane: take the lock only when no live owner holds it,
-   stamp it with this pid, always release it."
+   stamp it with this pid, always release it.
+
+   A held lock is usually a duplicate trigger, not a fault. This lane had two
+   schedulers — the hourly schedule tick at :00 and a launchd calendar fire at
+   :05 — and one run takes ~8 minutes, so the :05 fire arrived mid-run every
+   hour and was refused every hour. Logged as a bare 'lock held by a live run',
+   that reads like contention and starvation; on 2026-12-13 it was read that
+   way and produced a wrong diagnosis. Name the holder and its age instead, so
+   a duplicate trigger and a wedged run are distinguishable without
+   re-deriving the timeline."
   [f]
   (fs/create-dirs (str (config/home) "/state/ai-brief"))
   (let [lock (fs/file (lock-file))
         now (System/currentTimeMillis)
-        held? (and (fs/exists? lock)
-                   (lock-held? (slurp lock) now
-                               (* lock-stale-minutes 60 1000) pid-alive?))]
+        text (when (fs/exists? lock) (slurp lock))
+        held? (and text (lock-held? text now (* lock-stale-minutes 60 1000) pid-alive?))]
     (if held?
-      (log! "SKIP brief: lock held by a live run.")
+      (log! (lock-skip-message text now))
       (try
         (spit lock (str "pid=" (.pid (java.lang.ProcessHandle/current)) " at=" now))
         (f)
