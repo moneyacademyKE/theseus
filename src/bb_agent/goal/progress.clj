@@ -37,12 +37,17 @@
 (defn ledger-events
   "All iteration ledgers for a workspace, in run order. The runner writes
    one logs/iter-NNN.edn per iteration — acts carry :progress-before/after,
-   halts carry :reason/:world — this is the run's event stream."
+   halts carry :reason/:world — this is the run's event stream.
+
+   Only `iter-NNN.edn` files are events. `logs/` also holds the halt bundle
+   (`halt-bundle.edn`: :ts/:reason/:halt/:iterations), which names no event;
+   reading it as one threw NPE in progress-line, and because the name sorts
+   before `iter-000` it killed the whole topic message rather than one row."
   [ws]
   (let [dir (io/file ws "logs")]
     (when (.isDirectory dir)
       (->> (file-seq dir)
-           (filter #(str/ends-with? (str %) ".edn"))
+           (filter #(re-matches #"iter-\d+\.edn" (str (fs/file-name %))))
            (sort-by #(str %))
            (keep #(try (edn/read-string (slurp %)) (catch Exception _ nil)))
            (filter map?)
@@ -66,7 +71,8 @@
     :halt (str "▸ it " (:iteration m) " ⛔ halt:" (name (:reason m))
                (when (:world m) (str " · world " (pr-str (:world m)))))
     :done (str "▸ ✅ fulfilled · world " (pr-str (:world m)))
-    (str "▸ it " (:iteration m) " " (name (:event m)))))
+    ;; Total by construction: an event that names no event is still a line.
+    (str "▸ it " (:iteration m) " " (or (some-> (:event m) name) "event"))))
 
 (def progress-cap 10)
 
