@@ -177,6 +177,22 @@
   (merge new-cfg (select-keys old-cfg [:workdir :lock :log-dir :checkpoint
                                         :config-path :hot-reload])))
 
+
+(defn wall-exceeded?
+  "True when the run has spent more wall-clock time than its ceiling allows.
+
+  An iteration cap alone cannot bound a run: one goal logged 959 iterations
+  over 8h45m — under any sane iteration ceiling and still absurd. Time is the
+  budget the owner actually pays in, so time is a ceiling too.
+
+  A nil ceiling, or a state with no start time, means no ceiling: absence of a
+  budget must never silently halt work."
+  [state max-wall-ms]
+  (let [started (:started-at-ms state)
+        now     (:now-ms state)]
+    (boolean (and started now max-wall-ms
+                  (>= (- now started) max-wall-ms)))))
+
 (defn run!
   "Drive the loop to completion. Returns:
     {:status :done  :world w :iterations n}
@@ -190,6 +206,9 @@
          lock-path   (:lock cfg (str workdir "/.bb-agent.goal.lock"))
          log-dir     (:log-dir cfg)
          max-iters   (:max-iters opts 1000)
+         ;; Wall-clock ceiling, not just an iteration count. A 959-iteration
+         ;; runaway sat under the 1000-iteration cap and burned 8h45m.
+         max-wall-ms (:max-wall-ms opts (:max-wall-ms cfg 3600000))
          config-path (:config-path opts)
          init-mtime  (when config-path (config/file-mtime config-path))]
      (lock/acquire! lock-path)
@@ -216,6 +235,7 @@
                             (= :stop-requested (:state ctl)) {:type :halt :reason :operator-stop :world world}
                             (= :paused (:state ctl)) {:type :halt :reason :operator-paused :world world}
                             (>= iteration max-iters) {:type :halt :reason :max-iters :world {}}
+                            (wall-exceeded? state max-wall-ms) {:type :halt :reason :max-wall-ms :world {}}
                             :else (decision/decide cfg world state))]
            (case (:type action)
              :done

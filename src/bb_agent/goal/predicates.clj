@@ -1,6 +1,7 @@
 (ns bb-agent.goal.predicates
   "The interpreted predicate DSL and progress signature calculation.
-  Provides evaluation, structural validation, and signature hashing.")
+  Provides evaluation, structural validation, and signature hashing."
+  (:require [clojure.string :as str]))
 
 (defn valid?
   "Static structural check: is `pred` a well-formed predicate? Does NOT
@@ -70,12 +71,42 @@
   [world goal-spec]
   (eval-pred world goal-spec))
 
+(def ^:private volatile-tokens
+  "Tokens that change on every run without carrying any signal.
+
+  A signature computed straight off observer stdout is never stable, so the
+  stall guard can never fire: the observed 959-iteration runaway printed a
+  fresh `/var/folders/.../gl-test17971247059788755609` each iteration and so
+  looked like forward progress for eight hours and forty-five minutes. Two
+  consecutive iterations differed at character 108 and nowhere else. Strip
+  the noise, not the signal."
+  [[#"/private/var/folders/[^\s\"')\]]*" "<tmp>"]
+   [#"/var/folders/[^\s\"')\]]*" "<tmp>"]
+   [#"/tmp/[^\s\"')\]]*" "<tmp>"]
+   ;; ids with a 6+ digit run AND a letter (gl-test17971247059788755609).
+   ;; A letter is required so a plain count (`100000`) stays signal.
+   [#"(?=[A-Za-z0-9._-]*[A-Za-z])[A-Za-z0-9._-]*\d{6,}[A-Za-z0-9._-]*" "<id>"]
+   ;; elapsed durations (412ms, 1.8s, 900us)
+   [#"\b\d+(?:\.\d+)?(?:ms|us|ns|s)\b" "<dur>"]])
+
+(defn- normalize
+  "Strip volatile tokens from a world value, walking collections.
+  Shape-preserving: strings stay strings, nil stays nil."
+  [v]
+  (cond
+    (string? v) (reduce (fn [s [re repl]] (str/replace s re repl)) v volatile-tokens)
+    (map? v)    (into (empty v) (map (fn [[k x]] [k (normalize x)])) v)
+    (coll? v)   (mapv normalize v)
+    :else       v))
+
 (defn progress-sig
   "Compute the monotonic progress signature from a world map.
-  Unchanged signature across iterations = no forward progress."
+  Unchanged signature across iterations = no forward progress. Values are
+  normalized first: an observer that prints a temp path, a pid-suffixed file
+  or an elapsed duration yields a different string every iteration while the
+  state it describes is byte-identical."
   [world progress-spec]
   (cond
-    (keyword? progress-spec) (get world progress-spec)
-    (coll?    progress-spec) (hash (mapv #(get world %) progress-spec))
-    (nil?     progress-spec) (hash world)
-    :else                    (hash world)))
+    (keyword? progress-spec) (normalize (get world progress-spec))
+    (coll?    progress-spec) (hash (mapv #(normalize (get world %)) progress-spec))
+    :else                    (hash (normalize world))))

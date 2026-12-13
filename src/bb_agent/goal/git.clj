@@ -38,9 +38,27 @@
       tag-name)))
 
 (defn rollback!
-  "Hard-reset workdir to a tag. Returns the git result map {:ok? :out :err}
-  on a repo (check :ok? -- false means the reset FAILED and the world is
-  untrusted), or nil if not a repo (degraded mode)."
+  "Hard-reset workdir to a tag, then drop the act's untracked output.
+
+  `reset --hard` only rewrites TRACKED files. A goal workspace is one baseline
+  commit with every act's output untracked, so a bare reset restored nothing
+  and the failed attempt's tree survived the rollback — seven workspaces in
+  the post-mortem accumulated layers of dead attempts while the observers read
+  a tree that never returned to known state. `clean -fd` is what makes the
+  rollback mean what the checkpoint contract says it means.
+
+  Ignored files survive (-x is deliberately NOT passed), and the runner's own
+  lock and log directory are excluded so the reset cannot delete the evidence
+  it is about to write.
+
+  Returns the git result map {:ok? :out :err} on a repo (check :ok? -- false
+  means the reset FAILED and the world is untrusted), or nil if not a repo
+  (degraded mode)."
   [workdir tag-name]
   (when (git-repo? workdir)
-    (git workdir "reset" "--hard" tag-name)))
+    (let [res (git workdir "reset" "--hard" tag-name)]
+      ;; Only clean when the reset landed: cleaning after a failed reset would
+      ;; delete the act's output while leaving tracked files at the bad state.
+      (when (:ok? res)
+        (git workdir "clean" "-fd" "-e" ".bb-agent.goal.lock" "-e" "logs"))
+      res)))
