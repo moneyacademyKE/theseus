@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.110.0 - 2026-12-13
+
+### Fixed & Optimized — Eliminated All 7 Codebase RDD Bottlenecks (ADR `0123`)
+
+- **Lazy-Tools RDD Parity (`bb-agent.tools`):** Added `"repl_eval"` and `"clj_edit"` to `core-lazy-tools` so `:tools/lazy? true` never deadlocks `:repl-gate` on turn 1.
+- **Single-File Search-Cache Eviction & Read-Stamp Parity (`bb-agent.clj-edit`, `bb-agent.tool.file`):** Exposed `evict-search-text-cache!` and wired `clj_edit` to evict only the edited path (preserving the rest of the 1,073-file search cache) and update `mark-fully-read!` (eliminating false `"file was modified externally"` rejections on subsequent `edit_file`/`write_file`).
+- **Post-Write Live Reload & `:cwd` Injection (`bb-agent.tool.file`, `bb-agent.tool`):** Wired `repl-ops/try-reload-file-ns!` into `write_file` on Clojure files and injected `:cwd` into `write_file`/`edit_file` so active REPLs auto-reload across all three write surfaces (`clj_edit`, `edit_file`, `write_file`).
+- **Auto-Discover `:file` Tests & Source-NS Reload (`bb-agent.repl-ops`, `bb-agent.repl`, `bb-agent.tools`):** `repl_eval {:action "test" :file "src/..."}` auto-discovers the matching `*-test` namespace and reloads the matching source namespace before the test namespace.
+- **Lower-Latency Warm Evals, `13.5×` Faster `taps`, & Substantive `:repl-gate` (`bb-agent.repl-session`, `bb-agent.repl-ops`, `bb-agent.tool`):** Removed redundant `port-reachable?` TCP handshake on live managed servers, made `read-taps!` sleep conditional on empty buffer (`26.43 ms/op` → **`1.96 ms/op`**, `13.5×` faster), and required substantive RDD actions (`eval`/`test`/`reload`/`inspect`/`taps`) to unlock `:repl-gate`.
+- **182-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1110_rdd_bottlenecks_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 180 to **182 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`280/280`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`182/182 probes passed`), `bb test:bb-agent` (`964` tests / `5524` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.109.0 - 2026-12-13
 
 ### Added — Full REPL-Driven Development: Persistent nREPL Sessions, Live Introspection & `tap>`, Millisecond `:reload`/`test-var`, and Structural `clj_edit` (ADR `0122`)
