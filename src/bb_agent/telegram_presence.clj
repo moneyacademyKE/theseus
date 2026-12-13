@@ -86,7 +86,8 @@
         (f)
         (finally
           (reset! stop true)
-          (deref beat 50 nil))))))
+          (when (= ::timeout (deref beat 50 ::timeout))
+            (future-cancel beat)))))))
 
 (defn reaction!
   "Ack a received message with the ack emoji (or opts emoji)."

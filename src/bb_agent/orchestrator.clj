@@ -198,6 +198,7 @@
                                :session/id sid
                                :session/shared? true
                                :stream/enabled? false
+                               :turn/cancelled? #(cancel-requested? run-id)
                                :max-tool-rounds 24)
                         (str "[Orchestrator Role: " (or role (name phase)) "]\n" prompt))
         final (str (:assistant/final turn))]
@@ -207,12 +208,19 @@
 
 (defn- default-run-gate
   [{:keys [cwd]}]
-  (let [res (p/sh {:dir (or cwd (System/getProperty "user.dir"))
-                   :continue true}
-                  "bb" "lint")]
-    {:ok? (zero? (:exit res))
-     :exit (:exit res)
-     :output (str/trim (str (:out res) "\n" (:err res)))}))
+  (let [proc (p/process ["bb" "lint"]
+                        {:dir (or cwd (System/getProperty "user.dir"))
+                         :in ""
+                         :out :string
+                         :err :string
+                         :continue true})
+        res (deref proc 60000 ::timeout)]
+    (if (= ::timeout res)
+      (do (p/destroy-tree proc)
+          {:ok? false :exit 124 :output "bb lint timed out after 60000ms"})
+      {:ok? (zero? (:exit res))
+       :exit (:exit res)
+       :output (str/trim (str (:out res) "\n" (:err res)))})))
 
 ;; ── Report renderer ──────────────────────────────────────────────────────────
 

@@ -215,7 +215,7 @@
      :estimate (when (seq priced)
                  (reduce + 0.0 (map :cost/estimate-usd priced)))
      :unpriced-providers (->> unpriced
-                              (map (comp str name :provider))
+                              (keep #(some-> (:provider %) name))
                               distinct sort vec)}))
 
 (defn report []

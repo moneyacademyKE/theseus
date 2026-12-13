@@ -18,6 +18,7 @@
   effect must cross `call-tool` (enforcing secrets, taint, and approval gates).
   Temporary child workflow sessions are cleaned up automatically on exit."
   (:require [bb-agent.aci :as aci]
+            [bb-agent.security :as security]
             [bb-agent.session :as session]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -152,23 +153,29 @@
             check-cancel! (fn []
                             (when (cancelled?-fn)
                               (throw (ex-info "Workflow cancelled by parent turn." {:cancelled? true}))))
+            exposure (atom (or (:security/exposure cfg) {}))
+            default-handle! (when-not (:workflow/call-tool cfg)
+                              (requiring-resolve 'bb-agent.tool/handle-tool-request))
             call-tool-impl (or (:workflow/call-tool cfg)
                                (fn [tname targs]
-                                 (let [handle! (requiring-resolve 'bb-agent.tool/handle-tool-request)]
-                                   (handle! {:tool/name (str tname)
-                                             :tool/args (or targs {})}
-                                            (-> cfg
-                                                (assoc :workflow/depth (inc (long (or (:workflow/depth cfg) 0))))
-                                                ;; Non-blocking approval inside workflows: pre-approved/auto-safe
-                                                ;; tools run; anything needing interactive human prompt denies cleanly.
-                                                (dissoc :approval/ask))))))
+                                 (default-handle! {:tool/name (str tname)
+                                                   :tool/args (or targs {})}
+                                                  (-> cfg
+                                                      (assoc :workflow/depth (inc (long (or (:workflow/depth cfg) 0)))
+                                                             :security/exposure @exposure)
+                                                      ;; Non-blocking approval inside workflows: pre-approved/auto-safe
+                                                      ;; tools run; anything needing interactive human prompt denies cleanly.
+                                                      (dissoc :approval/ask)))))
             run-agent-impl (or (:workflow/run-agent cfg)
                                #(default-run-agent cfg cancelled?-fn %1 %2))
             invoke-agent! (fn [prompt opts]
                             (check-cancel!)
                             (when (> (swap! agent-count inc) max-agents)
                               (throw (ex-info (str "Workflow exceeded max-agents (" max-agents ")") {:limit max-agents})))
-                            (let [sid (or (:session-id opts) (new-child-sid cfg))
+                            (let [req-sid (:session-id opts)
+                                  sid (if (and (string? req-sid) (contains? @child-sids req-sid))
+                                        req-sid
+                                        (new-child-sid cfg))
                                   _ (swap! child-sids conj sid)
                                   raw (run-agent-impl (str prompt) (assoc (or opts {}) :session-id sid))]
                               (parse-agent-output raw (:format opts))))
@@ -192,7 +199,9 @@
                                 (throw (ex-info "Nested recursive run_workflow calls are not allowed." {:tool nm})))
                               (when (> (swap! tool-count inc) max-tools)
                                 (throw (ex-info (str "Workflow exceeded max-tool-calls (" max-tools ")") {:limit max-tools})))
-                              (let [res (call-tool-impl nm (if (map? targs) targs {}))]
+                              (let [args-m (if (map? targs) targs {})
+                                    res (call-tool-impl nm args-m)]
+                                (swap! exposure (fn [e] (first (security/note-exposure e nm res))))
                                 (cond-> res
                                   (= :denied (:status res)) (assoc :denied? true))))))
             agent-fn (fn agent-fn

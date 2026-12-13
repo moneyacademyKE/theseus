@@ -203,7 +203,8 @@
               (terminal! id :status :failed :error "empty message"
                          :finished-at (now-ms))
 
-              (approval/telegram-approval-reply text)
+              (and (not= :a2a (:source job))
+                   (approval/telegram-approval-reply text))
               (let [decision (approval/telegram-approval-reply text)
                     resolved (approval/resolve! sid decision)]
                 (terminal! id :status :done
@@ -212,7 +213,7 @@
 
               :else
               (let [cfg (config/load-config)
-                    cmd (intake/chat-command text)
+                    cmd (when-not (= :a2a (:source job)) (intake/chat-command text))
                     final (if cmd
                             (let [reply (if (contains? #{:goal-request :build-goal} cmd)
                                           (goal-request-reply cfg text cmd)
@@ -361,7 +362,7 @@
   re-run (Telegram edit semantics: one replacement, no duplicate).
   Returns the queued job map. Throws on unknown attachment ids — the
   route turns that into a 400."
-  [{:keys [session text attachments edit]}]
+  [{:keys [session text attachments edit source]}]
   (let [ids (mapv str (or attachments []))
         _ (when-let [missing (seq (remove #(contains? @uploads %) ids))]
             (throw (ex-info (str "unknown attachment ids: " (pr-str (vec missing)))
@@ -374,14 +375,15 @@
                             {:web/turn? true :status 400})))
         sid (session/safe-session-id (or (not-empty (str session)) "web"))
         id (str "job-" (swap! job-seq inc))
-        job {:job/id id
-             :session/id sid
-             :status :queued
-             :text (str/trim (str (or text "")))
-             :attachment-ids ids
-             :edit (boolean edit)
-             :events []
-             :submitted-at (now-ms)}]
+        job (cond-> {:job/id id
+                     :session/id sid
+                     :status :queued
+                     :text (str/trim (str (or text "")))
+                     :attachment-ids ids
+                     :edit (boolean edit)
+                     :events []
+                     :submitted-at (now-ms)}
+              source (assoc :source source))]
     (swap! jobs assoc id job)
     (persist-lane!)
     (session-lane/submit! web-lanes sid #(run-job! id))

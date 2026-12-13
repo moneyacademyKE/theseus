@@ -165,8 +165,15 @@
     [".vscode" "mcp.json"]
     [".vscode" "settings.json"]})
 
+(def ^:private case-insensitive-os?
+  (let [os (str/lower-case (or (System/getProperty "os.name") ""))]
+    (or (str/includes? os "mac") (str/includes? os "win"))))
+
+(defn- norm-cmp [s]
+  (if case-insensitive-os? (str/lower-case (str s)) (str s)))
+
 (defn- has-protected-adjacent-pair? [canon]
-  (let [parts (mapv str (fs/components canon))]
+  (let [parts (mapv #(norm-cmp (str %)) (fs/components canon))]
     (boolean (some protected-adjacent-write-pairs (partition 2 1 parts)))))
 
 (defn protected-write-path?
@@ -183,22 +190,24 @@
           user-home (System/getProperty "user.home")
           {:keys [exact-set gnupg ssh-dir launch-agents win-startup home-write-protected
                   hooks-edn recipes-dir mcp-edn]}
-          (protected-roots-for home-str user-home)]
+          (protected-roots-for home-str user-home)
+          fname (norm-cmp (str (fs/file-name canon)))
+          canon-n (norm-cmp canon)
+          in-set? (fn [s] (some #(= canon-n (norm-cmp %)) s))]
       (boolean
-       (or (contains? exact-set canon)
+       (or (in-set? exact-set)
            (fs/starts-with? canon gnupg)
            (ssh-private-key-in-dir? canon ssh-dir)
-           (contains? home-write-protected canon)
+           (in-set? home-write-protected)
            (fs/starts-with? canon launch-agents)
            (fs/starts-with? canon win-startup)
-           (= canon hooks-edn)
-           (= canon mcp-edn)
-           (= ".mcp.json" (str (fs/file-name canon)))
+           (= canon-n (norm-cmp hooks-edn))
+           (= canon-n (norm-cmp mcp-edn))
+           (= ".mcp.json" fname)
            (fs/starts-with? canon recipes-dir)
            (has-protected-adjacent-pair? canon)
            (and (fs/starts-with? canon ssh-dir)
-                (contains? #{"authorized_keys" "config"}
-                           (str (fs/file-name canon)))))))))
+                (contains? #{"authorized_keys" "config"} fname)))))))
 
 (defn not-found-error
   "A miss that carries the answer.

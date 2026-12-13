@@ -674,14 +674,18 @@
         (if (<= 1 p 65535) p default))
       (catch Exception _ default))))
 
+(defonce ^:private active-http-stop (atom nil))
+
 (defn- install-shutdown-hook!
-  "Graceful SIGTERM shutdown for Web Deck: drain active web-lanes up to
-   grace-ms and flush state/web-lane.edn before exiting."
+  "Graceful SIGTERM shutdown for Web Deck: stop accepting new HTTP requests first,
+   close SSE clients, drain active web-lanes up to grace-ms, and flush state/web-lane.edn."
   [grace-ms]
   (.addShutdownHook
    (Runtime/getRuntime)
    (Thread.
     (fn []
+      (when-let [stop-fn @active-http-stop]
+        (try (stop-fn) (catch Exception _ nil)))
       (swap! broadcaster assoc :running false)
       (close-all-sse-clients! "restarting")
       (let [{:keys [flushed? remaining-lanes]}
@@ -702,7 +706,7 @@
     (when (seq (:interrupted recovery))
       (println (str "web lane recovery: " (count (:interrupted recovery))
                     " interrupted job(s) seen — resumed=" (count (:resumed recovery)))))
-    (start-deck! port)
+    (reset! active-http-stop (start-deck! port))
     (println "theseus web deck on http://127.0.0.1:" port)
     (println "auth:" (if (auth/password-set?)
                        "master password set"

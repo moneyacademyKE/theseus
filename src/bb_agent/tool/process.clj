@@ -4,9 +4,11 @@
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.platform :as platform]
+            [bb-agent.security :as security]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
             [cheshire.core :as json]
+            [clojure.edn :as edn]
             [clojure.string :as str]))
 
 ;; The never-auto-run floor: these stay denied even under :auto-all.
@@ -62,7 +64,8 @@
         u (str/upper-case s)]
     (or (contains? stripped-secret-env-keys u)
         (contains? stripped-injection-env-keys u)
-        (boolean (re-find #"(?i)(?:_SECRET|_API_KEY|_BOT_TOKEN|_PASSWORD)$" s)))))
+        (= "DATABASE_URL" u)
+        (boolean (re-find #"(?i)(?:_SECRET|_API_KEY|_TOKEN|_PASSWORD|_PRIVATE_KEY)$" s)))))
 
 (def ^:private non-interactive-shell-env
   "Environment guards preventing interactive prompts, pagers, and TTY hangs
@@ -170,14 +173,15 @@
         (catch Exception _ nil)))))
 
 (defn- job-dir-for [job-id]
-  (let [safe (str/replace (str job-id) #"[^A-Za-z0-9._-]" "")]
-    (when-not (str/blank? safe)
-      (fs/path (jobs-dir) safe))))
+  (let [s (str (or job-id ""))]
+    (when (and (re-matches #"[A-Za-z0-9_-]+" s)
+               (not (str/blank? s)))
+      (fs/path (jobs-dir) s))))
 
 (defn- job-record [job-dir]
   (let [f (fs/path job-dir "meta.edn")]
     (when (fs/exists? f)
-      (try (read-string (slurp (fs/file f)))
+      (try (edn/read-string (slurp (fs/file f)))
            (catch Exception _ nil)))))
 
 (def ^:private job-retention-ms
@@ -527,29 +531,34 @@
 (defn- browser-cli! [{:keys [url timeout-ms]}]
   (if (str/blank? (or url ""))
     (common/error-result "browser_cli" "browser_cli requires :url" {:executed? false})
-    (if-let [command (browser-command url)]
-      (let [r (run-bounded-process! command {:timeout-ms timeout-ms})
-            body {:url url
-                  :stdout (:stdout r)
-                  :stderr (:stderr r)
-                  :exit/code (:exit/code r)
-                  :timeout-ms (:timeout-ms r)}]
-        (cond
-          (:timed-out? r)
+    (let [ssrf (security/check-url-ssrf-resolved (str/trim (str url)) {:fail-closed-on-dns-error? true})]
+      (if-not (:allowed? ssrf)
+        (common/error-result "browser_cli"
+                             (str "SSRF guard blocked browser_cli URL: " (:detail ssrf))
+                             {:url url :executed? false :reason (:reason ssrf)})
+        (if-let [command (browser-command url)]
+          (let [r (run-bounded-process! command {:timeout-ms timeout-ms})
+                body {:url url
+                      :stdout (:stdout r)
+                      :stderr (:stderr r)
+                      :exit/code (:exit/code r)
+                      :timeout-ms (:timeout-ms r)}]
+            (cond
+              (:timed-out? r)
+              (common/error-result "browser_cli"
+                                   "Timed out browser_cli command"
+                                   (assoc body :timed-out? true))
+
+              (zero? (:exit/code r))
+              (let [parsed (parse-json-body (:stdout r))]
+                (common/ok-result "browser_cli"
+                                  (assoc body :page (or parsed {:content (:stdout r)}))))
+
+              :else
+              (common/error-result "browser_cli" "browser_cli command failed" body)))
           (common/error-result "browser_cli"
-                               "Timed out browser_cli command"
-                               (assoc body :timed-out? true))
-
-          (zero? (:exit/code r))
-          (let [parsed (parse-json-body (:stdout r))]
-            (common/ok-result "browser_cli"
-                              (assoc body :page (or parsed {:content (:stdout r)}))))
-
-          :else
-          (common/error-result "browser_cli" "browser_cli command failed" body)))
-      (common/error-result "browser_cli"
-                           "THESEUS_BROWSER_CLI is not configured"
-                           {:url url :executed? false}))))
+                               "THESEUS_BROWSER_CLI is not configured"
+                               {:url url :executed? false}))))))
 
 (defn- document-read! [{:keys [path]}]
   (let [target (path/checked-read-path "document_read" path)]

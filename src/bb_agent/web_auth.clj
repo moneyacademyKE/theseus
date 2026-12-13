@@ -104,10 +104,10 @@
   (reset! sessions {}))
 
 (defn- lookup-session [token]
-  (when (string? token)
+  (when (and (string? token) (not (str/starts-with? token "sha256:")))
     (let [m @sessions]
-      (or (get m token)
-          (get m (token-hash token))))))
+      (or (get m (token-hash token))
+          (get m token)))))
 
 ;; ---------- cross-process rotation watch (issue #38) ----------
 

@@ -46,7 +46,8 @@
 (defn- valid-url?
   [url]
   (and (string? url)
-       (boolean (re-matches #"https?://[^\s]+" url))))
+       (boolean (re-matches #"https?://[^\s]+" url))
+       (boolean (:allowed? (security/check-url-ssrf url {:allow-localhost? true})))))
 
 (defn- sse-events
   [body]

@@ -106,6 +106,15 @@
         (swap! managed-servers dissoc oldest-k)
         (destroy-server-entry! oldest-v)))))
 
+(defn- drain-stream-async! [^java.io.InputStream in]
+  (when in
+    (future
+      (try
+        (let [buf (byte-array 4096)]
+          (loop [] (when (pos? (.read in buf)) (recur))))
+        (catch Exception _e nil)
+        (finally (try (.close in) (catch Exception _e nil)))))))
+
 (defn- read-bound-port [proc]
   (let [fut (future
               (try
@@ -120,29 +129,43 @@
         port (deref fut server-boot-timeout-ms ::timeout)]
     (if (= ::timeout port)
       (do (future-cancel fut) nil)
-      port)))
+      (do
+        ;; Drain remaining stdout/stderr so OS pipe buffers never fill & deadlock nREPL
+        (drain-stream-async! (:out proc))
+        (drain-stream-async! (:err proc))
+        port))))
+
+(defonce ^:private start-server-lock (Object.))
 
 (defn start-managed-server!
-  "Start a managed `bb nrepl-server 127.0.0.1:0` for `cwd` with sanitized env."
+  "Start a managed `bb nrepl-server 127.0.0.1:0` for `cwd` with sanitized env.
+   Serialized per process so concurrent callers never leak duplicate servers."
   [cwd]
-  (let [k (canon-dir cwd)]
-    (evict-lru-if-full!)
-    (let [proc (p/process ["bb" "nrepl-server" "127.0.0.1:0"]
-                          {:dir k
-                           :in ""
-                           :out :stream
-                           :err :stream
-                           :env (process/sanitized-shell-env (System/getenv))})
-          port (read-bound-port proc)]
-      (if (and (integer? port) (pos? port))
-        (let [now (System/currentTimeMillis)
-              pid (try (some-> proc :proc (.pid)) (catch Exception _e nil))
-              entry {:proc proc :port port :pid pid :started-ms now :last-used-ms now :cwd k}]
-          (swap! managed-servers assoc k entry)
-          {:port port :managed? true :pid pid :cwd k})
+  (locking start-server-lock
+    (let [k (canon-dir cwd)
+          existing (get @managed-servers k)]
+      (if (and existing (some-> (:proc existing) :proc (.isAlive)))
         (do
-          (destroy-server-entry! {:proc proc})
-          nil)))))
+          (swap! managed-servers assoc-in [k :last-used-ms] (System/currentTimeMillis))
+          {:port (:port existing) :managed? true :pid (:pid existing) :cwd k})
+        (do
+          (evict-lru-if-full!)
+          (let [proc (p/process ["bb" "nrepl-server" "127.0.0.1:0"]
+                                {:dir k
+                                 :in ""
+                                 :out :stream
+                                 :err :stream
+                                 :env (process/sanitized-shell-env (System/getenv))})
+                port (read-bound-port proc)]
+            (if (and (integer? port) (pos? port))
+              (let [now (System/currentTimeMillis)
+                    pid (try (some-> proc :proc (.pid)) (catch Exception _e nil))
+                    entry {:proc proc :port port :pid pid :started-ms now :last-used-ms now :cwd k}]
+                (swap! managed-servers assoc k entry)
+                {:port port :managed? true :pid pid :cwd k})
+              (do
+                (destroy-server-entry! {:proc proc})
+                nil))))))))
 
 (defn ensure-port!
   "Resolve an active nREPL port for `cwd`: explicit `:nrepl-port`, reachable
@@ -169,18 +192,24 @@
                   (start-managed-server! k))))))))))
 
 (defn bencode-exchange!
-  "Send one bencode nREPL request to 127.0.0.1:`port` and collect replies until `done`."
+  "Send one bencode nREPL request to 127.0.0.1:`port` and collect replies until `done`.
+   Enforces a total monotonic wall-clock deadline across all frames."
   [port req timeout-ms]
-  (let [started (System/nanoTime)]
+  (let [started (System/nanoTime)
+        deadline-ns (+ started (* (long (max 100 (long (or timeout-ms 10000)))) 1000000))]
     (try
       (with-open [sock (java.net.Socket.)]
         (.connect sock (java.net.InetSocketAddress. "127.0.0.1" (int port)) 2000)
-        (.setSoTimeout sock (int timeout-ms))
+        (.setSoTimeout sock (int (max 100 (long (or timeout-ms 10000)))))
         (let [in (java.io.PushbackInputStream. (.getInputStream sock))
               out (.getOutputStream sock)]
           (bencode/write-bencode out req)
           (.flush out)
           (loop [stdout [] stderr [] val nil ret-ns nil err nil new-sid nil all-st #{}]
+            (let [rem-ms (long (/ (- deadline-ns (System/nanoTime)) 1000000))]
+              (when (<= rem-ms 0)
+                (throw (java.net.SocketTimeoutException. (str "nREPL total deadline exceeded (" timeout-ms "ms)"))))
+              (.setSoTimeout sock (int (max 1 rem-ms))))
             (let [msg (bencode/read-bencode in)
                   out-s (bytes->str (get msg "out"))
                   err-s (bytes->str (get msg "err"))

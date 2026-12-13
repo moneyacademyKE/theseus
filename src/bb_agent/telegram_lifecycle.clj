@@ -61,7 +61,7 @@
                            " " (:description body))
                       {:method method :body body})))))
 
-(def ^:private last-poll-error (atom nil))
+(defonce ^:private last-poll-error (atom nil))
 
 (defn- report-poll-error!
   "Print an API failure once per distinct error (and a recovery line when it
@@ -230,6 +230,11 @@
                                     (intake/process-message!
                                      cfg* bot (assoc first-msg :theseus/update-ids batch-ids)))
                                   (mark-done! seen processed (:updates batch))
+                                  (catch Throwable t
+                                    (binding [*out* *err*]
+                                      (println (str "telegram lane error (batch " (pr-str batch-ids) "): "
+                                                    (or (.getMessage t) (str (class t))))))
+                                    (when-not async? (throw t)))
                                   (finally
                                     (swap! in-flight-updates #(apply disj % batch-ids))))))]
                        (swap! pending conj p))))))
@@ -247,6 +252,11 @@
                             (try
                               (intake/handle-edited! cfg* bot edited)
                               (mark-done! seen processed [u])
+                              (catch Throwable t
+                                (binding [*out* *err*]
+                                  (println (str "telegram edited-lane error (uid " uid "): "
+                                                (or (.getMessage t) (str (class t))))))
+                                (when-not async? (throw t)))
                               (finally
                                 (swap! in-flight-updates disj uid)))))]
                    (swap! pending conj p)))
@@ -275,30 +285,25 @@
      ;; — drain them into session turns every cycle so finished work becomes
      ;; memory instead of a message that evaporates. A drain failure must
      ;; never kill polling.
-     (try (goal-outcomes/drain-outcomes!) (catch Exception _ nil))
-     ;; 2026-09-08 durable outbox: any send that died mid-flight (process
-     ;; kill, provider blackout) is retried from disk every cycle. Same rule
-     ;; as above — a drain failure must never kill polling.
-     (try (drain-outbox! telegram-cfg) (catch Exception _ nil))
-     ;; V7: daily owner digest — the poller cycle is the clock (drift OK,
-     ;; silence isn't). A digest failure must never kill polling either.
+     (try (goal-outcomes/drain-outcomes!)
+          (catch Exception e
+            (binding [*out* *err*] (println (str "[telegram] drain-outcomes error: " (.getMessage e))))))
+     (try (drain-outbox! telegram-cfg)
+          (catch Exception e
+            (binding [*out* *err*] (println (str "[telegram] drain-outbox error: " (.getMessage e))))))
      (try (digest/maybe-digest!
-          telegram-cfg
-          {:today (str (java.time.LocalDate/now))
-           :hour (.getHour (java.time.LocalTime/now))})
-         (catch Exception _ nil))
-     ;; Announce a new Theseus version exactly once — a poll-LOOP concern, so
-     ;; the loop opts in (:announce? true) and a single cycle does not. A
-     ;; one-shot cycle is a diagnostic (or a test): emitting an unsolicited
-     ;; changelog there put an unexpected sendMessage into every deny-list and
-     ;; "no reply for a non-mention" assertion. A failed send must not stall
-     ;; polling; the stamp stays put so the next cycle retries.
+           telegram-cfg
+           {:today (str (java.time.LocalDate/now))
+            :hour (.getHour (java.time.LocalTime/now))})
+          (catch Exception e
+            (binding [*out* *err*] (println (str "[telegram] maybe-digest error: " (.getMessage e))))))
      (when announce?
        (try (what-changed/maybe-announce!
              telegram-cfg
              (fn [chat-id text]
                (delivery/send-message! telegram-cfg chat-id text)))
-            (catch Exception _ nil)))
+            (catch Exception e
+              (binding [*out* *err*] (println (str "[telegram] maybe-announce error: " (.getMessage e)))))))
      {:updates @processed :conflict? conflict?})))
 
 (declare release-instance-lock!)

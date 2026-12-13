@@ -208,15 +208,22 @@
   deliver their own content (brief posts its document itself) set
   :schedule/deliver-on-success false so operational stdout never posts
   on success either."
-  [cfg {:keys [schedule/command cwd schedule/deliver-to schedule/deliver-on-success] :as _schedule} schedule-id at]
-  (let [opts {:dir (or cwd (System/getProperty "user.dir"))
-              :out :string :err :string :continue true}
-        res (if (and platform/windows? (string? command))
-              (apply p/shell opts (platform/shell-argv command))
-              (p/shell opts command))
-        exit (:exit res)
-        out (str/trim (str (:out res)))
-        err (str/trim (str (:err res)))
+  [cfg {:keys [schedule/command cwd schedule/deliver-to schedule/deliver-on-success schedule/timeout-ms] :as _schedule} schedule-id at]
+  (let [timeout (long (or timeout-ms 300000))
+        argv (cond
+               (vector? command) command
+               (and platform/windows? (string? command)) (platform/shell-argv command)
+               :else ["/bin/sh" "-c" (str command)])
+        proc (p/process argv {:dir (or cwd (System/getProperty "user.dir"))
+                              :in "" :out :string :err :string :continue true})
+        res (deref proc timeout ::timeout)
+        timed-out? (= ::timeout res)
+        _ (when timed-out? (p/destroy-tree proc) (deref proc 200 nil))
+        exit (if timed-out? 124 (:exit res))
+        out (let [s (if timed-out? "" (str/trim (str (:out res))))]
+              (if (> (count s) 32000) (str (subs s 0 32000) "\n...[truncated]") s))
+        err (let [s (if timed-out? (str "Command timed out after " timeout "ms") (str/trim (str (:err res))))]
+              (if (> (count s) 16000) (str (subs s 0 16000) "\n...[truncated]") s))
         final (if (zero? exit)
                 out
                 (failure-notice schedule-id exit out err))

@@ -187,32 +187,52 @@
       :else
       (let [id (str "sub-" (subs (str (java.util.UUID/randomUUID)) 0 8))
             parent-exp (:security/exposure cfg)
-            ledger (aio/read-edn-safe (ledger-file) [])]
-        (if-not (can-claim? (if (sequential? ledger) ledger []) cap)
+            parent-cwd (or (:cwd cfg) (str (config/home)))
+            use-wt? (boolean (and worktree (git-repo? parent-cwd)))
+            now-ms (System/currentTimeMillis)
+            stale-ms (long (or (:subagent/claim-ttl-ms cfg) 900000))
+            claimed-ok? (atom false)
+            _ (aio/update-edn!
+               (ledger-file) []
+               (fn [ledger]
+                 (let [xs (if (sequential? ledger) (vec ledger) [])
+                       pruned (mapv (fn [r]
+                                      (if (and (= :claimed (:subagent/status r))
+                                               (number? (:subagent/at r))
+                                               (> (- now-ms (long (:subagent/at r))) stale-ms))
+                                        (assoc r :subagent/status :failed :subagent/reason "stale-claim-ttl" :subagent/at now-ms)
+                                        r))
+                                    xs)]
+                   (if (can-claim? pruned cap)
+                     (let [[l1 _] (spawn pruned id prompt-s (when parent-exp {:exposure parent-exp}))
+                           l2 (claim l1 id (str "worker-" id) now-ms)]
+                       (reset! claimed-ok? true)
+                       (vec l2))
+                     (vec pruned)))))]
+        (if-not @claimed-ok?
           {:tool/name "spawn_subagent" :status :error :executed? false
            :error/message (str "Subagent capacity reached (" cap " active)")}
-          (let [parent-cwd (or (:cwd cfg) (str (config/home)))
-                use-wt? (boolean (and worktree (git-repo? parent-cwd)))
-                wt-dir (when use-wt? (create-worktree! parent-cwd id))
-                child-cwd (or wt-dir parent-cwd)
-                runner (or (:subagent/runner cfg)
-                           (requiring-resolve 'bb-agent.core/run-turn!))
-                child-cfg (cond-> (dissoc cfg :subagent/runner :plan/gate-after-tool-calls)
-                            true (assoc :session/id (str "subagent-" id)
-                                        :cwd child-cwd
-                                        :subagent/depth (inc depth)
-                                        :max-tool-rounds (min 12 (max 1 (long (or max_rounds 8)))))
-                            read-only? (assoc :mode :plan)
-                            (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
-                            parent-exp (assoc :security/exposure parent-exp))]
-            (spawn! id prompt-s (when parent-exp {:exposure parent-exp}))
-            (claim! id (str "worker-" id) (System/currentTimeMillis))
-            (let [lease-res (or (:lease/resource cfg) (str "subagent:" id ":" child-cwd))
-                  owner-id (str "worker-" id)
-                  _ (try (blackboard/acquire-lease! lease-res owner-id {:mode :exclusive :ttl-ms 300000})
-                         (catch Exception e
-                           (binding [*out* *err*] (println (str "[subagent] lease acquire: " (.getMessage e))))))]
-              (try
+          (let [wt-dir-a (atom nil)
+                owner-id (str "worker-" id)
+                lease-res-a (atom nil)]
+            (try
+              (let [wt-dir (when use-wt? (let [d (create-worktree! parent-cwd id)] (reset! wt-dir-a d) d))
+                    child-cwd (or wt-dir parent-cwd)
+                    runner (or (:subagent/runner cfg)
+                               (requiring-resolve 'bb-agent.core/run-turn!))
+                    child-cfg (cond-> (dissoc cfg :subagent/runner :plan/gate-after-tool-calls)
+                                true (assoc :session/id (str "subagent-" id)
+                                            :cwd child-cwd
+                                            :subagent/depth (inc depth)
+                                            :max-tool-rounds (min 12 (max 1 (long (or max_rounds 8)))))
+                                read-only? (assoc :mode :plan)
+                                (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
+                                parent-exp (assoc :security/exposure parent-exp))
+                    lease-res (or (:lease/resource cfg) (str "subagent:" id ":" child-cwd))]
+                (reset! lease-res-a lease-res)
+                (try (blackboard/acquire-lease! lease-res owner-id {:mode :exclusive :ttl-ms 300000})
+                     (catch Exception e
+                       (binding [*out* *err*] (println (str "[subagent] lease acquire: " (.getMessage e))))))
                 (let [turn (runner child-cfg prompt-s)
                       final-text (str (or (:assistant/final turn) ""))]
                   (complete! id final-text)
@@ -228,18 +248,20 @@
                            :worktree? use-wt?
                            :assistant/final final-text
                            :turn/ok (not (false? (:turn/ok turn)))}
-                    read-only? (assoc :read-only? true)))
-                (catch Exception e
-                  (fail! id (or (ex-message e) (str (class e))))
-                  {:tool/name "spawn_subagent"
-                   :status :error
-                   :executed? true
-                   :subagent/id id
-                   :worktree? use-wt?
-                   :error/message (or (ex-message e) (str (class e)))})
-                (finally
-                  (try (blackboard/release-lease! lease-res owner-id)
+                    read-only? (assoc :read-only? true))))
+              (catch Throwable e
+                (fail! id (or (ex-message e) (str (class e))))
+                (when-not (instance? Exception e) (throw e))
+                {:tool/name "spawn_subagent"
+                 :status :error
+                 :executed? true
+                 :subagent/id id
+                 :worktree? use-wt?
+                 :error/message (or (ex-message e) (str (class e)))})
+              (finally
+                (when-let [lr @lease-res-a]
+                  (try (blackboard/release-lease! lr owner-id)
                        (catch Exception e
-                         (binding [*out* *err*] (println (str "[subagent] lease release: " (.getMessage e))))))
-                  (when wt-dir
-                    (remove-worktree! parent-cwd wt-dir)))))))))))
+                         (binding [*out* *err*] (println (str "[subagent] lease release: " (.getMessage e)))))))
+                (when-let [wd @wt-dir-a]
+                  (remove-worktree! parent-cwd wd))))))))))

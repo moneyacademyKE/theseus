@@ -120,6 +120,7 @@
         intent-id (try
                     (outbox/enqueue! cfg {:method "sendMessage"
                                           :params body
+                                          :grace-ms 30000
                                           :routing {:chat-id chat-id
                                                     :thread-id (:thread-id opts)}})
                     (catch Exception e

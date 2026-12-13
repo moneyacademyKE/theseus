@@ -161,19 +161,24 @@
             (= method "message/send")
             (if-let [text (text-from-message (:message params))]
               (try
-                (let [session (or (:session params)
+                (let [raw-sid (or (:session params)
                                   (get-in params [:message :contextId])
-                                  "a2a")
-                      job (turn/submit-turn! {:session session :text text})]
+                                  "default")
+                      session (if (str/starts-with? (str raw-sid) "a2a:")
+                                (str raw-sid)
+                                (str "a2a:" raw-sid))
+                      job (turn/submit-turn! {:session session :text text :source :a2a})]
                   (http/json-res 200 {:jsonrpc "2.0" :id id
                                       :result (task-view (:job/id job))}))
                 (catch Exception e
                   (rpc-error id -32000 (or (.getMessage e) "could not queue message"))))
               (rpc-error id -32602 "message must contain a non-empty text part"))
             (= method "tasks/get")
-            (if-let [task (task-view (str (:id params)))]
-              (http/json-res 200 {:jsonrpc "2.0" :id id :result task})
-              (rpc-error id -32001 "task not found"))
+            (let [jid (str (:id params))
+                  raw-job (get @turn/jobs jid)]
+              (if (and raw-job (= :a2a (:source raw-job)))
+                (http/json-res 200 {:jsonrpc "2.0" :id id :result (task-view jid)})
+                (rpc-error id -32001 "task not found")))
             :else (rpc-error id -32601 "method not found")))))))
 
 (defn routes [req]

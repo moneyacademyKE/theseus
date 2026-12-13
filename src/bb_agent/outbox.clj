@@ -37,14 +37,18 @@
 (defn- file-for [cfg id] (str (root-for cfg) "/" id ".edn"))
 
 (defn enqueue!
-  "Persist one outbound intent. Returns its id. The record carries enough
-   to re-issue the effect without any in-memory context: API method, raw
-   request params, and routing keys for failure data."
+  "Persist one outbound intent. Returns its id. Optional `:grace-ms` sets an
+   initial `:next-attempt/at` window so periodic `drain!` will not double-send
+   an intent whose live HTTP call is still in flight."
   [cfg record]
   (let [id (str (random-uuid))
-        record (merge {:id id :attempts 0
-                       :created/at (str (java.time.Instant/now))}
-                      record)]
+        now-ms (System/currentTimeMillis)
+        grace-ms (:grace-ms record)
+        record (cond-> (merge {:id id :attempts 0
+                               :created/at (str (java.time.Instant/ofEpochMilli now-ms))}
+                              (dissoc record :grace-ms))
+                 (and (number? grace-ms) (pos? (long grace-ms)))
+                 (assoc :next-attempt/at (+ now-ms (long grace-ms))))]
     (fs/create-dirs (root-for cfg))
     (aio/write-private-file! (file-for cfg id) (pr-str record))
     id))
@@ -64,13 +68,14 @@
       []
       (->> (fs/glob root "*.edn")
            (filter fs/regular-file?)
-           (map (fn [f]
-                  (try
-                    (let [r (edn/read-string (slurp (str f)))]
-                      (if (and (map? r) (:id r) (:method r))
-                        {:file f :record r}
-                        {:file f :record ::poison}))
-                    (catch Exception _ {:file f :record ::poison}))))
+           (keep (fn [f]
+                   (try
+                     (let [r (edn/read-string (slurp (str f)))]
+                       (if (and (map? r) (:id r) (:method r))
+                         {:file f :record r}
+                         {:file f :record ::poison}))
+                     (catch java.nio.file.NoSuchFileException _ nil)
+                     (catch Exception _ {:file f :record ::poison}))))
            (sort-by #(get-in % [:record :created/at] ""))
            (vec)))))
 
@@ -271,8 +276,7 @@
                             "unreadable bytes (poison)")
                      (update acc :poison inc))
 
-                 (and (:outbox-backoff-ms cfg)
-                      (:next-attempt/at record)
+                 (and (:next-attempt/at record)
                       (< now-ms (long (:next-attempt/at record))))
                  (update acc :skipped (fnil inc 0))
 

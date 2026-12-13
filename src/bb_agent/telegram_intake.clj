@@ -366,6 +366,14 @@
     (do (reset! a true) true)
     false))
 
+(def ^:private read-only-chat-commands
+  "Commands safe for non-operator group participants. All other commands
+   (including /model, /mode, /policy, /undo, /orchestrate, /heal, /breakers,
+   /outbox, /new, /remember, /forget) require `:operator? true`. `:beads`
+   enforces `:operator?` internally for mutating subcommands."
+  #{:doctor :deck :what-changed :anti-slop :modes :checkpoints :diff
+    :budget :stats :usage :goals :goal :skills :autonomy :help :beads})
+
 (defn handle-chat-command
   "Answer a chat command without an LLM turn. Public: shared verbatim
   with the web turn lane (bb-agent.web-turn) — one implementation of
@@ -373,7 +381,10 @@
   ([cmd session-id text chat-id thread-id]
    (handle-chat-command cmd session-id text chat-id thread-id nil))
   ([cmd session-id text chat-id thread-id opts]
-   (case cmd
+   (if (and (false? (:operator? opts))
+            (not (contains? read-only-chat-commands cmd)))
+     "🔒 Operator only: this command modifies state or configuration."
+     (case cmd
     ;; :goal-request/:build-goal are intercepted in the dispatch before this
     ;; runs (V1a: detached authoring, no flow wrapper needed) — deliberately
     ;; NOT cased here so an un-intercepted goal request can never silently
@@ -552,7 +563,7 @@
               (if (seq lines)
                 (str native "\n🧩 Skills (" (count skills) ") — /<name> <input> runs one:\n"
                      (str/join "\n" lines))
-                (str native "\nNo skills found."))))))
+                (str native "\nNo skills found.")))))))
 
 (defn- format-turn-failure [e]
   (let [m (or (.getMessage e) (str (type e)))
@@ -573,11 +584,12 @@
    degrades to a log line, never a poll crash."
   [telegram-cfg chat-id thread-id message-id e]
   (binding [*out* *err*]
-    (println (str "telegram turn failed: "
-                  (turn-diag/format-compact (turn-diag/assess-failure {:exception e}))
-                  (when-let [d (ex-data e)]
-                    (str " data=" (pr-str d))))))
-  (let [summary (format-turn-failure e)
+    (println (session/redact-secrets
+              (str "telegram turn failed: "
+                   (turn-diag/format-compact (turn-diag/assess-failure {:exception e}))
+                   (when-let [d (ex-data e)]
+                     (str " data=" (pr-str d)))))))
+  (let [summary (session/redact-secrets (format-turn-failure e))
         notice-text (str "⚠️ Turn failed: " summary)]
     (try
       (when (:react-ack telegram-cfg true)
@@ -825,28 +837,30 @@
                     cfg bot (assoc message :text (or (not-empty text) "[media]")))))
       (when (:react-ack telegram-cfg true)
           (presence/reaction-async! telegram-cfg chat-id (:message_id message)))
-        (if-let [decision (approval/telegram-approval-reply text)]
-          (delivery/send-message!
-           telegram-cfg chat-id
-           (approval/approval-reply-text
-            (approval/resolve! session-id decision)
-            decision)
-           {:thread-id thread-id})
-          (if-let [cmd (chat-command text)]
-            (let [reply-text (if (contains? #{:goal-request :build-goal} cmd)
-                               ;; V1a: goal launches return instantly (authoring
-                               ;; is detached into goal_launch.bb with its own
-                               ;; progress message) — no turn-scoped flow needed
-                               (case cmd
-                                 :goal-request (goal-bridge/handle-request! text chat-id thread-id)
-                                 :build-goal (goal-bridge/route-build-request! text chat-id thread-id)
-                                 nil)
-                               (handle-chat-command
-                                cmd session-id text chat-id thread-id
-                                ;; Mutating chat commands need an operator: an
-                                ;; authorized group member may talk, not
-                                ;; rewrite the task plane.
-                                {:operator? (guard/operator? cfg (get-in message [:from :id]))}))
+        (let [is-op? (guard/operator? cfg (get-in message [:from :id]))]
+          (if-let [decision (approval/telegram-approval-reply text)]
+            (delivery/send-message!
+             telegram-cfg chat-id
+             (if is-op?
+               (approval/approval-reply-text
+                (approval/resolve! session-id decision)
+                decision)
+               "🔒 Operator only: tool approvals require an operator.")
+             {:thread-id thread-id})
+            (if-let [cmd (chat-command text)]
+              (let [reply-text (if (contains? #{:goal-request :build-goal} cmd)
+                                 (if-not is-op?
+                                   "🔒 Operator only: launching goals requires an operator."
+                                   ;; V1a: goal launches return instantly (authoring
+                                   ;; is detached into goal_launch.bb with its own
+                                   ;; progress message) — no turn-scoped flow needed
+                                   (case cmd
+                                     :goal-request (goal-bridge/handle-request! text chat-id thread-id)
+                                     :build-goal (goal-bridge/route-build-request! text chat-id thread-id)
+                                     nil))
+                                 (handle-chat-command
+                                  cmd session-id text chat-id thread-id
+                                  {:operator? is-op?}))
                   markup (when (= :deck cmd) (miniapp/deck-button (config/load-config)))
                   sent (delivery/send-message!
                         telegram-cfg chat-id reply-text
@@ -897,7 +911,7 @@
                                 (cond-> input-message
                                   (seq imgs) (assoc :user/images imgs)))]
             (run-telegram-turn! cfg bot telegram-cfg turn-flow
-                                input-message (:message_id message))))))
+                                input-message (:message_id message)))))))
 
       (catch Exception e
         (flow/settle! turn-flow telegram-cfg chat-id false)
