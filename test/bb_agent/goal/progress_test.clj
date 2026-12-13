@@ -67,6 +67,33 @@
       (is (string? txt))
       (is (not (str/includes? txt "nil"))))))
 
+(deftest progress-text-survives-a-halt-with-no-readable-reason
+  (testing "the :halt branch names its reason with (name ...) -- it must not NPE"
+    (doseq [[label m] [["reason absent"  {:event :halt :iteration 1}]
+                       ["reason nil"     {:event :halt :iteration 1 :reason nil}]
+                       ["reason string"  {:event :halt :iteration 1 :reason "stall"}]
+                       ["reason keyword" {:event :halt :iteration 1 :reason :stall}]]]
+      (testing label
+        (let [txt (prog/progress-text "demo" [m])]
+          (is (string? txt))
+          (is (str/includes? txt "halt:") "the line still reads as a halt")
+          (is (not (str/includes? txt "nil"))))))))
+
+(deftest progress-text-survives-a-torn-ledger
+  (testing "a half-written iter file drops out of the stream instead of killing it"
+    (with-workspace
+      (fn [ws]
+        (fs/create-dirs (str ws "/logs"))
+        (write-edn! (str ws "/logs/iter-000.edn")
+                    {:event :act :iteration 0 :progress-before 0 :progress-after 1
+                     :ts "2026-11-15T19:31:42.401626Z"})
+        (spit (str ws "/logs/iter-001.edn") "{:event :act :itera")
+        (let [events (prog/ledger-events ws)
+              txt    (prog/progress-text "demo" events)]
+          (is (= 1 (count events)) "only the readable ledger survives")
+          (is (string? txt))
+          (is (str/includes? txt "it 0")))))))
+
 (deftest the-workspaces-that-crashed-now-render
   (testing "live regression: real workspaces whose ledgers killed the renderer"
     (let [root "/Users/moe/theseus/goals"]

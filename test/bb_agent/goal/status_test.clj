@@ -69,6 +69,32 @@
           (is (str/includes? summary "demo-running-disk")))
          (finally (fs/delete-tree dir))))))
 
+(deftest summarize-survives-an-unreadable-bundle
+  (testing "a torn / wrong-shaped / empty halt-bundle.edn must not kill the status view"
+    (doseq [[label contents] [["truncated" "{:ts \"t\" :reason :stall :iterations ["]
+                             ["vector"    "[:not :a :bundle]"]
+                             ["empty"     ""]
+                             ["reasonless" "{:ts \"t\" :reason nil :iterations [{:iteration 1 :event :halt}]}"]]]
+      (testing label
+        (let [dir (str (fs/create-temp-dir {:prefix "goal-status-bad-"}))]
+          (try
+            (spit (str dir "/halt-bundle.edn") contents)
+            (let [summary (status/summarize! {:log-dir dir :name "demo-bad"})]
+              (is (string? summary) (str label " bundle still renders a summary"))
+              (is (str/includes? summary "demo-bad")))
+            (finally (fs/delete-tree dir))))))))
+
+(deftest summarize-survives-a-truncated-ledger
+  (testing "a half-written iter file drops out instead of throwing EOF"
+    (let [dir (str (fs/create-temp-dir {:prefix "goal-status-torn-"}))]
+      (try
+        (log/iteration! dir 0 {:event :act :progressed? true :exit 0})
+        (spit (str dir "/iter-001.edn") "{:event :act :itera")
+        (let [summary (status/summarize! {:log-dir dir :name "demo-torn"})]
+          (is (string? summary))
+          (is (str/includes? summary "demo-torn")))
+        (finally (fs/delete-tree dir))))))
+
 (defn -main
   "Run the Phase 3 status tests; exit non-zero on any failure or error."
   [& _]

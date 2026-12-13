@@ -14,6 +14,29 @@
 (defn- now [] (str (Instant/now)))
 (defn- ensure-dir [d] (some-> d io/file (.mkdirs)))
 
+;; ---------- total reads: a reporter that throws is not a reporter ----------
+
+(defn name-or
+  "Total `name`: keywords and symbols render bare, strings pass through
+  unchanged, anything else falls back. `(name nil)` throws, and every reporting
+  surface that called it was one malformed record away from dying mid-render."
+  [x fallback]
+  (cond
+    (or (keyword? x) (symbol? x)) (name x)
+    (some? x) (str x)
+    :else fallback))
+
+(defn read-edn
+  "Read one EDN value from `path`, or nil when the file is absent, unreadable,
+  empty, truncated, or a directory. Never throws: a half-written ledger is a
+  fact to report on, not a reason to lose the report."
+  [path]
+  (try
+    (let [f (io/file path)]
+      (when (and (.exists f) (.isFile f))
+        (edn/read-string (slurp f))))
+    (catch Exception _ nil)))
+
 (defn event!
   "Append a human-readable event to the run-wide events.log and print it.
   level: :info :warn :error :halt. Pass nil log-dir for print-only."
@@ -64,7 +87,10 @@
           picked (if (> (count files) n)
                    (subvec files (- (count files) n))
                    files)]
-      (mapv (fn [f] (edn/read-string (slurp f))) picked))))
+      (->> picked
+           (keep read-edn)
+           (filter map?)
+           vec))))
 
 (defn halt-bundle!
   "Phase 3: write a self-contained diagnostic bundle to

@@ -13,12 +13,15 @@
 
   Per ROADMAP Phase 3: 'tail the structured log'. This is the read-only
   companion to the per-iteration EDN records + halt bundle."
-  (:require [clojure.edn :as edn]
-            [clojure.java.io :as io]
+  (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [bb-agent.goal.log :as log]
             [bb-agent.goal.taxonomy :as taxonomy]
             [bb-agent.goal.control :as control]))
+
+;; Total label: a status view that throws on a malformed record is exactly
+;; the bug class that killed the watcher (2026-12-13). Never bare `name`.
+(defn- label [x] (log/name-or x "?"))
 
 (defn operator-facts
   "Pure extraction of the fields an operator needs most. The function is
@@ -67,7 +70,7 @@
         iter-count  (:iteration facts)
         world       (or (:world halt) (:world last-iter))
         state-label (if halted?
-                      (str "HALTED: " (clojure.core/name (or reason :unknown)))
+                      (str "HALTED: " (label (or reason :unknown)))
                       "RUNNING")
         recent      (when (seq iters)
                       (->> (rseq iters)
@@ -76,8 +79,8 @@
                                   (str "  ["
                                        (or (:iteration it) "?")
                                        "] "
-                                       (clojure.core/name (or (:event it) :act))
-                                       (when (:rung it) (str " rung=" (clojure.core/name (:rung it))))
+                                       (label (or (:event it) :act))
+                                       (when (:rung it) (str " rung=" (label (:rung it))))
                                        (when (:progressed? it) " ↑")
                                        (when (:exit it) (str " exit=" (:exit it))))))
                            (str/join "\n")))
@@ -88,19 +91,19 @@
                  (conj (str "Config path: " (:config-path facts)))
                  true            (conj (str "State:  " state-label))
                  (:failure-class facts)
-                 (conj (str "Failure class: " (clojure.core/name (:failure-class facts))
-                            " severity=" (clojure.core/name (:severity facts))
+                 (conj (str "Failure class: " (label (:failure-class facts))
+                            " severity=" (label (:severity facts))
                             " retryable=" (:retryable? facts)))
                  true            (conj (str "Iterations: " iter-count))
-                 (:control-state facts) (conj (str "Control: " (clojure.core/name (:control-state facts))))
+                 (:control-state facts) (conj (str "Control: " (label (:control-state facts))))
                  (:hot-reload? facts)
                  (conj "Hot reload: on")
                  (and halted? (:iterations halt))
                  (conj (str "Halt iterations: " (:iterations halt)))
                  (:last-event facts)
-                 (conj (str "Last event: " (clojure.core/name (:last-event facts))))
+                 (conj (str "Last event: " (label (:last-event facts))))
                  (:rung facts)
-                 (conj (str "Current rung: " (clojure.core/name (:rung facts))))
+                 (conj (str "Current rung: " (label (:rung facts))))
                  (some? (:attempt facts))
                  (conj (str "Attempt: " (:attempt facts)))
                  (or (some? (:prompt-index facts)) (some? (:model-index facts)))
@@ -132,10 +135,9 @@
      (if (str/blank? log-dir)
        (println "No :log-dir in config; nothing to report.")
        (let [bundle-path (io/file log-dir "halt-bundle.edn")
-             bundle      (when (.exists bundle-path)
-                           (edn/read-string (slurp bundle-path)))
+             bundle      (log/read-edn bundle-path)
              iterations (cond
-                           bundle      (:iterations bundle)
+                           bundle      (vec (filter map? (:iterations bundle)))
                            :else       (or (log/read-iterations log-dir n) []))
              summary     (format-summary cfg bundle iterations)]
          (println summary)

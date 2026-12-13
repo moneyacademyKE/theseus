@@ -5,6 +5,7 @@
    which reports the runner's internal loop state; this reports the
    workspace's outward progress."
   (:require [babashka.fs :as fs]
+            [bb-agent.goal.log :as log]
             [bb-agent.goal.registry :as registry]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -68,11 +69,11 @@
                 (str " " (:progress-before m) "→" (:progress-after m)))
               (when (false? (:progressed? m)) " (no progress)")
               " · " (hhmmss (:ts m)))
-    :halt (str "▸ it " (:iteration m) " ⛔ halt:" (name (:reason m))
+    :halt (str "▸ it " (:iteration m) " ⛔ halt:" (log/name-or (:reason m) "unknown")
                (when (:world m) (str " · world " (pr-str (:world m)))))
     :done (str "▸ ✅ fulfilled · world " (pr-str (:world m)))
     ;; Total by construction: an event that names no event is still a line.
-    (str "▸ it " (:iteration m) " " (or (some-> (:event m) name) "event"))))
+    (str "▸ it " (:iteration m) " " (log/name-or (:event m) "event"))))
 
 (def progress-cap 10)
 
