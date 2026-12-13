@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.109.0 - 2026-12-13
+
+### Added — Full REPL-Driven Development: Persistent nREPL Sessions, Live Introspection & `tap>`, Millisecond `:reload`/`test-var`, and Structural `clj_edit` (ADR `0122`)
+
+- **Persistent Managed nREPL Server & Sticky `clone` Sessions (`bb-agent.repl-session`, `bb-agent.repl`):** Auto-discovers `.nrepl-port` or auto-starts a bounded per-workspace `bb nrepl-server 127.0.0.1:0` (max 4 LRU servers, `sanitized-shell-env`, JVM shutdown cleanup) and holds sticky nREPL `clone` session IDs per `[cwd session-id]` so `*1`, `*2`, `*3`, `*e`, `in-ns`, and scratch `def`s persist across evaluations. Also hardened `repl.clj`'s `bb -e` fallback with `sanitized-shell-env`.
+- **First-Class Live RDD Operations (`bb-agent.repl-ops`, `bb-agent.repl`, `bb-agent.tools`):** Expanded `repl_eval` with `:action` supporting `"eval"` (default), `"reload"` (`(require 'ns :reload)`), `"test"` (`clojure.test/test-var` & `run-tests` inside the live REPL in `~1 ms`), `"inspect"` (`doc`, `source`, `dir`, `apropos`, `meta`, `last-error` / `*e`), `"taps"` / `"clear-taps"` (bounded 64-entry `add-tap` ring buffer), `"status"`, and `"restart"`.
+- **Zero-Dependency Structural `clj_edit` Tool (`bb-agent.clj-edit`, `bb-agent.tool`, `bb-agent.tools`, `bb-agent.modes`, `bb-agent.policy`):** Built exact-span top-level Clojure form editor powered by Babashka's built-in `edamame.core` (`list_forms`, `replace_form`, `insert_after`, `insert_before`, `delete_form`), preserving all comments and formatting byte-for-byte, validating syntax pre- and post-edit, and automatically reloading the edited namespace in any active REPL (`:repl/reloaded?`). Also wired post-edit live reload into `edit_file` (`bb-agent.tool.file`) and registered `:delivery` in `doctor/known-config-keys` (`01ea20d`).
+- **180-Probe Chaos Suite Milestone (`bb-agent.chaos-probes-v196`, `test/bb_agent/v1109_full_rdd_test.clj`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 178 to **180 probes** (`:persistent-nrepl-session-preserves-vars-and-taps`, `:clj-edit-structural-replace-preserves-comments-and-rejects-broken-parens`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`279/279`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`180/180 probes passed`), `bb test:bb-agent` (`960` tests / `5501` assertions, `0` failures, `0` errors), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `29/29` Node web tests), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.108.0 - 2026-12-13
 
 ### Fixed & Improved — Telegram Vision Lane, Unified Unattended Delivery, RSI/Knowledge Telemetry & Test Isolation (`v1.107.0`..`b63f720`, 23 commits)
