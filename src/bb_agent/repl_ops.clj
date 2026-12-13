@@ -6,6 +6,8 @@
    - `read-taps!` / `clear-taps!`: bounded 64-entry `add-tap` ring buffer in-session
    - `try-reload-file-ns!`: post-edit live namespace reload feedback when a REPL is active"
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
+            [bb-agent.config :as config]
             [bb-agent.repl-session :as rs]
             [clojure.edn :as edn]
             [clojure.string :as str]
@@ -202,7 +204,7 @@
                           (str "(do (require 'clojure.repl) (vec (take 50 (clojure.repl/apropos " (pr-str t) "))))"))
                :meta (when (valid-sym-str? t)
                        (str "(select-keys (meta (resolve '" t ")) [:name :ns :arglists :doc :line :file :macro :private])"))
-               :last-error "(if *e {:class (.getName (class *e)) :message (ex-message *e) :data (ex-data *e) :trace (vec (take 10 (map str (.getStackTrace *e))))} {:none true})"
+               :last-error "(if *e (let [m (Throwable->map *e)] {:cause (:cause m) :phase (:phase m) :via (mapv (fn [v] (cond-> {:type (str (:type v)) :message (:message v)} (:data v) (assoc :data (:data v)))) (:via m)) :trace (vec (take 10 (map str (:trace m))))}) {:none true})"
                nil)]
     (if-not code
       {:ok? false :action :inspect
@@ -226,3 +228,56 @@
         (if (:ok? res)
           {:repl/reloaded? true :repl/ns ns-s :repl/reload-ms (:ms res)}
           {:repl/reloaded? false :repl/ns ns-s :repl/reload-error (:error res)})))))
+
+;; ── Persistent REPL Expression Journal ("Save Everything", ADR 0124) ─────────
+
+(def ^:private max-journal-entries 200)
+
+(defn- journal-file []
+  (fs/path (config/home) "state" "repl-journal.edn"))
+
+(defn- clip-str [s n]
+  (let [s* (str (or s ""))]
+    (if (> (count s*) n) (str (subs s* 0 n) "...") s*)))
+
+(defn record-journal!
+  "Append a successful REPL expression to `<home>/state/repl-journal.edn`
+   (bounded 200-entry ring) so live probes survive restarts and compactions."
+  [{:keys [cwd ns action code value ms]}]
+  (let [entry {:ts (str (java.time.Instant/now))
+               :cwd (str (or cwd ""))
+               :ns (str (or ns "user"))
+               :action (keyword (or action :eval))
+               :code (clip-str code 400)
+               :value (clip-str value 200)
+               :ms (long (or ms 0))}]
+    (try
+      (fs/create-dirs (fs/parent (journal-file)))
+      (aio/update-edn! (journal-file) []
+                       (fn [xs]
+                         (vec (take-last max-journal-entries
+                                         (conj (if (sequential? xs) (vec xs) []) entry)))))
+      entry
+      (catch Exception _e nil))))
+
+(defn read-journal
+  "Read recent saved REPL expressions from `<home>/state/repl-journal.edn`,
+   optionally filtered by case-insensitive substring `:query`."
+  [{:keys [limit query] :or {limit 20}}]
+  (let [n (max 1 (min max-journal-entries (long (or limit 20))))
+        q (some-> query str str/trim str/lower-case not-empty)
+        raw (let [d (aio/read-edn-safe (journal-file) [])]
+              (if (sequential? d) (vec d) []))
+        matched (if q
+                  (filterv (fn [e]
+                             (let [hay (str/lower-case
+                                        (str (:ns e) " " (:code e) " " (:value e)))]
+                               (str/includes? hay q)))
+                           raw)
+                  raw)
+        entries (vec (take-last n matched))]
+    {:ok? true
+     :action :history
+     :total (count raw)
+     :count (count entries)
+     :entries entries}))

@@ -226,11 +226,26 @@
                                             :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
               "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
+              "history" (repl-ops/read-journal {:limit (arg args :limit) :query (arg args :query)})
               "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
               "restart" (if-let [info (repl-session/restart-server! cwd)]
                           (assoc info :ok? true :action :restart)
                           {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
               {:ok? false :error (str "Unknown repl_eval action: " action)})]
+    (when (and (:ok? res) (contains? #{"eval" "reload" "test" "inspect"} action))
+      (repl-ops/record-journal!
+       {:cwd cwd
+        :ns (or (:ns res) (arg args :ns) (:test/ns res) (:reloaded-ns res) "user")
+        :action (keyword action)
+        :code (or (arg args :code)
+                  (when (= action "test")
+                    (or (arg args :var) (arg args :ns) (arg args :file)))
+                  (when (= action "inspect")
+                    (str (arg args :kind) " " (arg args :target)))
+                  (when (= action "reload")
+                    (str "reload " (arg args :ns))))
+        :value (or (:value res) (some-> (:test/summary res) pr-str))
+        :ms (:ms res)}))
     (if (:ok? res)
       (common/ok-result "repl_eval" (dissoc res :ok?))
       (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))

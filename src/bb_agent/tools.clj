@@ -233,17 +233,18 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns). Actions: eval (default), reload (require :reload), test (live clojure.test/test-var or run-tests in ms), inspect (doc/source/dir/apropos/meta/last-error), taps, clear-taps, status, restart."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test/test-var or run-tests in ms), inspect (doc/source/dir/apropos/meta/last-error via Throwable->map), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, status, restart"}
+      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, history, status, restart"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
                    "var" {:type "string" :description "Test var name or ns/var (for action=test)"}
                    "file" {:type "string" :description "Source or test Clojure file path (for action=test; auto-discovers matching *-test namespace)"}
                    "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, apropos, meta, last-error"}
                    "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
-                   "limit" {:type "integer" :description "Max tap> entries to return (for action=taps, default 20)"}
+                   "query" {:type "string" :description "Optional case-insensitive substring filter (for action=history)"}
+                   "limit" {:type "integer" :description "Max entries to return (for action=taps or action=history, default 20)"}
                    "reload?" {:type "boolean" :description "Reload test namespace before running (for action=test, default true)"}
                    "cwd" {:type "string" :description "Optional working directory"}
                    "timeout-ms" {:type "integer" :description "Optional timeout in ms (500-30000, default 10000)"}}
@@ -281,7 +282,7 @@
      :parameters
      {:type "object"
       :properties {"prompt" {:type "string" :description "Clear task brief for the subagent"}
-                   "role" {:type "string" :description "Optional typed role preset: reviewer, researcher, security-auditor, architect, tester, release-manager"}
+                   "role" {:type "string" :description "Optional talk-grounded archetype or legacy role preset: hammock-architect (architect), repl-scientist (tester), scientific-debugger, component-architect, spec-auditor (reviewer), dependency-steward (release-manager), dataflow-optimizer, first-principles-scout (researcher), security-auditor"}
                    "worktree" {:type "boolean" :description "Isolate execution in a temporary detached git worktree (default false)"}
                    "max_rounds" {:type "integer" :description "Optional max tool rounds (1-12, default 8)"}}
       :required ["prompt"]}}}

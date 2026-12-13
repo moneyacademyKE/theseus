@@ -191,6 +191,8 @@
                                [bb-agent.robustness-17-test]
                                [bb-agent.robustness-wave2-test]
                                [bb-agent.repl-test]
+                               [bb-agent.archetypes-test]
+                               [bb-agent.rdd-journal-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -380,6 +382,8 @@
                                              'bb-agent.robustness-17-test
                                              'bb-agent.robustness-wave2-test
                                              'bb-agent.repl-test
+                                             'bb-agent.archetypes-test
+                                             'bb-agent.rdd-journal-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test
@@ -1115,6 +1119,9 @@
                                 (t/run-tests (quote e2e.boot-load-test))]
                              (when (pos? (+ fail error))
                                (System/exit 1)))}
+   archetypes {:doc "List talk-grounded agent archetypes, read-only flags, and primary lineages."
+               :requires ([bb-agent.archetypes :as arch])
+               :task (doseq [line (arch/summary-lines)] (println line))}
    test:web:js {:doc "Run web deck JavaScript unit tests."
                 :task (shell "node" "--test" "test/web/paging.test.mjs" "test/web/shell.test.mjs" "test/web/fsm.test.mjs")}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."

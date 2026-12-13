@@ -5,6 +5,7 @@
   worktree isolation and inherited parent taint exposure."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.archetypes :as archetypes]
             [bb-agent.atomic-io :as aio]
             [bb-agent.blackboard :as blackboard]
             [bb-agent.config :as config]
@@ -140,38 +141,30 @@
 (def default-max-depth 3)
 
 (def role-presets
-  "Typed subagent role presets (ADR 0117): concise system prompt directives and
-   least-privilege :read-only? defaults so callers delegate cleanly without
-   repeating boilerplate prompts."
-  {:reviewer         {:read-only? true
-                      :directive "Role: reviewer. Audit diffs and code for correctness, edge cases, and regressions. Do not modify files."}
-   :researcher       {:read-only? true
-                      :directive "Role: researcher. Explore the codebase and gather verified file:line evidence. Do not modify files."}
-   :security-auditor {:read-only? true
-                      :directive "Role: security-auditor. Inspect trust boundaries, secret handling, injection vectors, and auth invariants. Do not modify files."}
-   :architect        {:read-only? true
-                      :directive "Role: architect. Analyze module cohesion, coupling, tradeoffs, and propose the smallest durable design."}
-   :tester           {:read-only? false
-                      :directive "Role: tester. Write and run focused Red/Green TDD regression tests and report exact exit codes and assertion counts."}
-   :release-manager  {:read-only? false
-                      :directive "Role: release-manager. Verify gates, version stamps, changelogs, and release invariants with fresh receipts."}})
+  "Typed subagent role presets (ADRs 0117, 0124): delegates to `bb-agent.archetypes`
+   while preserving all 6 legacy aliases (:reviewer, :researcher, :security-auditor,
+   :architect, :tester, :release-manager)."
+  (merge archetypes/builtin-archetypes
+         (into {}
+               (map (fn [[alias-k target-k]]
+                      [alias-k (get archetypes/builtin-archetypes target-k)]))
+               archetypes/legacy-role-aliases)))
 
 (defn- resolve-role [role]
-  (when (and (some? role) (not (str/blank? (str role))))
-    (let [k (keyword (str/lower-case (if (keyword? role) (name role) (str/trim (str role)))))]
-      (get role-presets k))))
+  (archetypes/resolve-archetype role))
 
 (defn run-subagent!
   "Spawn, claim, execute, and record a child turn in-process.
    Supports optional detached git worktree isolation (:worktree true),
-   read-only Explore mode (:read_only true -> :mode :plan), typed :role presets,
-   inherits parent :security/exposure taint, and enforces :subagent/max-depth &
+   read-only Explore mode (:read_only true -> :mode :plan), typed :role presets
+   & talk-grounded archetypes (`bb-agent.archetypes`), inherits parent
+   :security/exposure taint, and enforces :subagent/max-depth &
    :subagent/max-concurrent."
   [{:keys [prompt worktree max_rounds read_only role]} cfg]
   (let [role-spec (resolve-role role)
         raw-prompt (str/trim (str (or prompt "")))
         prompt-s (if (and role-spec (seq raw-prompt))
-                   (str "[" (:directive role-spec) "]\n\n" raw-prompt)
+                   (str "[" (archetypes/format-directive role-spec) "]\n\n" raw-prompt)
                    raw-prompt)
         depth (long (or (:subagent/depth cfg) 0))
         allow-nesting? (boolean (:subagent/allow-nesting cfg))

@@ -21,7 +21,7 @@
                :max-rounds 10
                :next-mode :code
                :allowed-tools #{"read_file" "search" "list_files" "git_status" "git_diff" "git_log" "repo_map" "query_graph" "plan"}
-               :overlay "Mode: Architect — inspect structure, perform Rich Hickey gap analysis, design cleanly before editing."}
+               :overlay "Mode: Architect — Hammock-Driven Development & Design in Practice: state problem, glossary, non-goals, and trade-off matrix before editing."}
    :code {:label "Code"
           :read-only? false
           :tier :balanced
@@ -29,7 +29,7 @@
           :max-rounds 24
           :next-mode :review
           :allowed-tools nil
-          :overlay "Mode: Code — write Red/Green TDD implementations cleanly and verify with bare exit codes."}
+          :overlay "Mode: Code — REPL-driven Red/Green TDD: probe/test live via repl_eval (aim small, miss small), edit Clojure structurally via clj_edit, and verify full gates bare."}
    :debug {:label "Debug"
            :read-only? false
            :tier :reasoning
@@ -37,7 +37,7 @@
            :max-rounds 16
            :next-mode :review
            :allowed-tools nil
-           :overlay "Mode: Debug — reproduce first with logs/tests, isolate root cause empirically, then patch surgically."}
+           :overlay "Mode: Debug — Scientific Method: state steps/expected/actual, bisect hypothesis space one variable at a time via repl_eval (inspect/taps/last-error), and prove the fix as the final experiment."}
    :review {:label "Review"
             :read-only? true
             :tier :reasoning
@@ -45,7 +45,7 @@
             :max-rounds 8
             :next-mode :code
             :allowed-tools #{"read_file" "search" "list_files" "git_status" "git_diff" "git_log" "repo_map" "query_graph"}
-            :overlay "Mode: Review — audit diffs for correctness, anti-slop, security, and edge cases; never mutate."}
+            :overlay "Mode: Review — audit diffs for simplicity, Spec-ulation (accretive vs breaking changes), security, anti-slop, and edge cases; never mutate."}
    :research {:label "Research"
               :read-only? true
               :tier :balanced
