@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.119.0 - 2026-12-13
+
+### Added — Pillar 2 Structured Taste Learning, Passive Distillation, Rubric Scoring & Bounded Packing (ADR `0130`)
+
+- **Inspectable Taste Profile Store (`bb-agent.taste`, `bb-agent.state-hygiene`, `bb-agent.certification`):** Added atomic `<home>/state/taste.edn` storing typed operator preferences (`:polarity` `:prefer`/`:avoid`, `:domain` `:code`/`:prose`/`:ui`/`:ops`/`:general`, `:prefer-terms`, `:avoid-terms`, bounded `:examples {:good :bad}`), asymptotic confidence reinforcement (`c + 0.35*(1-c)` up to `0.99`), and automatic opposite-polarity supersession (`:superseded-by`). Allowlisted in `state_hygiene.clj` and registered in `certification/core-new-modules`.
+- **Zero-LLM Passive Correction Distillation (`bb-agent.taste`, `bb-agent.autonomy-wiring`):** Wired `taste/distill-turn!` into `autonomy-wiring/on-turn-finished!` (skipping `:session/shared?` chats). Extracts natural user corrections (`"prefer X over Y"`, `"use X instead of Y"`, `"never/don't use X"`, `"always use X"`) exclusively from `:user/input` — never `:assistant/final` — with negative guards rejecting questions, fenced code blocks, stopword targets, and long rambles (`0/6` false positives on negative corpus).
+- **Mechanical Taste Rubric Scorer & Bounded Context Packer (`bb-agent.taste`, `bb-agent.autonomy-wiring`):** Added `taste/score-output` (word-boundary regex matching, `0.812 ms/call` mean over 15 rules) and `taste/pack-context` (pinned-first, confidence × query-overlap ranked, `<= 900` chars, `nil` when empty, `0.955 ms/call` mean) wired into `autonomy-wiring/enrich-turn-context`.
+- **Native `taste_profile` Tool & `bb taste` CLI (`bb-agent.tools`, `bb-agent.autonomy-wiring`, `bb.edn`):** Advertised `taste_profile` (`record`/`list`/`score`/`pack`/`forget`) to agents and added `bb taste [list|stats|record|score|pack|forget]`.
+- **196-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 194 to **196 probes** (`:taste-distill-reinforces-supersedes-and-packs-bounded-context`, `:taste-score-output-flags-avoided-terms-and-ignores-assistant-self-echo`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`299/299`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`196/196` probes passed), `bb test:bb-agent` (`1041` tests / `6053` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.118.0 - 2026-12-13
 
 ### Added — Pillar 1 RDD Zero-Friction Introspection & File/`:reload-all` Reload (ADR `0129`)
