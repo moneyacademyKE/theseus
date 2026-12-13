@@ -1,0 +1,209 @@
+(ns bb-agent.repl-ops
+  "First-class live RDD operations over `bb-agent.repl-session` (ADR 0122):
+   - `reload-ns!`   : millisecond `(require 'ns :reload)` in the live REPL
+   - `run-test!`    : millisecond `clojure.test/test-var` or `run-tests` in-session
+   - `inspect!`     : live `doc`, `source`, `dir`, `apropos`, `meta`, `last-error` (*e)
+   - `read-taps!` / `clear-taps!`: bounded 64-entry `add-tap` ring buffer in-session
+   - `try-reload-file-ns!`: post-edit live namespace reload feedback when a REPL is active"
+  (:require [babashka.fs :as fs]
+            [bb-agent.repl-session :as rs]
+            [clojure.edn :as edn]
+            [clojure.string :as str]
+            [edamame.core :as edamame]))
+
+(def ^:private valid-sym-re #"^[A-Za-z_*+!\-?'<>=][A-Za-z0-9_.*+!\-?'<>=/]*$")
+
+(defn- valid-sym-str? [s]
+  (and (string? s)
+       (not (str/blank? s))
+       (boolean (re-matches valid-sym-re (str/trim s)))))
+
+(def ^:private install-taps-code
+  "(do
+     (create-ns 'theseus.repl.taps)
+     (when-not (find-var 'theseus.repl.taps/buf)
+       (intern 'theseus.repl.taps 'buf (atom []))
+       (intern 'theseus.repl.taps 'collector
+               (fn [v]
+                 (let [s (pr-str v)
+                       clipped (if (> (count s) 1000) (str (subs s 0 1000) \"...\") s)]
+                   (swap! @(find-var 'theseus.repl.taps/buf)
+                          (fn [xs]
+                            (vec (take-last 64 (conj xs {:ts (str (java.time.Instant/now))
+                                                         :val clipped}))))))))
+       (add-tap @(find-var 'theseus.repl.taps/collector)))
+     :taps-ready)")
+
+(defn ensure-taps!
+  "Ensure the bounded 64-entry `add-tap` collector is installed in the live nREPL session."
+  [{:keys [cwd session-id timeout-ms nrepl-port] :or {timeout-ms 5000}}]
+  (when-let [{:keys [port]} (rs/ensure-port! cwd {:nrepl-port nrepl-port :auto-start? true})]
+    (if (rs/taps-installed? port session-id)
+      {:ok? true :port port}
+      (let [res (rs/eval-in-session! {:code install-taps-code
+                                      :cwd cwd
+                                      :session-id session-id
+                                      :timeout-ms timeout-ms
+                                      :nrepl-port port})]
+        (when (:ok? res)
+          (rs/mark-taps-installed! port session-id))
+        res))))
+
+(defn read-taps!
+  "Read captured `tap>` entries from the live nREPL session."
+  [{:keys [cwd session-id limit timeout-ms nrepl-port] :or {limit 20 timeout-ms 5000}}]
+  (ensure-taps! {:cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port})
+  (let [n (max 1 (min 64 (long (or limit 20))))
+        code (str "(do (Thread/sleep 20) (pr-str (vec (take-last " n " @@(find-var 'theseus.repl.taps/buf)))))")
+        res (rs/eval-in-session! {:code code
+                                  :cwd cwd
+                                  :session-id session-id
+                                  :timeout-ms timeout-ms
+                                  :nrepl-port nrepl-port})]
+    (if-not (:ok? res)
+      res
+      (let [parsed (try (edn/read-string (edn/read-string (:value res)))
+                        (catch Exception _e []))]
+        (assoc res :action :taps :taps (vec parsed) :count (count parsed))))))
+
+(defn clear-taps!
+  "Clear the live `tap>` ring buffer."
+  [{:keys [cwd session-id timeout-ms nrepl-port] :or {timeout-ms 5000}}]
+  (ensure-taps! {:cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port})
+  (let [res (rs/eval-in-session! {:code "(do (reset! @(find-var 'theseus.repl.taps/buf) []) :cleared)"
+                                  :cwd cwd
+                                  :session-id session-id
+                                  :timeout-ms timeout-ms
+                                  :nrepl-port nrepl-port})]
+    (assoc res :action :clear-taps)))
+
+(defn reload-ns!
+  "Reload namespace `ns` in the live nREPL session (`(require 'ns :reload)`)."
+  [{:keys [ns cwd session-id timeout-ms nrepl-port] :or {timeout-ms 10000}}]
+  (let [ns-s (some-> ns str str/trim)]
+    (if-not (valid-sym-str? ns-s)
+      {:ok? false :action :reload :error "reload requires a valid namespace symbol in :ns"}
+      (let [code (str "(do (require '" ns-s " :reload) '" ns-s ")")
+            res (rs/eval-in-session! {:code code
+                                      :cwd cwd
+                                      :session-id session-id
+                                      :timeout-ms timeout-ms
+                                      :nrepl-port nrepl-port})]
+        (assoc res :action :reload :reloaded-ns ns-s)))))
+
+(defn run-test!
+  "Run a single test var (`:var` e.g. `my.ns/my-test` or `:ns` + `:var`) or
+   an entire test namespace (`:ns`) inside the live nREPL session in milliseconds."
+  [{:keys [ns var cwd session-id reload? timeout-ms nrepl-port]
+    :or {reload? true timeout-ms 15000}}]
+  (let [var-s (some-> var str str/trim)
+        ns-s (or (some-> ns str str/trim)
+                 (when (and var-s (str/includes? var-s "/"))
+                   (first (str/split var-s #"/" 2))))
+        full-var (cond
+                   (and var-s (str/includes? var-s "/")) var-s
+                   (and var-s ns-s) (str ns-s "/" var-s)
+                   :else nil)]
+    (cond
+      (and (nil? ns-s) (nil? full-var))
+      {:ok? false :action :test :error "test requires :ns and/or :var"}
+
+      (and ns-s (not (valid-sym-str? ns-s)))
+      {:ok? false :action :test :error (str "Invalid test namespace: " ns-s)}
+
+      (and full-var (not (valid-sym-str? full-var)))
+      {:ok? false :action :test :error (str "Invalid test var: " full-var)}
+
+      :else
+      (let [req-form (str "(require 'clojure.test '" ns-s (when reload? " :reload") ")")
+            run-form (if full-var
+                       (str "(let [v (resolve '" full-var ")]"
+                            " (if-not v {:error \"test var not found: " full-var "\"}"
+                            "  (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
+                            "   (let [out (with-out-str (clojure.test/test-var v))"
+                            "         c @clojure.test/*report-counters*]"
+                            "    (assoc c :test 1 :output out)))))")
+                       (str "(let [out-a (atom nil)"
+                            "      res (with-out-str (reset! out-a (clojure.test/run-tests '" ns-s ")))]"
+                            " (assoc @out-a :output res))"))
+            code (str "(do " req-form " (pr-str " run-form "))")
+            res (rs/eval-in-session! {:code code
+                                      :cwd cwd
+                                      :session-id session-id
+                                      :timeout-ms timeout-ms
+                                      :nrepl-port nrepl-port})]
+        (if-not (:ok? res)
+          (assoc res :action :test)
+          (let [summary (try (edn/read-string (edn/read-string (:value res)))
+                             (catch Exception _e {:raw (:value res)}))
+                passed? (and (not (string? (:error summary)))
+                             (zero? (long (or (:fail summary) 0)))
+                             (zero? (long (or (:error summary) 0))))]
+            (assoc res
+                   :ok? passed?
+                   :action :test
+                   :test/ns ns-s
+                   :test/var full-var
+                   :test/summary (dissoc summary :output)
+                   :output (or (:output summary) (:stdout res))
+                   :error (when-not passed?
+                            (if (string? (:error summary))
+                              (:error summary)
+                              (str "Tests failed: fail=" (:fail summary) " error=" (:error summary)))))))))))
+
+(defn inspect!
+  "Live runtime introspection in the nREPL session.
+   `kind`: `doc` | `source` | `dir` | `apropos` | `meta` | `last-error`."
+  [{:keys [kind target ns cwd session-id timeout-ms nrepl-port]
+    :or {kind "doc" timeout-ms 10000}}]
+  (let [k (keyword (str/lower-case (str (or kind "doc"))))
+        t (some-> target str str/trim)
+        code (case k
+               :doc (when (valid-sym-str? t)
+                      (str "(do (require 'clojure.repl) (with-out-str (clojure.repl/doc " t ")))"))
+               :source (when (valid-sym-str? t)
+                         (str "(do (require 'clojure.repl) (with-out-str (clojure.repl/source " t ")))"))
+               :dir (when (valid-sym-str? t)
+                      (str "(do (require '" t ") (vec (sort (keys (ns-publics '" t ")))))"))
+               :apropos (when (and t (not (str/blank? t)))
+                          (str "(do (require 'clojure.repl) (vec (take 50 (clojure.repl/apropos " (pr-str t) "))))"))
+               :meta (when (valid-sym-str? t)
+                       (str "(select-keys (meta (resolve '" t ")) [:name :ns :arglists :doc :line :file :macro :private])"))
+               :last-error "(if *e {:class (.getName (class *e)) :message (ex-message *e) :data (ex-data *e) :trace (vec (take 10 (map str (.getStackTrace *e))))} {:none true})"
+               nil)]
+    (if-not code
+      {:ok? false :action :inspect
+       :error (str "Invalid inspect request (kind=" (name k) ", target=" (pr-str target) ")")}
+      (let [res (rs/eval-in-session! {:code code
+                                      :ns ns
+                                      :cwd cwd
+                                      :session-id session-id
+                                      :timeout-ms timeout-ms
+                                      :nrepl-port nrepl-port})]
+        (assoc res :action :inspect :inspect/kind k :inspect/target t)))))
+
+(defn extract-file-ns
+  "Read the top-level `(ns ...)` symbol name from a Clojure source file via edamame, or nil."
+  [file-path]
+  (when (and file-path (fs/regular-file? file-path))
+    (try
+      (let [forms (edamame/parse-string-all (slurp (str file-path))
+                                            {:all true
+                                             :auto-resolve {:current 'user}
+                                             :readers (fn [_] identity)})
+            ns-form (first (filter #(and (seq? %) (= 'ns (first %))) forms))]
+        (when (and ns-form (symbol? (second ns-form)))
+          (str (second ns-form))))
+      (catch Exception _e nil))))
+
+(defn try-reload-file-ns!
+  "If a live nREPL server is ALREADY active for `cwd`, reload the namespace
+   declared in `file-path` and return `{:repl/reloaded? bool :repl/ns ...}`.
+   Never cold-starts a server on its own, keeping non-REPL edits fast."
+  [file-path cwd session-id]
+  (when-let [port (rs/active-port-for cwd)]
+    (when-let [ns-s (extract-file-ns file-path)]
+      (let [res (reload-ns! {:ns ns-s :cwd cwd :session-id session-id :nrepl-port port :timeout-ms 5000})]
+        (if (:ok? res)
+          {:repl/reloaded? true :repl/ns ns-s :repl/reload-ms (:ms res)}
+          {:repl/reloaded? false :repl/ns ns-s :repl/reload-error (:error res)})))))

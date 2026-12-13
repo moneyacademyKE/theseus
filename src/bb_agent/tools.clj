@@ -233,14 +233,33 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Evaluate a Clojure/Babashka expression in the REPL (auto-connects to .nrepl-port over bencode when running, else runs bounded bb -e). Required before editing .clj/.cljc/.cljs/.bb files when REPL-driven enforcement is active."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns). Actions: eval (default), reload (require :reload), test (live clojure.test/test-var or run-tests in ms), inspect (doc/source/dir/apropos/meta/last-error), taps, clear-taps, status, restart."
      :parameters
      {:type "object"
-      :properties {"code" {:type "string" :description "Clojure expression(s) to evaluate"}
-                   "ns" {:type "string" :description "Optional namespace to require and switch into (e.g. \"bb-agent.core\")"}
-                   "cwd" {:type "string" :description "Optional working directory (optional)"}
+      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, status, restart"}
+                   "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
+                   "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
+                   "var" {:type "string" :description "Test var name or ns/var (for action=test)"}
+                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, apropos, meta, last-error"}
+                   "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
+                   "limit" {:type "integer" :description "Max tap> entries to return (for action=taps, default 20)"}
+                   "reload?" {:type "boolean" :description "Reload test namespace before running (for action=test, default true)"}
+                   "cwd" {:type "string" :description "Optional working directory"}
                    "timeout-ms" {:type "integer" :description "Optional timeout in ms (500-30000, default 10000)"}}
-      :required ["code"]}}}
+      :required []}}}
+   {:type "function"
+    :function
+    {:name "clj_edit"
+     :description "Structural top-level Clojure form inspector and editor powered by edamame (no paren drift, preserves all comments/formatting, auto-reloads namespace if a live REPL is active). Ops: list_forms, replace_form, insert_after, insert_before, delete_form."
+     :parameters
+     {:type "object"
+      :properties {"path" {:type "string" :description "Path to a Clojure/Babashka file (.clj/.cljc/.cljs/.bb)"}
+                   "op" {:type "string" :description "One of: list_forms (default), replace_form, insert_after, insert_before, delete_form"}
+                   "symbol" {:type "string" :description "Target top-level form symbol name (required for mutating ops)"}
+                   "form" {:type "string" :description "Valid Clojure form text (for replace_form, insert_after, insert_before)"}
+                   "occurrence" {:type "integer" :description "Optional 1-based occurrence index when multiple top-level forms share :symbol"}
+                   "reload?" {:type "boolean" :description "Auto-reload namespace in active REPL after edit (default true)"}}
+      :required ["path"]}}}
    {:type "function"
     :function
     {:name "plan"

@@ -1,6 +1,7 @@
 (ns bb-agent.tool
   (:require [babashka.fs :as fs]
             [bb-agent.bash-failure :as bash-failure]
+            [bb-agent.clj-edit :as clj-edit]
             [bb-agent.config :as config]
             [bb-agent.datalog :as datalog]
             [bb-agent.plan :as plan]
@@ -37,7 +38,7 @@
 (def ^:private handlers
   (merge file/handlers process/handlers telegram/handlers goal/handlers
          web/handlers net-search/handlers browser-tool/handlers
-         a2a-tool/handlers datalog/handlers repl/handlers beads/handlers
+         a2a-tool/handlers datalog/handlers repl/handlers clj-edit/handlers beads/handlers
          bb-eval/handlers
          (repo-map/handlers-map) (aw/tool-handlers)))
 
@@ -116,7 +117,7 @@
          request (cond-> request
                    (and (:cwd cfg)
                         (contains? #{"shell" "git_status" "git_diff" "git_log" "telegram_send_file"
-                                     "web_send_file" "repl_eval" "beads"}
+                                     "web_send_file" "repl_eval" "clj_edit" "beads"}
                                    (:tool/name request))
                         (nil? (get-in request [:tool/args :cwd])))
                    ;; A stale/missing session cwd (e.g. a pre-migration
@@ -138,7 +139,8 @@
                         (= "web_send_file" (:tool/name request)))
                    (assoc-in [:tool/args :web-job-id] (get cfg :web/job-id))
                    (and (:session/id cfg)
-                        (contains? #{"read_session_turns" "read_file" "write_file" "edit_file"}
+                        (contains? #{"read_session_turns" "read_file" "write_file" "edit_file"
+                                     "repl_eval" "clj_edit"}
                                    (:tool/name request)))
                    (assoc-in [:tool/args :session/id] (:session/id cfg))
                    (and (map? (:telegram/send-context cfg))
@@ -173,12 +175,13 @@
          plan-gate-hit? (plan/plan-gate-blocked? cfg (:tool/name request))
          repl-gate-hit? (repl/repl-gate-blocked? cfg
                                                  (:tool/name request)
-                                                 (get-in request [:tool/args :path]))
+                                                 (get-in request [:tool/args :path])
+                                                 (:tool/args request))
          run-request! (fn [req]
                         (let [req (if (and (:cwd cfg)
                                            (fs/directory? (:cwd cfg))
                                            (contains? #{"read_file" "write_file" "edit_file"
-                                                        "list_files" "search" "hashline_edit"}
+                                                        "list_files" "search" "hashline_edit" "clj_edit"}
                                                       (:tool/name req)))
                                     (let [p (get-in req [:tool/args :path])]
                                       (if (and (string? p)

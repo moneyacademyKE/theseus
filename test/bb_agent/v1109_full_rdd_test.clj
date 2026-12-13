@@ -1,0 +1,131 @@
+(ns bb-agent.v1109-full-rdd-test
+  (:require [babashka.fs :as fs]
+            [bb-agent.clj-edit :as clj-edit]
+            [bb-agent.repl :as repl]
+            [bb-agent.repl-session :as repl-session]
+            [bb-agent.tool :as tool]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(deftest persistent-nrepl-session-preserves-state-star1-taps-and-introspection
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1109-rdd-"}))
+        sid "rdd-session-1"]
+    (try
+      (testing "Managed bb nrepl-server auto-starts and preserves def + *1 across calls"
+        (let [r1 (repl/run-repl-tool! {:code "(def rdd-val 41)" :cwd tmp :session/id sid})
+              r2 (repl/run-repl-tool! {:code "(inc rdd-val)" :cwd tmp :session/id sid})
+              r3 (repl/run-repl-tool! {:code "(+ *1 100)" :cwd tmp :session/id sid})
+              st (repl/run-repl-tool! {:action "status" :cwd tmp :session/id sid})]
+          (is (= :ok (:status r1)) (pr-str r1))
+          (is (= :nrepl (:mode r1)))
+          (is (true? (:managed? r1)))
+          (is (= "42" (:value r2)))
+          (is (= "142" (:value r3)))
+          (is (true? (:active? st)))
+          (is (some? (:nrepl/session st)))))
+
+      (testing "Live tap> ring buffer captures runtime values and clears cleanly"
+        (let [_ (repl/run-repl-tool! {:action "clear-taps" :cwd tmp :session/id sid})
+              _ (repl/run-repl-tool! {:code "(tap> {:probe :rdd-live :n 99})" :cwd tmp :session/id sid})
+              t1 (repl/run-repl-tool! {:action "taps" :cwd tmp :session/id sid})
+              _ (repl/run-repl-tool! {:action "clear-taps" :cwd tmp :session/id sid})
+              t2 (repl/run-repl-tool! {:action "taps" :cwd tmp :session/id sid})]
+          (is (= :ok (:status t1)))
+          (is (some #(str/includes? (:val %) ":rdd-live") (:taps t1)))
+          (is (= 0 (:count t2)))))
+
+      (testing "Live introspection: doc, dir, apropos, meta, and last-error (*e)"
+        (let [d (repl/run-repl-tool! {:action "inspect" :kind "doc" :target "clojure.core/map" :cwd tmp :session/id sid})
+              dr (repl/run-repl-tool! {:action "inspect" :kind "dir" :target "clojure.string" :cwd tmp :session/id sid})
+              ap (repl/run-repl-tool! {:action "inspect" :kind "apropos" :target "upper-case" :cwd tmp :session/id sid})
+              _ (repl/run-repl-tool! {:code "(throw (ex-info \"rdd-boom\" {:code 503}))" :cwd tmp :session/id sid})
+              le (repl/run-repl-tool! {:action "inspect" :kind "last-error" :cwd tmp :session/id sid})]
+          (is (= :ok (:status d)))
+          (is (str/includes? (str (:value d)) "Returns a lazy sequence"))
+          (is (= :ok (:status dr)))
+          (is (str/includes? (str (:value dr)) "upper-case"))
+          (is (= :ok (:status ap)))
+          (is (str/includes? (str (:value ap)) "upper-case"))
+          (is (= :ok (:status le)))
+          (is (str/includes? (str (:value le)) "rdd-boom"))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
+(deftest structural-clj-edit-auto-reloads-and-live-test-var-runs-in-session
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1109-proj-"}))
+        sid "rdd-proj-1"
+        src-file (fs/path tmp "src" "demo" "math.clj")
+        test-file (fs/path tmp "test" "demo" "math_test.clj")]
+    (try
+      (fs/create-dirs (fs/parent src-file))
+      (fs/create-dirs (fs/parent test-file))
+      (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src" "test"]}))
+      (spit (str src-file)
+            (str ";; keep this header comment\n"
+                 "(ns demo.math)\n\n"
+                 ";; keep this doc comment\n"
+                 "(defn add [a b]\n"
+                 "  (- a b))\n\n"
+                 "(def version 1)\n"))
+      (spit (str test-file)
+            (str "(ns demo.math-test\n"
+                 "  (:require [clojure.test :refer [deftest is]]\n"
+                 "            [demo.math :as m]))\n\n"
+                 "(deftest add-test\n"
+                 "  (is (= 5 (m/add 2 3))))\n"))
+
+      (testing "list_forms is read-only and bypasses :repl-gate"
+        (let [cfg {:cwd tmp :session/id sid :approval/mode :auto-all :repl/enforce true :repl/evals (atom 0)}
+              res (tool/handle-tool-request {:tool/name "clj_edit"
+                                             :tool/args {:path "src/demo/math.clj" :op "list_forms"}}
+                                            cfg)]
+          (is (= :ok (:status res)))
+          (is (= ["demo.math" "add" "version"] (mapv :name (:forms res))))))
+
+      (testing "Live red/green loop: test fails -> clj_edit replaces form & auto-reloads -> test passes in ms"
+        (let [red (repl/run-repl-tool! {:action "test" :ns "demo.math-test" :var "add-test" :cwd tmp :session/id sid})]
+          (is (= :error (:status red)))
+          (is (= 1 (get-in red [:test/summary :fail]))))
+
+        (let [edited (clj-edit/clj-edit! {:path (str src-file)
+                                          :op "replace_form"
+                                          :symbol "add"
+                                          :form "(defn add [a b]\n  (+ a b))"
+                                          :cwd tmp
+                                          :session/id sid})
+              disk (slurp (str src-file))]
+          (is (= :ok (:status edited)) (pr-str edited))
+          (is (true? (:repl/reloaded? edited)) "Active REPL auto-reloads edited namespace")
+          (is (= "demo.math" (:repl/ns edited)))
+          (is (str/includes? disk ";; keep this header comment"))
+          (is (str/includes? disk ";; keep this doc comment"))
+          (is (str/includes? disk "(def version 1)")))
+
+        (let [green (repl/run-repl-tool! {:action "test" :ns "demo.math-test" :var "add-test" :cwd tmp :session/id sid})]
+          (is (= :ok (:status green)) (pr-str green))
+          (is (= 0 (get-in green [:test/summary :fail])))
+          (is (= 1 (get-in green [:test/summary :pass])))))
+
+      (testing "insert_after, delete_form, and invalid syntax rejection"
+        (let [ins (clj-edit/clj-edit! {:path (str src-file)
+                                       :op "insert_after"
+                                       :symbol "add"
+                                       :form "(defn mul [a b] (* a b))"
+                                       :cwd tmp :session/id sid})
+              bad (clj-edit/clj-edit! {:path (str src-file)
+                                       :op "replace_form"
+                                       :symbol "mul"
+                                       :form "(defn mul [a b] (* a b)"
+                                       :cwd tmp :session/id sid})
+              del (clj-edit/clj-edit! {:path (str src-file)
+                                       :op "delete_form"
+                                       :symbol "mul"
+                                       :cwd tmp :session/id sid})]
+          (is (= :ok (:status ins)))
+          (is (= :error (:status bad)))
+          (is (= :ok (:status del)))
+          (is (not (str/includes? (slurp (str src-file)) "defn mul")))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))

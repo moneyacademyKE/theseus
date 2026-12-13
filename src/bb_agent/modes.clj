@@ -11,7 +11,7 @@
             [clojure.string :as str]))
 
 (def ^:private mutating-tools
-  #{"write_file" "edit_file" "shell" "repl_eval" "spawn_subagent"})
+  #{"write_file" "edit_file" "clj_edit" "shell" "repl_eval" "spawn_subagent"})
 
 (def builtin-modes
   {:architect {:label "Architect"

@@ -11,6 +11,7 @@
             [bb-agent.path-lock :as path-lock]
             [bb-agent.platform :as platform]
             [bb-agent.repl :as repl]
+            [bb-agent.repl-ops :as repl-ops]
             [bb-agent.session :as session]
             [bb-agent.tool.path :as path]
             [cheshire.core :as json]
@@ -674,12 +675,17 @@
                       (when (was-fully-read? sid target)
                         (mark-fully-read! sid target updated)))
                     (merge (common/ok-result "edit_file"
-                                             (cond-> {:path (str target)
-                                                      :bytes bytes
-                                                      :mode (:mode tx)
-                                                      :replacements (:replacements tx)
-                                                      :changed? (not= original updated)}
-                                               (:edits-applied tx) (assoc :edits-applied (:edits-applied tx))))
+                                             (merge (cond-> {:path (str target)
+                                                             :bytes bytes
+                                                             :mode (:mode tx)
+                                                             :replacements (:replacements tx)
+                                                             :changed? (not= original updated)}
+                                                      (:edits-applied tx) (assoc :edits-applied (:edits-applied tx)))
+                                                    (when (repl/clojure-file? target)
+                                                      (repl-ops/try-reload-file-ns!
+                                                       target
+                                                       (or (:cwd args) (System/getProperty "user.dir"))
+                                                       (:session/id args)))))
                            (when-let [snap (:snapshot guard)]
                              {:snapshot snap}))))))))))))
 

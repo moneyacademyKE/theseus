@@ -16,7 +16,7 @@
    {:id :strict-readonly
     :label "Strict Read-Only"
     :rules [{:id "ro-deny-writes" :decision :deny
-             :tool #{"write_file" "edit_file" "shell" "bb_eval" "launch_goal"}}
+             :tool #{"write_file" "edit_file" "clj_edit" "shell" "bb_eval" "launch_goal"}}
             {:id "ro-allow-reads" :decision :allow :tool "*"}]}
 
    :workspace-write

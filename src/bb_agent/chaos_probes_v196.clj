@@ -7,6 +7,7 @@
             [bb-agent.beads :as beads]
             [bb-agent.brain :as brain]
             [bb-agent.brain-verify :as bv]
+            [bb-agent.clj-edit :as clj-edit]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
@@ -14,6 +15,8 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
             [bb-agent.provider :as provider]
+            [bb-agent.repl :as repl]
+            [bb-agent.repl-session :as repl-session]
             [bb-agent.rtk :as rtk]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
@@ -330,4 +333,27 @@
                               (= 1 (:goal-count s1))
                               (= "FINAL_MARKER" (:last (first r1)))
                               (= 2 (:events s2))))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :persistent-nrepl-session-preserves-vars-and-taps
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1109-nrepl-"}))
+                     sid "chaos-rdd"]
+                 (try
+                   (let [r1 (repl/run-repl-tool! {:code "(def chaos-x 10)" :cwd tmp :session/id sid})
+                         r2 (repl/run-repl-tool! {:code "(+ chaos-x 5)" :cwd tmp :session/id sid})
+                         _ (repl/run-repl-tool! {:action "clear-taps" :cwd tmp :session/id sid})
+                         _ (repl/run-repl-tool! {:code "(tap> :chaos-tap-ok)" :cwd tmp :session/id sid})
+                         t (repl/run-repl-tool! {:action "taps" :cwd tmp :session/id sid})]
+                     (and (= :ok (:status r1))
+                          (= "15" (:value r2))
+                          (some (fn [x] (str/includes? (:val x) ":chaos-tap-ok")) (:taps t))))
+                   (finally
+                     (repl-session/stop-server! tmp)
+                     (fs/delete-tree tmp)))))
+   (run-probe :clj-edit-structural-replace-preserves-comments-and-rejects-broken-parens
+              #(let [src ";; top comment\n(ns t.demo)\n(defn f [x] x)\n(def y 1)\n"
+                     ok (clj-edit/apply-structural-edit src {:op :replace-form :symbol "f" :form "(defn f [x] (inc x))"})
+                     bad (clj-edit/apply-structural-edit src {:op :replace-form :symbol "f" :form "(defn f [x] (inc x)"})]
+                 (and (true? (:ok? ok))
+                      (str/includes? (:content ok) ";; top comment")
+                      (str/includes? (:content ok) "(inc x)")
+                      (false? (:ok? bad)))))])

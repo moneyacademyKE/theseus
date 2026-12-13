@@ -152,6 +152,7 @@
                                [bb-agent.brief-test]
                                [bb-agent.delivery-target-test]
                                [bb-agent.plan-forecast-test]
+                               [bb-agent.v1109-full-rdd-test]
                                [bb-agent.knowledge-test]
                                [bb-agent.preflight-test]
                                [bb-agent.coordinates-test]
@@ -511,7 +512,8 @@
                                           'bb-agent.denial-message-test
                                           'bb-agent.platform-test
                                           'bb-agent.delivery-target-test
-                                          'bb-agent.plan-forecast-test)]
+                                          'bb-agent.plan-forecast-test
+                                          'bb-agent.v1109-full-rdd-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

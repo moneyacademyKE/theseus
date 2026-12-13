@@ -1,23 +1,28 @@
 (ns bb-agent.repl
-  "REPL-driven development engine and mechanical gates for Theseus.
+  "REPL-driven development engine and mechanical gates for Theseus (ADR 0122).
 
    Zero new dependencies:
    - `edamame.core` (built into Babashka) validates Clojure syntax/paren balance
      before any `.clj`/`.cljc`/`.cljs`/`.bb` write hits disk.
-   - `bencode.core` (built into Babashka) speaks native nREPL over TCP whenever
-     a `.nrepl-port` file is active in `cwd`, falling back seamlessly to a
-     bounded `bb -e` subprocess when no nREPL server is running."
+   - `bb-agent.repl-session` manages persistent per-workspace `bb nrepl-server`
+     processes and sticky `clone` nREPL sessions over `bencode.core`, falling
+     back to sanitized `bb -e` when no nREPL server can be reached.
+   - `bb-agent.repl-ops` provides millisecond `:reload`, `test-var`, live
+     introspection (`doc`/`source`/`dir`/`apropos`/`meta`/`last-error`), and a
+     bounded `tap>` ring buffer."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
+            [bb-agent.repl-ops :as repl-ops]
+            [bb-agent.repl-session :as repl-session]
             [bb-agent.tool.common :as common]
-            [bencode.core :as bencode]
+            [bb-agent.tool.process :as process]
             [clojure.string :as str]
             [edamame.core :as edamame]))
 
 (def ^:private clojure-exts #{".clj" ".cljc" ".cljs" ".bb"})
-(def ^:private gated-tools #{"write_file" "edit_file"})
+(def ^:private gated-tools #{"write_file" "edit_file" "clj_edit"})
 (def ^:private default-timeout-ms 10000)
 (def ^:private max-timeout-ms 30000)
 (def ^:private max-output-chars 16000)
@@ -48,82 +53,20 @@
                                      :label "...[truncated]"
                                      :strict-cap? true})))
 
-(defn- bytes->str [v]
-  (cond
-    (bytes? v) (String. ^bytes v "UTF-8")
-    (string? v) v
-    (nil? v) nil
-    :else (str v)))
-
 (defn discover-nrepl-port
   "Read `.nrepl-port` in `dir` (if present and valid integer in 1..65535)."
   [dir]
-  (when (and (string? dir) (fs/directory? dir))
-    (let [pf (fs/path dir ".nrepl-port")]
-      (when (fs/regular-file? pf)
-        (try
-          (let [port (Integer/parseInt (str/trim (slurp (str pf))))]
-            (when (<= 1 port 65535) port))
-          (catch Exception _ nil))))))
-
-(defn- nrepl-eval [port code ns-name timeout-ms]
-  (let [started (System/nanoTime)]
-    (try
-      (with-open [sock (java.net.Socket.)]
-        (.connect sock (java.net.InetSocketAddress. "127.0.0.1" (int port)) 2000)
-        (.setSoTimeout sock (int timeout-ms))
-        (let [in (java.io.PushbackInputStream. (.getInputStream sock))
-              out (.getOutputStream sock)
-              req (cond-> {"op" "eval" "code" code}
-                    (and (string? ns-name) (not (str/blank? ns-name)))
-                    (assoc "ns" ns-name))]
-          (bencode/write-bencode out req)
-          (.flush out)
-          (loop [stdout [] stderr [] val nil ret-ns nil err nil]
-            (let [msg (bencode/read-bencode in)
-                  out-s (bytes->str (get msg "out"))
-                  err-s (bytes->str (get msg "err"))
-                  val-s (bytes->str (get msg "value"))
-                  ns-s (bytes->str (get msg "ns"))
-                  ex-s (bytes->str (get msg "ex"))
-                  statuses (set (map bytes->str (get msg "status")))
-                  stdout' (if out-s (conj stdout out-s) stdout)
-                  stderr' (if err-s (conj stderr err-s) stderr)
-                  val' (or val-s val)
-                  ret-ns' (or ns-s ret-ns)
-                  err' (or ex-s err)]
-              (if (contains? statuses "done")
-                (let [ms (long (/ (- (System/nanoTime) started) 1000000))]
-                  (if err'
-                    {:ok? false :mode :nrepl :port port :ms ms
-                     :error (bound-str (str err' (when (seq stderr') (str ": " (apply str stderr')))))
-                     :stdout (bound-str (apply str stdout'))
-                     :stderr (bound-str (apply str stderr'))}
-                    {:ok? true :mode :nrepl :port port :ms ms
-                     :ns (or ret-ns' ns-name "user")
-                     :value (bound-str (or val' "nil"))
-                     :stdout (bound-str (apply str stdout'))
-                     :stderr (bound-str (apply str stderr'))}))
-                (recur stdout' stderr' val' ret-ns' err'))))))
-      (catch Exception e
-        {:ok? false :mode :nrepl :port port :connect-error? true
-         :error (or (ex-message e) (.getName (class e)))}))))
+  (repl-session/discover-nrepl-port dir))
 
 (def ^:private bb-val-marker "__THESEUS_REPL_VAL__:")
 
-(defn- read-code-forms
-  "Read every top-level form in `code`, or nil when the reader fails.
-
-   Requires MUST be emitted at top level: SCI analyses an entire `let` body
-   before evaluating any of it, so a `require` nested inside one is invisible
-   to the alias forms that follow it in the same body."
-  [code]
+(defn- read-code-forms [code]
   (try
     (edamame/parse-string-all (str code)
                               {:all true
                                :auto-resolve {:current 'user}
                                :readers (fn [_] identity)})
-    (catch Exception _ nil)))
+    (catch Exception _e nil)))
 
 (def ^:private hoistable-heads
   "Forms that establish a var or alias. Hoisted to top level before eval."
@@ -131,20 +74,7 @@
 
 (defn- hoist-requires
   "Return require/use/import forms found at ANY depth in `code` as text to
-   emit BEFORE it, or nil when there are none.
-
-   Why this exists (session audit, 2026-12-08): after the top-level split
-   landed, repl_eval still failed 53% of the time on one shape the model
-   writes naturally —
-
-     (let [x 1] (require '[clojure.string :as s]) (s/upper-case \"a\"))
-
-   SCI (and the Clojure compiler) analyse the whole `let` body before
-   evaluating any of it, so `s/upper-case` cannot resolve: the alias does not
-   exist at analysis time. Hoisting the require to top level makes the alias
-   visible; leaving the original in place is harmless because require is
-   idempotent. Quoted forms are skipped so data that merely looks like a
-   require is never executed."
+   emit BEFORE it, or nil when there are none."
   [code]
   (when-let [forms (read-code-forms code)]
     (let [found (atom [])]
@@ -161,20 +91,11 @@
         (doseq [f forms] (walk* f))
         (let [uniq (distinct (map pr-str @found))]
           (when (seq uniq)
-            ;; Each hoisted form is failure-tolerant: a require that would have
-            ;; thrown inside a `try` at its original site must not now abort the
-            ;; whole eval from top level. If the namespace genuinely cannot be
-            ;; loaded the alias stays unresolved and the original analysis error
-            ;; surfaces — the same error the caller would have seen anyway.
-            (str/join "\n" (map #(str "(try " % " (catch Exception _ nil))") uniq))))))))
+            (str/join "\n" (map #(str "(try " % " (catch Exception _e :ignored))") uniq))))))))
 
-(defn- bb-wrapper
-  "Build the `bb -e` program: namespace prefix and every form but the last at
-   top level, the final form wrapped only for value capture. Falls back to the
-   legacy single-form wrapper if the reader cannot split the code."
-  [code ns-name]
+(defn- bb-wrapper [code ns-name]
   (let [ns-prefix (if (and (string? ns-name) (not (str/blank? ns-name)))
-                    (str "(try (require '" ns-name ") (in-ns '" ns-name ") (catch Exception _ nil))")
+                    (str "(try (require '" ns-name ") (in-ns '" ns-name ") (catch Exception _e :ignored))")
                     "")
         forms (read-code-forms code)]
     (if (nil? forms)
@@ -197,7 +118,12 @@
         wrapper (bb-wrapper code ns-name)]
     (try
       (let [proc (p/process ["bb" "-e" wrapper]
-                            {:dir dir :out :string :err :string :continue true})
+                            {:dir dir
+                             :in ""
+                             :out :string
+                             :err :string
+                             :continue true
+                             :env (process/sanitized-shell-env (System/getenv))})
             res (deref proc timeout-ms ::timeout)
             ms (long (/ (- (System/nanoTime) started) 1000000))]
         (if (= ::timeout res)
@@ -224,40 +150,86 @@
          :error (or (ex-message e) (.getName (class e)))}))))
 
 (defn eval-code!
-  "Evaluate Clojure `code`. Uses live `.nrepl-port` over bencode when present
-   and reachable in `cwd`, otherwise falls back to bounded `bb -e`."
-  [{:keys [code ns cwd timeout-ms nrepl-port]}]
-  (if (str/blank? (str (or code "")))
-    {:ok? false :error "repl_eval requires non-blank :code"}
-    (let [check (parse-check-clojure code)]
-      (if-not (:ok? check)
-        {:ok? false :error (str "Clojure syntax error: " (:error check))}
-        (let [hoisted (hoist-requires code)
-              code (if hoisted (str hoisted "\n" code) code)
-              t-ms (min max-timeout-ms (max 500 (long (or timeout-ms default-timeout-ms))))
-              port (or (when (integer? nrepl-port) nrepl-port)
-                       (discover-nrepl-port cwd))]
-          (if port
-            (let [r (nrepl-eval port code ns t-ms)]
-              (if (:connect-error? r)
-                (bb-eval code ns cwd t-ms)
-                r))
-            (bb-eval code ns cwd t-ms)))))))
+  "Evaluate Clojure `code` in a persistent nREPL session (auto-discovering
+   `.nrepl-port` or managing a per-workspace `bb nrepl-server` when `:auto-start?`
+   is true or `:session-id` is provided), falling back cleanly to sanitized `bb -e`."
+  [{:keys [code ns cwd timeout-ms nrepl-port session-id auto-start?] :as opts}]
+  (let [auto? (if (contains? opts :auto-start?) (boolean auto-start?) (some? session-id))]
+    (if (str/blank? (str (or code "")))
+      {:ok? false :error "repl_eval requires non-blank :code"}
+      (let [check (parse-check-clojure code)]
+        (if-not (:ok? check)
+          {:ok? false :error (str "Clojure syntax error: " (:error check))}
+          (let [hoisted (hoist-requires code)
+                code* (if hoisted (str hoisted "\n" code) code)
+                t-ms (min max-timeout-ms (max 500 (long (or timeout-ms default-timeout-ms))))
+                nrepl-res (repl-session/eval-in-session!
+                           {:code code*
+                            :ns ns
+                            :cwd cwd
+                            :session-id session-id
+                            :timeout-ms t-ms
+                            :nrepl-port nrepl-port
+                            :auto-start? auto?})]
+            (if (:connect-error? nrepl-res)
+              (bb-eval code* ns cwd t-ms)
+              nrepl-res)))))))
 
 (defn repl-gate-blocked?
   "True when `:repl/enforce` is enabled, `tool-name` is a mutating file tool
-   targeting a Clojure source file, and no successful `repl_eval` has run yet
-   in this turn."
-  [cfg tool-name path]
-  (boolean
-   (and (:repl/enforce cfg)
-        (contains? gated-tools tool-name)
-        (clojure-file? path)
-        (let [evals (:repl/evals cfg)]
-          (or (nil? evals) (zero? (long @evals)))))))
+   targeting a Clojure source file (excluding read-only `clj_edit` `list_forms`),
+   and no successful `repl_eval` has run yet in this turn."
+  ([cfg tool-name path] (repl-gate-blocked? cfg tool-name path nil))
+  ([cfg tool-name path args]
+   (let [read-only-clj? (and (= "clj_edit" tool-name)
+                             (let [op (some-> (or (:op args) (get args "op") "list_forms") name str/lower-case)]
+                               (contains? #{"list_forms" "list-forms"} op)))]
+     (boolean
+      (and (:repl/enforce cfg)
+           (contains? gated-tools tool-name)
+           (not read-only-clj?)
+           (clojure-file? path)
+           (let [evals (:repl/evals cfg)]
+             (or (nil? evals) (zero? (long @evals)))))))))
 
-(defn run-repl-tool! [args]
-  (let [res (eval-code! args)]
+(defn- arg [m k]
+  (or (get m k) (get m (name k))))
+
+(defn run-repl-tool!
+  "Tool handler for `repl_eval`. Supports `:action`:
+   - `eval` (default): evaluate `:code` in persistent nREPL session
+   - `reload`: `(require 'ns :reload)` in live session
+   - `test`: run single `:var` or `:ns` via `clojure.test` in live session
+   - `inspect`: live `doc` / `source` / `dir` / `apropos` / `meta` / `last-error`
+   - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
+   - `status` / `restart`: inspect or restart the managed nREPL server"
+  [args]
+  (let [action (some-> (or (arg args :action) "eval") name str/lower-case (str/replace "_" "-"))
+        cwd (:cwd args)
+        sid (:session/id args)
+        t-ms (arg args :timeout-ms)
+        port (arg args :nrepl-port)
+        res (case action
+              "eval" (eval-code! {:code (arg args :code)
+                                  :ns (arg args :ns)
+                                  :cwd cwd
+                                  :session-id sid
+                                  :timeout-ms t-ms
+                                  :nrepl-port port
+                                  :auto-start? (if (contains? args :auto-start?) (:auto-start? args) true)})
+              "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
+              "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :cwd cwd :session-id sid
+                                          :reload? (if (some? (arg args :reload?)) (boolean (arg args :reload?)) true)
+                                          :timeout-ms (or t-ms 15000) :nrepl-port port})
+              "inspect" (repl-ops/inspect! {:kind (arg args :kind) :target (arg args :target) :ns (arg args :ns)
+                                            :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
+              "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
+              "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
+              "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
+              "restart" (if-let [info (repl-session/restart-server! cwd)]
+                          (assoc info :ok? true :action :restart)
+                          {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
+              {:ok? false :error (str "Unknown repl_eval action: " action)})]
     (if (:ok? res)
       (common/ok-result "repl_eval" (dissoc res :ok?))
       (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))
