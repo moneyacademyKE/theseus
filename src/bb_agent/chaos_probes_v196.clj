@@ -28,6 +28,7 @@
             [bb-agent.shell-lexer :as sl]
             [bb-agent.skill :as skill]
             [bb-agent.skill-trust :as st]
+            [bb-agent.taste :as taste]
             [bb-agent.tools :as tools]
             [bb-agent.truncation :as trunc]
             [bb-agent.telegram-delivery :as delivery]
@@ -555,4 +556,35 @@
                           (= :reload-all (:reload-mode r))))
                    (finally
                      (repl-session/stop-server! tmp)
-                     (fs/delete-tree tmp)))))])
+                     (fs/delete-tree tmp)))))
+   (run-probe :taste-distill-reinforces-supersedes-and-packs-bounded-context
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-taste-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [r1 (taste/record! {:rule "Always use npm" :polarity :prefer :prefer-terms ["npm"]})
+                           r2 (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"]})
+                           r3 (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"]})
+                           packed (taste/pack-context "npm install" {:budget-chars 200})]
+                       (and (= (:id r2) (:id r3))
+                            (= 2 (:reinforcements r3))
+                            (> (:confidence r3) (:confidence r2))
+                            (= (:id r2) (:superseded-by (taste/get-rule (:id r1))))
+                            (string? packed)
+                            (<= (count packed) 200)
+                            (str/includes? packed "Never use npm"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :taste-score-output-flags-avoided-terms-and-ignores-assistant-self-echo
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-tscore-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (taste/distill-turn! {:user/input "Prefer Babashka over Python."
+                                           :assistant/final "Never use Clojure."})
+                     (let [rules (taste/list-rules {})
+                           bad (taste/score-output "Run python script.py" {})
+                           ok (taste/score-output "Run babashka script.bb" {})]
+                       (and (= 1 (count rules))
+                            (false? (:passed? bad))
+                            (< (:score bad) 100)
+                            (true? (:passed? ok))
+                            (= 100 (:score ok)))))
+                   (finally (fs/delete-tree tmp)))))])

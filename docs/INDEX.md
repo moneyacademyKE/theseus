@@ -105,6 +105,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0127 — Write-Ahead Terminal Persistence in Web Turn Lane, Outbox Idempotency Keys & Self-Heal DLQ Purge (`v1.116.0`)](adr/0127-v1-116-0-wal-terminal-persist-and-outbox-dlq-idempotency.md)
 - [ADR 0128 — Precision Shell RCE/Exfil Hardening (`git -c`, `find -exec`, `curl @secret`) & Agent Config Write Protection (`v1.117.0`)](adr/0128-v1-117-0-precision-rce-exfil-hardening.md)
 - [ADR 0129 — RDD Zero-Friction Introspection (Auto-Require, `:ns-vars` Ghost-State Detector, `:sample` Live Value) & `:file`/`:all?` Reload (`v1.118.0`)](adr/0129-v1-118-0-rdd-auto-require-ns-vars-and-reload-all.md)
+- [ADR 0130 — Structured Taste Learning: Durable Profile, Passive Correction Distillation, Rubric Scoring & Bounded Context Packing (`v1.119.0`)](adr/0130-v1-119-0-taste-profile-distillation-rubric-and-packing.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

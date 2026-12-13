@@ -356,6 +356,25 @@
       :required ["action"]}}}
    {:type "function"
     :function
+    {:name "taste_profile"
+     :description "Record, list, score outputs against, pack, or forget learned operator taste rules (actions: record, list, score, pack, forget)."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: record, list, score, pack, forget"}
+                   "rule" {:type "string" :description "Taste rule statement (for record)"}
+                   "polarity" {:type "string" :description "prefer | avoid (for record)"}
+                   "domain" {:type "string" :description "code | prose | ui | ops | general"}
+                   "prefer_terms" {:type "array" :items {:type "string"} :description "Preferred terms/idioms"}
+                   "avoid_terms" {:type "array" :items {:type "string"} :description "Avoided terms/anti-patterns"}
+                   "good_example" {:type "string" :description "Positive exemplar snippet"}
+                   "bad_example" {:type "string" :description "Negative exemplar snippet"}
+                   "text" {:type "string" :description "Candidate output to score (for score)"}
+                   "query" {:type "string" :description "Task query for bounded context packing (for pack)"}
+                   "id" {:type "string" :description "Rule ID (for forget)"}
+                   "pinned" {:type "boolean" :description "Pin high-priority taste rule"}}
+      :required ["action"]}}}
+   {:type "function"
+    :function
     {:name "beads"
      :description "Repo-native task graph in .beads/tasks.edn (no daemon, no socket). Actions: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board. Use this for work that belongs to ONE repo — claim a bead before starting multi-step work, and complete it with a witness once verified. Cross-repo queues and semantic recall stay on the bankai_* tools."
      :parameters

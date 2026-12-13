@@ -1,0 +1,150 @@
+(ns bb-agent.taste-test
+  (:require [babashka.fs :as fs]
+            [bb-agent.autonomy-wiring :as wiring]
+            [bb-agent.config :as config]
+            [bb-agent.taste :as taste]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- with-tmp-home [f]
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-taste-test-"}))]
+    (try
+      (with-redefs [config/home (constantly tmp)]
+        (f tmp))
+      (finally
+        (fs/delete-tree tmp)))))
+
+(deftest extract-taste-signals-captures-corrections-and-rejects-noise
+  (testing "positive and negative preference forms"
+    (let [s1 (taste/extract-taste-signals "Prefer Babashka over Python for scripting.")
+          s2 (taste/extract-taste-signals "Use rg instead of grep.")
+          s3 (taste/extract-taste-signals "Never use npm in this repo.")
+          s4 (taste/extract-taste-signals "Don't use innerHTML in web views.")
+          s5 (taste/extract-taste-signals "Always use atomic writes.")]
+      (is (= 1 (count s1)))
+      (is (= :prefer (:polarity (first s1))))
+      (is (= ["babashka"] (:prefer-terms (first s1))))
+      (is (= ["python"] (:avoid-terms (first s1))))
+      (is (= 1 (count s2)))
+      (is (= ["rg"] (:prefer-terms (first s2))))
+      (is (= ["grep"] (:avoid-terms (first s2))))
+      (is (= 1 (count s3)))
+      (is (= :avoid (:polarity (first s3))))
+      (is (= ["npm"] (:avoid-terms (first s3))))
+      (is (= 1 (count s4)))
+      (is (= :avoid (:polarity (first s4))))
+      (is (= ["innerhtml"] (:avoid-terms (first s4))))
+      (is (= 1 (count s5)))
+      (is (= :prefer (:polarity (first s5))))))
+  (testing "negative guards reject questions, code fences, stopwords, and rambles"
+    (is (empty? (taste/extract-taste-signals "Should we prefer Python over Babashka?")))
+    (is (empty? (taste/extract-taste-signals "```\nNever use npm\n```")))
+    (is (empty? (taste/extract-taste-signals "Don't use it.")))
+    (is (empty? (taste/extract-taste-signals "Never use this.")))
+    (is (empty? (taste/extract-taste-signals (str "Never use " (apply str (repeat 150 "a"))))))))
+
+(deftest record-reinforces-confidence-and-supersedes-contradictions
+  (with-tmp-home
+    (fn [_]
+      (let [r1 (taste/record! {:rule "Never use npm"
+                               :polarity :avoid
+                               :domain :code
+                               :avoid-terms ["npm"]
+                               :source :distilled
+                               :examples {:bad ["npm install foo"]}})
+            r2 (taste/record! {:rule "Never use npm"
+                               :polarity :avoid
+                               :domain :code
+                               :avoid-terms ["npm"]
+                               :source :distilled
+                               :examples {:bad ["npm run build"]}})]
+        (is (= (:id r1) (:id r2)))
+        (is (= 2 (:reinforcements r2)))
+        (is (> (:confidence r2) (:confidence r1)))
+        (is (= 2 (count (get-in r2 [:examples :bad])))))
+      (testing "opposite polarity supersedes prior rule on same primary term"
+        (let [old-r (taste/record! {:rule "Always use yarn"
+                                    :polarity :prefer
+                                    :prefer-terms ["yarn"]})
+              new-r (taste/record! {:rule "Never use yarn"
+                                    :polarity :avoid
+                                    :avoid-terms ["yarn"]})
+              active (taste/list-rules {})]
+          (is (some #(= (:id new-r) (:id %)) active))
+          (is (not (some #(= (:id old-r) (:id %)) active)))
+          (is (= (:id new-r) (:superseded-by (taste/get-rule (:id old-r))))))))))
+
+(deftest distill-turn-only-reads-user-input-never-assistant-final
+  (with-tmp-home
+    (fn [_]
+      (let [recorded (taste/distill-turn!
+                      {:user/input "Prefer Babashka over Python."
+                       :assistant/final "Got it! Never use Clojure. Always use Perl."})]
+        (is (= 1 (count recorded)))
+        (is (= 1 (count (taste/list-rules {}))))
+        (is (some #(= ["babashka"] (:prefer-terms %)) (taste/list-rules {})))))))
+
+(deftest score-output-checks-word-boundaries-and-computes-score
+  (with-tmp-home
+    (fn [_]
+      (taste/record! {:rule "Prefer Babashka over npm"
+                      :polarity :prefer
+                      :domain :code
+                      :prefer-terms ["babashka"]
+                      :avoid-terms ["npm"]})
+      (let [bad (taste/score-output "Run npm install to build." {:domain :code})
+            boundary-ok (taste/score-output "Use unpmx and babashka here." {:domain :code})]
+        (is (false? (:passed? bad)))
+        (is (< (:score bad) 100))
+        (is (= 1 (count (:violations bad))))
+        (is (true? (:passed? boundary-ok)))
+        (is (= 100 (:score boundary-ok)))
+        (is (seq (:matched-prefers boundary-ok)))))))
+
+(deftest pack-context-returns-nil-when-empty-and-respects-budget
+  (with-tmp-home
+    (fn [_]
+      (is (nil? (taste/pack-context "build script" {})))
+      (dotimes [i 12]
+        (taste/record! {:rule (str "Prefer clean-pattern-" i " over legacy-pattern-" i " in all modules")
+                        :polarity :prefer
+                        :domain :code
+                        :prefer-terms [(str "clean-pattern-" i)]
+                        :avoid-terms [(str "legacy-pattern-" i)]
+                        :pinned? (= i 0)}))
+      (let [packed (taste/pack-context "clean-pattern-5" {:budget-chars 320})]
+        (is (string? packed))
+        (is (str/includes? packed "## Learned Taste Profile"))
+        (is (str/includes? packed "clean-pattern-0"))
+        (is (<= (count packed) 320))))))
+
+(deftest autonomy-wiring-integrates-taste-pack-distill-and-tool
+  (with-tmp-home
+    (fn [tmp]
+      (let [res-rec ((get (wiring/tool-handlers) "taste_profile")
+                     {:action "record"
+                      :rule "Never use innerHTML"
+                      :polarity "avoid"
+                      :domain "ui"
+                      :avoid_terms ["innerHTML"]
+                      :pinned true})
+            ctx (wiring/enrich-turn-context {:session/id "t-1" :cwd tmp :hooks/enabled? false}
+                                            "render ui panel with innerHTML"
+                                            []
+                                            {:skip-telemetry? true})
+            shared-ctx (wiring/enrich-turn-context {:session/id "t-2" :cwd tmp :hooks/enabled? false :session/shared? true}
+                                                   "render ui panel with innerHTML"
+                                                   []
+                                                   {:skip-telemetry? true})
+            score-res ((get (wiring/tool-handlers) "taste_profile")
+                       {:action "score" :text "el.innerHTML = x" :domain "ui"})]
+        (is (= :ok (:status res-rec)))
+        (is (str/includes? (str (:extra-system ctx)) "Learned Taste Profile"))
+        (is (str/includes? (str (:extra-system ctx)) "Never use innerHTML"))
+        (is (not (str/includes? (str (:extra-system shared-ctx)) "Learned Taste Profile")))
+        (is (= :ok (:status score-res)))
+        (is (false? (get-in score-res [:result :passed?]))))
+      (wiring/on-turn-finished! {:session/id "t-3" :cwd tmp :hooks/enabled? false :autonomy/record-in-tests? true}
+                                "Prefer rg over grep."
+                                {:turn/ok true :assistant/final "Done." :tool/results []})
+      (is (some #(= ["rg"] (:prefer-terms %)) (taste/list-rules {}))))))

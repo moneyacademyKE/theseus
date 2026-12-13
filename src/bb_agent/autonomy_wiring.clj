@@ -26,6 +26,7 @@
             [bb-agent.security :as security]
             [bb-agent.self-heal :as self-heal]
             [bb-agent.shell-lexer :as shell-lexer]
+            [bb-agent.taste :as taste]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.tool.beads :as beads-tool]
@@ -357,7 +358,8 @@
   {"beads_task" beads-tool/legacy-tool
    "blackboard_ops" handle-blackboard-tool
    "run_recipe" handle-recipe-tool
-   "episodic_memory" handle-episodic-tool})
+   "episodic_memory" handle-episodic-tool
+   "taste_profile" taste/handle-tool})
 
 ;; ── Turn Context Enrichment, Completion & Daemon Boot Helpers ────────────────
 
@@ -388,6 +390,9 @@
                        (catch Throwable t (log-err "episodic-pack" t) nil)))
          ep-text (let [t (some-> (cond (map? ep-raw) (:text ep-raw) (string? ep-raw) ep-raw) str/trim)]
                    (when (and t (not (str/blank? t)) (not= "[Episodic Memory]" t)) t))
+         taste-block (when-not (:session/shared? cfg)
+                       (try (taste/pack-context prompt {:budget-chars 900})
+                            (catch Throwable t (log-err "taste-pack" t) nil)))
          roots-block (roots-ctx/roots-block cwd)
          beads-block (beads-ctx/task-plane-block cwd)
          parts (cond-> []
@@ -395,6 +400,7 @@
                  beads-block (conj beads-block)
                  (not= :code mode) (conj mode-addendum)
                  (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
+                 taste-block (conj taste-block)
                  ep-text (conj (str "## Episodic Recall\n" ep-text)))
          extra-system (when (seq parts) (str/join "\n\n" parts))
          rules-text (str (or (:text rules-bundle) ""))
@@ -416,7 +422,7 @@
 
 (defn on-turn-finished!
   "Persist scrubbed .traj.edn trajectory, distill durable episodic memories, and fire :stop hooks."
-  [cfg _prompt completed]
+  [cfg prompt completed]
   (let [sid (:session/id cfg)
         cwd (:cwd cfg)
         record? (or (live-provider? cfg completed)
@@ -446,7 +452,8 @@
       (try
         (when-not (:session/shared? cfg)
           (doseq [fact (episodic/distill-turn completed)]
-            (episodic/remember! fact {:session-id sid :source :distill})))
+            (episodic/remember! fact {:session-id sid :source :distill}))
+          (taste/distill-turn! {:user/input prompt}))
         (catch Throwable t (log-err "episodic-distill" t))))
     (let [unbacked (try
                      (action-receipts/unbacked-claims (:assistant/final completed)

@@ -33,6 +33,9 @@
      episodic {:doc "Tiered episodic memory (remember/recall/stats). Usage: bb episodic remember|recall|stats [args]"
                :requires ([bb-agent.episodic :as ep])
                :task (apply ep/-main *command-line-args*)}
+     taste {:doc "Structured taste profile (list/stats/record/score/pack/forget). Usage: bb taste [cmd] [args]"
+            :requires ([bb-agent.taste :as taste])
+            :task (apply taste/-main *command-line-args*)}
      chaos {:doc "Run all 15 deterministic fault-injection chaos probes. Usage: bb chaos"
             :requires ([bb-agent.chaos-harness :as chaos])
             :task (apply chaos/-main *command-line-args*)}
@@ -246,6 +249,7 @@
                                [bb-agent.modes-test]
                                [bb-agent.time-travel-test]
                                [bb-agent.episodic-test]
+                              [bb-agent.taste-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -450,6 +454,7 @@
                                              'bb-agent.modes-test
                                              'bb-agent.time-travel-test
                                              'bb-agent.episodic-test
+                                            'bb-agent.taste-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test

@@ -52,6 +52,7 @@
     "review-queue.edn" "review-queue.edn.lock"
     "blackboard.edn" "blackboard.edn.lock"
     "episodic.edn" "episodic.edn.lock"
+    "taste.edn" "taste.edn.lock"
     "policy-profiles.edn" "policy-profiles.edn.lock"
     "policy-audit.edn" "policy-audit.edn.lock"
     "skill-outcomes.edn" "skill-outcomes.edn.lock"
