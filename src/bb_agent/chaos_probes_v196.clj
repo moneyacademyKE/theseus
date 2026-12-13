@@ -454,4 +454,35 @@
                      (p/shell {:dir tmp :out :string :err :string} "git" "commit" "-q" "-m" "init")
                      (and unborn? (true? (ghealth/git-head-present? tmp))))
                    (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :fuzzy-edit-preserves-indent-and-miss-returns-multiline-context
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-edit-"}))
+                     f (str (fs/path tmp "demo.py"))]
+                 (try
+                   (spit f "class A:\n    def f(x):\n        return x + 1\n")
+                   (let [ok ((get tf/handlers "edit_file")
+                             {:path f
+                              :old_text "  def f(x):\n      return x + 1"
+                              :new_text "  def f(x):\n      return x + 2"})
+                         miss ((get tf/handlers "edit_file")
+                               {:path f
+                                :old_text "def f(y):\n    return y"
+                                :new_text "def f(y):\n    return 0"})]
+                     (and (= :ok (:status ok))
+                          (= "class A:\n    def f(x):\n        return x + 2\n" (slurp f))
+                          (= :error (:status miss))
+                          (string? (:nearest-context miss))
+                          (str/includes? (:nearest-context miss) "2:")))
+                   (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :search-zero-match-attaches-case-insensitive-recovery-hint
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-srch-"}))]
+                 (try
+                   (spit (str (fs/path tmp "a.clj")) "(defn ParseConfig [x] x)\n")
+                   (let [res ((get tf/handlers "search") {:path tmp :query "parseconfig"})]
+                     (and (= :ok (:status res))
+                          (empty? (:matches res))
+                          (string? (:hint res))
+                          (str/includes? (:hint res) "case_insensitive=true")))
+                   (finally
                      (fs/delete-tree tmp)))))])

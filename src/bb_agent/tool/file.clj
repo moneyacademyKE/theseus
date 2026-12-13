@@ -445,11 +445,57 @@
                     {:score 0.0 :line nil :text nil}
                     file-lines)]
           (when (>= (:score best) 0.4)
-            (let [snippet (:text best)]
-              {:line (:line best)
+            (let [snippet (:text best)
+                  line-no (:line best)
+                  lo (max 0 (- line-no 3))
+                  hi (min (count file-lines) (+ line-no 2))
+                  ctx-str (->> (range lo hi)
+                               (map (fn [i]
+                                      (let [ln (nth file-lines i)
+                                            clipped (if (> (count ln) 120)
+                                                      (str (subs ln 0 120) "…")
+                                                      ln)]
+                                        (str (inc i) ": " clipped))))
+                               (str/join "\n"))]
+              {:line line-no
                :text (if (> (count snippet) 100)
                        (str (subs snippet 0 100) "...")
-                       snippet)})))))))
+                       snippet)
+               :context ctx-str})))))))
+
+(defn- leading-ws [s]
+  (or (re-find #"^[ \t]*" (str s)) ""))
+
+(defn- reindent-replacement
+  "Adjust `rep-lines` by the leading-whitespace delta between the matched
+   file block (`matched-lines`) and `needle-lines` so fuzzy-line edits never
+   corrupt file indentation."
+  [matched-lines needle-lines rep-lines]
+  (let [m-anchor (first (remove str/blank? matched-lines))
+        n-anchor (first (remove str/blank? needle-lines))]
+    (if (or (nil? m-anchor) (nil? n-anchor))
+      rep-lines
+      (let [m-ws (leading-ws m-anchor)
+            n-ws (leading-ws n-anchor)]
+        (cond
+          (= m-ws n-ws) rep-lines
+
+          (and (> (count m-ws) (count n-ws))
+               (str/starts-with? m-ws n-ws))
+          (let [add-prefix (subs m-ws (count n-ws))]
+            (mapv (fn [ln] (if (str/blank? ln) ln (str add-prefix ln))) rep-lines))
+
+          (and (> (count n-ws) (count m-ws))
+               (str/starts-with? n-ws m-ws))
+          (let [drop-prefix (subs n-ws (count m-ws))]
+            (mapv (fn [ln]
+                    (cond
+                      (str/blank? ln) ln
+                      (str/starts-with? ln drop-prefix) (subs ln (count drop-prefix))
+                      :else ln))
+                  rep-lines))
+
+          :else rep-lines)))))
 
 (defn- fuzzy-line-matches
   "Find 0-based start line indices where trimmed lines match needle-lines."
@@ -524,8 +570,9 @@
               (zero? (count hits))
               (if-let [hint (nearest-line-hint file-lines needle-lines)]
                 {:error (str "old_text not found in file (exact or trimmed-line match). "
-                             "Closest match near line " (:line hint) ": " (:text hint))
-                 :nearest-line (:line hint)}
+                             "Closest match near line " (:line hint) ":\n" (:context hint))
+                 :nearest-line (:line hint)
+                 :nearest-context (:context hint)}
                 {:error "old_text not found in file (exact or trimmed-line match)"})
 
               (> (count hits) 1)
@@ -537,9 +584,12 @@
 
               :else
               (let [start-idx (first hits)
+                    end-idx (+ start-idx (count needle-lines))
                     before (subvec file-lines 0 start-idx)
-                    after (subvec file-lines (+ start-idx (count needle-lines)))
-                    rep-lines (if (empty? new-s) [] (str/split-lines new-s))
+                    matched-block (subvec file-lines start-idx end-idx)
+                    after (subvec file-lines end-idx)
+                    raw-rep (if (empty? new-s) [] (vec (str/split-lines new-s)))
+                    rep-lines (reindent-replacement matched-block needle-lines raw-rep)
                     joined (str/join "\n" (concat before rep-lines after))
                     final-s (if (and trailing-nl? (not (str/ends-with? joined "\n")))
                               (str joined "\n")
@@ -642,7 +692,8 @@
                                (cond-> {:path path}
                                  (some? (:edit-index tx)) (assoc :edit-index (:edit-index tx))
                                  (:match-lines tx) (assoc :match-lines (:match-lines tx))
-                                 (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))))
+                                 (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))
+                                 (:nearest-context tx) (assoc :nearest-context (:nearest-context tx))))
 
           (= stripped (:content tx))
           (common/error-result "edit_file"
@@ -989,7 +1040,16 @@
                                  (take (inc cap))
                                  vec)
                 truncated? (> (count raw-matches) cap)
-                matches (if truncated? (subvec raw-matches 0 cap) raw-matches)]
+                matches (if truncated? (subvec raw-matches 0 cap) raw-matches)
+                ci-files (when (and (empty? matches) (not ci?) (not regex))
+                           (let [ql (str/lower-case query)
+                                 ci-m #(str/includes? (str/lower-case %) ql)]
+                             (->> files
+                                  (filter (fn [{:keys [file mtime size]}]
+                                            (file-matches? file mtime size query ql nil ci-m)))
+                                  (map (comp str :file))
+                                  (take 3)
+                                  vec)))]
             (common/ok-result "search" (cond-> {:path (str base)
                                                 :query query
                                                 :matches matches}
@@ -997,7 +1057,12 @@
                                          regex (assoc :regex true)
                                          ci? (assoc :case-insensitive true)
                                          (pos? ctx-lines) (assoc :context-lines ctx-lines)
-                                         glob (assoc :glob glob)))))))))
+                                         glob (assoc :glob glob)
+                                         (seq ci-files)
+                                         (assoc :case-insensitive-files ci-files
+                                                :hint (str "0 exact matches, but case-insensitive matches exist in "
+                                                           (str/join ", " ci-files)
+                                                           " — retry with case_insensitive=true"))))))))))
 
 ;; ---------- list_files (depth/glob/ignore-pruned discovery) ----------
 

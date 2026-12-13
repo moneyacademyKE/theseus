@@ -101,6 +101,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0123 — Eliminating All 7 Codebase Bottlenecks to Fluid REPL-Driven Development (`v1.110.0`)](adr/0123-v1-110-0-rdd-bottleneck-elimination.md)
 - [ADR 0124 — Talk-Transcripts Agent Archetypes, Personalities, Skills & Persistent REPL Journal (`v1.111.0`)](adr/0124-talk-transcripts-archetypes-and-rdd-journal.md)
 - [ADR 0125 — Hot-Path Incremental EDNL Caching, Brain-Hints Corpus Cache & Zero-Subprocess Goal Health (`v1.114.0`)](adr/0125-v1-114-0-hot-path-incremental-caching.md)
+- [ADR 0126 — Edit Indentation-Preserving Fuzzy Re-Indent, Multi-Line Miss Context & Search Zero-Match Recovery Hints (`v1.115.0`)](adr/0126-v1-115-0-edit-search-ergonomics.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
