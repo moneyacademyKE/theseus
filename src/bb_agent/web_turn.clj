@@ -40,7 +40,7 @@
   pins assert descriptors rehydrate after a restart); production
   writes flow through save-upload! only."
   (atom {}))
-(def ^:private job-seq (atom 0))
+(defonce ^:private job-seq (atom 0))
 (def ^:private max-jobs 60)
 (def ^:private max-uploads 100)
 (def ^:private max-upload-bytes (* 20 1024 1024))

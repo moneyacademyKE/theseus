@@ -193,6 +193,7 @@
                                [bb-agent.repl-test]
                                [bb-agent.archetypes-test]
                                [bb-agent.rdd-journal-test]
+                               [bb-agent.component-wiring-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -384,6 +385,7 @@
                                              'bb-agent.repl-test
                                              'bb-agent.archetypes-test
                                              'bb-agent.rdd-journal-test
+                                             'bb-agent.component-wiring-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test

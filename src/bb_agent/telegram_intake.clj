@@ -344,7 +344,7 @@
       (when-let [matched (bot-commands/resolve-skill skills cmd-name)]
         (skill/compose-prompt matched input)))))
 
-(def ^:private active-turn-cancels (atom {}))
+(defonce ^:private active-turn-cancels (atom {}))
 
 (defn register-turn-cancel!
   "Register a cancel atom for an in-flight session turn."

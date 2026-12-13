@@ -22,7 +22,7 @@
   (require 'bb-agent.provider-fake)
   ((resolve 'bb-agent.provider-fake/complete-fake) request))
 
-(def ^:private connect-clients (atom {}))
+(defonce ^:private connect-clients (atom {}))
 
 (defn connect-client
   "Return a memoized babashka.http-client instance configured with a real

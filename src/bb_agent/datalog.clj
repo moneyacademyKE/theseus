@@ -328,7 +328,7 @@
    :session [:session/id :session/summary :session/updated]
    :goal [:goal/slug :goal/name :goal/status]})
 
-(def ^:private cache (atom {:sig nil :db nil}))
+(defonce ^:private cache (atom {:sig nil :db nil}))
 
 (defn- file-mtime [p]
   (if (fs/regular-file? p)

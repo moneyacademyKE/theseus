@@ -203,6 +203,7 @@
                                         :subagent/depth (inc depth)
                                         :max-tool-rounds (min 12 (max 1 (long (or max_rounds 8)))))
                             read-only? (assoc :mode :plan)
+                            (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
                             parent-exp (assoc :security/exposure parent-exp))]
             (spawn! id prompt-s (when parent-exp {:exposure parent-exp}))
             (claim! id (str "worker-" id) (System/currentTimeMillis))

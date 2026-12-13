@@ -62,8 +62,8 @@
 
 ;; ---------- Session-scoped fully-read path tracking (OpenCrabs read_state.rs) ----------
 
-(def ^:private fully-read-paths (atom {}))
-(def ^:private read-line-ranges (atom {}))
+(defonce ^:private fully-read-paths (atom {}))
+(defonce ^:private read-line-ranges (atom {}))
 
 (defn- canonical-key-path [p]
   (try
@@ -281,7 +281,7 @@
 
 (def ^:private max-search-cache-entries 2048)
 (def ^:private max-search-cache-chars 24000000)
-(def ^:private search-text-cache (atom {:entries {} :chars 0 :hits 0 :misses 0}))
+(defonce ^:private search-text-cache (atom {:entries {} :chars 0 :hits 0 :misses 0}))
 
 (defn clear-search-text-cache!
   "Reset the bounded `(mtime, size)` searchable-text cache."

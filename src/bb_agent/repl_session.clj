@@ -20,10 +20,10 @@
 (def ^:private server-boot-timeout-ms 5000)
 
 ;; canon-cwd -> {:proc Process :port int :pid long :started-ms long :last-used-ms long}
-(def ^:private managed-servers (atom {}))
+(defonce ^:private managed-servers (atom {}))
 
 ;; [port session-key] -> {:nrepl-sid string :taps-installed? bool}
-(def ^:private nrepl-sessions (atom {}))
+(defonce ^:private nrepl-sessions (atom {}))
 
 (defn- bound-str [s]
   (:text (aci/bounded-with-offload! (str (or s "")) max-output-chars

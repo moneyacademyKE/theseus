@@ -39,6 +39,13 @@
 (def ^:private write-tools #{"write_file" "edit_file"})
 (def ^:private firewall-tools #{"shell" "web_search" "browser_read" "browser_cli" "a2a_task" "telegram_send_file" "web_send_file"})
 
+(defn- mutating-write-call?
+  [tname args]
+  (or (contains? write-tools tname)
+      (and (= "clj_edit" tname)
+           (not (#{"list_forms" "list-forms"}
+                 (some-> (or (:op args) (get args "op") "list_forms") name str/lower-case))))))
+
 ;; ── Pre-Tool Execution Gate ──────────────────────────────────────────────────
 
 (defn- normalize-hook-input [args]
@@ -76,7 +83,7 @@
         args (:tool/args request)
         sid (:session/id cfg)
         cwd (:cwd cfg)
-        mode (or (:mode cfg) (when sid (modes/get-session-mode sid)) :code)
+        mode (or (:mode cfg) (:mode/active cfg) (when sid (modes/get-session-mode sid)) :code)
         breaker-chk (when (and (not (false? (:tool-breaker/enabled? cfg)))
                                (tool-breaker/guarded-tool? tname))
                       (tool-breaker/allow? tname
@@ -150,12 +157,12 @@
                                (merge args upd (when (and (:command upd) (:cmd args)) {:cmd (:command upd)}))
                                args)
                 req* (assoc request :tool/args updated-args)
-                dir-bad (when (and (contains? write-tools tname)
+                dir-bad (when (and (mutating-write-call? tname updated-args)
                                    cwd (fs/directory? cwd)
                                    (not (false? (:rules/enforce? cfg)))
                                    (or (:path updated-args) (:file updated-args)))
                           (let [fp (str (or (:path updated-args) (:file updated-args)))
-                                body (str (or (:content updated-args) (:new_text updated-args) ""))
+                                body (str (or (:content updated-args) (:new_text updated-args) (:form updated-args) ""))
                                 chk (rules/check-direction-compliance cwd fp body)]
                             (when-not (:compliant? chk) chk)))]
             (if dir-bad
@@ -163,13 +170,13 @@
                :reason (str "Rule `" (get-in dir-bad [:violations 0 :rule-id]) "` forbids `"
                             (get-in dir-bad [:violations 0 :pattern]) "` in " (:file dir-bad))}
               (do
-                (when (contains? write-tools tname)
+                (when (mutating-write-call? tname updated-args)
                   (maybe-auto-checkpoint! req* cfg))
                 {:blocked? false :request req*}))))))))
 
 ;; ── Post-Tool Compression, Anti-Slop Advisory & Hooks ────────────────────────
 
-(def ^:private output-scrub-tools #{"shell" "search" "web_search" "browser_read" "browser_cli" "a2a_task"})
+(def ^:private output-scrub-tools #{"shell" "repl_eval" "search" "web_search" "browser_read" "browser_cli" "a2a_task"})
 
 (defn- scrub-output-secrets
   "Redact raw credentials from tool outputs before ACI offload and LLM ingestion."
@@ -189,7 +196,7 @@
                acc))
            acc)))
      result
-     [:stdout :stderr :output :text :content])))
+     [:stdout :stderr :output :text :content :value])))
 
 (defn- compress-tool-field
   "Semantically compress and optionally file-offload one oversized string field
@@ -261,10 +268,10 @@
                    res*))
                res*)
         res** (if (and (= :ok (:status res*))
-                       (contains? write-tools tname)
+                       (mutating-write-call? tname args)
                        (or (:path args) (:file args)))
                 (let [fp (str (or (:path args) (:file args)))
-                      body (str (or (:content args) (:new_text args) ""))
+                      body (str (or (:content args) (:new_text args) (:form args) ""))
                       hits (when-not (str/blank? body) (anti-slop/detect-file-slop fp body))]
                   (if (seq hits)
                     (assoc res* :anti-slop/warnings (vec (take 5 hits)))
@@ -365,61 +372,47 @@
     {:account acct :cache cache-chk :rot rot}))
 
 (defn enrich-turn-context
-  "Apply session mode tool filtering, compile matching rules + episodic context,
-   compute 7-slot Context Budget telemetry, and run :session-start hooks."
-  [cfg prompt active-tools]
-  (let [sid (:session/id cfg)
-        cwd (:cwd cfg)
-        mode (or (:mode cfg) (when sid (modes/get-session-mode sid)) :code)
-        mode-addendum (:overlay (modes/resolve-mode mode))
-        filtered-tools (modes/filter-tools-for-mode mode active-tools)
-        rules-bundle (when (and cwd (fs/directory? cwd))
-                       (rules/compile-rules-for-files cwd [] {:max-tokens 1200}))
-        ep-raw (when-not (:session/shared? cfg)
-                 (try (episodic/pack-context prompt {:budget-chars 2400})
-                      (catch Throwable t (log-err "episodic-pack" t) nil)))
-        ep-text (let [s (cond (map? ep-raw) (:text ep-raw)
-                              (string? ep-raw) ep-raw
-                              :else nil)
-                      t (some-> s str/trim)]
-                  (when (and t (not (str/blank? t)) (not= "[Episodic Memory]" t))
-                    t))
-        roots-block (roots-ctx/roots-block cwd)
-        beads-block (beads-ctx/task-plane-block cwd)
-        parts (cond-> []
-                roots-block (conj roots-block)
-                beads-block (conj beads-block)
-                (not= :code mode) (conj mode-addendum)
-                (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
-                ep-text (conj (str "## Episodic Recall\n" ep-text)))
-        extra-system (when (seq parts) (str/join "\n\n" parts))
-        rules-text (str (or (:text rules-bundle) ""))
-        win (or (:context/window-tokens cfg)
-                (when (:model cfg) (compression/model-context-tokens (:model cfg))))
-        telemetry (compute-turn-telemetry
-                   {:system (str (or extra-system ""))
-                    :rules rules-text
-                    :tools filtered-tools
-                    :repo-map ""
-                    :memory (str (or ep-text ""))
-                    :history (str (or prompt ""))
-                    :scratchpad ""}
-                   {:window-tokens win})]
-    (when-not (false? (:hooks/enabled? cfg))
-      (try
-        (let [hs (project-hooks cwd cfg)]
-          (when (seq hs)
-            (hooks/run-hooks! hs {:event :session-start :session-id sid :mode mode
-                                  :cwd (or cwd (System/getProperty "user.dir"))
-                                  :input {:prompt prompt}})))
-        (catch Throwable t (log-err "session-start-hook" t))))
-    {:mode mode
-     :tools filtered-tools
-     :extra-system extra-system
-     :rules-text rules-text
-     :episodic-text ep-text
-     :checkpointed-atom (atom false)
-     :telemetry telemetry}))
+  "Apply mode tool filtering, compile rules + episodic context, compute 7-slot
+   telemetry (unless `:skip-telemetry? true`), and run :session-start hooks."
+  ([cfg prompt active-tools] (enrich-turn-context cfg prompt active-tools {}))
+  ([cfg prompt active-tools {:keys [skip-telemetry?]}]
+   (let [sid (:session/id cfg)
+         cwd (:cwd cfg)
+         mode (or (:mode cfg) (:mode/active cfg) (when sid (modes/get-session-mode sid)) :code)
+         mode-addendum (:overlay (modes/resolve-mode mode))
+         filtered-tools (modes/filter-tools-for-mode mode active-tools)
+         rules-bundle (when (and cwd (fs/directory? cwd))
+                        (rules/compile-rules-for-files cwd [] {:max-tokens 1200}))
+         ep-raw (when-not (:session/shared? cfg)
+                  (try (episodic/pack-context prompt {:budget-chars 2400})
+                       (catch Throwable t (log-err "episodic-pack" t) nil)))
+         ep-text (let [t (some-> (cond (map? ep-raw) (:text ep-raw) (string? ep-raw) ep-raw) str/trim)]
+                   (when (and t (not (str/blank? t)) (not= "[Episodic Memory]" t)) t))
+         roots-block (roots-ctx/roots-block cwd)
+         beads-block (beads-ctx/task-plane-block cwd)
+         parts (cond-> []
+                 roots-block (conj roots-block)
+                 beads-block (conj beads-block)
+                 (not= :code mode) (conj mode-addendum)
+                 (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
+                 ep-text (conj (str "## Episodic Recall\n" ep-text)))
+         extra-system (when (seq parts) (str/join "\n\n" parts))
+         rules-text (str (or (:text rules-bundle) ""))
+         win (or (:context/window-tokens cfg)
+                 (when (:model cfg) (compression/model-context-tokens (:model cfg))))
+         telemetry (when-not skip-telemetry?
+                     (compute-turn-telemetry
+                      {:system (str (or extra-system "")) :rules rules-text :tools filtered-tools
+                       :repo-map "" :memory (str (or ep-text "")) :history (str (or prompt "")) :scratchpad ""}
+                      {:window-tokens win}))]
+     (when-not (false? (:hooks/enabled? cfg))
+       (try
+         (when-let [hs (seq (project-hooks cwd cfg))]
+           (hooks/run-hooks! hs {:event :session-start :session-id sid :mode mode
+                                 :cwd (or cwd (System/getProperty "user.dir")) :input {:prompt prompt}}))
+         (catch Throwable t (log-err "session-start-hook" t))))
+     {:mode mode :tools filtered-tools :extra-system extra-system :rules-text rules-text
+      :episodic-text ep-text :checkpointed-atom (atom false) :telemetry telemetry})))
 
 (defn on-turn-finished!
   "Persist scrubbed .traj.edn trajectory, distill durable episodic memories, and fire :stop hooks."

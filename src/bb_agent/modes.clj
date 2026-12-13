@@ -82,9 +82,15 @@
 (defn all-modes []
   (merge builtin-modes (load-custom-modes)))
 
+(def mode-aliases
+  "Read-only and compatibility mode aliases (e.g. subagent :plan -> :architect)
+   so unknown-looking legacy keys never silently fall back to read-write :code."
+  {:plan :architect})
+
 (defn resolve-mode [mode-k]
-  (let [k (if (keyword? mode-k) mode-k (keyword (str/lower-case (str (or mode-k "code")))))
-        m (all-modes)]
+  (let [raw-k (if (keyword? mode-k) mode-k (keyword (str/lower-case (str (or mode-k "code")))))
+        m (all-modes)
+        k (if (contains? m raw-k) raw-k (get mode-aliases raw-k raw-k))]
     (assoc (get m k (:code builtin-modes)) :id (if (contains? m k) k :code))))
 
 (defn get-session-mode
@@ -185,12 +191,13 @@
   "Decorate run-turn config with session mode overlay, max-rounds, reasoning-effort, and routed model."
   [cfg prompt]
   (let [sid (:session/id cfg)
-        active (or (:mode/active cfg) (when sid (get-session-mode sid)) :code)
+        active (or (:mode cfg) (:mode/active cfg) (when sid (get-session-mode sid)) :code)
         spec (resolve-mode active)
         routed (route-model cfg {:mode active
                                  :prompt prompt
                                  :has-images? (boolean (seq (:user/images cfg)))})]
     (cond-> (assoc cfg
+                   :mode (:id spec)
                    :mode/active (:id spec)
                    :mode/overlay (:overlay spec)
                    :reasoning-effort (or (:reasoning-effort cfg) (:reasoning-effort spec))

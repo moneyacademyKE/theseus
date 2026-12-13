@@ -86,7 +86,7 @@
         [(safe-canonical (fs/path user-home "Documents" "WindowsPowerShell" "Microsoft.PowerShell_profile.ps1"))
          (safe-canonical (fs/path user-home "Documents" "PowerShell" "Microsoft.PowerShell_profile.ps1"))])))
 
-(def ^:private protected-roots-cache (atom {}))
+(defonce ^:private protected-roots-cache (atom {}))
 
 (defn- protected-roots-for [home-str user-home]
   (let [k [home-str user-home]]

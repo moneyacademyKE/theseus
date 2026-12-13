@@ -177,9 +177,9 @@
                                    (str/replace #"\s+" " ")
                                    (trunc 400))}))))
 
-(def ^:private goal-row-cache (atom {}))
-(def ^:private event-summary-cache (atom {}))
-(def ^:private usage-series-cache (atom {}))
+(defonce ^:private goal-row-cache (atom {}))
+(defonce ^:private event-summary-cache (atom {}))
+(defonce ^:private usage-series-cache (atom {}))
 
 (defn- read-last-nonblank-line
   "Read at most the trailing 4 KB of `p` via RandomAccessFile and return the

@@ -164,7 +164,7 @@
                     :provider/config pcfg})))
           (:provider/fallbacks cfg))))
 
-(def ^:private sticky-fallbacks (atom {}))
+(defonce ^:private sticky-fallbacks (atom {}))
 
 (defn- complete-chain
   "Primary provider first (retries + breaker intact), then
@@ -463,12 +463,11 @@
         ;; (web_search, browser_read, a2a_task) stay dormant unless
         ;; :tools/enable-optional opts them in (owner directive 2026-11-12).
         raw-active-tools (tools/active-definitions cfg)
-        enriched (aw/enrich-turn-context cfg prompt raw-active-tools)
+        enriched (aw/enrich-turn-context cfg prompt raw-active-tools {:skip-telemetry? true})
         active-tools (:tools enriched)
         cfg (assoc cfg
                    :mode (:mode enriched)
-                   :time-travel/checkpointed? (:checkpointed-atom enriched)
-                   :context/telemetry (:telemetry enriched))
+                   :time-travel/checkpointed? (:checkpointed-atom enriched))
         overhead-chars (+ (count (str (or brain-ctx "")))
                           (count (str (or semantic-ctx "")))
                           (count (str (or skills-ctx "")))

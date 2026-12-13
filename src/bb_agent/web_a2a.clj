@@ -30,7 +30,7 @@
 (def ^:private write-private-token! aio/write-private-file!)
 
 (def ^:private token-lock (Object.))
-(def ^:private token-cache (atom nil))
+(defonce ^:private token-cache (atom nil))
 
 (defn- token []
   (locking token-lock
