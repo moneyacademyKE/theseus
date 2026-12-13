@@ -1577,7 +1577,7 @@
          findings)
     ["  Report only — nothing was edited."])))
 
-(def ^:private valid-dispositions #{:reject})
+(def ^:private valid-dispositions #{:accept :reject})
 
 (defn- rel-to-home [home path]
   (try
@@ -1588,7 +1588,8 @@
   "Join `pollution-scan` findings with human dispositions recorded in
    `<home>/state/knowledge-pollution-dispositions.edn`. Report-only: reads
    the file if present, never creates or mutates it. Unknown verdicts fail
-   closed to `:pending`; unreadable EDN returns `:error`."
+   closed to `:pending`; `:accept` records a finding as acknowledged (out of
+   pending, never counted as suppressed); unreadable EDN returns `:error`."
   ([] (disposition-report {}))
   ([opts]
    (let [home (config/home)
@@ -1621,7 +1622,7 @@
                             (:findings scan))
              counts (reduce (fn [acc {:keys [disposition]}]
                               (update acc disposition (fnil inc 0)))
-                            {:pending 0 :reject 0}
+                            {:pending 0 :accept 0 :reject 0}
                             findings)]
          {:scanned (:scanned scan)
           :findings findings
@@ -1636,11 +1637,12 @@
     [(str "knowledge pollution dispositions: UNREADABLE " (:path dispositions) " — " error)
      "  Report only — nothing was edited."]
     (let [pending (filter #(= :pending (:disposition %)) findings)
-          rejected (filter #(= :reject (:disposition %)) findings)]
+          rejected (filter #(= :reject (:disposition %)) findings)
+          accepted (filter #(= :accept (:disposition %)) findings)]
       (vec
        (concat
-        [(format "knowledge pollution dispositions: scanned %d | pending %d | %d suppressed"
-                 scanned (:pending counts 0) (or suppressed 0))]
+        [(format "knowledge pollution dispositions: scanned %d | pending %d | %d suppressed | %d accepted"
+                 scanned (:pending counts 0) (or suppressed 0) (:accept counts 0))]
         ["pending:"]
         (if (seq pending)
           (map (fn [{:keys [file kind details]}]
@@ -1652,5 +1654,11 @@
           (map (fn [{:keys [file kind]}]
                  (format "  [%s] %s (rejected)" (str/upper-case (name kind)) file))
                rejected)
+          ["  (none)"])
+        ["accepted:"]
+        (if (seq accepted)
+          (map (fn [{:keys [file kind]}]
+                 (format "  [%s] %s (accepted)" (str/upper-case (name kind)) file))
+               accepted)
           ["  (none)"])
         ["  Report only — nothing was edited."])))))
