@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.111.0 - 2026-12-13
+
+### Added — Talk-Transcripts Agent Archetypes, Persistent REPL Journal & Structured `Throwable->map` (ADR `0124`)
+
+- **9 Talk-Grounded Agent Archetypes (`bb-agent.archetypes`, `bb-agent.subagent`, `bb-agent.tools`, `bb.edn`):** Added pure EDN archetype registry (`hammock-architect`, `repl-scientist`, `scientific-debugger`, `component-architect`, `spec-auditor`, `dependency-steward`, `dataflow-optimizer`, `first-principles-scout`, `security-auditor`) extensible via `<home>/archetypes.edn`, preserving all 6 legacy `subagent/role-presets` aliases, plus `bb archetypes` CLI discovery.
+- **Persistent REPL Expression Journal & `Throwable->map` (`bb-agent.repl-ops`, `bb-agent.repl`, `bb-agent.modes`):** Added Halloway's "Save Everything" bounded 200-entry journal (`state/repl-journal.edn`, queryable via `repl_eval {:action "history" :limit N :query "..."}`), upgraded `inspect {:kind "last-error"}` to return full `Throwable->map` `:via` cause chains, auto-installed the `tap>` collector on first `eval` containing `tap>`, and refreshed `:architect`/`:code`/`:debug`/`:review` mode overlays.
+
+### Fixed — Component Wiring & Whole-Codebase Security/Reliability Audit
+
+- **Read-Only `:plan` Fencing & Component Wiring (`bb-agent.modes`, `bb-agent.subagent`, `bb-agent.autonomy-wiring`, `bb-agent.core`, `bb-agent.cli`):** Aliased `:plan` → `:architect` so read-only subagents can no longer fall back to read-write `:code`, propagated read-write archetype modes, wired mutating `clj_edit` ops into direction-forbid/checkpoint/anti-slop guards, added `repl_eval` (`:value`/`:stdout`/`:stderr`) to the output Secret Firewall, converted runtime global atoms across 11 namespaces from `def` to `defonce`, deduplicated per-turn telemetry in `core.clj`, unified `:mode`/`:mode/active`, defaulted `bb agent` `:cwd` to `user.dir`, and ignored deleted session-metadata `:cwd` paths.
+- **All 4 Audit P0s & Security/Reliability P1s (`bb-agent.usage`, `bb-agent.outbox`, `bb-agent.telegram-delivery`, `bb-agent.telegram-intake`, `bb-agent.workflow`, `bb-agent.web-auth`, `bb-agent.tool.path`, `bb-agent.tool.process`, `bb-agent.web-a2a`, `bb-agent.web-turn`, `bb-agent.mcp-client`, `bb-agent.orchestrator`, `bb-agent.repl-session`, `bb-agent.schedule`, `bb-agent.telegram-lifecycle`, `bb-agent.web`, `bb-agent.telegram-presence`):** Fixed live `bb stats` NPE on nil `:provider`; added 30s `:grace-ms` on `outbox/enqueue!` and `NoSuchFileException`-safe `outbox/pending` to eliminate duplicate-delivery races; gated mutating Telegram commands, goal launches, and `approval/resolve!` behind `operator?` with secret redaction on failure notices; threaded `:security/exposure` taint across `run_workflow` tool calls and prevented arbitrary `:session-id` hijacking; rejected raw `"sha256:"` hashes in `web_auth`; hardened case-insensitive protected paths, `browser_cli` SSRF, `job-dir-for`, `*_TOKEN`/`DATABASE_URL` env stripping, A2A session/job isolation, and MCP SSRF; drained managed nREPL pipes with total bencode deadlines and serialized starts; bounded `schedule` command-lane timeouts; made `subagent` capacity/TTL pruning and worktree cleanup atomic/safe; logged async Telegram lane/drain errors; and wired `stop-http` + typing heartbeat `future-cancel` on shutdown.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`284/284`, `never-run: 0`, `ghost: 0`), `bb test:bb-agent` (`987` tests / `5736` assertions, `0` failures, `0` errors), `bb benchmark` (`4/4` offline scenarios green), `bb doctor` (`12/12 [OK]`), `bb stats` (`exit 0`), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.110.0 - 2026-12-13
 
 ### Fixed & Optimized — Eliminated All 7 Codebase RDD Bottlenecks (ADR `0123`)
