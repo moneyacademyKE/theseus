@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.114.0 - 2026-12-13
+
+### Performance — Pillar A Hot-Path Incremental Caching & Zero-Subprocess Goal Health (ADR `0125`)
+
+- **Incremental EDNL Byte-Offset Usage Cache (`bb-agent.knowledge-usage`):** Added a `defonce` per-path `(size, mtime)` + `RandomAccessFile` byte-offset cache for 0-arity `aggregate` and `hits`, folding only appended delta bytes on growth and resetting cleanly on truncation/rotation (preserving 100% purity on 1-arity `aggregate`). Measured warm speedup on live 1.73 MB `knowledge-usage.ednl`: `113.406 ms` → **`0.012 ms`** (**`9,450×` faster**).
+- **Signature-Keyed Brain-Hints Corpus Cache (`bb-agent.brain-hints`):** Added a `defonce` `(path, size, mtime)` corpus cache storing pre-slurped/lowercased `brain/knowledge/*.md` pages with automatic live invalidation on add/edit/delete. Measured warm `hints-for` speedup across 56 live pages: `117.672 ms` → **`2.665 ms`** (**`44.2×` faster**).
+- **Zero-Subprocess `.git/HEAD` Goal Health (`bb-agent.goal.health`):** Replaced 76 `git rev-parse` subprocess forks across 38 workspaces with direct `.git/HEAD` + `packed-refs` + worktree `gitdir:` filesystem inspection (`0/38` live parity mismatches). Measured `audit-goals` speedup: `639.771 ms` → **`7.298 ms`** (**`87.7×` faster**).
+- **E2E Fixture Parity & 186-Probe Chaos Suite (`test/e2e/telegram_test.clj`, `bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Updated 2 stale `e2e.telegram-test` approval fixtures with `:operator-user-ids` + `:from` after `v1.111.0` operator gating, and expanded the deterministic chaos suite from 184 to **186 probes** (`:knowledge-usage-incremental-cache-delta-and-truncate-parity`, `:goal-health-zero-subprocess-git-head-parity`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`294/294`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`186/186` probes passed), `bb test:bb-agent` (`1023` tests / `5907` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.113.0 - 2026-12-13
 
 ### Fixed — Goal System Autopsy & Class-of-Defect Total Reporting (`eb13fce`..`fb1e8f6`)
