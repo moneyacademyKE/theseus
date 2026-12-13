@@ -342,14 +342,19 @@
                   (try (edn/read-string (slurp path)) (catch Exception _ nil)))
         orphans (->> (or entries {})
                      (filter (fn [[_ rel]] (not= :forbidden (tier-of rel))))
-                     (mapv (fn [[_ rel]] {:rel rel :tier (tier-of rel)})))]
+                     (mapv (fn [[_ rel]] {:rel rel :tier (tier-of rel)})))
+        baselined-rels (set (vals (or entries {})))
+        new-forbidden (if exists
+                        (vec (remove baselined-rels (:forbidden protection-tiers)))
+                        [])]
     {:path path
      :rel "brain/tier-baseline.edn"
      :tier (tier-of "brain/tier-baseline.edn")
      :digest (sha256-file path)
      :exists (boolean exists)
      :rows (when exists (count (or entries {})))
-     :orphans orphans}))
+     :orphans orphans
+     :new-forbidden new-forbidden}))
 
 (defn- tiers-reference-lines
   "The baseline auditing itself, as report lines: the reference file with its
@@ -369,7 +374,10 @@
              "construction")])
      (map (fn [{:keys [rel tier]}]
             (str "  ORPHAN " rel " (" tier ") — baselined path no longer :forbidden"))
-          (:orphans baseline)))))
+          (:orphans baseline))
+     (map (fn [rel]
+            (str "  NEW-FORBIDDEN " rel " — :forbidden path has no row in brain/tier-baseline.edn"))
+          (:new-forbidden baseline)))))
 
 (defn tiers-report
   "The human receipt. Names the verdict, both digests when they differ, and what
@@ -1155,7 +1163,10 @@
                 baseline (tiers-baseline-audit h)
                 instruments (instrument-rows h)]
             (println (tiers-report rows baseline instruments))
-            (if (some #{:tampered :missing} (map :verdict rows)) 1 0))))
+            (if (or (some #{:tampered :missing} (map :verdict rows))
+                    (seq (:new-forbidden baseline)))
+              1
+              0))))
 
       "guards"
       (let [;; Split argv ONCE: `--index` plus its value are flags, everything

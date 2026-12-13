@@ -85,9 +85,12 @@
      preflight {:doc "Content guard for files leaving the repo. Usage: bb preflight [--strict] <file>..."
                  :requires ([bb-agent.preflight :as pf])
                  :task (System/exit (pf/-main *command-line-args*))}
-     knowledge {:doc "Knowledge-corpus measurement. Usage: bb knowledge prune [dir] [ledger...] | bb knowledge curator [dir] | bb knowledge guards [dir] [--index dir]... | bb knowledge routing | bb knowledge tiers [home] | bb knowledge appends [home]"
+     knowledge {:doc "Knowledge-corpus measurement. Usage: bb knowledge prune [dir] [ledger...] | bb knowledge curator [dir] | bb knowledge guards [dir] [--index dir]... | bb knowledge provenance <source> | bb knowledge pollution | bb knowledge routing | bb knowledge tiers [home] | bb knowledge appends [home]"
                  :requires ([bb-agent.knowledge :as k])
                  :task (System/exit (k/-main *command-line-args*))}
+     kernel-boundary {:doc "Audit kernel->extension :require edges in src/bb_agent/**/*.clj (report-only, exit 0). Usage: bb kernel-boundary [root]"
+                      :requires ([bb-agent.kernel-boundary :as kb])
+                      :task (System/exit (kb/-main *command-line-args*))}
      notify-listen {:doc "Goal-runner halt->Telegram listener. Usage: bb notify-listen [--port N]"
                     :requires ([bb-agent.notify-listen :as nl])
                     :task (apply nl/-main *command-line-args*)}
@@ -197,6 +200,7 @@
                                [bb-agent.audit-wave1-test]
                                [bb-agent.launchd-abandon-pgroup-test]
                               [bb-agent.rsi-backlog-test]
+                              [bb-agent.rsi-backlog-2-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -392,6 +396,7 @@
                                              'bb-agent.audit-wave1-test
                                              'bb-agent.launchd-abandon-pgroup-test
                                             'bb-agent.rsi-backlog-test
+                                            'bb-agent.rsi-backlog-2-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test
