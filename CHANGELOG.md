@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.121.0 - 2026-12-13
+
+### Added & Fixed — Pillar 4 Long-Horizon Compaction Anti-Amnesia, Handoff Packets & 200-Probe Milestone (ADR `0132`)
+
+- **Deterministic Tool-Artifact & Failed-Path Extraction (`bb-agent.compression`):** Added pure `extract-turn-artifacts` (`0.036 ms/call` over 10 turns) reading mutated file paths from `write_file`/`edit_file`/`clj_edit` `:tool/requests` + prose paths AND failed/denied outcomes from `:tool/results`. Extended `structured-fields` with `:failed` (`Failed/Rejected:`) and wired **additive** merge into `compress-session-turns!` so newly edited files and rejected approaches are never dropped even when the summarizer returns non-empty older `:files`.
+- **Priority-Bounded Handoff Packet Builder (`bb-agent.compression`):** Added pure `build-handoff-packet` (`0.024 ms/call`) composing objective + compaction checkpoint memory into `compress-handoff` (`:must` = objective, modified `:files`, `:failed` paths; `:normal` = `:decisions`, `:pending`; `:low` = `:facts`, summary tiers) so subagent and cross-session handoffs stay under budget without losing critical state.
+- **Test Isolation & Roster Hygiene (`test/bb_agent/repl_test.clj`, `test/bb_agent/equity_rotation_score_test.clj`, `bb.edn`):** Isolated `repl-eval-bb-fallback-and-error-handling` to a temp `:cwd` so a live repo `.nrepl-port` never breaks the `:bb` fallback test; fixed `comp` shadow warning and registered `bb-agent.equity-rotation-score-test` (from `fb966bc`) in `bb.edn`.
+- **200-Probe Chaos Suite Milestone (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 198 to **200/200 probes** (`:compression-extracts-tool-files-and-failed-paths-additively`, `:compression-build-handoff-packet-preserves-files-and-failed-under-budget`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`302/302`, `never-run: 0`, `ghost: 0`), `bb chaos` (`200/200` probes passed), `bb test:bb-agent` (`1059` tests / `6146` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`67` tests / `541` assertions across 5 suites including `e2e.compression-test`, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.120.0 - 2026-12-13
 
 ### Added & Fixed — Pillar 3 Empirical RSI Loop Closure & Post-Terminal WAL Race Fix (ADR `0131`)
