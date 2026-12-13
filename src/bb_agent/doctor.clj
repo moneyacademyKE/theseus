@@ -186,31 +186,73 @@
                                 errors))
            ". Poller keeps running; fix and kickstart."))))
 
-(defn run-checks []
-  (let [cfg-path (config/config-file)
-        result (try
-                 (when (fs/regular-file? cfg-path)
-                   (let [raw (edn/read-string (slurp (str cfg-path)))]
-                     (when-not (map? raw)
-                       (throw (ex-info "config.edn must be a map" {})))))
-                 {:cfg (config/load-config)}
-                 (catch Exception e {:error (ex-message e)}))]
-    (if-let [parse-error (:error result)]
-      [(check-config-file)
-       (check-config-parses parse-error)]
-      (let [cfg (:cfg result)]
-        [(check-config-file)
-         (check-config-parses nil)
-         (check-unknown-config-keys cfg)
-         (check-telegram-config cfg)
-         (check-home-dir)
-         (check-home-writable)
-         (check-provider-reachable cfg)
-         (check-provider-config cfg)
-         (check-session-model-drift cfg)
-         (check-edn-file :memory-store (memory/memory-file))
-         (check-edn-file :semantic-store (semantic-memory/store-file))
-         (check-edn-file :usage-store (usage/usage-file))]))))
+(defn check-provider-completion
+  "Opt-in deep probe (`bb doctor --deep`): send a tiny 1-token completion to
+   prove the active provider actually generates text rather than merely
+   answering HTTP on /v1."
+  [cfg]
+  (let [prov (:provider cfg)
+        mdl (:model cfg)
+        prov-cfg (get-in cfg [:providers prov])]
+    (if (nil? prov)
+      {:status :error :check :provider-completion :message "No active :provider configured"}
+      (let [t0 (System/nanoTime)]
+        (try
+          (let [resp (provider/complete
+                      prov
+                      {:model mdl
+                       :messages [{:role :user :content "Reply with only: ok"}]
+                       :provider/config (assoc (or prov-cfg {})
+                                               :max-tokens 16
+                                               :timeout-ms 15000)})
+                ms (long (/ (- (System/nanoTime) t0) 1000000))
+                content (str/trim (str (or (:content resp) "")))]
+            (if (or (not (str/blank? content)) (seq (:tool/requests resp)))
+              {:status :ok
+               :check :provider-completion
+               :message (str "Provider " (name prov) "/" mdl " completed probe in " ms "ms")
+               :latency-ms ms}
+              {:status :error
+               :check :provider-completion
+               :message (str "Provider " (name prov) "/" mdl " returned empty completion")
+               :latency-ms ms}))
+          (catch Exception e
+            (let [ms (long (/ (- (System/nanoTime) t0) 1000000))]
+              {:status :error
+               :check :provider-completion
+               :message (str "Provider completion probe failed: " (or (ex-message e) (str e)))
+               :provider prov
+               :model mdl
+               :latency-ms ms})))))))
+
+(defn run-checks
+  ([] (run-checks {}))
+  ([{:keys [deep?]}]
+   (let [cfg-path (config/config-file)
+         result (try
+                  (when (fs/regular-file? cfg-path)
+                    (let [raw (edn/read-string (slurp (str cfg-path)))]
+                      (when-not (map? raw)
+                        (throw (ex-info "config.edn must be a map" {})))))
+                  {:cfg (config/load-config)}
+                  (catch Exception e {:error (ex-message e)}))]
+     (if-let [parse-error (:error result)]
+       [(check-config-file)
+        (check-config-parses parse-error)]
+       (let [cfg (:cfg result)]
+         (cond-> [(check-config-file)
+                  (check-config-parses nil)
+                  (check-unknown-config-keys cfg)
+                  (check-telegram-config cfg)
+                  (check-home-dir)
+                  (check-home-writable)
+                  (check-provider-reachable cfg)
+                  (check-provider-config cfg)
+                  (check-session-model-drift cfg)
+                  (check-edn-file :memory-store (memory/memory-file))
+                  (check-edn-file :semantic-store (semantic-memory/store-file))
+                  (check-edn-file :usage-store (usage/usage-file))]
+           deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]
   (let [status (:status check)

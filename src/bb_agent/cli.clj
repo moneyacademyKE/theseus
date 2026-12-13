@@ -275,7 +275,8 @@
   (let [[subcommand & rest-args] args]
     (case subcommand
       "doctor"
-      (let [checks (doctor/run-checks)]
+      (let [deep? (boolean (some #{"--deep"} rest-args))
+            checks (doctor/run-checks {:deep? deep?})]
         (doseq [check checks]
           (println (doctor/format-check check)))
         (when (doctor/has-errors? checks)

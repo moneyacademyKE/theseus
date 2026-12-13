@@ -196,6 +196,7 @@
                                [bb-agent.component-wiring-test]
                                [bb-agent.audit-wave1-test]
                                [bb-agent.launchd-abandon-pgroup-test]
+                              [bb-agent.rsi-backlog-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -390,6 +391,7 @@
                                              'bb-agent.component-wiring-test
                                              'bb-agent.audit-wave1-test
                                              'bb-agent.launchd-abandon-pgroup-test
+                                            'bb-agent.rsi-backlog-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test

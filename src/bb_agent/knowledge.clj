@@ -11,13 +11,16 @@
             [bb-agent.brain :as brain]
             [bb-agent.knowledge-routing :as routing]
             [bb-agent.knowledge-usage :as ku]
+            [bb-agent.policy :as policy]
+            [bb-agent.security :as security]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str])
   (:import [java.time LocalDate]
            [java.time.temporal ChronoUnit]))
 
-(declare snapshot! never-fired unverified-zero guard-coverage-summary guards-report)
+(declare snapshot! never-fired unverified-zero guard-coverage-summary guards-report
+         provenance format-provenance pollution-scan format-pollution)
 
 ;; ---------------------------------------------------------------- staleness
 
@@ -1184,8 +1187,20 @@
             (doseq [line (guards-report s)] (println line))
             0)))
 
+      "provenance"
+      (let [source (first rest-args)]
+        (if (str/blank? source)
+          (do (println "usage: bb knowledge provenance <source>") 2)
+          (do (println (format-provenance (provenance source)))
+              0)))
+
+      "pollution"
+      (do (println (format-pollution (pollution-scan)))
+          0)
+
       (do (println (str "usage: bb knowledge prune [dir] [ledger...] | bb knowledge curator [dir]"
                         " | bb knowledge guards [dir] [--index dir]..."
+                        " | bb knowledge provenance <source> | bb knowledge pollution"
                         " | bb knowledge routing | bb knowledge tiers [home]"
                         " | bb knowledge appends [home]"))
           2))))
@@ -1400,3 +1415,147 @@
                  "is counted as neither machine nor ghost. "
                  "Wiring is a separate question (bb preflight sites, bb knowledge prune). "
                  "Report only — nothing was edited.")]))))
+
+;; --------------------------------------------------- provenance & pollution
+;; RSI backlog exit/write gates:
+;; - `provenance` (ayazelrico/Milyonus-Agent-5.5): report-only reverse index
+;;   listing every brain/knowledge/*.md page and brain/improvements.md block
+;;   citing a given source (case-insensitive).
+;; - `pollution-scan` (xxd-ryh/hardwon): report-only scanner checking
+;;   brain/knowledge/*.md and brain/improvements.md for prompt-injection
+;;   markers, raw credentials (policy/scan-secrets), or empty/stub pages.
+
+(defn- split-h2-blocks [text]
+  (let [lines (str/split-lines (str (or text "")))]
+    (loop [[line & more] lines
+           cur-heading nil
+           cur-lines []
+           acc []]
+      (cond
+        (nil? line)
+        (cond-> acc
+          cur-heading (conj {:heading cur-heading :body (str/join "\n" cur-lines)}))
+
+        (str/starts-with? line "## ")
+        (recur more
+               (str/trim (subs line 3))
+               [line]
+               (cond-> acc
+                 cur-heading (conj {:heading cur-heading :body (str/join "\n" cur-lines)})))
+
+        :else
+        (recur more cur-heading (conj cur-lines line) acc)))))
+
+(defn provenance
+  "Report-only reverse lookup of every brain/knowledge/*.md page and
+   brain/improvements.md `## ...` block citing `source` (case-insensitive)."
+  ([source] (provenance source {}))
+  ([source {:keys [knowledge-dir improvements-path]}]
+   (let [needle (str/lower-case (str/trim (str (or source ""))))
+         home (config/home)
+         kdir (str (or knowledge-dir (fs/path home "brain" "knowledge")))
+         imp (str (or improvements-path (fs/path home "brain" "improvements.md")))
+         kp (if (and (not (str/blank? needle)) (fs/directory? kdir))
+              (->> (fs/glob kdir "*.md")
+                   (sort-by str)
+                   (keep (fn [p]
+                           (let [text (slurp (str p))
+                                 lt (str/lower-case text)]
+                             (when (str/includes? lt needle)
+                               (let [hits (count (re-seq (java.util.regex.Pattern/compile
+                                                          (java.util.regex.Pattern/quote needle))
+                                                         lt))]
+                                 {:file (str p)
+                                  :name (str (fs/file-name p))
+                                  :matches hits})))))
+                   vec)
+              [])
+         ib (if (and (not (str/blank? needle)) (fs/regular-file? imp))
+              (->> (split-h2-blocks (slurp imp))
+                   (filter #(str/includes? (str/lower-case (str (:heading %) "\n" (:body %)))
+                                           needle))
+                   (mapv (fn [{:keys [heading]}]
+                           {:heading heading :file imp})))
+              [])]
+     {:source source
+      :knowledge-pages kp
+      :improvements-blocks ib
+      :total (+ (count kp) (count ib))})))
+
+(defn format-provenance
+  "Render a `provenance` map as a human-readable report."
+  [{:keys [source knowledge-pages improvements-blocks total]}]
+  (str/join
+   "\n"
+   (concat
+    [(format "knowledge provenance: %s — %d citation(s) (%d knowledge page(s), %d improvement block(s))"
+             source total (count knowledge-pages) (count improvements-blocks))]
+    (when (seq knowledge-pages)
+      (cons "  knowledge pages:"
+            (map #(format "    • %s (%d hit%s) — %s"
+                          (:name %) (:matches %) (if (= 1 (:matches %)) "" "s") (:file %))
+                 knowledge-pages)))
+    (when (seq improvements-blocks)
+      (cons "  improvements.md blocks:"
+            (map #(format "    • ## %s — %s" (:heading %) (:file %))
+                 improvements-blocks)))
+    ["  Report only — nothing was edited."])))
+
+(def ^:private default-stub-min-chars 40)
+
+(defn pollution-scan
+  "Report-only corpus write-gate scan of brain/knowledge/*.md and
+   brain/improvements.md for raw secrets, prompt-injection markers, and
+   empty/stub knowledge pages."
+  ([] (pollution-scan {}))
+  ([{:keys [knowledge-dir improvements-path min-bytes]
+     :or {min-bytes default-stub-min-chars}}]
+   (let [home (config/home)
+         kdir (str (or knowledge-dir (fs/path home "brain" "knowledge")))
+         imp (str (or improvements-path (fs/path home "brain" "improvements.md")))
+         kfiles (if (fs/directory? kdir)
+                  (mapv (fn [p] {:path (str p) :stub-check? true})
+                        (sort-by str (fs/glob kdir "*.md")))
+                  [])
+         targets (cond-> kfiles
+                   (fs/regular-file? imp) (conj {:path imp :stub-check? false}))
+         findings
+         (vec
+          (mapcat
+           (fn [{:keys [path stub-check?]}]
+             (let [text (slurp path)
+                   trimmed (str/trim text)
+                   sec (policy/scan-secrets text)
+                   inj (security/scan-injection text)]
+               (cond-> []
+                 (and stub-check? (< (count trimmed) min-bytes))
+                 (conj {:file path :kind :empty-or-stub
+                        :details {:chars (count trimmed) :min-bytes min-bytes}})
+
+                 (:blocked? sec)
+                 (conj {:file path :kind :secret
+                        :details {:kinds (vec (distinct (map :kind (:findings sec))))
+                                  :count (count (:findings sec))}})
+
+                 (:suspicious? inj)
+                 (conj {:file path :kind :injection
+                        :details {:signals (:signals inj)}}))))
+           targets))
+         flagged-files (set (map :file findings))]
+     {:scanned (count targets)
+      :clean (- (count targets) (count flagged-files))
+      :flagged (count flagged-files)
+      :findings findings})))
+
+(defn format-pollution
+  "Render a `pollution-scan` map without echoing raw secret values."
+  [{:keys [scanned clean flagged findings]}]
+  (str/join
+   "\n"
+   (concat
+    [(format "knowledge pollution: scanned %d file(s) — %d clean, %d flagged (%d finding(s))"
+             scanned clean flagged (count findings))]
+    (map (fn [{:keys [file kind details]}]
+           (format "  [%s] %s — %s" (str/upper-case (name kind)) file (pr-str details)))
+         findings)
+    ["  Report only — nothing was edited."])))

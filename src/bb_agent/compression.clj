@@ -537,3 +537,66 @@
           (into [(format-compaction-message (:tiers cp') (:memory cp'))]
                 tail-messages)
           tail-messages)))))
+
+;; --- Deterministic token-budget handoff compressor (Rahuletto/agent-collector) ---
+
+(def ^:private handoff-priority-rank
+  {:must 0 :normal 1 :low 2})
+
+(defn compress-handoff
+  "Pure deterministic stage-to-stage handoff compressor.
+   Squeezes `items` (`[{:priority :must|:normal|:low :text \"...\"}]`) into
+   `:max-chars` (default 2000), retaining `:must` items first and evicting
+   `:low` then `:normal` while preserving original relative order in the
+   rendered `:text`."
+  ([items] (compress-handoff items {}))
+  ([items {:keys [max-chars separator]
+           :or {max-chars 2000 separator "\n\n"}}]
+   (let [budget (max 0 (long max-chars))
+         sep-len (count separator)
+         indexed (->> items
+                      (keep-indexed
+                       (fn [idx item]
+                         (let [t (str/trim (str (or (:text item) "")))]
+                           (when-not (str/blank? t)
+                             {:idx idx
+                              :priority (get handoff-priority-rank (:priority item) 1)
+                              :priority-kw (or (:priority item) :normal)
+                              :text t}))))
+                      vec)
+         ranked (sort-by (juxt :priority :idx) indexed)
+         {:keys [kept dropped]}
+         (reduce
+          (fn [{:keys [kept dropped used]} entry]
+            (let [extra (if (seq kept) sep-len 0)
+                  t (:text entry)
+                  needed (+ extra (count t))]
+              (cond
+                (<= (+ used needed) budget)
+                {:kept (conj kept entry)
+                 :dropped dropped
+                 :used (+ used needed)}
+
+                (and (= :must (:priority-kw entry))
+                     (> (- budget used extra) 1))
+                (let [avail (- budget used extra)
+                      sliced (str (subs t 0 (dec avail)) "…")]
+                  {:kept (conj kept (assoc entry :text sliced :sliced? true))
+                   :dropped (conj dropped entry)
+                   :used budget})
+
+                :else
+                {:kept kept
+                 :dropped (conj dropped entry)
+                 :used used})))
+          {:kept [] :dropped [] :used 0}
+          ranked)
+         ordered-kept (vec (sort-by :idx kept))
+         ordered-dropped (vec (sort-by :idx dropped))
+         text (str/join separator (map :text ordered-kept))]
+     {:text text
+      :kept (mapv #(select-keys % [:priority-kw :text]) ordered-kept)
+      :dropped (mapv #(select-keys % [:priority-kw :text]) ordered-dropped)
+      :chars (count text)
+      :budget budget
+      :truncated? (boolean (seq ordered-dropped))})))

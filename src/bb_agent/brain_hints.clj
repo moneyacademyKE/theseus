@@ -53,32 +53,37 @@
 (defn hints-for
   "Search <home>/brain/knowledge/*.md for guidance relevant to `query` and return
    a compact formatted hint block (<=900 chars), or nil when nothing clears threshold."
-  [query]
-  (let [q-tokens (tokenize query)]
-    (when (seq q-tokens)
-      (let [scored (keep (fn [path]
-                           (try
-                             (let [text (slurp (str path))
-                                   lt (str/lower-case text)
-                                   score (count (filter #(str/includes? lt %) q-tokens))]
-                               (when (>= score min-score)
-                                 (when-let [snip (best-snippet text q-tokens)]
-                                   {:score score
-                                    :name (str (fs/file-name path))
-                                    :snippet snip})))
-                             (catch Exception _ nil)))
-                         (knowledge-files))
-            top (->> scored
-                     (sort-by (juxt (comp - :score) :name))
-                     (take max-snippets))]
-        (when (seq top)
-          (doseq [{:keys [name]} top]
-            (ku/record! {:page name :action :search-hit :surface :brain-hints}))
-          (let [block (str "\n\n─── relevant brain notes ───\n"
-                           (str/join "\n"
-                                     (map (fn [{:keys [name snippet]}]
-                                            (str "• **" name "**: " snippet))
-                                          top)))]
-            (if (> (count block) max-hint-chars)
-              (str (subs block 0 (dec max-hint-chars)) "…")
-              block)))))))
+  ([query] (hints-for query {}))
+  ([query {:keys [max-results record?] :or {max-results max-snippets record? true}}]
+   (let [q-tokens (tokenize query)]
+     (when (seq q-tokens)
+       (let [hit-map (try (or (ku/hits) {}) (catch Exception _ {}))
+             scored (keep (fn [path]
+                            (try
+                              (let [text (slurp (str path))
+                                    lt (str/lower-case text)
+                                    score (count (filter #(str/includes? lt %) q-tokens))]
+                                (when (>= score min-score)
+                                  (when-let [snip (best-snippet text q-tokens)]
+                                    {:score score
+                                     :name (str (fs/file-name path))
+                                     :snippet snip})))
+                              (catch Exception _ nil)))
+                          (knowledge-files))
+             top (->> scored
+                      (sort-by (juxt (comp - :score)
+                                     (comp - #(long (get hit-map (:name %) 0)))
+                                     :name))
+                      (take (max 1 (long max-results))))]
+         (when (seq top)
+           (when record?
+             (doseq [{:keys [name]} top]
+               (ku/record! {:page name :action :search-hit :surface :brain-hints})))
+           (let [block (str "\n\n─── relevant brain notes ───\n"
+                            (str/join "\n"
+                                      (map (fn [{:keys [name snippet]}]
+                                             (str "• **" name "**: " snippet))
+                                           top)))]
+             (if (> (count block) max-hint-chars)
+               (str (subs block 0 (dec max-hint-chars)) "…")
+               block))))))))
