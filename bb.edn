@@ -206,6 +206,7 @@
                               [bb-agent.rsi-backlog-test]
                               [bb-agent.rsi-backlog-2-test]
                               [bb-agent.goal-autopsy-preventions-test]
+                              [bb-agent.v1114-hot-path-caching-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -405,6 +406,7 @@
                                             'bb-agent.rsi-backlog-test
                                             'bb-agent.rsi-backlog-2-test
                                             'bb-agent.goal-autopsy-preventions-test
+                                            'bb-agent.v1114-hot-path-caching-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test

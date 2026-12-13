@@ -3,11 +3,24 @@
    (ported from LoopForge domain/knowledge_usage.go).
    Append-only EDN-lines ledger under <home>/state/knowledge-usage.ednl so
    `bb knowledge prune` and RSI can measure which knowledge pages actually earn
-   their keep. Best-effort: telemetry failure never breaks a tool call."
+   their keep. Best-effort: telemetry failure never breaks a tool call.
+
+   Hot-path performance (ADR 0125): 0-arity `aggregate` and `hits` maintain a
+   per-path `(size, mtime)` + byte-offset cache via RandomAccessFile so warm
+   lookups are O(1) and appends fold only the new delta bytes."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
             [clojure.edn :as edn]
-            [clojure.string :as str]))
+            [clojure.string :as str])
+  (:import [java.io RandomAccessFile]
+           [java.nio.charset StandardCharsets]))
+
+(defonce ^:private agg-cache (atom {}))
+
+(defn clear-cache!
+  "Clear the in-memory incremental aggregation cache (primarily for tests)."
+  []
+  (reset! agg-cache {}))
 
 (defn ledger-path []
   (fs/path (config/home) "state" "knowledge-usage.ednl"))
@@ -26,7 +39,20 @@
         (fs/create-dirs (fs/parent p))
         (spit (str p) (str (pr-str entry) "\n") :append true)
         entry)
-      (catch Exception _ nil))))
+      (catch Exception e
+        (binding [*out* *err*]
+          (println "[knowledge-usage] record! failed:" (.getMessage e)))
+        nil))))
+
+(defn- parse-ednl-chunk [chunk]
+  (->> (str/split-lines (str (or chunk "")))
+       (remove str/blank?)
+       (keep (fn [line]
+               (try
+                 (let [v (edn/read-string line)]
+                   (when (map? v) v))
+                 (catch Exception _ ::corrupt))))
+       (remove #(= ::corrupt %))))
 
 (defn load-events
   "Read all recorded knowledge usage events from disk."
@@ -34,10 +60,55 @@
   (let [p (ledger-path)]
     (if-not (fs/regular-file? p)
       []
-      (->> (str/split-lines (slurp (str p)))
-           (remove str/blank?)
-           (keep #(try (edn/read-string %) (catch Exception _ nil)))
-           vec))))
+      (vec (parse-ednl-chunk (slurp (str p)))))))
+
+(defn- fold-event [acc {:keys [page action surface]}]
+  (if-not page
+    acc
+    (let [cur (get acc page {:search-hit 0 :read 0 :total 0 :hits 0 :surfaces #{}})
+          k (case action
+              :search-hit :search-hit
+              :read :read
+              nil)]
+      (assoc acc page
+             (cond-> (-> cur
+                         (update :total inc)
+                         (update :hits inc)
+                         (update :surfaces conj (or surface :chat)))
+               k (update k inc))))))
+
+(defn- read-bytes-from [^String path ^long offset ^long size]
+  (let [n (int (- size offset))]
+    (if (<= n 0)
+      ""
+      (with-open [raf (RandomAccessFile. path "r")]
+        (.seek raf offset)
+        (let [buf (byte-array n)]
+          (.readFully raf buf)
+          (String. buf StandardCharsets/UTF_8))))))
+
+(defn- aggregate-cached []
+  (let [p (ledger-path)
+        k (str p)]
+    (if-not (fs/regular-file? p)
+      (do (swap! agg-cache dissoc k) {})
+      (let [size (long (fs/size p))
+            mtime (.toMillis (fs/last-modified-time p))
+            cached (get @agg-cache k)]
+        (cond
+          (and cached (= size (:size cached)) (= mtime (:mtime cached)))
+          (:agg cached)
+
+          (and cached (> size (:size cached)))
+          (let [delta (read-bytes-from k (long (:size cached)) size)
+                agg' (reduce fold-event (:agg cached) (parse-ednl-chunk delta))]
+            (swap! agg-cache assoc k {:size size :mtime mtime :agg agg'})
+            agg')
+
+          :else
+          (let [agg' (reduce fold-event {} (parse-ednl-chunk (slurp k)))]
+            (swap! agg-cache assoc k {:size size :mtime mtime :agg agg'})
+            agg'))))))
 
 (defn aggregate
   "Aggregate counts per page:
@@ -53,25 +124,9 @@
    brain-hints records at the injection site) and one opened deliberately is a
    :read; a third action with no distinct meaning is a fake measurement, and
    deleting it is cheaper than maintaining a writer nobody reads."
-  ([] (aggregate (load-events)))
+  ([] (aggregate-cached))
   ([events]
-   (reduce
-    (fn [acc {:keys [page action surface]}]
-      (if-not page
-        acc
-        (let [cur (get acc page {:search-hit 0 :read 0 :total 0 :hits 0 :surfaces #{}})
-              k (case action
-                  :search-hit :search-hit
-                  :read :read
-                  nil)]
-          (assoc acc page
-                 (cond-> (-> cur
-                             (update :total inc)
-                             (update :hits inc)
-                             (update :surfaces conj (or surface :chat)))
-                   k (update k inc))))))
-    {}
-    events)))
+   (reduce fold-event {} events)))
 
 (defn hits
   "Page → runtime hit count, the join key for prune. Pages with no telemetry

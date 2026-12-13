@@ -100,6 +100,7 @@
                                  {:ok true
                                   :result [{:update_id 10
                                             :message {:message_id 70
+                                                      :from {:id 4242}
                                                       :chat {:id 4242}
                                                       :text "/approve"}}]})}
                          "/botTESTTOKEN/sendMessage"
@@ -123,7 +124,8 @@
                      :model "fake-deterministic"
                      :telegram {:token "TESTTOKEN"
                                 :base-url (str "http://127.0.0.1:" port)
-                                :allowed-chat-ids [4242]}}))
+                                :allowed-chat-ids [4242]
+                                :operator-user-ids [4242]}}))
       (let [result (shell! home "telegram" "poll-once")
             send-call (some #(when (= "/botTESTTOKEN/sendMessage" (:uri %)) %) @calls)
             send-body (some-> send-call :body (json/parse-string keyword))]
@@ -149,6 +151,7 @@
                                  {:ok true
                                   :result [{:update_id 20
                                             :message {:message_id 71
+                                                      :from {:id 4242}
                                                       :chat {:id 4242}
                                                       :text "/approve"}}]})}
                          "/botTESTTOKEN/sendMessage"
@@ -172,7 +175,8 @@
                      :model "fake-deterministic"
                      :telegram {:token "TESTTOKEN"
                                 :base-url (str "http://127.0.0.1:" port)
-                                :allowed-chat-ids [4242]}}))
+                                :allowed-chat-ids [4242]
+                                :operator-user-ids [4242]}}))
       (fs/create-dirs (fs/parent approvals-file))
       (spit (str approvals-file)
             (pr-str {:pending {"p1" {:approval/id "p1"

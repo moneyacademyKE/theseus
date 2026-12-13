@@ -12,7 +12,9 @@
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
             [bb-agent.goal.git :as ggit]
+            [bb-agent.goal.health :as ghealth]
             [bb-agent.goal.progress :as gprogress]
+            [bb-agent.knowledge-usage :as ku]
             [bb-agent.memory :as memory]
             [babashka.process :as p]
             [bb-agent.outbox :as outbox]
@@ -421,5 +423,35 @@
                      (and (false? (ggit/has-head? tmp))
                           (map? res)
                           (false? (:ok? res))))
+                   (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :knowledge-usage-incremental-cache-delta-and-truncate-parity
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-ku-"}))]
+                 (try
+                   (ku/clear-cache!)
+                   (with-redefs [config/home (constantly tmp)]
+                     (ku/record! {:page "a.md" :action :search-hit :surface :brain-hints})
+                     (let [h1 (ku/hits)]
+                       (ku/record! {:page "a.md" :action :read :surface :tool})
+                       (let [h2 (ku/hits)]
+                         (spit (str (ku/ledger-path))
+                               (str (pr-str {:page "b.md" :action :read :surface :tool}) "\n"))
+                         (let [h3 (ku/hits)]
+                           (and (= {"a.md" 1} h1)
+                                (= {"a.md" 2} h2)
+                                (= {"b.md" 1} h3))))))
+                   (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :goal-health-zero-subprocess-git-head-parity
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-gh-"}))]
+                 (try
+                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.email" "c@t")
+                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.name" "c")
+                   (let [unborn? (false? (ghealth/git-head-present? tmp))]
+                     (spit (str tmp "/x.txt") "ok\n")
+                     (p/shell {:dir tmp :out :string :err :string} "git" "add" "x.txt")
+                     (p/shell {:dir tmp :out :string :err :string} "git" "commit" "-q" "-m" "init")
+                     (and unborn? (true? (ghealth/git-head-present? tmp))))
                    (finally
                      (fs/delete-tree tmp)))))])

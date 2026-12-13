@@ -100,6 +100,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0122 — Full REPL-Driven Development: Persistent nREPL Sessions, Live Introspection & `tap>`, Millisecond `:reload`/`test-var`, and Structural `clj_edit` (`v1.109.0`)](adr/0122-v1-109-0-full-repl-driven-development.md)
 - [ADR 0123 — Eliminating All 7 Codebase Bottlenecks to Fluid REPL-Driven Development (`v1.110.0`)](adr/0123-v1-110-0-rdd-bottleneck-elimination.md)
 - [ADR 0124 — Talk-Transcripts Agent Archetypes, Personalities, Skills & Persistent REPL Journal (`v1.111.0`)](adr/0124-talk-transcripts-archetypes-and-rdd-journal.md)
+- [ADR 0125 — Hot-Path Incremental EDNL Caching, Brain-Hints Corpus Cache & Zero-Subprocess Goal Health (`v1.114.0`)](adr/0125-v1-114-0-hot-path-incremental-caching.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

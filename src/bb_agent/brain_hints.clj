@@ -13,6 +13,13 @@
 (def ^:private max-hint-chars 900)
 (def ^:private min-score 2)
 
+(defonce ^:private corpus-cache (atom {}))
+
+(defn clear-cache!
+  "Clear the in-memory brain-hints corpus cache (primarily for tests)."
+  []
+  (reset! corpus-cache {}))
+
 (def ^:private stopwords
   #{"the" "and" "for" "with" "that" "this" "from" "into" "your" "have"
     "not" "are" "was" "were" "will" "can" "but" "all" "any" "error"
@@ -50,6 +57,36 @@
            (remove #(str/includes? (str (fs/file-name %)) ".bak"))
            (sort-by fs/file-name)))))
 
+(defn- load-corpus
+  "Return cached vector of `{:name :text :lt}` for `<home>/brain/knowledge/*.md`,
+   re-reading only when the `(path, size, mtime)` signature changes."
+  []
+  (let [dir (str (fs/path (config/home) "brain" "knowledge"))
+        files (knowledge-files)]
+    (if (empty? files)
+      (do (swap! corpus-cache dissoc dir) [])
+      (let [sig (mapv (fn [p]
+                        [(str p)
+                         (long (fs/size p))
+                         (.toMillis (fs/last-modified-time p))])
+                      files)
+            cached (get @corpus-cache dir)]
+        (if (and cached (= sig (:sig cached)))
+          (:docs cached)
+          (let [docs (vec (keep (fn [path]
+                                  (try
+                                    (let [text (slurp (str path))]
+                                      {:name (str (fs/file-name path))
+                                       :text text
+                                       :lt (str/lower-case text)})
+                                    (catch Exception e
+                                      (binding [*out* *err*]
+                                        (println "[brain-hints] read failed:" (str path) (.getMessage e)))
+                                      nil)))
+                                files))]
+            (swap! corpus-cache assoc dir {:sig sig :docs docs})
+            docs))))))
+
 (defn hints-for
   "Search <home>/brain/knowledge/*.md for guidance relevant to `query` and return
    a compact formatted hint block (<=900 chars), or nil when nothing clears threshold."
@@ -58,18 +95,14 @@
    (let [q-tokens (tokenize query)]
      (when (seq q-tokens)
        (let [hit-map (try (or (ku/hits) {}) (catch Exception _ {}))
-             scored (keep (fn [path]
-                            (try
-                              (let [text (slurp (str path))
-                                    lt (str/lower-case text)
-                                    score (count (filter #(str/includes? lt %) q-tokens))]
-                                (when (>= score min-score)
-                                  (when-let [snip (best-snippet text q-tokens)]
-                                    {:score score
-                                     :name (str (fs/file-name path))
-                                     :snippet snip})))
-                              (catch Exception _ nil)))
-                          (knowledge-files))
+             scored (keep (fn [{:keys [name text lt]}]
+                            (let [score (count (filter #(str/includes? lt %) q-tokens))]
+                              (when (>= score min-score)
+                                (when-let [snip (best-snippet text q-tokens)]
+                                  {:score score
+                                   :name name
+                                   :snippet snip}))))
+                          (load-corpus))
              top (->> scored
                       (sort-by (juxt (comp - :score)
                                      (comp - #(long (get hit-map (:name %) 0)))
