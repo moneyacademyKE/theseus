@@ -104,3 +104,21 @@ Every rule below is indexed to a real incident; the full ledger lives in
     - Any UI tab/pane switcher (e.g. mobile `setMobilePane`) MUST clear
       orthogonal hiding states (`body.focus-mode` and `col.hidden`) so tabs
       cannot render blank under persisted `localStorage` flags.
+22. **Fix the class of defect, not the instance (owner directive, 2026-12-13).**
+    A bug report is one sighting; the defect is the shape that produced it. On
+    every bug: state the shape mechanically, enumerate every sibling site
+    (sibling `cond` branches, other callers of the same helper, other modules
+    reading the same data), fix at the highest seam that still knows enough,
+    replay the exact input that failed, absence-gate the new guard (revert each
+    fix, watch its test go red), and push the whole class in one commit whose
+    message names the shape. **If no mechanical check ships, name the door still
+    open** — never report "fixed" for a class that can still fire.
+    *(Incident: `(name nil)` killed two goal watchers. Fixed in `a5c98fa`, then
+    spot-welded again in `f49d9df`; the real seam — `log/read-edn` +
+    `log/name-or` — only landed in `eca9112`, after finding the identical shape
+    in a sibling branch, in `read-iterations` reachable from `run!`'s own catch
+    block, in `status/summarize!`, and in `halt-result!`. Three commits for one
+    defect. Doctrine: `brain/knowledge/class-of-defect-repair.md`.)*
+23. **Sibling instance ≠ adjacent wart.** Rule 22 bounds rule 5 of
+    `code-standards.md` (match the request exactly): the same defect found twice
+    is still the request. A *different* nearby bug is reported, not absorbed.
