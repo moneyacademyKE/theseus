@@ -36,22 +36,34 @@
 
 (defn- file-for [cfg id] (str (root-for cfg) "/" id ".edn"))
 
+(declare pending)
+
 (defn enqueue!
   "Persist one outbound intent. Returns its id. Optional `:grace-ms` sets an
    initial `:next-attempt/at` window so periodic `drain!` will not double-send
-   an intent whose live HTTP call is still in flight."
+   an intent whose live HTTP call is still in flight. Optional
+   `:idempotency-key` deduplicates against pending intents and returns the
+   existing intent's id without writing a duplicate file (ADR 0127)."
   [cfg record]
-  (let [id (str (random-uuid))
-        now-ms (System/currentTimeMillis)
-        grace-ms (:grace-ms record)
-        record (cond-> (merge {:id id :attempts 0
-                               :created/at (str (java.time.Instant/ofEpochMilli now-ms))}
-                              (dissoc record :grace-ms))
-                 (and (number? grace-ms) (pos? (long grace-ms)))
-                 (assoc :next-attempt/at (+ now-ms (long grace-ms))))]
-    (fs/create-dirs (root-for cfg))
-    (aio/write-private-file! (file-for cfg id) (pr-str record))
-    id))
+  (let [idem-key (:idempotency-key record)
+        existing (when (and (string? idem-key) (not (str/blank? idem-key)))
+                   (some (fn [{:keys [record]}]
+                           (when (and (map? record) (= idem-key (:idempotency-key record)))
+                             record))
+                         (pending cfg)))]
+    (if existing
+      (:id existing)
+      (let [id (str (random-uuid))
+            now-ms (System/currentTimeMillis)
+            grace-ms (:grace-ms record)
+            record (cond-> (merge {:id id :attempts 0
+                                   :created/at (str (java.time.Instant/ofEpochMilli now-ms))}
+                                  (dissoc record :grace-ms))
+                     (and (number? grace-ms) (pos? (long grace-ms)))
+                     (assoc :next-attempt/at (+ now-ms (long grace-ms))))]
+        (fs/create-dirs (root-for cfg))
+        (aio/write-private-file! (file-for cfg id) (pr-str record))
+        id))))
 
 (defn ack!
   "Confirmed delivery consumes the intent. Idempotent: a missing file is
@@ -180,6 +192,31 @@
            (update acc :replayed inc))))
      {:replayed 0 :skipped-poison 0}
      items)))
+
+(defn purge-dead!
+  "Operator escape hatch to remove dead-letter files (e.g. permanently dead
+   chats or leaked test payloads). Opt-in; supports `:apply? false` dry-run and
+   optional case-insensitive `:reason-substring` filter.
+   Returns {:matched N :purged M :remaining K}."
+  ([cfg] (purge-dead! cfg {}))
+  ([cfg {:keys [apply? reason-substring] :or {apply? true}}]
+   (let [items (dead-letters cfg)
+         needle (when (and (string? reason-substring) (not (str/blank? reason-substring)))
+                  (str/lower-case reason-substring))
+         matches (if-not needle
+                   items
+                   (filterv (fn [{:keys [record]}]
+                              (let [r (if (= ::poison record)
+                                        "poison"
+                                        (str/lower-case (str (or (:dead/reason record) ""))))]
+                                (str/includes? r needle)))
+                            items))
+         purged (if apply?
+                  (count (filter (fn [{:keys [file]}] (fs/delete-if-exists file)) matches))
+                  0)]
+     {:matched (count matches)
+      :purged purged
+      :remaining (- (count items) purged)})))
 
 (defn mark-attempt!
   "Bump the attempt counter on a persisted intent, by id. Returns the new

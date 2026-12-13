@@ -72,12 +72,20 @@
                   m))))
 
 (defn- terminal!
-  "One terminal transition: job fields + the write-through. cond
-  branches are single-expression, so this is the body the branches
-  share."
+  "One terminal transition with write-ahead persistence (ADR 0127): persist
+   the terminal snapshot to web-lane.edn BEFORE publishing the terminal status
+   into `@jobs` so no reader can observe `:done`/`:error`/`:cancelled` while
+   the durable write is still in flight."
   [id & kvs]
-  (apply job-update! id assoc kvs)
-  (persist-lane!))
+  (let [cur @jobs
+        next-jobs (if (contains? cur id)
+                    (apply update cur id assoc kvs)
+                    cur)]
+    (try (lane/persist! next-jobs @uploads)
+         (catch Exception e
+           (binding [*out* *err*]
+             (println "[web-turn] terminal persist failed:" (.getMessage e)))))
+    (apply job-update! id assoc kvs)))
 
 (defn- bound-error [e]
   (let [m (or (.getMessage e) (str (class e)))]

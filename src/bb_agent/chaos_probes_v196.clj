@@ -485,4 +485,29 @@
                           (string? (:hint res))
                           (str/includes? (:hint res) "case_insensitive=true")))
                    (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :outbox-idempotency-key-deduplicates-pending-enqueue
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-idem-"}))
+                     cfg {:outbox-root tmp}]
+                 (try
+                   (let [id1 (outbox/enqueue! cfg {:method "sendMessage" :params {:chat_id 1 :text "a"} :idempotency-key "k-1"})
+                         id2 (outbox/enqueue! cfg {:method "sendMessage" :params {:chat_id 1 :text "a"} :idempotency-key "k-1"})]
+                     (and (= id1 id2) (= 1 (outbox/pending-count cfg))))
+                   (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :outbox-purge-dead-supports-dry-run-and-filter
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-purge-"}))
+                     cfg {:outbox-root tmp}
+                     dead (outbox/dead-dir cfg)]
+                 (try
+                   (fs/create-dirs dead)
+                   (spit (str dead "/a.edn") (pr-str {:id "a" :method "sendMessage" :dead/reason "chat 123"}))
+                   (spit (str dead "/b.edn") (pr-str {:id "b" :method "sendMessage" :dead/reason "other"}))
+                   (let [dry (outbox/purge-dead! cfg {:apply? false})
+                         part (outbox/purge-dead! cfg {:apply? true :reason-substring "chat 123"})]
+                     (and (= 2 (:matched dry))
+                          (= 0 (:purged dry))
+                          (= 1 (:purged part))
+                          (= 1 (outbox/dead-count cfg))))
+                   (finally
                      (fs/delete-tree tmp)))))])

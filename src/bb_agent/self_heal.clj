@@ -175,7 +175,7 @@
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
-  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? retention-policy]
+  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? purge-dead? retention-policy]
      :or {apply? false
           stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
@@ -185,7 +185,8 @@
           max-log-bytes default-max-log-bytes
           keep-log-bytes default-keep-log-bytes
           now-ms (System/currentTimeMillis)
-          replay-dead? false}}]
+          replay-dead? false
+          purge-dead? false}}]
    (let [diag (diagnose {:stale-lock-ms stale-lock-ms
                          :tool-output-ttl-ms tool-output-ttl-ms
                          :checkpoint-ttl-ms checkpoint-ttl-ms
@@ -236,6 +237,9 @@
              replayed (if (and replay-dead? (pos? (long (:dead-letters diag))))
                         (:replayed (outbox/replay-dead! {}))
                         0)
+             purged-dead (if (and purge-dead? (pos? (long (outbox/dead-count {}))))
+                           (:purged (outbox/purge-dead! {} {:apply? true}))
+                           0)
              ep-cons (episodic/consolidate! {:now-ms now-ms})]
          (cond-> {:applied? true
                   :dry-run? false
@@ -247,6 +251,7 @@
                   :pruned-recipe-runs pruned-rrs
                   :pruned-timelines pruned-tls
                   :pruned-dead-letters pruned-dead
+                  :purged-dead-letters purged-dead
                   :pruned-pending-turns pruned-pts
                   :pruned-trajectories pruned-trajs
                   :trimmed-logs trimmed-logs
@@ -260,12 +265,14 @@
   (if (:applied? res)
     (let [trimmed (long (or (:trimmed-logs res) 0))
           pruned-dead (long (or (:pruned-dead-letters res) 0))
+          purged-dead (long (or (:purged-dead-letters res) 0))
           pruned-pts (long (or (:pruned-pending-turns res) 0))]
       (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
            "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
            "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s)"
            (when (pos? trimmed) (str ", trimmed-logs=`" trimmed "`"))
            (when (pos? pruned-dead) (str ", pruned-dead-letters=`" pruned-dead "`"))
+           (when (pos? purged-dead) (str ", purged-dead-letters=`" purged-dead "`"))
            (when (pos? pruned-pts) (str ", pruned-pending-turns=`" pruned-pts "`"))
            "."))
     (let [big-logs (count (:oversized-logs res))
@@ -285,5 +292,6 @@
 (defn -main [& args]
   (let [apply? (boolean (some #{"--apply"} args))
         replay? (boolean (some #{"--replay-dead"} args))
-        res (heal! {:apply? apply? :replay-dead? replay?})]
+        purge? (boolean (some #{"--purge-dead"} args))
+        res (heal! {:apply? apply? :replay-dead? replay? :purge-dead? purge?})]
     (println (format-heal-report res))))
