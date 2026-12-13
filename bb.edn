@@ -6,6 +6,9 @@
  {agent {:doc "Run one agent turn. Usage: bb agent \"say pong\""
          :requires ([bb-agent.cli :as cli])
          :task (cli/-main *command-line-args*)}
+  clean {:doc "Prune the release artifact directory, keeping the current tag plus N-1. Moves the rest to .trash/ (never deletes). Usage: bb clean [--dry-run] [--keep N] [--build-dir DIR] [--trash-dir DIR] [--repo DIR] [--current-tag VERSION]"
+         :requires ([bb-agent.clean :as clean])
+         :task (System/exit (apply clean/-main *command-line-args*))}
   what-changed {:doc "Plain-English note of the newest Theseus release. Usage: bb what-changed"
                 :requires ([bb-agent.what-changed :as what-changed])
                 :task (println (what-changed/current))}
@@ -135,6 +138,7 @@
                     :extra-paths ["test"]
                     :requires ([clojure.test :as t]
                                [bb-agent.notify-listen-test]
+                               [bb-agent.clean-test]
                                [bb-agent.goal-bridge-test]
                                [bb-agent.telegram-flow-test]
                                [bb-agent.tool-goal-test]
@@ -335,6 +339,7 @@
                             [bb-agent.platform-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
+                                             'bb-agent.clean-test
                                              'bb-agent.goal-bridge-test
                                              'bb-agent.telegram-flow-test
                                              'bb-agent.tool-goal-test

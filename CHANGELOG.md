@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added — `bb clean`: Release Artifact Pruning
+
+- **Version-Aware Artifact Pruning (`bb-agent.clean`, `bb.edn`):** Added `bb clean` to prune the release artifact directory, which had accumulated 42 versions / 3.55 GB across 127 files because nothing ever pruned it. The rule: keep the newest N releases (default `--keep 2` — current tag plus its predecessor), always keep the current tag, and never touch a file that carries no version at all (toolchain blobs, pods). Everything else is moved — not deleted — into a sibling `.trash/<date>-build-prune/` with a `MANIFEST.md` recording the current tag, versions kept, and bytes moved. The trash lives beside the artifacts on purpose so `fs/move` degrades to a rename instead of a multi-gigabyte copy. `--dry-run` prints the plan and touches nothing; an unknown flag exits `2` rather than looking like a successful sweep. Version comparison is numeric on every component, so `1.100.0` correctly outranks `1.99.0`.
+
+  Pure core, thin shell: `plan` decides from data (`{:name :bytes}` maps), `-main` does the moving. Verified receipts: `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`never-run: 0`, `ghost: 0`), and `bb test:bb-agent` (`1010` tests / `5818` assertions, `0` failures, `0` errors).
+
 ## v1.112.0 - 2026-12-13
 
 ### Added — Full RSI Backlog Clearance (7 Shipped Items)
