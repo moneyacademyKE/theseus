@@ -1,6 +1,6 @@
 # Theseus
 
-Theseus is a powerful AI agent harness built on Babashka. Inspired by Opencrabs
+Theseus is a powerful AI agent harness built on Babashka. Inspired by OpenCrabs.
 
 It provides a local, hackable agentic shell with provider calls, configurable tool approvals and fail-closed secret/shell boundaries, goal-driven autonomous work with durable workspaces, session metadata, usage tracking, scheduler/daemon workflows, a Telegram polling adapter with a durable outbox, and a small rich rendering layer.
 
@@ -159,7 +159,7 @@ bb test:e2e:all    # full composite (includes boot-load pins, state hygiene, fak
 
 ## Documentation
 
-See `docs/INDEX.md` for active architecture docs, ADRs (`docs/babashka-rewrite/adr/`), current audits (`docs/audits/`), and the OpenCrabs gap-analysis ledger (`docs/GAP_ANALYSIS.md`).
+See `docs/INDEX.md` for active architecture docs, ADRs (`docs/adr/` and historical `docs/babashka-rewrite/adr/`), current audits (`docs/audits/`), and the OpenCrabs gap-analysis ledger (`docs/GAP_ANALYSIS.md`).
 
 ## Running as a daemon (launchd)
 
@@ -246,7 +246,7 @@ the whole HTTP surface is one function, plus an end-to-end turn pin
 through the `:fake` provider):
 
 ```sh
-bb -e "(require '[clojure.test :as t] '[e2e.web-test]) (t/run-tests 'e2e.web-test)"
+bb test:e2e:web
 ```
 
 **Security shape.** The write surface sits behind the same single gate
