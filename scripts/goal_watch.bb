@@ -186,15 +186,32 @@
         {:chat_id chat-id :message_id msg-id :text text}
         ws))
 
+(defn- read-halt-bundle
+  "Fallback halt truth from `<ws>/logs/halt-bundle.edn` when run.log lacks a
+   HALT line (prevents split-brain halt reporting)."
+  [run-log]
+  (try
+    (let [ws-dir (.getParent (java.io.File. (str run-log)))
+          bundle (java.io.File. ws-dir "logs/halt-bundle.edn")]
+      (when (.exists bundle)
+        (let [m (edn/read-string (slurp bundle))]
+          (when (map? m)
+            (str "HALT: " (or (some-> (:reason m) name)
+                              (some-> (:halt m) name)
+                              "unknown"))))))
+    (catch Throwable _ nil)))
+
 (defn final-text
-  "The runner's own words are the verdict; last ledger's world rides along."
+  "The runner's own words are the verdict; last ledger's world rides along.
+   Falls back to logs/halt-bundle.edn when run.log has no explicit verdict."
   [name run-log events]
-  (let [log (try (slurp run-log) (catch Exception _ ""))
+  (let [log (try (slurp run-log) (catch Throwable _ ""))
         verdict (cond
                   (str/includes? log "GOAL ALREADY SATISFIED")
                   "📦 GOAL ALREADY SATISFIED — no acts ran; the target already held the goal (evidence below is pre-existing, not this run's work)"
                   (str/includes? log "GOAL FULFILLED") "✅ GOAL FULFILLED"
                   :else (or (some->> (re-find #"HALT: \S+[^\n]*" log) (str "⛔ "))
+                            (some->> (read-halt-bundle run-log) (str "⛔ "))
                             "⏱ watcher gave up waiting (run may still be going)"))
         world (some-> (last events) :world pr-str)]
     (str "🎯 goal `" name "`: " verdict
@@ -224,34 +241,53 @@
     (do
       ;; poll the runner pid; each new iteration ledger edits ONE topic
       ;; message in place; the final edit carries the runner's verdict.
+      ;; Total supervision boundary: a render error can NEVER kill the loop.
       (loop [i 0, seen 0, msg-id nil]
         (if (and (< i max-polls) (pid-alive? pid))
           (do (Thread/sleep poll-ms)
-              (let [events (progress/ledger-events ws)
-                    n (count events)]
-                (if (> n seen)
-                  (let [text (progress/progress-text name events)
-                        mid (or msg-id
-                                (try (post! token chat-id thread-id text ws)
-                                     (catch Exception _ nil)))]
-                    (when (and msg-id mid)
-                      (try (edit! token chat-id msg-id text ws) (catch Exception _ nil)))
-                    (recur (inc i) n (or mid msg-id)))
-                  (recur (inc i) seen msg-id))))
+              (let [step (try
+                           (let [events (progress/ledger-events ws)
+                                 n (count events)]
+                             (if (> n seen)
+                               (let [text (progress/progress-text name events)
+                                     mid (or msg-id
+                                             (try (post! token chat-id thread-id text ws)
+                                                  (catch Throwable _ nil)))]
+                                 (when (and msg-id mid)
+                                   (try (edit! token chat-id msg-id text ws)
+                                        (catch Throwable _ nil)))
+                                 {:seen n :msg-id (or mid msg-id)})
+                               {:seen seen :msg-id msg-id}))
+                           (catch Throwable e
+                             (try
+                               (spit (str ws "/watch.err")
+                                     (str "[progress-render] " (or (.getMessage e) (str e)) "\n")
+                                     :append true)
+                               (catch Throwable _ nil))
+                             {:seen seen :msg-id msg-id}))]
+                (recur (inc i) (:seen step) (:msg-id step))))
           ;; runner exited (or ceiling): final verdict — edit if we can, else send.
           ;; The verdict ALSO queues as outcome.edn: the poller's drain turns it
           ;; into a durable session turn (bot messages never persist otherwise).
           (do
-            (let [text (final-text name run-log (progress/ledger-events ws))]
+            (let [text (try
+                         (final-text name run-log (progress/ledger-events ws))
+                         (catch Throwable e
+                           (try
+                             (spit (str ws "/watch.err")
+                                   (str "[final-text] " (or (.getMessage e) (str e)) "\n")
+                                   :append true)
+                             (catch Throwable _ nil))
+                           (str "🎯 goal `" name "`: finished (verdict render failed)")))]
               (try (outcomes/queue-outcome! name chat-id (some-> thread-id parse-long) text)
-                   (catch Exception e
+                   (catch Throwable e
                      (spit (str ws "/watch.err") (str (.getMessage e) "\n") :append true)))
               (try
                 (if msg-id
                   (edit! token chat-id msg-id text ws)
                   (post! token chat-id thread-id text ws))
-                (catch Exception e
-                  (spit (str ws "/watch.err") (.getMessage e))))
+                (catch Throwable e
+                  (spit (str ws "/watch.err") (str (.getMessage e) "\n") :append true)))
               ;; V2: fulfilled goals ship their DECLARED artifacts to the
               ;; topic. ALREADY SATISFIED ships too — the artifacts are the
               ;; pre-existing evidence the verdict text points at; skipping
@@ -259,9 +295,16 @@
               ;; and none in the topic (2026-09-30).
               (when (or (str/includes? text "GOAL FULFILLED")
                         (str/includes? text "GOAL ALREADY SATISFIED"))
-                (ship-deliverables-and-announce! token chat-id thread-id ws name)))
+                (try
+                  (ship-deliverables-and-announce! token chat-id thread-id ws name)
+                  (catch Throwable e
+                    (try
+                      (spit (str ws "/watch.err")
+                            (str "[ship-deliverables] " (or (.getMessage e) (str e)) "\n")
+                            :append true)
+                      (catch Throwable _ nil))))))
             ;; V5: a slot just freed — launch the oldest queued goal, if any
-            (try (gb/launch-next-queued!) (catch Exception _ nil)))))
+            (try (gb/launch-next-queued!) (catch Throwable _ nil)))))
       ;; topic-scoped registry: drop ONLY this goal's entry — a raw file delete
       ;; would wipe other topics' live runs (parallelism, 2026-09-08).
-      (try (registry/unregister-run! name) (catch Exception _ nil)))))
+      (try (registry/unregister-run! name) (catch Throwable _ nil)))))

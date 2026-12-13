@@ -11,7 +11,10 @@
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
+            [bb-agent.goal.git :as ggit]
+            [bb-agent.goal.progress :as gprogress]
             [bb-agent.memory :as memory]
+            [babashka.process :as p]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
             [bb-agent.provider :as provider]
@@ -392,4 +395,31 @@
                           (= 1 (get-in r [:test/summary :pass]))))
                    (finally
                      (repl-session/stop-server! tmp)
+                     (fs/delete-tree tmp)))))
+   (run-probe :goal-progress-survives-dirty-logs-and-nil-event
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-gprog-"}))]
+                 (try
+                   (fs/create-dirs (fs/path tmp "logs" "red"))
+                   (spit (str (fs/path tmp "logs" "iter-000.edn"))
+                         (pr-str {:iteration 0 :event :done :world {:tests "pass"}}))
+                   (spit (str (fs/path tmp "logs" "halt-bundle.edn"))
+                         (pr-str {:reason :stall :iterations []}))
+                   (spit (str (fs/path tmp "logs" "red" "bb.edn")) "{:paths [\".\"]}")
+                   (let [evts (gprogress/ledger-events tmp)
+                         txt1 (gprogress/progress-text "chaos-goal" evts)
+                         txt2 (gprogress/progress-text "chaos-goal" [{:iteration 1 :event nil}])]
+                     (and (= 1 (count evts))
+                          (string? txt1)
+                          (string? txt2)))
+                   (finally
+                     (fs/delete-tree tmp)))))
+   (run-probe :goal-git-rollback-fails-closed-on-unborn-head
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-ggit-"}))]
+                 (try
+                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
+                   (let [res (ggit/rollback! tmp "last-good")]
+                     (and (false? (ggit/has-head? tmp))
+                          (map? res)
+                          (false? (:ok? res))))
+                   (finally
                      (fs/delete-tree tmp)))))])

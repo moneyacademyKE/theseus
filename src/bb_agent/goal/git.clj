@@ -24,6 +24,12 @@
 (defn git-repo? "True if workdir is inside a git repo." [workdir]
   (:ok? (git workdir "rev-parse" "--is-inside-work-tree")))
 
+(defn has-head?
+  "True if workdir is inside a git repo with at least one committed HEAD
+   (distinguishes a real baseline from an unborn `git init` repo)."
+  [workdir]
+  (:ok? (git workdir "rev-parse" "--verify" "HEAD")))
+
 (defn tag!
   "Create/move a checkpoint tag to HEAD. Returns tag name, or nil if not a
   repo (degraded no-op checkpoint per D3). Throws on a failed tag: a silent
@@ -56,9 +62,11 @@
   (degraded mode)."
   [workdir tag-name]
   (when (git-repo? workdir)
-    (let [res (git workdir "reset" "--hard" tag-name)]
-      ;; Only clean when the reset landed: cleaning after a failed reset would
-      ;; delete the act's output while leaving tracked files at the bad state.
-      (when (:ok? res)
-        (git workdir "clean" "-fd" "-e" ".bb-agent.goal.lock" "-e" "logs"))
-      res)))
+    (if-not (has-head? workdir)
+      {:ok? false :out "" :err "unborn HEAD: no baseline commit to roll back to"}
+      (let [res (git workdir "reset" "--hard" tag-name)]
+        ;; Only clean when the reset landed: cleaning after a failed reset would
+        ;; delete the act's output while leaving tracked files at the bad state.
+        (when (:ok? res)
+          (git workdir "clean" "-fd" "-e" ".bb-agent.goal.lock" "-e" "logs"))
+        res))))

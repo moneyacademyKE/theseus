@@ -467,6 +467,37 @@ Do NOT run the goal. Write files only.")
     (spit (watcher-pid-file ws) (str wpid))
     wpid))
 
+(defn ensure-git-baseline!
+  "Ensure `ws` is a git repo with a countable HEAD, clear any stale
+   `logs/halt-bundle.edn` from a prior run, and commit a numbered baseline
+   (`baseline: attempt-N (authored project)`). Returns `{:attempt N}`."
+  [ws]
+  (fs/create-dirs ws)
+  (let [in-repo? (zero? (:exit (p/shell {:dir ws :out :string :err :string :continue true}
+                                        "git" "rev-parse" "--is-inside-work-tree")))]
+    (when-not in-repo?
+      (p/shell {:dir ws :out :string :err :string} "git" "init" "-q"))
+    ;; Ensure local git identity exists so automated commits never fail in clean envs.
+    (when-not (zero? (:exit (p/shell {:dir ws :out :string :err :string :continue true}
+                                     "git" "config" "user.email")))
+      (p/shell {:dir ws :out :string :err :string} "git" "config" "user.email" "theseus@local")
+      (p/shell {:dir ws :out :string :err :string} "git" "config" "user.name" "Theseus Goal Runner"))
+    ;; Clear stale halt-bundle.edn alongside iter-*.edn so relaunches never split-brain.
+    (let [stale-bundle (fs/path ws "logs" "halt-bundle.edn")]
+      (when (fs/exists? stale-bundle)
+        (fs/delete stale-bundle)))
+    (let [cnt-res (p/shell {:dir ws :out :string :err :string :continue true}
+                           "git" "rev-list" "--count" "HEAD")
+          prior (if (zero? (:exit cnt-res))
+                  (or (parse-long (str/trim (:out cnt-res))) 0)
+                  0)
+          attempt (inc prior)]
+      (p/shell {:dir ws :out :string :err :string} "git" "add" "-A")
+      (p/shell {:dir ws :out :string :err :string}
+               "git" "commit" "-q" "--allow-empty" "-m"
+               (str "baseline: attempt-" attempt " (authored project)"))
+      {:attempt attempt})))
+
 (defn launch!
   "Promote project.edn to config.edn with the bridge-injected :notify block
    (the authored file deliberately carries no secrets — the fence forbids
@@ -482,11 +513,9 @@ Do NOT run the goal. Write files only.")
         _ (spit cfg-path (pr-str (promote-config authored name)))
         _ (when-let [tcc-err (tcc-guard ws)]
             (throw (ex-info tcc-err {:goal/tcc-guard true})))
-        ;; baseline commit: the runner's pre-act checkpoint tags HEAD, and a
-        ;; rollback resets to this commit — with authored files tracked, a
-        ;; rollback genuinely reverts an act's outputs instead of no-opping
-        _ (p/shell {:dir ws :out :string :err :string} "git" "add" "-A")
-        _ (p/shell {:dir ws :out :string :err :string} "git" "commit" "-q" "-m" "baseline: authored project")
+        ;; baseline commit: ensure .git exists, clear stale halt-bundle.edn,
+        ;; and commit a numbered attempt so rollback! always has a real HEAD.
+        _ (ensure-git-baseline! ws)
         ;; run.log is scraped by substring for the verdict, so it starts
         ;; empty per launch: an appended stale HALT would read as this run's.
         _ (spit log-path "")

@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [babashka.http-client :as http]
             [bb-agent.config :as config]
+            [bb-agent.goal.health :as goal-health]
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
             [bb-agent.orchestrator :as orchestrator]
@@ -186,6 +187,18 @@
                                 errors))
            ". Poller keeps running; fix and kickstart."))))
 
+(defn check-goal-health
+  "Scan `<home>/goals/*` for graveyard anomalies (missing/unborn git HEAD,
+   uncaught watcher crashes, split-brain halt records). Surfaces as :warning
+   so production wreckage is visible in `bb doctor` without false-failing."
+  []
+  (let [goals-root (str (fs/path (config/home) "goals"))
+        rep (goal-health/audit-goals goals-root)]
+    {:status (if (:healthy? rep) :ok :warning)
+     :check :goal-health
+     :message (goal-health/format-health rep)
+     :details rep}))
+
 (defn check-provider-completion
   "Opt-in deep probe (`bb doctor --deep`): send a tiny 1-token completion to
    prove the active provider actually generates text rather than merely
@@ -251,7 +264,8 @@
                   (check-session-model-drift cfg)
                   (check-edn-file :memory-store (memory/memory-file))
                   (check-edn-file :semantic-store (semantic-memory/store-file))
-                  (check-edn-file :usage-store (usage/usage-file))]
+                  (check-edn-file :usage-store (usage/usage-file))
+                  (check-goal-health)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]
