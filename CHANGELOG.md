@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.115.0 - 2026-12-13
+
+### Added — Pillar B Coding-Agent Edit & Search Ergonomics (ADR `0126`)
+
+- **Indentation-Preserving Fuzzy-Line Edits (`bb-agent.tool.file`):** Added pure `reindent-replacement` so fuzzy-line `edit_file` fallbacks compute and apply the leading-whitespace delta between the matched file block and `old_text` (both indenting and dedenting cleanly while keeping blank lines and relative inner indentation intact).
+- **5-Line Numbered Miss Context on `edit_file` (`bb-agent.tool.file`):** Upgraded `nearest-line-hint` to return a bounded 5-line numbered window (`L(N-2)..L(N+2)`) in both `:error/message` and `:nearest-context`, eliminating the extra `read_file` round-trip after a near-miss edit.
+- **Zero-Match Case-Insensitive Recovery Hint in `search` (`bb-agent.tool.file`):** When a case-sensitive, non-regex `search` returns `0` matches, probes up to 3 sample paths case-insensitively (reusing `search-text-cache`) and attaches `:case-insensitive-files` + `:hint` advising `case_insensitive=true` (zero overhead when exact matches exist).
+- **188-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 186 to **188 probes** (`:fuzzy-edit-preserves-indent-and-miss-returns-multiline-context`, `:search-zero-match-attaches-case-insensitive-recovery-hint`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`295/295`, `never-run: 0`, `ghost: 0`), `bb chaos` (`188/188` probes passed), `bb test:bb-agent` (`1026` tests / `5927` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.114.0 - 2026-12-13
 
 ### Performance — Pillar A Hot-Path Incremental Caching & Zero-Subprocess Goal Health (ADR `0125`)
