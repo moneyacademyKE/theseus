@@ -2,11 +2,20 @@
 
 ## Unreleased
 
-### Added — `bb clean`: Release Artifact Pruning
+## v1.113.0 - 2026-12-13
+
+### Fixed — Goal System Autopsy & Class-of-Defect Total Reporting (`eb13fce`..`fb1e8f6`)
+
+- **Total Goal Reporting Across Every Reader (`bb-agent.goal.progress`, `bb-agent.goal.log`, `bb-agent.goal.status`, `scripts/goal_watch.bb`):** Restricted `ledger-events` to `iter-\d+\.edn`, replaced bare `name` calls with total `log/name-or`, made `log/read-edn` and `log/read-iterations` survive truncated/corrupt EDN without crashing `halt-result!` or `bb goal status`, wrapped `goal_watch.bb` progress rendering / finalization / deliverable shipping in `try/catch Throwable`, and unified `final-text` with `logs/halt-bundle.edn` fallback.
+- **55-Workspace Post-Mortem & Autopsy Preventions (`bb-agent.goal.git`, `bb-agent.goal.predicates`, `bb-agent.goal.core`, `bb-agent.goal-bridge`, `bb-agent.goal.health`, `bb-agent.doctor`):** Added `git/has-head?` + fail-closed `rollback!` on unborn `HEAD` and `clean -fd` (excluding `.bb-agent.goal.lock`/`logs`), volatile-token-normalized `progress-sig`, wall-clock ceiling enforcement, `goal-bridge/ensure-git-baseline!` (git-first init, numbered `attempt-N` baselines, stale `halt-bundle.edn` cleanup), and `goal.health/audit-goals` wired into `bb doctor` (`:goal-health`).
+- **184-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 182 to **184 probes** (`:goal-progress-survives-dirty-logs-and-nil-event`, `:goal-git-rollback-fails-closed-on-unborn-head`).
+
+### Added — `bb clean`, Knowledge Pollution Dispositions & Class-of-Defect Guard
 
 - **Version-Aware Artifact Pruning (`bb-agent.clean`, `bb.edn`):** Added `bb clean` to prune the release artifact directory, which had accumulated 42 versions / 3.55 GB across 127 files because nothing ever pruned it. The rule: keep the newest N releases (default `--keep 2` — current tag plus its predecessor), always keep the current tag, and never touch a file that carries no version at all (toolchain blobs, pods). Everything else is moved — not deleted — into a sibling `.trash/<date>-build-prune/` with a `MANIFEST.md` recording the current tag, versions kept, and bytes moved. The trash lives beside the artifacts on purpose so `fs/move` degrades to a rename instead of a multi-gigabyte copy. `--dry-run` prints the plan and touches nothing; an unknown flag exits `2` rather than looking like a successful sweep. Version comparison is numeric on every component, so `1.100.0` correctly outranks `1.99.0`.
-
-  Pure core, thin shell: `plan` decides from data (`{:name :bytes}` maps), `-main` does the moving. Verified receipts: `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`never-run: 0`, `ghost: 0`), and `bb test:bb-agent` (`1010` tests / `5818` assertions, `0` failures, `0` errors).
+- **`bb knowledge pollution --dispositions` (`bb-agent.knowledge`):** Added report-only `disposition-report` and `format-dispositions` joining scan findings against `state/knowledge-pollution-dispositions.edn` (fail-closed on unknown verdicts, exit `2` on unreadable EDN, bare command unchanged).
+- **Class-of-Defect Repair Rule (`AGENTS.md`, `test/bb_agent/class_of_defect_rule_test.clj`):** Codified mandatory class-of-defect repair (Rules 22–23) with automated test enforcement, and wired `bb-agent.goal.guard-test` into `bb test:goal`.
+- **Verified receipts:** `bb test:bb-agent` (`1019` tests / `5880` assertions, `0` failures, `0` errors), `bb test:goal` (`114` tests / `558` assertions, `0` failures, `0` errors), `bb chaos` (`184/184` probes passed), `bb lint` (`0` errors, `0` warnings), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
 
 ## v1.112.0 - 2026-12-13
 
