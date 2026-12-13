@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v1.112.0 - 2026-12-13
+
+### Added — Full RSI Backlog Clearance (7 Shipped Items)
+
+- **Usage-Ranked Recall Ordering (`bb-agent.brain-hints`):** Joined `bb-agent.knowledge-usage/hits` as a secondary tie-breaker after `:score` in `hints-for` (with optional `{:max-results :record?}` 2-arity), so battle-tested knowledge pages outrank cold alphabetical ties.
+- **Corpus Exit & Write Gates (`bb-agent.knowledge`, `bb.edn`):** Added report-only `bb knowledge provenance <source>` (case-insensitive reverse index across `brain/knowledge/*.md` and `brain/improvements.md` `##` blocks) and `bb knowledge pollution` (composing `policy/scan-secrets`, `security/scan-injection`, and stub-page checks without echoing raw secrets).
+- **Unlisted-Forbidden Tiers Gate (`bb-agent.knowledge`):** `tiers-baseline-audit` now enumerates `(:forbidden protection-tiers)` against `brain/tier-baseline.edn`, printing `NEW-FORBIDDEN <path>` and forcing exit `1` whenever a forbidden file lacks a baseline row (report-only, never rewrites).
+- **Deterministic Token-Budget Handoff Compressor (`bb-agent.compression`):** Added pure `compress-handoff` packing `{:priority :must|:normal|:low :text "..."}` into `:max-chars` deterministically (retaining `:must` receipts first and preserving original reading order, zero LLM calls).
+- **Opt-In Deep Provider Completion Probe (`bb-agent.doctor`, `bb-agent.cli`):** Added `bb doctor --deep` (`doctor/check-provider-completion`) sending a minimal completion probe to prove the active provider generates tokens rather than only returning HTTP 404 on `/v1`.
+- **Kernel/Extension Dependency Boundary Audit (`bb-agent.kernel-boundary`, `bb.edn`):** Added pure `(audit root)` + `bb kernel-boundary [root]` task parsing static `:require` edges across `src/bb_agent/**/*.clj` (including prefix lists) against explicit kernel/extension namespace data (`208` namespaces, `1,215` edges, `0` violations).
+
+### Fixed — Autonomous RSI Goal Liveness & Docs Hygiene
+
+- **macOS `launchd` Detached-Goal Survival (`ops/launchd/com.theseus.schedule-tick.plist`, `ops/launchd/com.theseus.telegram.plist`, `test/bb_agent/launchd_abandon_pgroup_test.clj`):** Added `<key>AbandonProcessGroup</key><true/>` so `launchd` stops `SIGKILL`-ing detached `goal_launch.bb` children ~70s after `bb daemon start --once` exits.
+- **Brief Ops-Log Integrity & Docs Index (`bb-agent.brief`, `docs/INDEX.md`, `README.md`):** Preserved ops-log un-forgeability and named lock holders; updated `docs/INDEX.md` (`0` broken links) and `README.md` ADR/test commands.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`287/287`, `never-run: 0`, `ghost: 0`), `bb test:bb-agent` (`997` tests / `5792` assertions, `0` failures, `0` errors), `bb doctor --deep` (`13/13 [OK]`), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.111.0 - 2026-12-13
 
 ### Added — Talk-Transcripts Agent Archetypes, Persistent REPL Journal & Structured `Throwable->map` (ADR `0124`)
