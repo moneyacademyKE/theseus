@@ -210,13 +210,18 @@
         t-ms (arg args :timeout-ms)
         port (arg args :nrepl-port)
         res (case action
-              "eval" (eval-code! {:code (arg args :code)
-                                  :ns (arg args :ns)
-                                  :cwd cwd
-                                  :session-id sid
-                                  :timeout-ms t-ms
-                                  :nrepl-port port
-                                  :auto-start? (if (contains? args :auto-start?) (:auto-start? args) true)})
+              "eval" (let [code-s (arg args :code)
+                           auto? (if (contains? args :auto-start?) (:auto-start? args) true)]
+                       (when (and auto? (string? code-s) (str/includes? code-s "tap>"))
+                         (try (repl-ops/ensure-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
+                              (catch Exception _e nil)))
+                       (eval-code! {:code code-s
+                                    :ns (arg args :ns)
+                                    :cwd cwd
+                                    :session-id sid
+                                    :timeout-ms t-ms
+                                    :nrepl-port port
+                                    :auto-start? auto?}))
               "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :file (arg args :file)
                                           :cwd cwd :session-id sid

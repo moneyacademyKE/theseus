@@ -52,6 +52,21 @@
         (is (some #(= "outer-boom" (:message %)) (:via data)))
         (is (some #(= {:layer :inner} (:data %)) (:via data)))))))
 
+(deftest first-tap-auto-installs-collector-before-read-taps-test
+  (let [cwd (System/getProperty "user.dir")
+        sid (str "rdd-first-tap-" (System/nanoTime))
+        eval-res (repl/run-repl-tool! {:action "eval"
+                                       :code "(tap> {:first-tap-dogfood true})"
+                                       :cwd cwd
+                                       :session/id sid})
+        taps-res (repl/run-repl-tool! {:action "taps"
+                                       :limit 5
+                                       :cwd cwd
+                                       :session/id sid})]
+    (is (= :ok (:status eval-res)))
+    (is (= :ok (:status taps-res)))
+    (is (some #(str/includes? (str (:val %)) "first-tap-dogfood") (:taps taps-res)))))
+
 (deftest modes-encode-talk-grounded-rdd-overlays-test
   (testing "built-in modes encode Halloway RDD, Scientific Method, and Hickey Design/Spec-ulation"
     (is (str/includes? (str/lower-case (:overlay (:code modes/builtin-modes))) "repl_eval"))
