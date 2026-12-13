@@ -3,7 +3,8 @@
 
   Both come straight out of the 55-workspace post-mortem
   (brain/artifacts/2026-12-13-goal-workspace-postmortem.md)."
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [bb-agent.goal.predicates :as predicates]
             [bb-agent.goal.core :as core]
             [bb-agent.goal.git :as git]))
@@ -70,7 +71,7 @@
       (spit (str dir "/act-output.txt") "half-finished"))
     (testing "rollback restores tracked state AND removes untracked output"
       (git/rollback! dir "baseline")
-      (is (= "baseline" (clojure.string/trim (slurp (str dir "/kept.txt")))))
+      (is (= "baseline" (str/trim (slurp (str dir "/kept.txt")))))
       (is (not (.exists (java.io.File. (str dir "/act-output.txt"))))
           "reset --hard alone leaves act output behind, so rollback was a no-op"))
     (testing "the runner's own log directory survives the clean"

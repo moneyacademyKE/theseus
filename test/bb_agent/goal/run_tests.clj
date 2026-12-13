@@ -5,6 +5,7 @@
             [bb-agent.goal.predicates :as predicates]
             [bb-agent.goal.decision :as decision]
             [bb-agent.goal.git-test]
+            [bb-agent.goal.guard-test]
             [bb-agent.goal.lock-test]
             [bb-agent.goal.phase1-test]
             [bb-agent.goal.phase2-test]
@@ -245,5 +246,5 @@
     (let [w {:level-count 0 :build-ok "pass"}]
       (is (= :act (:type (decision/decide base-cfg w {:stall 0 :thrash 9999 :attempt 9999})))))))
 
-(let [summary (t/run-tests 'bb-agent.goal.run-tests 'bb-agent.goal.git-test 'bb-agent.goal.lock-test 'bb-agent.goal.phase1-test 'bb-agent.goal.phase2-test 'bb-agent.goal.phase2-rungs-test 'bb-agent.goal.phase2-guard-test 'bb-agent.goal.phase3-test 'bb-agent.goal.status-test 'bb-agent.goal.progress-test 'bb-agent.goal.notify-test 'bb-agent.goal.observe-test 'bb-agent.goal.config-test 'bb-agent.goal.phase4-bundles-test 'bb-agent.goal.phase4-hotreload-test 'bb-agent.goal.phase5-dogfood-test 'bb-agent.goal.phase6-operator-test 'bb-agent.goal.phase6-operator-ux-test 'bb-agent.goal.phase7-harness-test 'bb-agent.goal.phase9-opencode-dogfood-test 'bb-agent.goal.phase10-control-test 'bb-agent.goal.phase11-budget-test)]
+(let [summary (t/run-tests 'bb-agent.goal.run-tests 'bb-agent.goal.git-test 'bb-agent.goal.guard-test 'bb-agent.goal.lock-test 'bb-agent.goal.phase1-test 'bb-agent.goal.phase2-test 'bb-agent.goal.phase2-rungs-test 'bb-agent.goal.phase2-guard-test 'bb-agent.goal.phase3-test 'bb-agent.goal.status-test 'bb-agent.goal.progress-test 'bb-agent.goal.notify-test 'bb-agent.goal.observe-test 'bb-agent.goal.config-test 'bb-agent.goal.phase4-bundles-test 'bb-agent.goal.phase4-hotreload-test 'bb-agent.goal.phase5-dogfood-test 'bb-agent.goal.phase6-operator-test 'bb-agent.goal.phase6-operator-ux-test 'bb-agent.goal.phase7-harness-test 'bb-agent.goal.phase9-opencode-dogfood-test 'bb-agent.goal.phase10-control-test 'bb-agent.goal.phase11-budget-test)]
   (System/exit (if (pos? (+ (:fail summary 0) (:error summary 0))) 1 0)))

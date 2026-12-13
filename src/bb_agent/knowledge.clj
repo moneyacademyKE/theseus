@@ -20,7 +20,8 @@
            [java.time.temporal ChronoUnit]))
 
 (declare snapshot! never-fired unverified-zero guard-coverage-summary guards-report
-         provenance format-provenance pollution-scan format-pollution)
+         provenance format-provenance pollution-scan format-pollution
+         disposition-report format-dispositions)
 
 ;; ---------------------------------------------------------------- staleness
 
@@ -1206,8 +1207,13 @@
               0)))
 
       "pollution"
-      (do (println (format-pollution (pollution-scan)))
-          0)
+      (if (some #{"--dispositions"} rest-args)
+        (let [rep (disposition-report)]
+          (doseq [line (format-dispositions rep)]
+            (println line))
+          (if (:error rep) 2 0))
+        (do (println (format-pollution (pollution-scan)))
+            0))
 
       (do (println (str "usage: bb knowledge prune [dir] [ledger...] | bb knowledge curator [dir]"
                         " | bb knowledge guards [dir] [--index dir]..."
@@ -1570,3 +1576,81 @@
            (format "  [%s] %s — %s" (str/upper-case (name kind)) file (pr-str details)))
          findings)
     ["  Report only — nothing was edited."])))
+
+(def ^:private valid-dispositions #{:reject})
+
+(defn- rel-to-home [home path]
+  (try
+    (str/replace (str (fs/relativize (fs/path home) (fs/path path))) "\\" "/")
+    (catch Exception _ (str path))))
+
+(defn disposition-report
+  "Join `pollution-scan` findings with human dispositions recorded in
+   `<home>/state/knowledge-pollution-dispositions.edn`. Report-only: reads
+   the file if present, never creates or mutates it. Unknown verdicts fail
+   closed to `:pending`; unreadable EDN returns `:error`."
+  ([] (disposition-report {}))
+  ([opts]
+   (let [home (config/home)
+         dispo-path (str (fs/path home "state" "knowledge-pollution-dispositions.edn"))
+         present? (fs/regular-file? dispo-path)
+         parsed (if-not present?
+                  {:ok? true :data {}}
+                  (try
+                    (let [v (edn/read-string (slurp dispo-path))]
+                      (if (map? v)
+                        {:ok? true :data (or (:dispositions v) {})}
+                        {:ok? false :error "dispositions file must be an EDN map"}))
+                    (catch Exception e
+                      {:ok? false :error (or (.getMessage e) (str e))})))]
+     (if-not (:ok? parsed)
+       {:error (:error parsed)
+        :dispositions {:path dispo-path :present? present?}}
+       (let [scan (pollution-scan opts)
+             dmap (:data parsed)
+             findings (mapv (fn [{:keys [file kind details]}]
+                              (let [rel (rel-to-home home file)
+                                    raw-v (get-in dmap [rel kind])
+                                    verdict (if (contains? valid-dispositions raw-v)
+                                              raw-v
+                                              :pending)]
+                                {:file rel
+                                 :kind kind
+                                 :details details
+                                 :disposition verdict}))
+                            (:findings scan))
+             counts (reduce (fn [acc {:keys [disposition]}]
+                              (update acc disposition (fnil inc 0)))
+                            {:pending 0 :reject 0}
+                            findings)]
+         {:scanned (:scanned scan)
+          :findings findings
+          :counts counts
+          :suppressed (:reject counts)
+          :dispositions {:path dispo-path :present? present?}})))))
+
+(defn format-dispositions
+  "Render `disposition-report` as a vector of lines."
+  [{:keys [error scanned findings counts suppressed dispositions]}]
+  (if error
+    [(str "knowledge pollution dispositions: UNREADABLE " (:path dispositions) " — " error)
+     "  Report only — nothing was edited."]
+    (let [pending (filter #(= :pending (:disposition %)) findings)
+          rejected (filter #(= :reject (:disposition %)) findings)]
+      (vec
+       (concat
+        [(format "knowledge pollution dispositions: scanned %d | pending %d | %d suppressed"
+                 scanned (:pending counts 0) (or suppressed 0))]
+        ["pending:"]
+        (if (seq pending)
+          (map (fn [{:keys [file kind details]}]
+                 (format "  [%s] %s — %s" (str/upper-case (name kind)) file (pr-str details)))
+               pending)
+          ["  (none)"])
+        ["rejected:"]
+        (if (seq rejected)
+          (map (fn [{:keys [file kind]}]
+                 (format "  [%s] %s (rejected)" (str/upper-case (name kind)) file))
+               rejected)
+          ["  (none)"])
+        ["  Report only — nothing was edited."])))))
