@@ -222,7 +222,8 @@
                                     :timeout-ms t-ms
                                     :nrepl-port port
                                     :auto-start? auto?}))
-              "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
+              "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
+                                             :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :file (arg args :file)
                                           :cwd cwd :session-id sid
                                           :reload? (if (some? (arg args :reload?)) (boolean (arg args :reload?)) true)
@@ -248,7 +249,7 @@
                   (when (= action "inspect")
                     (str (arg args :kind) " " (arg args :target)))
                   (when (= action "reload")
-                    (str "reload " (arg args :ns))))
+                    (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))))
         :value (or (:value res) (some-> (:test/summary res) pr-str))
         :ms (:ms res)}))
     (if (:ok? res)

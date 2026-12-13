@@ -240,8 +240,9 @@
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
                    "var" {:type "string" :description "Test var name or ns/var (for action=test)"}
-                   "file" {:type "string" :description "Source or test Clojure file path (for action=test; auto-discovers matching *-test namespace)"}
-                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, apropos, meta, last-error"}
+                   "file" {:type "string" :description "Source or test Clojure file path (for action=reload or action=test; auto-discovers namespace / *-test)"}
+                   "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
+                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), apropos, meta, last-error"}
                    "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
                    "query" {:type "string" :description "Optional case-insensitive substring filter (for action=history)"}
                    "limit" {:type "integer" :description "Max entries to return (for action=taps or action=history, default 20)"}

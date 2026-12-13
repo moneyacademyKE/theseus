@@ -1,5 +1,7 @@
 (ns bb-agent.telegram-flow-test
-  (:require [bb-agent.telegram-delivery :as delivery]
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-flow :as flow]
             [bb-agent.telegram-presence :as presence]
             [clojure.string :as str]
@@ -112,32 +114,45 @@
          (is (str/includes? html "stream-cutoff")))))))
 
 (deftest async-flow-never-blocks-turn-on-slow-telegram
-  (let [calls (atom 0)]
-    (with-redefs [delivery/send-message!
-                  (fn [_ _ _ _] (Thread/sleep 200) (swap! calls inc) {:message-id 99})
-                  delivery/edit-message-text!
-                  (fn [_ _ _ _ _] (Thread/sleep 200) (swap! calls inc) {:ok true})
-                  presence/typing! (fn [& _] nil)]
-      (let [f (flow/make-flow {:async? true})
-            emit (flow/flow-emit f {:token "t"} 123 nil)
-            t0 (System/currentTimeMillis)]
-        (dotimes [i 10]
-          (emit {:status :tool/call :tool "read_file" :args {:path (str "f" i ".clj")}}))
-        (let [elapsed (- (System/currentTimeMillis) t0)]
-          (is (< elapsed 100) (str "async flow-emit must not block turn thread, took " elapsed "ms")))
-        ;; Settle while still inside with-redefs so the background worker never
-        ;; falls through to unstubbed delivery/outbox on live ~/.theseus/state/outbox.
-        (flow/settle! f {:token "t"} 123 true)))))
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-tg-flow-"}))
+        calls (atom 0)]
+    (try
+      (with-redefs [config/home (constantly tmp)
+                    delivery/send-message!
+                    (fn [_ _ _ _] (Thread/sleep 200) (swap! calls inc) {:message-id 99})
+                    delivery/edit-message-text!
+                    (fn [_ _ _ _ _] (Thread/sleep 200) (swap! calls inc) {:ok true})
+                    presence/typing! (fn [& _] nil)]
+        (let [cfg {:token "t" :outbox-root (str tmp "/outbox")}
+              f (flow/make-flow {:async? true})
+              emit (flow/flow-emit f cfg 123 nil)
+              t0 (System/currentTimeMillis)]
+          (dotimes [i 10]
+            (emit {:status :tool/call :tool "read_file" :args {:path (str "f" i ".clj")}}))
+          (let [elapsed (- (System/currentTimeMillis) t0)]
+            (is (< elapsed 100) (str "async flow-emit must not block turn thread, took " elapsed "ms")))
+          ;; Settle and wait briefly inside with-redefs so the background worker never
+          ;; falls through to unstubbed delivery/outbox on live ~/.theseus/state/outbox.
+          (flow/settle! f cfg 123 true)
+          (Thread/sleep 250)))
+      (finally
+        (fs/delete-tree (fs/path tmp))))))
 
 (deftest flow-backoff-skips-hammering-unreachable-telegram
-  (let [attempts (atom 0)]
-    (with-redefs [delivery/send-message!
-                  (fn [_ _ _ _]
-                    (swap! attempts inc)
-                    (throw (ex-info "request timed out" {})))
-                  presence/typing! (fn [& _] nil)]
-      (let [f (flow/make-flow)
-            emit (flow/flow-emit f {:token "t"} 123 nil)]
-        (dotimes [i 5]
-          (emit {:status :tool/call :tool "shell" :args {:cmd (str "c" i)}}))
-        (is (= 1 @attempts) "must back off after failure instead of hammering dead Telegram")))))
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-tg-backoff-"}))
+        attempts (atom 0)]
+    (try
+      (with-redefs [config/home (constantly tmp)
+                    delivery/send-message!
+                    (fn [_ _ _ _]
+                      (swap! attempts inc)
+                      (throw (ex-info "request timed out" {})))
+                    presence/typing! (fn [& _] nil)]
+        (let [cfg {:token "t" :outbox-root (str tmp "/outbox")}
+              f (flow/make-flow)
+              emit (flow/flow-emit f cfg 123 nil)]
+          (dotimes [i 5]
+            (emit {:status :tool/call :tool "shell" :args {:cmd (str "c" i)}}))
+          (is (= 1 @attempts) "must back off after failure instead of hammering dead Telegram")))
+      (finally
+        (fs/delete-tree (fs/path tmp))))))

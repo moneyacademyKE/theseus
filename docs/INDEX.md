@@ -104,6 +104,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0126 — Edit Indentation-Preserving Fuzzy Re-Indent, Multi-Line Miss Context & Search Zero-Match Recovery Hints (`v1.115.0`)](adr/0126-v1-115-0-edit-search-ergonomics.md)
 - [ADR 0127 — Write-Ahead Terminal Persistence in Web Turn Lane, Outbox Idempotency Keys & Self-Heal DLQ Purge (`v1.116.0`)](adr/0127-v1-116-0-wal-terminal-persist-and-outbox-dlq-idempotency.md)
 - [ADR 0128 — Precision Shell RCE/Exfil Hardening (`git -c`, `find -exec`, `curl @secret`) & Agent Config Write Protection (`v1.117.0`)](adr/0128-v1-117-0-precision-rce-exfil-hardening.md)
+- [ADR 0129 — RDD Zero-Friction Introspection (Auto-Require, `:ns-vars` Ghost-State Detector, `:sample` Live Value) & `:file`/`:all?` Reload (`v1.118.0`)](adr/0129-v1-118-0-rdd-auto-require-ns-vars-and-reload-all.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

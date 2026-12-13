@@ -522,4 +522,37 @@
               #(and (true? (tpath/protected-write-path? ".codex/config.toml"))
                     (true? (tpath/protected-write-path? ".gemini/settings.json"))
                     (false? (tpath/protected-write-path? "web/settings.json"))
-                    (false? (tpath/protected-write-path? "docs/gemini-guide.md"))))])
+                    (false? (tpath/protected-write-path? "docs/gemini-guide.md"))))
+   (run-probe :rdd-inspect-auto-requires-cold-ns-and-samples-live-atom
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-rdd-"}))
+                     sf (fs/path tmp "src" "crdd" "m.clj")]
+                 (try
+                   (fs/create-dirs (fs/parent sf))
+                   (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+                   (spit (str sf) "(ns crdd.m)\n(defonce a (atom {:k 99}))\n(defn f \"DocF\" [x] x)\n")
+                   (let [d (repl/run-repl-tool! {:action "inspect" :kind "doc" :target "crdd.m/f" :cwd tmp :session/id "c-rdd"})
+                         v (repl/run-repl-tool! {:action "inspect" :kind "ns-vars" :target "crdd.m" :cwd tmp :session/id "c-rdd"})
+                         s (repl/run-repl-tool! {:action "inspect" :kind "sample" :target "crdd.m/a" :cwd tmp :session/id "c-rdd"})]
+                     (and (= :ok (:status d))
+                          (str/includes? (str (:value d)) "DocF")
+                          (= :ok (:status v))
+                          (str/includes? (str (:value v)) ":atom")
+                          (= :ok (:status s))
+                          (str/includes? (str (:value s)) ":k 99")))
+                   (finally
+                     (repl-session/stop-server! tmp)
+                     (fs/delete-tree tmp)))))
+   (run-probe :rdd-reload-supports-file-and-reload-all
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-rddr-"}))
+                     sf (fs/path tmp "src" "crddr" "m.clj")]
+                 (try
+                   (fs/create-dirs (fs/parent sf))
+                   (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+                   (spit (str sf) "(ns crddr.m)\n(defn v [] 1)\n")
+                   (let [r (repl/run-repl-tool! {:action "reload" :file "src/crddr/m.clj" :all? true :cwd tmp :session/id "c-rddr"})]
+                     (and (= :ok (:status r))
+                          (= "crddr.m" (:reloaded-ns r))
+                          (= :reload-all (:reload-mode r))))
+                   (finally
+                     (repl-session/stop-server! tmp)
+                     (fs/delete-tree tmp)))))])

@@ -82,19 +82,31 @@
                                   :nrepl-port nrepl-port})]
     (assoc res :action :clear-taps)))
 
+(declare extract-file-ns)
+
+(defn- resolve-ns-from-file [file cwd]
+  (when (and (string? file) (not (str/blank? file)))
+    (let [p (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
+              file
+              (str (fs/path (or cwd ".") file)))]
+      (extract-file-ns p))))
+
 (defn reload-ns!
-  "Reload namespace `ns` in the live nREPL session (`(require 'ns :reload)`)."
-  [{:keys [ns cwd session-id timeout-ms nrepl-port] :or {timeout-ms 10000}}]
-  (let [ns-s (some-> ns str str/trim)]
+  "Reload namespace `ns` (or auto-discovered from `:file`) in the live nREPL
+   session. Supports `:all? true` for `:reload-all` (ADR 0129)."
+  [{:keys [ns file all? cwd session-id timeout-ms nrepl-port] :or {timeout-ms 10000}}]
+  (let [ns-s (or (some-> ns str str/trim not-empty)
+                 (resolve-ns-from-file file cwd))
+        flag (if all? :reload-all :reload)]
     (if-not (valid-sym-str? ns-s)
-      {:ok? false :action :reload :error "reload requires a valid namespace symbol in :ns"}
-      (let [code (str "(do (require '" ns-s " :reload) '" ns-s ")")
+      {:ok? false :action :reload :error "reload requires a valid namespace symbol in :ns or a Clojure :file"}
+      (let [code (str "(do (require '" ns-s " " (pr-str flag) ") '" ns-s ")")
             res (rs/eval-in-session! {:code code
                                       :cwd cwd
                                       :session-id session-id
                                       :timeout-ms timeout-ms
                                       :nrepl-port nrepl-port})]
-        (assoc res :action :reload :reloaded-ns ns-s)))))
+        (assoc res :action :reload :reloaded-ns ns-s :reload-mode flag)))))
 
 (defn extract-file-ns
   "Read the top-level `(ns ...)` symbol name from a Clojure source file via edamame, or nil."
@@ -186,24 +198,60 @@
                               (:error summary)
                               (str "Tests failed: fail=" (:fail summary) " error=" (:error summary)))))))))))
 
+(defn- auto-require-prefix
+  "When `t` is namespace-qualified (`foo.bar/baz`), return a safe require
+   preamble so cold-namespace `doc`/`source`/`meta`/`sample` succeed in 1 shot."
+  [t]
+  (when (and (string? t) (str/includes? t "/"))
+    (let [qns (first (str/split t #"/" 2))]
+      (when (valid-sym-str? qns)
+        (str "(try (require '" qns ") (catch Exception _e nil)) ")))))
+
 (defn inspect!
   "Live runtime introspection in the nREPL session.
-   `kind`: `doc` | `source` | `dir` | `apropos` | `meta` | `last-error`."
+   `kind`: `doc` | `source` | `dir` | `apropos` | `meta` | `ns-vars` | `sample` | `last-error`."
   [{:keys [kind target ns cwd session-id timeout-ms nrepl-port]
     :or {kind "doc" timeout-ms 10000}}]
-  (let [k (keyword (str/lower-case (str (or kind "doc"))))
+  (let [k (keyword (str/replace (str/lower-case (str (or kind "doc"))) "_" "-"))
         t (some-> target str str/trim)
+        req-pre (or (auto-require-prefix t) "")
         code (case k
                :doc (when (valid-sym-str? t)
-                      (str "(do (require 'clojure.repl) (with-out-str (clojure.repl/doc " t ")))"))
+                      (str "(do " req-pre "(require 'clojure.repl) (with-out-str (clojure.repl/doc " t ")))"))
                :source (when (valid-sym-str? t)
-                         (str "(do (require 'clojure.repl) (with-out-str (clojure.repl/source " t ")))"))
+                         (str "(do " req-pre "(require 'clojure.repl) (with-out-str (clojure.repl/source " t ")))"))
                :dir (when (valid-sym-str? t)
                       (str "(do (require '" t ") (vec (sort (keys (ns-publics '" t ")))))"))
+               :ns-vars (when (valid-sym-str? t)
+                          (str "(do (try (require '" t ") (catch Exception _e nil))"
+                               " (if-let [n (find-ns '" t ")]"
+                               "  (->> (ns-interns n)"
+                               "       (sort-by key)"
+                               "       (take 100)"
+                               "       (mapv (fn [[sym v]]"
+                               "               (let [m (meta v)"
+                               "                     val (try (deref v) (catch Exception _e ::unbound))"
+                               "                     k (cond (:macro m) :macro"
+                               "                             (instance? clojure.lang.IDeref val) :atom"
+                               "                             (fn? val) :fn"
+                               "                             :else :value)]"
+                               "                 (cond-> {:name (name sym) :kind k :private? (boolean (:private m))}"
+                               "                   (:arglists m) (assoc :arglists (str (:arglists m))))))))"
+                               "  {:error \"namespace not found: " t "\"}))"))
+               :sample (when (valid-sym-str? t)
+                         (str "(do " req-pre
+                              " (if-let [v (resolve '" t ")]"
+                              "  (let [raw (deref v)"
+                              "        derefed? (instance? clojure.lang.IDeref raw)"
+                              "        val (if derefed? (deref raw) raw)"
+                              "        s (pr-str val)"
+                              "        clipped (if (> (count s) 1000) (str (subs s 0 1000) \"...\") s)]"
+                              "    {:var \"" t "\" :derefed? derefed? :type (str (type val)) :value clipped})"
+                              "  {:error \"var not found: " t "\"}))"))
                :apropos (when (and t (not (str/blank? t)))
                           (str "(do (require 'clojure.repl) (vec (take 50 (clojure.repl/apropos " (pr-str t) "))))"))
                :meta (when (valid-sym-str? t)
-                       (str "(select-keys (meta (resolve '" t ")) [:name :ns :arglists :doc :line :file :macro :private])"))
+                       (str "(do " req-pre "(select-keys (meta (resolve '" t ")) [:name :ns :arglists :doc :line :file :macro :private]))"))
                :last-error "(if *e (let [m (Throwable->map *e)] {:cause (:cause m) :phase (:phase m) :via (mapv (fn [v] (cond-> {:type (str (:type v)) :message (:message v)} (:data v) (assoc :data (:data v)))) (:via m)) :trace (vec (take 10 (map str (:trace m))))}) {:none true})"
                nil)]
     (if-not code
