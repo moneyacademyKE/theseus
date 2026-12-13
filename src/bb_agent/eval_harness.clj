@@ -226,6 +226,10 @@
   ([baseline candidate {:keys [max-token-inflation-pct] :or {max-token-inflation-pct 25.0}}]
    (let [base-by-id (into {} (map (juxt :id identity) (:cases baseline)))
          cand-by-id (into {} (map (juxt :id identity) (:cases candidate)))
+         dropped-cases (->> (keys base-by-id)
+                            (remove #(contains? cand-by-id %))
+                            sort
+                            vec)
          newly-failing (vec (for [[cid c] cand-by-id
                                   :let [b (get base-by-id cid)]
                                   :when (and (:ok? b) (not (:ok? c)))]
@@ -237,11 +241,14 @@
                                      pct (* 100.0 (/ (- ct bt) bt))]
                                :when (and b (> pct (double max-token-inflation-pct)))]
                            {:id cid :baseline-tokens (long bt) :candidate-tokens (long ct)
-                            :inflation-pct pct}))]
+                            :inflation-pct pct}))
+         circularity? (boolean (seq dropped-cases))]
      {:newly-failing newly-failing
+      :dropped-cases dropped-cases
+      :circularity-risk? circularity?
       :token-inflations inflations
       :pass-rate-delta (- (double (:pass-rate candidate)) (double (:pass-rate baseline)))
-      :regression? (boolean (or (seq newly-failing) (seq inflations)))})))
+      :regression? (boolean (or (seq newly-failing) (seq inflations) circularity?))})))
 
 (defn format-eval-report [{:keys [suite-id passed total pass-rate total-tokens cases]}]
   (str "🧪 **Eval Suite: `" suite-id "`** — " passed "/" total

@@ -72,20 +72,21 @@
                   m))))
 
 (defn- terminal!
-  "One terminal transition with write-ahead persistence (ADR 0127): persist
-   the terminal snapshot to web-lane.edn BEFORE publishing the terminal status
-   into `@jobs` so no reader can observe `:done`/`:error`/`:cancelled` while
-   the durable write is still in flight."
+  "One terminal transition with write-ahead persistence (ADR 0127): strip
+   transient `:approval` and persist the terminal snapshot to web-lane.edn
+   BEFORE publishing the terminal status into `@jobs` so no reader can observe
+   `:done`/`:failed`/`:canceled` while any durable write is still in flight."
   [id & kvs]
-  (let [cur @jobs
+  (let [apply-fn (fn [j] (dissoc (apply assoc j kvs) :approval))
+        cur @jobs
         next-jobs (if (contains? cur id)
-                    (apply update cur id assoc kvs)
+                    (update cur id apply-fn)
                     cur)]
     (try (lane/persist! next-jobs @uploads)
          (catch Exception e
            (binding [*out* *err*]
              (println "[web-turn] terminal persist failed:" (.getMessage e)))))
-    (apply job-update! id assoc kvs)))
+    (job-update! id apply-fn)))
 
 (defn- bound-error [e]
   (let [m (or (.getMessage e) (str (class e)))]
@@ -271,13 +272,13 @@
                            :final (str final)
                            :finished-at (now-ms)))))
           (catch Exception e
-            (job-update! id assoc :status :failed :error (bound-error e)
-                         :finished-at (now-ms))
-            (persist-lane!))
+            (terminal! id :status :failed :error (bound-error e)
+                       :finished-at (now-ms)))
           (finally
-            (try (pending-turns/complete! sid) (catch Exception _ nil))
-            (job-update! id dissoc :approval)
-            (persist-lane!)))))))
+            (try (pending-turns/complete! sid)
+                 (catch Exception e
+                   (binding [*out* *err*]
+                     (println "[web-turn] pending-turns complete failed:" (.getMessage e)))))))))))
 
 (defn- prune-jobs! []
   (swap! jobs (fn [m]

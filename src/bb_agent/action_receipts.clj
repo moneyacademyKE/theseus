@@ -61,22 +61,77 @@
   (let [ev (tool-evidence tool-results)]
     (vec (remove ev (claimed-actions reply)))))
 
+(declare failure-key)
+
+(defn- receipts-dir []
+  (fs/path (config/home) "state" "receipts"))
+
 (defn- receipts-file []
   (let [ym (.format (LocalDate/now) (DateTimeFormatter/ofPattern "yyyy-MM"))]
-    (fs/path (config/home) "state" "receipts" (str ym ".jsonl"))))
+    (fs/path (receipts-dir) (str ym ".jsonl"))))
 
 (defn append-receipt!
-  "Append one minimal tool-only receipt line (no payloads) to 0600 monthly JSONL."
+  "Append one minimal tool-only receipt line (no payloads) to 0600 monthly JSONL.
+   When `:ok?` is false and `:failure/key` or `:error` is present, persists only
+   the PII-free `:failure/key` hash (never raw error text)."
   [entry]
   (let [p (receipts-file)
-        line (str (json/generate-string
-                   (assoc (select-keys entry [:session/id :tool :kind :ok? :ms])
-                          :at (System/currentTimeMillis)))
-                  "\n")]
+        fkey (or (:failure/key entry)
+                 (when (and (false? (:ok? entry))
+                            (not (str/blank? (str (or (:error entry) "")))))
+                   (failure-key (keyword (str (or (:tool entry) "unknown")))
+                                (:error entry))))
+        base (assoc (select-keys entry [:session/id :tool :kind :ok? :ms])
+                    :at (System/currentTimeMillis))
+        payload (cond-> base fkey (assoc :failure/key fkey))
+        line (str (json/generate-string payload) "\n")]
     (fs/create-dirs (fs/parent p))
     (aio/ensure-private-file! p)
     (spit (str p) line :append true)
     p))
+
+(defn load-receipts
+  "Read parsed JSONL receipt maps from `<home>/state/receipts/*.jsonl`.
+   Skips corrupt lines with a warning to `*err*`."
+  ([] (load-receipts {}))
+  ([{:keys [since-ms]}]
+   (let [dir (receipts-dir)]
+     (if-not (fs/directory? dir)
+       []
+       (->> (fs/glob dir "*.jsonl")
+            (sort-by str)
+            (mapcat (fn [p]
+                      (for [line (str/split-lines (slurp (str p)))
+                            :when (not (str/blank? line))
+                            :let [parsed (try (json/parse-string line true)
+                                              (catch Exception e
+                                                (binding [*out* *err*]
+                                                  (println (str "[action-receipts] corrupt JSONL line in " p ": " (.getMessage e))))
+                                                nil))]
+                            :when (map? parsed)]
+                        parsed)))
+            (filter (fn [m]
+                      (or (nil? since-ms)
+                          (>= (long (or (:at m) 0)) (long since-ms)))))
+            vec)))))
+
+(defn failure-clusters
+  "Cluster persisted failed receipts by PII-free `:failure/key`, sorted by count descending."
+  ([] (failure-clusters {}))
+  ([{:keys [limit since-ms] :or {limit 10}}]
+   (->> (load-receipts {:since-ms since-ms})
+        (filter (fn [r] (and (false? (:ok? r)) (string? (:failure/key r)))))
+        (group-by :failure/key)
+        (map (fn [[fkey xs]]
+               (let [ts (keep :at xs)]
+                 {:failure/key fkey
+                  :tool (str (or (:tool (last xs)) "unknown"))
+                  :count (count xs)
+                  :first-at (when (seq ts) (apply min ts))
+                  :last-at (when (seq ts) (apply max ts))})))
+        (sort-by (juxt (comp - :count) :failure/key))
+        (take (max 1 (long limit)))
+        vec)))
 
 ;; ---------- PII-free failure-signature normalizer ----------
 

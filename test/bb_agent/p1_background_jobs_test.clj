@@ -106,7 +106,8 @@
           (is (not (fs/exists? stale))
               "a job directory older than the retention window is swept")
           (is (fs/exists? fresh)
-              "a recent job directory survives the sweep"))))))
+              "a recent job directory survives the sweep")
+          (await-status (:job/id start) c 40))))))
 
 ;; ---------------------------------------------------------------------------
 ;; The timeout error must name the escape hatch (session audit round 2): 235

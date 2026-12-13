@@ -298,11 +298,13 @@
     (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
       (try
         (action-receipts/append-receipt!
-         {:session/id (:session/id cfg)
-          :tool tname
-          :kind (if (= :ok (:status res**)) :ok :error)
-          :ok? (= :ok (:status res**))
-          :ms (long (or (:ms res**) 0))})
+         (cond-> {:session/id (:session/id cfg)
+                  :tool tname
+                  :kind (if (= :ok (:status res**)) :ok :error)
+                  :ok? (= :ok (:status res**))
+                  :ms (long (or (:ms res**) 0))}
+           (not= :ok (:status res**))
+           (assoc :error (or (:error/message res**) (:stderr res**) (:output res**)))))
         (catch Throwable t (log-err "action-receipt" t))))
     res**))
 

@@ -11,6 +11,7 @@
    brain/improvements.md for the OWNER to review and apply. No LLM writes
    brain files unattended in v1 — the proposal ledger earns that autonomy."
   (:require [babashka.fs :as fs]
+            [bb-agent.action-receipts :as receipts]
             [bb-agent.config :as config]
             [bb-agent.knowledge-usage :as ku]
             [bb-agent.usage :as usage]
@@ -137,6 +138,11 @@
       :self-heals (count (filter :turn/self-healed? turns))
       :tools (tools-aggregate events)
       :knowledge-usage (try (ku/aggregate) (catch Exception _ {}))
+      :failure-clusters (try (receipts/failure-clusters {:limit 10})
+                             (catch Exception e
+                               (binding [*out* *err*]
+                                 (println (str "[rsi] failure-clusters read failed: " (.getMessage e))))
+                               []))
       :unverified-fallback-tags (- (count (filter :fallback/served events))
                                    (count rescues))
       :providers providers})))
@@ -147,7 +153,7 @@
 (defn write-digest!
   "Write the digest as readable markdown; returns the path."
   ([] (write-digest! (digest)))
-  ([{:keys [events self-heals providers tools unverified-fallback-tags]}]
+  ([{:keys [events self-heals providers tools failure-clusters unverified-fallback-tags]}]
   (let [unverified (or unverified-fallback-tags 0)
         heals (or self-heals 0)
         path (fs/path (digest-dir) "digest.md")]
@@ -173,8 +179,65 @@
                                        (format "| %s | %s | %s | %s | %s |"
                                                t (:calls s) (:ok s) (:fail s) (:denied s)))
                                      (sort-by key tools)))
+                      "\n"))
+               (when (seq failure-clusters)
+                 (str "\n## Top Failure Signatures\n\n"
+                      "| failure-key | tool | count |\n"
+                      "|---|---|---|\n"
+                      (str/join "\n"
+                                (map (fn [{:keys [tool count] fkey :failure/key}]
+                                       (format "| %s | %s | %s |" fkey tool count))
+                                     failure-clusters))
                       "\n"))))
     path)))
+
+(defn compare-digests
+  "Compute empirical before/after deltas across two RSI digest snapshots:
+   per-tool failure-rate changes and PII-free failure-signature diffs."
+  [before after]
+  (let [b-tools (or (:tools before) {})
+        a-tools (or (:tools after) {})
+        all-tools (sort (distinct (concat (keys b-tools) (keys a-tools))))
+        rate-of (fn [m]
+                  (let [c (long (or (:calls m) 0))
+                        f (long (or (:fail m) 0))]
+                    (if (pos? c) (/ (double f) (double c)) 0.0)))
+        tool-deltas (into {}
+                          (for [t all-tools
+                                :let [br (rate-of (get b-tools t))
+                                      ar (rate-of (get a-tools t))
+                                      d (- ar br)]]
+                            [t {:before-fail-rate br
+                                :after-fail-rate ar
+                                :delta-fail-rate d
+                                :improved? (< d -0.001)
+                                :regressed? (> d 0.001)}]))
+        improved (vec (for [[t m] tool-deltas :when (:improved? m)] t))
+        regressed (vec (for [[t m] tool-deltas :when (:regressed? m)] t))
+        b-total-calls (reduce + 0 (map #(long (or (:calls %) 0)) (vals b-tools)))
+        b-total-fail (reduce + 0 (map #(long (or (:fail %) 0)) (vals b-tools)))
+        a-total-calls (reduce + 0 (map #(long (or (:calls %) 0)) (vals a-tools)))
+        a-total-fail (reduce + 0 (map #(long (or (:fail %) 0)) (vals a-tools)))
+        b-overall (if (pos? b-total-calls) (/ (double b-total-fail) b-total-calls) 0.0)
+        a-overall (if (pos? a-total-calls) (/ (double a-total-fail) a-total-calls) 0.0)
+        b-sigs (into {} (map (juxt :failure/key :count) (:failure-clusters before)))
+        a-sigs (into {} (map (juxt :failure/key :count) (:failure-clusters after)))
+        resolved (vec (sort (remove #(contains? a-sigs %) (keys b-sigs))))
+        new-sigs (vec (sort (remove #(contains? b-sigs %) (keys a-sigs))))
+        worsened (vec (sort (for [[k ac] a-sigs
+                                  :let [bc (get b-sigs k)]
+                                  :when (and bc (> (long ac) (long bc)))]
+                              k)))]
+    {:tool-deltas tool-deltas
+     :improved-tools improved
+     :regressed-tools regressed
+     :before-overall-fail-rate b-overall
+     :after-overall-fail-rate a-overall
+     :overall-fail-rate-delta (- a-overall b-overall)
+     :net-improved? (< (- a-overall b-overall) -0.001)
+     :signature-deltas {:resolved resolved
+                        :new new-sigs
+                        :worsened worsened}}))
 
 (defn- provider-failure-opportunity [[p s]]
   (when (and (>= (:turns s) min-provider-turns)

@@ -3,6 +3,7 @@
    every chaos module stays cleanly under the 500 LOC ceiling)."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
+            [bb-agent.action-receipts :as receipts]
             [bb-agent.approval :as approval]
             [bb-agent.beads :as beads]
             [bb-agent.brain :as brain]
@@ -11,6 +12,7 @@
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
+            [bb-agent.eval-harness :as eh]
             [bb-agent.goal.git :as ggit]
             [bb-agent.goal.health :as ghealth]
             [bb-agent.goal.progress :as gprogress]
@@ -22,6 +24,7 @@
             [bb-agent.provider :as provider]
             [bb-agent.repl :as repl]
             [bb-agent.repl-session :as repl-session]
+            [bb-agent.rsi :as rsi]
             [bb-agent.rtk :as rtk]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
@@ -587,4 +590,39 @@
                             (< (:score bad) 100)
                             (true? (:passed? ok))
                             (= 100 (:score ok)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :eval-harness-blocks-dropped-cases-circularity
+              #(let [base {:pass-rate 0.5 :cases [{:id "a" :ok? true :tokens 50}
+                                                  {:id "b" :ok? false :tokens 50}]}
+                     shrunk {:pass-rate 1.0 :cases [{:id "a" :ok? true :tokens 50}]}
+                     honest {:pass-rate 1.0 :cases [{:id "a" :ok? true :tokens 50}
+                                                    {:id "b" :ok? true :tokens 50}]}
+                     d-bad (eh/compare-runs base shrunk {})
+                     d-ok (eh/compare-runs base honest {})]
+                 (and (= ["b"] (:dropped-cases d-bad))
+                      (true? (:circularity-risk? d-bad))
+                      (true? (:regression? d-bad))
+                      (empty? (:dropped-cases d-ok))
+                      (false? (:circularity-risk? d-ok))
+                      (false? (:regression? d-ok)))))
+   (run-probe :rsi-failure-clusters-and-compare-digests-track-real-deltas
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-rsi-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (receipts/append-receipt! {:session/id "s1" :tool "shell" :kind :error :ok? false :ms 4
+                                                :error "exit 1 at /Users/secret/a.sh"})
+                     (receipts/append-receipt! {:session/id "s2" :tool "shell" :kind :error :ok? false :ms 4
+                                                :error "exit 1 at /Users/other/b.sh"})
+                     (let [d1 (rsi/digest [])
+                           c1 (first (:failure-clusters d1))
+                           delta (rsi/compare-digests
+                                  {:tools {"shell" {:calls 10 :ok 5 :fail 5}}
+                                   :failure-clusters (:failure-clusters d1)}
+                                  {:tools {"shell" {:calls 10 :ok 9 :fail 1}}
+                                   :failure-clusters []})]
+                       (and (= 2 (:count c1))
+                            (= "shell" (:tool c1))
+                            (= ["shell"] (:improved-tools delta))
+                            (true? (:net-improved? delta))
+                            (= [(:failure/key c1)] (get-in delta [:signature-deltas :resolved])))))
                    (finally (fs/delete-tree tmp)))))])

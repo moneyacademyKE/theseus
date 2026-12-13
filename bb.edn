@@ -250,6 +250,7 @@
                                [bb-agent.time-travel-test]
                                [bb-agent.episodic-test]
                               [bb-agent.taste-test]
+                              [bb-agent.rsi-empirical-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -455,6 +456,7 @@
                                              'bb-agent.time-travel-test
                                              'bb-agent.episodic-test
                                             'bb-agent.taste-test
+                                            'bb-agent.rsi-empirical-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test
