@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.116.0 - 2026-12-13
+
+### Fixed & Added — Pillar C Write-Ahead Persistence, Outbox Idempotency & DLQ Purge (ADR `0127`)
+
+- **Write-Ahead Terminal Persistence in Web Turn Lane (`bb-agent.web-turn`):** Reordered `terminal!` to persist the terminal job snapshot to `state/web-lane.edn` *before* publishing `:done`/`:error`/`:cancelled` into `@jobs`, closing the post-completion disk-write race window (`e2e.web-test/jobs-persist-and-recover-honestly` now 100% deterministic).
+- **Idempotent Outbox Enqueue (`bb-agent.outbox`):** Added optional `:idempotency-key` deduplication in `enqueue!` — repeated enqueues carrying an active pending key return the existing intent `id` without writing duplicate files (zero overhead when omitted).
+- **Operator DLQ Purge (`bb-agent.outbox`, `bb-agent.self-heal`, `bb.edn`):** Added `outbox/purge-dead!` (supporting `:apply? false` dry-run and case-insensitive `:reason-substring` filtering) and wired opt-in `--purge-dead` into `bb heal --apply --purge-dead` (reporting `purged-dead-letters=N`).
+- **190-Probe Chaos Suite Milestone (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 188 to **190 probes** (`:outbox-idempotency-key-deduplicates-pending-enqueue`, `:outbox-purge-dead-supports-dry-run-and-filter`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`296/296`, `never-run: 0`, `ghost: 0`), `bb chaos` (`190/190` probes passed), `bb test:bb-agent` (`1029` tests / `5942` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.115.0 - 2026-12-13
 
 ### Added — Pillar B Coding-Agent Edit & Search Ergonomics (ADR `0126`)
