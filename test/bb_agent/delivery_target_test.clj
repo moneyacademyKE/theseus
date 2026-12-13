@@ -7,7 +7,10 @@
    pointing at a deleted group. Ten days of `chat not found`, 13 goals
    DELIVERY-BLIND, and the report that would have said so was itself a
    delivery."
-  (:require [bb-agent.delivery-target :as dt]
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.delivery-target :as dt]
+            [bb-agent.doctor :as doctor]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest every-lane-resolves-to-the-verified-chat
@@ -43,3 +46,14 @@
             cfg [{} {:delivery {:chat-id nil}}]]
       (is (not= -1003995594829 (:chat-id (dt/target lane cfg))))
       (is (not= -1004427473737 (:chat-id (dt/target lane cfg)))))))
+
+(deftest doctor-recognizes-delivery-config-key
+  (testing ":delivery in config.edn is registered in doctor/known-config-keys"
+    (let [tmp (str (fs/create-temp-dir {:prefix "theseus-delivery-doc-"}))]
+      (try
+        (spit (str (fs/path tmp "config.edn"))
+              (pr-str {:delivery {:chat-id -1004253270604}}))
+        (with-redefs [config/home (constantly tmp)]
+          (let [chk (first (filter #(= :config-keys (:check %)) (doctor/run-checks)))]
+            (is (= :ok (:status chk)) (pr-str chk))))
+        (finally (fs/delete-tree tmp))))))

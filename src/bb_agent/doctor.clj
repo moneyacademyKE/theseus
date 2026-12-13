@@ -90,7 +90,7 @@
   #{:providers :provider :model :session/id :provider/fallbacks
     :tools/enable-optional :tools/lazy? :nudge-final-rounds :nudge-interval :max-tool-rounds :max-rounds
     :vision-chain :vision-model :goal :goal/max-authoring-rounds
-    :policy :policy/secret-firewall? :approval/mode :notify :telegram :web :miniapp
+    :policy :policy/secret-firewall? :approval/mode :notify :delivery :telegram :web :miniapp
     :retry :cwd :max-tokens :max-cost-usd :reasoning-effort :repl/enforce
     :security/taint-gate? :aci/threshold :aci/max-chars
     :context/window-tokens :graceful-max-rounds? :hooks/enabled?
