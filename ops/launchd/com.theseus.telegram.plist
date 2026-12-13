@@ -25,6 +25,8 @@
 	<true/>
 	<key>ThrottleInterval</key>
 	<integer>10</integer>
+	<key>AbandonProcessGroup</key>
+	<true/>
 	<key>StandardOutPath</key>
 	<string>/Users/moe/theseus/state/telegram-poll.log</string>
 	<key>StandardErrorPath</key>
