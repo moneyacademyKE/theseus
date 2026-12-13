@@ -437,6 +437,96 @@
                       (some #(remote-or-decode-stage? (unwrap-cmd-texts %)) commands))))
               proc-subs))))
 
+(def ^:private dangerous-git-config-keys
+  #{"core.sshcommand" "core.fsmonitor" "core.hookspath" "core.pager"
+    "core.editor" "credential.helper" "diff.external" "sequence.editor"})
+
+(defn- dangerous-git-config-key? [kv]
+  (let [k (-> (str (or kv ""))
+              (str/split #"=" 2)
+              first
+              str/trim
+              str/lower-case)]
+    (or (contains? dangerous-git-config-keys k)
+        (str/starts-with? k "alias."))))
+
+(defn- dangerous-git-config-exec?
+  "True when `git -c <key=val>` overrides an executable hook/command config key."
+  [texts]
+  (when (= "git" (first texts))
+    (loop [xs (rest texts)]
+      (when-let [a (first xs)]
+        (cond
+          (= "-c" a) (if (dangerous-git-config-key? (second xs)) true (recur (nnext xs)))
+          (str/starts-with? a "-c") (if (dangerous-git-config-key? (subs a 2)) true (recur (next xs)))
+          (str/starts-with? a "--config-env=") (if (dangerous-git-config-key? (subs a 13)) true (recur (next xs)))
+          (not (str/starts-with? a "-")) false
+          :else (recur (next xs)))))))
+
+(def ^:private find-exec-flags #{"-exec" "-execdir" "-ok" "-okdir"})
+(def ^:private find-destructive-cmds #{"rm" "chmod" "chown"})
+
+(defn- dangerous-find-exec?
+  "True when `find` dispatches a shell/interpreter or destructive command via -exec/-execdir/-ok."
+  [texts]
+  (when (= "find" (first texts))
+    (loop [xs (rest texts)]
+      (when-let [a (first xs)]
+        (if (contains? find-exec-flags a)
+          (let [target (some-> (second xs) cmd-basename)]
+            (if (or (contains? pipe-exec-sinks target)
+                    (contains? find-destructive-cmds target))
+              true
+              (recur (nnext xs))))
+          (recur (next xs)))))))
+
+(def ^:private curl-data-flags #{"-d" "--data" "--data-binary" "--data-raw" "--data-urlencode" "--data-ascii"})
+(def ^:private curl-form-flags #{"-F" "--form" "--form-string"})
+(def ^:private curl-upload-flags #{"-T" "--upload-file"})
+
+(def ^:private secret-exfil-re
+  #"(?i)(?:^|/)(?:\.env(?:\.[^/]+)?|\.(?:ssh|aws|gnupg)/.+|id_(?:rsa|ed25519|ecdsa|dsa)|\.netrc|\.git-credentials|etc/(?:passwd|shadow)|theseus/config\.edn|[^/]+\.(?:pem|key|p12|pfx))$")
+
+(defn- secret-exfil-path? [p]
+  (let [norm (str/replace (str (or p "")) "\\" "/")]
+    (and (not (str/blank? norm))
+         (boolean (re-find secret-exfil-re norm)))))
+
+(defn- extract-curl-file-refs [args]
+  (loop [xs args acc []]
+    (if-let [a (first xs)]
+      (cond
+        (contains? curl-data-flags a)
+        (let [v (str (second xs))]
+          (recur (nnext xs) (cond-> acc (str/starts-with? v "@") (conj (subs v 1)))))
+
+        (some #(str/starts-with? a (str % "=")) curl-data-flags)
+        (let [v (second (str/split a #"=" 2))]
+          (recur (next xs) (cond-> acc (and v (str/starts-with? v "@")) (conj (subs v 1)))))
+
+        (and (str/starts-with? a "-d@") (> (count a) 3))
+        (recur (next xs) (conj acc (subs a 3)))
+
+        (contains? curl-form-flags a)
+        (let [v (str (second xs))
+              idx (.indexOf v "=@")]
+          (recur (nnext xs) (cond-> acc (>= idx 0) (conj (subs v (+ idx 2))))))
+
+        (contains? curl-upload-flags a)
+        (recur (nnext xs) (cond-> acc (second xs) (conj (str (second xs)))))
+
+        (str/starts-with? a "--upload-file=")
+        (recur (next xs) (conj acc (subs a 14)))
+
+        :else (recur (next xs) acc))
+      acc)))
+
+(defn- dangerous-curl-secret-exfil?
+  "True when `curl` uploads a local secret/credential file via -d @, -F =@, or -T."
+  [texts]
+  (when (= "curl" (first texts))
+    (boolean (some secret-exfil-path? (extract-curl-file-refs (rest texts))))))
+
 (defn- catastrophic-command?* [cmd rec-depth]
   (let [s (str (or cmd ""))]
     (if (re-find fork-bomb-re s)
@@ -478,6 +568,15 @@
 
           (some dangerous-git? commands)
           {:catastrophic? true :synced? true :reason :destructive-git}
+
+          (some dangerous-git-config-exec? unwrapped)
+          {:catastrophic? true :synced? true :reason :git-config-exec}
+
+          (some dangerous-find-exec? unwrapped)
+          {:catastrophic? true :synced? true :reason :find-exec-abuse}
+
+          (some dangerous-curl-secret-exfil? unwrapped)
+          {:catastrophic? true :synced? true :reason :secret-exfil}
 
           (or (some dangerous-pipe-to-shell? pipelines)
               (dangerous-proc-sub? unwrapped (:proc-subs subs-map)))

@@ -209,6 +209,7 @@
                               [bb-agent.v1114-hot-path-caching-test]
                               [bb-agent.v1115-edit-search-ergonomics-test]
                               [bb-agent.v1116-wal-and-outbox-resilience-test]
+                              [bb-agent.v1117-precision-rce-exfil-hardening-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -411,6 +412,7 @@
                                             'bb-agent.v1114-hot-path-caching-test
                                             'bb-agent.v1115-edit-search-ergonomics-test
                                             'bb-agent.v1116-wal-and-outbox-resilience-test
+                                            'bb-agent.v1117-precision-rce-exfil-hardening-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test

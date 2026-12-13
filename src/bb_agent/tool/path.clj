@@ -161,6 +161,8 @@
     [".cursor" "mcp.json"]
     [".claude" "settings.json"]
     [".claude" "settings.local.json"]
+    [".codex" "config.toml"]
+    [".gemini" "settings.json"]
     [".vscode" "tasks.json"]
     [".vscode" "mcp.json"]
     [".vscode" "settings.json"]})
