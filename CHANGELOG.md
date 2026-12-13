@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.120.0 - 2026-12-13
+
+### Added & Fixed — Pillar 3 Empirical RSI Loop Closure & Post-Terminal WAL Race Fix (ADR `0131`)
+
+- **Persistent PII-Free Failure-Signature Clustering (`bb-agent.action-receipts`, `bb-agent.autonomy-wiring`):** `append-receipt!` now persists the normalized `:failure/key` hash (never raw error text/paths) on failed tool receipts in `0600` monthly JSONL, wired live into `autonomy-wiring/post-tool-pipeline`. Added corrupt-line-resilient `load-receipts` and `failure-clusters` (`0.557 ms/call` over 50 receipts).
+- **Anti-Circularity Guard in Eval Comparator (`bb-agent.eval-harness`):** Upgraded `compare-runs` (`0.016 ms/call`) to detect `:dropped-cases` (baseline case IDs absent from candidate), flag `:circularity-risk? true`, and fail closed (`:regression? true`) so test-space shrinkage can never masquerade as a pass-rate gain.
+- **RSI Digest Failure Signatures & Empirical Before/After Delta (`bb-agent.rsi`):** Wired `:failure-clusters` into `rsi/digest` + `write-digest!` (`## Top Failure Signatures` table) and added pure `rsi/compare-digests` (`0.005 ms/call`) tracking per-tool failure-rate deltas (`:improved-tools`, `:regressed-tools`, `:net-improved?`) and `:signature-deltas` (`:resolved`, `:new`, `:worsened`).
+- **Post-Terminal WAL Write Race Eliminated (`bb-agent.web-turn`, `test/bb_agent/p1_background_jobs_test.clj`):** Stripped `:approval` inside `terminal!` before WAL persist + `@jobs` publish, routed `catch` failures through `terminal!`, and removed the redundant trailing `persist-lane!` in `finally` that could clobber `web-lane.edn` after `:done` was already observed. Also awaited background job completion in `p1_background_jobs_test` teardown.
+- **198-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 196 to **198 probes** (`:eval-harness-blocks-dropped-cases-circularity`, `:rsi-failure-clusters-and-compare-digests-track-real-deltas`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`300/300`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`198/198` probes passed), `bb test:bb-agent` (`1045` tests / `6077` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`83` tests / `546` assertions across 6 suites including `e2e.rsi-*`, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.119.0 - 2026-12-13
 
 ### Added — Pillar 2 Structured Taste Learning, Passive Distillation, Rubric Scoring & Bounded Packing (ADR `0130`)
