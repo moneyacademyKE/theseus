@@ -429,6 +429,18 @@
 ;; bounding the window.
 (def ^:private live-tool-keep-recent 6)
 
+(defn resolve-turn-cwd
+  "Prefer an explicit caller `:cwd` on `cfg`; otherwise use persisted session
+   `metadata` `:cwd` only if that directory still exists on disk."
+  [cfg metadata]
+  (let [explicit (:cwd cfg)
+        meta-cwd (:cwd metadata)]
+    (cond
+      (and (string? explicit) (not (str/blank? explicit))) explicit
+      (and (string? meta-cwd) (not (str/blank? meta-cwd))
+           (.isDirectory (java.io.File. ^String meta-cwd))) meta-cwd
+      :else nil)))
+
 (defn run-turn! [cfg prompt]
   (redact/register-config-secrets! cfg)
   (let [cfg (model/effective-config cfg)
@@ -447,8 +459,9 @@
                 (:vision-model cfg)
                 :else (:model cfg))
         metadata (session/load-metadata id)
+        resolved-cwd (resolve-turn-cwd cfg metadata)
         cfg (-> cfg
-                (cond-> (:cwd metadata) (assoc :cwd (:cwd metadata)))
+                (cond-> resolved-cwd (assoc :cwd resolved-cwd))
                 ;; Record the model that will actually serve the turn —
                 ;; image turns use :vision-model, and usage stats must not
                 ;; credit the primary model for a fallback/vision serving.

@@ -31,6 +31,14 @@
     (println message))
   (System/exit exit-code))
 
+(defn resolve-agent-cwd
+  "Default CLI `bb agent` :cwd to caller's working directory (`user.dir`) when
+   `cfg` has no explicit `:cwd`."
+  [cfg]
+  (if (and (string? (:cwd cfg)) (not (str/blank? (:cwd cfg))))
+    cfg
+    (assoc cfg :cwd (System/getProperty "user.dir"))))
+
 (defn- handle-agent-command [args]
   (let [ask? (= "--ask" (first args))
         prompt-args (if ask? (rest args) args)
@@ -38,7 +46,7 @@
     (if (str/blank? prompt)
       (usage! "Usage: bb agent [--ask] \"say pong\"" 2)
       (try
-        (let [cfg (cond-> (config/load-config)
+        (let [cfg (cond-> (resolve-agent-cwd (config/load-config))
                     ask? (assoc :approval/ask (approval/interactive-approver)))
               turn (core/run-turn! cfg prompt)]
           (println (rich/terminal (rich/final-message (:assistant/final turn)))))

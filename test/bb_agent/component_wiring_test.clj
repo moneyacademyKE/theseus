@@ -8,7 +8,9 @@
    6. Unified :mode / :mode/active resolution across modes.clj and autonomy_wiring.clj"
   (:require [babashka.fs :as fs]
             [bb-agent.autonomy-wiring :as aw]
+            [bb-agent.cli :as cli]
             [bb-agent.config :as config]
+            [bb-agent.core :as core]
             [bb-agent.modes :as modes]
             [bb-agent.subagent :as sub]
             [clojure.string :as str]
@@ -108,3 +110,15 @@
     (let [applied (modes/apply-mode-to-cfg {:mode :review :model "anthropic/claude-sonnet-4"} "audit")]
       (is (= :review (:mode applied)))
       (is (= :review (:mode/active applied))))))
+
+(deftest cli-agent-cwd-default-and-stale-metadata-guard-test
+  (testing "cli/resolve-agent-cwd defaults to user.dir when absent and preserves explicit :cwd"
+    (is (= (System/getProperty "user.dir") (:cwd (cli/resolve-agent-cwd {}))))
+    (is (= "/tmp/explicit" (:cwd (cli/resolve-agent-cwd {:cwd "/tmp/explicit"})))))
+
+  (testing "core/resolve-turn-cwd ignores deleted metadata :cwd and prefers explicit cfg :cwd"
+    (let [live-dir (System/getProperty "user.dir")
+          dead-dir "/tmp/definitely-does-not-exist-theseus-cwd-xyz"]
+      (is (= live-dir (core/resolve-turn-cwd {:cwd live-dir} {:cwd dead-dir})))
+      (is (nil? (core/resolve-turn-cwd {} {:cwd dead-dir})))
+      (is (= live-dir (core/resolve-turn-cwd {} {:cwd live-dir}))))))
