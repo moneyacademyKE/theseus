@@ -160,7 +160,7 @@
         log-dir    (:log-dir cfg)
         tag-prefix (get-in cfg [:checkpoint :tag-prefix] "goal")
         reason     (:reason action)]
-    (log/event! log-dir :halt (str "HALT: " (name reason))
+    (log/event! log-dir :halt (str "HALT: " (log/name-or reason "unknown"))
                 (dissoc action :type))
     (log/iteration! log-dir iteration (assoc action :event :halt))
     (let [tag      (str tag-prefix "-last-good")
