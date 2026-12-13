@@ -27,14 +27,18 @@
       (is (string? (:error bad))))))
 
 (deftest repl-eval-bb-fallback-and-error-handling
-  (let [res (repl/eval-code! {:code "(println \"hi\") (+ 1 2 3)"})]
-    (is (true? (:ok? res)))
-    (is (= :bb (:mode res)))
-    (is (= "6" (:value res)))
-    (is (str/includes? (:stdout res) "hi")))
-  (let [err (repl/eval-code! {:code "(/ 1 0)"})]
-    (is (false? (:ok? err)))
-    (is (string? (:error err)))))
+  (let [dir (fs/create-temp-dir {:prefix "theseus-bb-fallback-"})]
+    (try
+      (let [res (repl/eval-code! {:code "(println \"hi\") (+ 1 2 3)" :cwd (str dir)})]
+        (is (true? (:ok? res)))
+        (is (= :bb (:mode res)))
+        (is (= "6" (:value res)))
+        (is (str/includes? (:stdout res) "hi")))
+      (let [err (repl/eval-code! {:code "(/ 1 0)" :cwd (str dir)})]
+        (is (false? (:ok? err)))
+        (is (string? (:error err))))
+      (finally
+        (fs/delete-tree dir)))))
 
 (deftest repl-eval-prefers-live-nrepl-port-over-bencode
   (let [dir (fs/create-temp-dir {:prefix "theseus-nrepl-"})

@@ -3,6 +3,7 @@
   typography. These tests pin the loop: every published call gets priced, the
   autopsy is derived from stored facts, and a weight only moves when the sample
   earns it. Everything under test is pure, so this gate runs without the wire."
+  (:refer-clojure :exclude [comp])
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.string :as str]
             [babashka.fs :as fs]

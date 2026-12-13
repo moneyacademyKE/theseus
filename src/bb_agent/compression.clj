@@ -276,10 +276,10 @@
                      (apply min tail-indices))]
     [head-end tail-start]))
 
-(def ^:private structured-fields [:facts :decisions :files :pending])
+(def ^:private structured-fields [:facts :decisions :files :failed :pending])
 
 (def empty-structured-memory
-  {:facts [] :decisions [] :files [] :pending []})
+  {:facts [] :decisions [] :files [] :failed [] :pending []})
 
 (defn- normalize-items [coll]
   (if (sequential? coll)
@@ -304,11 +304,13 @@
        :facts (normalize-items (:facts parsed))
        :decisions (normalize-items (:decisions parsed))
        :files (normalize-items (:files parsed))
+       :failed (normalize-items (:failed parsed))
        :pending (normalize-items (:pending parsed))}
       {:summary text
        :facts []
        :decisions []
        :files []
+       :failed []
        :pending []})))
 
 (defn- merge-tail-dedupe [prev next-items max-items]
@@ -359,6 +361,7 @@
                        [["Facts" :facts]
                         ["Decisions" :decisions]
                         ["Files" :files]
+                        ["Failed/Rejected" :failed]
                         ["Pending" :pending]])]
     (when (seq sections)
       (str "[Structured Memory]\n" (str/join "\n" sections)))))
@@ -385,8 +388,8 @@
                     (subs (str (:content msg))
                           0 (min 500 (count (str (:content msg)))))))
         prompt (str "Summarize these conversation turns for an AI agent to continue its work.\n"
-                    "Return an EDN map {:summary \"...\" :facts [...] :decisions [...] :files [...] :pending [...]}\n"
-                    "(or plain text with sections: Goal, Progress, Key Decisions, Files Modified, Next Steps).\n\n"
+                    "Return an EDN map {:summary \"...\" :facts [...] :decisions [...] :files [...] :failed [...] :pending [...]}\n"
+                    "(or plain text with sections: Goal, Progress, Key Decisions, Files Modified, Failed/Rejected, Next Steps).\n\n"
                     (when (not (str/blank? previous-summary))
                       (str "Previous summary to update:\n" previous-summary "\n\n"))
                     "Turns to summarize:\n"
@@ -481,6 +484,38 @@
                   :text (condense-ancient-tiers t0 t1 call-llm-fn)}]
       (recur (into [merged] more) call-llm-fn))))
 
+(def ^:private mutating-file-tools #{"write_file" "edit_file" "clj_edit"})
+
+(defn extract-turn-artifacts
+  "Deterministically extract modified file paths (from mutating `:tool/requests`
+   and repo-relative prose paths) and failed/denied tool outcomes (from `:tool/results`)
+   so long-horizon compaction never loses edited files or rejected paths (ADR 0132)."
+  [turns]
+  (let [req-files (for [t turns
+                        req (:tool/requests t)
+                        :let [tname (str (or (:tool/name req) (:name req) ""))
+                              args (:tool/args req)
+                              fp (or (:path args) (:file args))]
+                        :when (and (contains? mutating-file-tools tname)
+                                   (string? fp)
+                                   (not (str/blank? fp)))]
+                    (str/trim fp))
+        prose-files (for [t turns
+                          txt [(str (or (:user/input t) "")) (str (or (:assistant/final t) ""))]
+                          fp (re-seq #"\b(?:src|test|docs|scripts|web)/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+\b" txt)]
+                      fp)
+        failed-ops (for [t turns
+                         r (:tool/results t)
+                         :let [st (:status r)]
+                         :when (or (contains? #{:error :denied} st) (false? (:ok? r)))
+                         :let [tname (str (or (:tool/name r) (:name r) "tool"))
+                               st-label (name (or st :error))
+                               raw-err (or (:error/message r) (:stderr r) (:output r) "failed")
+                               preview (one-line-preview raw-err 90)]]
+                     (str tname " (" st-label "): " preview))]
+    {:files (->> (concat req-files prose-files) distinct (take default-max-structured-items) vec)
+     :failed (->> failed-ops distinct (take 8) vec)}))
+
 (defn compress-session-turns!
   "Incrementally compact persisted session turns using a durable EDN checkpoint.
    Only turns strictly after :last-summarized-turn and before the verbatim tail
@@ -514,18 +549,11 @@
                         tiers' (fold-tiers (conj (vec (:tiers cp)) new-tier) call-llm-fn)
                         prev-mem (or (:memory cp) empty-structured-memory)
                         mem0 (merge-structured-memory prev-mem parsed)
-                        ;; Live deterministic compaction retention probe (ADR 0117):
-                        ;; verify no prior tracked file/decision anchors were silently dropped
-                        ;; and extract file-path anchors from delta messages if summarizer omitted them.
-                        delta-files (->> delta-msgs
-                                         (mapcat #(re-seq #"\b(?:src|test|docs|scripts|web)/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+\b"
-                                                          (str (or (:content %) ""))))
-                                         distinct
-                                         (take 8)
-                                         vec)
-                        mem' (if (and (empty? (:files mem0)) (seq delta-files))
-                               (assoc mem0 :files delta-files)
-                               mem0)
+                        ;; Live deterministic anti-amnesia extraction (ADR 0132):
+                        ;; always additively merge mutated files + failed tool outcomes
+                        ;; from delta-turns so summarizer omissions never drop artifacts.
+                        delta-art (extract-turn-artifacts delta-turns)
+                        mem' (merge-structured-memory mem0 delta-art)
                         ret (retention-report prev-mem mem')
                         next-cp {:last-summarized-turn (:turn/index (peek delta-turns))
                                  :tiers tiers'
@@ -600,3 +628,46 @@
       :chars (count text)
       :budget budget
       :truncated? (boolean (seq ordered-dropped))})))
+
+(defn build-handoff-packet
+  "Build a priority-bounded subagent/cross-session handoff packet from a
+   compaction checkpoint + objective via `compress-handoff` (ADR 0132).
+   Priority tiers:
+     :must   — objective, modified :files, and :failed/rejected paths
+     :normal — :decisions and :pending next steps
+     :low    — :facts and prose summary tiers"
+  [{:keys [objective checkpoint extra-items max-chars]
+    :or {max-chars 2000}}]
+  (let [mem (or (:memory checkpoint) {})
+        tiers (or (:tiers checkpoint) [])
+        fmt-list (fn [label xs]
+                   (let [items (normalize-items xs)]
+                     (when (seq items)
+                       (str label ": " (str/join " | " items)))))
+        tier-text (when (seq tiers)
+                    (str "Summary: " (str/join " / " (map :text tiers))))
+        items (cond-> []
+                (not (str/blank? (str (or objective ""))))
+                (conj {:priority :must :text (str "Objective: " (str/trim (str objective)))})
+
+                (fmt-list "Files" (:files mem))
+                (conj {:priority :must :text (fmt-list "Files" (:files mem))})
+
+                (fmt-list "Failed/Rejected" (:failed mem))
+                (conj {:priority :must :text (fmt-list "Failed/Rejected" (:failed mem))})
+
+                (fmt-list "Decisions" (:decisions mem))
+                (conj {:priority :normal :text (fmt-list "Decisions" (:decisions mem))})
+
+                (fmt-list "Pending" (:pending mem))
+                (conj {:priority :normal :text (fmt-list "Pending" (:pending mem))})
+
+                (fmt-list "Facts" (:facts mem))
+                (conj {:priority :low :text (fmt-list "Facts" (:facts mem))})
+
+                tier-text
+                (conj {:priority :low :text tier-text})
+
+                (seq extra-items)
+                (into extra-items))]
+    (compress-handoff items {:max-chars max-chars})))

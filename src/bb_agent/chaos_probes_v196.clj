@@ -625,4 +625,36 @@
                             (= ["shell"] (:improved-tools delta))
                             (true? (:net-improved? delta))
                             (= [(:failure/key c1)] (get-in delta [:signature-deltas :resolved])))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :compression-extracts-tool-files-and-failed-paths-additively
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-comp-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [turns [{:turn/index 0 :user/input "Fix parser" :assistant/final "Edited."
+                                   :tool/requests [{:tool/name "edit_file" :tool/args {:path "src/bb_agent/a.clj"}}]
+                                   :tool/results [{:tool/name "shell" :status :error :error/message "test failed"}]}
+                                  {:turn/index 1 :user/input (apply str (repeat 400 "x"))
+                                   :assistant/final (apply str (repeat 400 "y"))}]
+                           msgs (compression/compress-session-turns!
+                                 "c-200" turns
+                                 {:tail-char-budget 805
+                                  :call-llm-fn (fn [_] (pr-str {:summary "s" :files ["src/bb_agent/old.clj"]}))})
+                           cp (compression/load-checkpoint "c-200")]
+                       (and (some (fn [f] (= "src/bb_agent/old.clj" f)) (get-in cp [:memory :files]))
+                            (some (fn [f] (= "src/bb_agent/a.clj" f)) (get-in cp [:memory :files]))
+                            (seq (get-in cp [:memory :failed]))
+                            (str/includes? (:content (first msgs)) "Failed/Rejected:"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :compression-build-handoff-packet-preserves-files-and-failed-under-budget
+              #(let [pkt (compression/build-handoff-packet
+                          {:objective "Ship v1.121.0"
+                           :checkpoint {:tiers [{:from 0 :to 3 :text (apply str (repeat 200 "bloat "))}]
+                                        :memory {:files ["src/bb_agent/compression.clj"]
+                                                 :failed ["shell (error): old regex broke"]
+                                                 :facts [(apply str (repeat 200 "fact "))]}}
+                           :max-chars 320})]
+                 (and (<= (:chars pkt) 320)
+                      (true? (:truncated? pkt))
+                      (str/includes? (:text pkt) "Ship v1.121.0")
+                      (str/includes? (:text pkt) "src/bb_agent/compression.clj")
+                      (str/includes? (:text pkt) "old regex broke"))))])
