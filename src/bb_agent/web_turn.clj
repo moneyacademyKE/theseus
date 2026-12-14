@@ -178,25 +178,42 @@
               {:web/registered true})
     :on-expire (fn [_ _] (job-update! id dissoc :approval))}))
 
+(def ^:private checkpoint-fields [:channel :job-id :started/at-ms :resume-count])
+
 (defn- run-job!
-  [id]
+  [id checkpoint]
   (when-let [job (get @jobs id)]
     (if (= :canceled (:status job))
       (persist-lane!) ; canceled before the lane worker picked it up
-      (let [sid (:session/id job)]
+      (let [sid (:session/id job)
+            replay? (:resumed-from-restart job)
+            owned (volatile! nil)]
         (job-update! id assoc :status :running :started-at (now-ms))
         (persist-lane!)
         (try
-          (let [text (str/trim (str (or (:text job) "")))
+          (let [entry (when (and replay? checkpoint)
+                        (pending-turns/bump-resume! sid (assoc (select-keys checkpoint checkpoint-fields)
+                                                              :channel :web :job-id id)))
+                text (if replay? (some-> entry pending-turns/continuation-prompt)
+                         (str/trim (str (or (:text job) ""))))
                 atts (keep #(get @uploads %) (:attachment-ids job))]
-            (when (:edit job)
+            (when entry
+              (vreset! owned entry)
+              (append-event! id {:type "retry" :kind "auto-resume"
+                                 :attempt (:resume-count entry)
+                                 :reason "resumed after daemon restart" :at (now-ms)}))
+            (when (and (:edit job) (not replay?) (or (not (str/blank? text)) (seq atts)))
               (session/drop-last-turn! sid))
             (cond
+              (and replay? (nil? text))
+              (terminal! id :status :interrupted :error "restart checkpoint no longer available"
+                         :finished-at (now-ms))
+
               (and (str/blank? text) (empty? atts))
               (terminal! id :status :failed :error "empty message"
                          :finished-at (now-ms))
 
-              (and (not= :a2a (:source job))
+              (and (not replay?) (not= :a2a (:source job))
                    (approval/telegram-approval-reply text))
               (let [decision (approval/telegram-approval-reply text)
                     resolved (approval/resolve! sid decision)]
@@ -206,7 +223,8 @@
 
               :else
               (let [cfg (config/load-config)
-                    cmd (when-not (= :a2a (:source job)) (intake/chat-command text))
+                    cmd (when-not (or replay? (= :a2a (:source job)))
+                          (intake/chat-command text))
                     final (if cmd
                             (let [reply (intake/handle-chat-command cmd sid text nil nil)]
                               (when-not (= :new cmd)
@@ -217,28 +235,23 @@
                                       :source :command
                                       :created/at (str (java.time.Instant/now))}))
                               (str reply))
-                            (let [composed (or (intake/goal-command->plan-prompt text)
-                                               (intake/skill-command text)
-                                               text)
-                                  contexts (apply str
-                                                  (map #(intake/attachment-context
-                                                         (:telegram cfg) %)
-                                                       atts))
-                                  images (->> atts
-                                              (filter #(str/starts-with?
-                                                        (or (:mime-type %) "") "image/"))
-                                              (mapv (fn [a] {:path (:path a)
-                                                             :mime-type (:mime-type a)})))
-                                  full-prompt (str composed contexts)
-                                  existing-resumes (or (:resume-count (pending-turns/get-entry sid)) 0)
-                                  _ (try
-                                      (pending-turns/record-start!
-                                       {:session/id sid
-                                        :channel :web
-                                        :job-id id
-                                        :resume-count existing-resumes
-                                        :prompt full-prompt})
-                                      (catch Exception _ nil))
+                            (let [full-prompt (if replay? text
+                                                  (str (or (intake/goal-command->plan-prompt text)
+                                                           (intake/skill-command text)
+                                                           text)
+                                                       (apply str (map #(intake/attachment-context
+                                                                         (:telegram cfg) %)
+                                                                       atts))))
+                                  images (pending-turns/surviving-images
+                                          (if (and replay? (contains? entry :user/images))
+                                            (:user/images entry)
+                                            (filter #(str/starts-with? (or (:mime-type %) "") "image/") atts)))
+                                  _ (when-not replay?
+                                      (try
+                                        (vreset! owned (pending-turns/record-start!
+                                                        {:session/id sid :channel :web :job-id id
+                                                         :prompt full-prompt :images images}))
+                                        (catch Exception _ nil)))
                                   turn (core/run-turn!
                                         (assoc cfg
                                                :session/id sid
@@ -259,10 +272,11 @@
             (terminal! id :status :failed :error (bound-error e)
                        :finished-at (now-ms)))
           (finally
-            (try (pending-turns/complete! sid)
-                 (catch Exception e
-                   (binding [*out* *err*]
-                     (println "[web-turn] pending-turns complete failed:" (.getMessage e)))))))))))
+            (when-let [entry @owned]
+              (try (pending-turns/complete! sid (select-keys entry checkpoint-fields))
+                   (catch Exception e
+                     (binding [*out* *err*]
+                       (println "[web-turn] pending-turns complete failed:" (.getMessage e))))))))))))
 
 (defn- prune-jobs! []
   (swap! jobs (fn [m]
@@ -394,7 +408,7 @@
               source (assoc :source source))]
     (swap! jobs assoc id job)
     (persist-lane!)
-    (session-lane/submit! web-lanes lane-key #(run-job! id))
+    (session-lane/submit! web-lanes lane-key #(run-job! id nil))
     (prune-jobs!)
     job))
 
@@ -431,40 +445,33 @@
          _ (reset! job-seq (:next-seq report))
          resumed (if-not auto-resume?
                    []
-                   (let [_ (try (pending-turns/prune-stale!) (catch Exception _ nil))
-                         queued-resumed
-                         (vec
-                          (keep (fn [id]
-                                  (when-let [j (get @jobs id)]
-                                    (job-update! id #(-> % (assoc :status :queued)
-                                                         (dissoc :error :finished-at)))
-                                    (session-lane/submit! web-lanes (:session/id j) #(run-job! id))
-                                    id))
-                                (:queued-ids report)))
-                         running-resumed
-                         (vec
-                          (keep (fn [id]
-                                  (when-let [j (get @jobs id)]
-                                    (when-let [bumped (pending-turns/bump-resume! (:session/id j))]
-                                      (job-update!
-                                       id
-                                       #(-> %
-                                            (assoc :status :queued
-                                                   :resumed-from-restart true
-                                                   :text (pending-turns/continuation-prompt bumped)
-                                                   :events (conj (vec (:events %))
-                                                                 {:type "retry"
-                                                                  :kind "auto-resume"
-                                                                  :attempt (:resume-count bumped)
-                                                                  :reason "resumed after daemon restart"
-                                                                  :at (now-ms)}))
-                                            (dissoc :error :finished-at)))
-                                      (session-lane/submit! web-lanes (:session/id j) #(run-job! id))
-                                      id)))
-                                (:running-ids report)))]
-                     (when (or (seq queued-resumed) (seq running-resumed))
-                       (persist-lane!))
-                     (into queued-resumed running-resumed)))]
+                   (let [checkpoints (into {} (map (juxt :session/id identity))
+                                           (pending-turns/recoverable :web))
+                         running (set (:running-ids report))
+                         entries (keep (fn [id]
+                                         (let [job (get @jobs id)
+                                               checkpoint (get checkpoints (:session/id job))
+                                               replay? (or (contains? running id)
+                                                           (:resumed-from-restart job)
+                                                           (some? (:started-at job)))]
+                                           (cond
+                                             (not replay?) [id job nil]
+                                             (= id (:job-id checkpoint)) [id job checkpoint])))
+                                       (concat (:running-ids report) (:queued-ids report)))
+                         ;; A fresh sibling must not replace the interrupted job's
+                         ;; checkpoint before that job gets its original lane.
+                         ordered (vec (sort-by (fn [[id job checkpoint]]
+                                                 [(if checkpoint 0 1) (or (:submitted-at job) 0) id])
+                                               entries))]
+                     (doseq [[id _ checkpoint] ordered]
+                       (job-update! id #(cond-> (-> % (assoc :status :queued)
+                                                     (dissoc :error :finished-at))
+                                          checkpoint (assoc :resumed-from-restart true))))
+                     (when (seq (:interrupted report)) (persist-lane!))
+                     (doseq [[id job checkpoint] ordered]
+                       (session-lane/submit! web-lanes (session/safe-session-id (:session/id job))
+                                             #(run-job! id checkpoint)))
+                     (mapv first ordered)))]
      (assoc report :reconciled-approvals reconciled :resumed resumed))))
 
 (defn cancel!

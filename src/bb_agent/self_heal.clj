@@ -105,10 +105,16 @@
            vec)
       [])))
 
+(defn- pending-turn-staleness [now-ms boot?]
+  ;; At boot the old owner is gone by design, and no worker has had a chance
+  ;; to heartbeat. Apply the age and retry caps, not the live zombie policy.
+  (cond-> {:now-ms now-ms :check-pid? (not boot?)}
+    (not boot?) (assoc :max-idle-ms default-pending-turn-idle-ms)))
+
 (defn diagnose
   "Inspect ~/.theseus runtime state without mutating disk."
   ([] (diagnose {}))
-  ([{:keys [stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes now-ms retention-policy]
+  ([{:keys [stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes now-ms retention-policy boot?]
      :or {stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
           checkpoint-ttl-ms checkpoints/default-checkpoint-ttl-ms
@@ -153,7 +159,7 @@
          stale-tls (stale-glob-files home "state/timelines" "*.edn" now-ms timeline-ttl-ms)
          stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
          stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))
-         stale-pts (pending-turns/stale-entries {:now-ms now-ms :max-idle-ms default-pending-turn-idle-ms})
+         stale-pts (pending-turns/stale-entries (pending-turn-staleness now-ms boot?))
          big-logs (oversized-logs home max-log-bytes)]
      {:home (str home)
       :corrupt-edn corrupt
@@ -175,7 +181,7 @@
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
-  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? purge-dead? retention-policy]
+  ([{:keys [apply? stale-lock-ms tool-output-ttl-ms checkpoint-ttl-ms recipe-run-ttl-ms timeline-ttl-ms max-log-bytes keep-log-bytes now-ms replay-dead? purge-dead? retention-policy boot?]
      :or {apply? false
           stale-lock-ms 600000
           tool-output-ttl-ms default-tool-output-ttl-ms
@@ -194,7 +200,8 @@
                          :timeline-ttl-ms timeline-ttl-ms
                          :max-log-bytes max-log-bytes
                          :now-ms now-ms
-                         :retention-policy retention-policy})]
+                         :retention-policy retention-policy
+                         :boot? boot?})]
      (if-not apply?
        (assoc diag :applied? false :dry-run? true)
        (let [home (config/home)
@@ -223,7 +230,7 @@
                                  (do (fs/delete f) f)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
-             pruned-pts (pending-turns/prune-stale! {:now-ms now-ms :max-idle-ms default-pending-turn-idle-ms})
+             pruned-pts (pending-turns/prune-stale! (pending-turn-staleness now-ms boot?))
              trimmed-logs (count (keep #(when (fs/exists? %) (trim-log-tail! % keep-log-bytes))
                                        (:oversized-logs diag)))
              lease-sweep (blackboard/sweep-expired-leases! now-ms)

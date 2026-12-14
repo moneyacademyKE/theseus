@@ -1,4 +1,5 @@
 ;; clj-kondo project config.
 ;; Async macros bind their channel symbol.
-{:config-in-call {org.httpkit.server/with-channel
+{:lint-as {babashka.fs/with-temp-dir clojure.core/let}
+ :config-in-call {org.httpkit.server/with-channel
                   {:linters {:unresolved-symbol {:exclude [ch]}}}}}

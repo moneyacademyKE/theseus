@@ -757,23 +757,19 @@
                      (or (:text input-message) "")
                      (group/agent-input bot input-message))
         cancel-atom (register-turn-cancel! session-id (atom false))
-        existing-resumes (or (:resume-count (pending-turns/get-entry session-id)) 0)
-        _ (try
-            (pending-turns/record-start!
-             {:session/id session-id
-              :channel :telegram
-              :chat-id chat-id
-              :thread-id thread-id
-              :message-id reply-to-id
-              :group? (group/group-chat? input-message)
-               :update-ids (:theseus/update-ids input-message)
-               :resume-count existing-resumes
-               :prompt prompt-str
-               ;; 2026-12-09: a photo turn that dies mid-flight must come back
-               ;; with its photo, or the resumed model answers about an image
-               ;; it can no longer see.
-               :user/images (:user/images input-message)})
-            (catch Exception _ nil))
+        _ (when-not (:theseus/auto-resume? input-message)
+            (try
+              (pending-turns/record-start!
+               {:session/id session-id
+                :channel :telegram
+                :chat-id chat-id
+                :thread-id thread-id
+                :message-id reply-to-id
+                :group? (group/group-chat? input-message)
+                :update-ids (:theseus/update-ids input-message)
+                :prompt prompt-str
+                :images (:user/images input-message)})
+              (catch Exception _ nil)))
         turn (try
                (presence/with-typing-heartbeat
                 telegram-cfg chat-id {:thread-id thread-id}
@@ -794,7 +790,8 @@
                    prompt-str)))
                (finally
                  (unregister-turn-cancel! session-id)
-                 (try (pending-turns/complete! session-id) (catch Exception _ nil))))]
+                 (try (pending-turns/complete! session-id {:channel :telegram})
+                      (catch Exception _ nil))))]
     (flow/settle! turn-flow telegram-cfg chat-id true)
     (let [delivered (delivery/send-html!
                      telegram-cfg chat-id
@@ -816,57 +813,41 @@
                       :thread-id thread-id))
       delivered)))
 
-(defn- surviving-images
-  "Images from a persisted pending turn that still exist on disk. A resumed turn
-   must never point the vision lane at a file that is gone."
-  [images]
-  (->> images
-       (filter #(some? (:path %)))
-       (filter #(.exists (java.io.File. (str (:path %)))))
-       vec))
+(defn replay-message
+  "Construct a Telegram replay message only if its route agrees with the saved session."
+  [{:keys [session/id chat-id thread-id message-id group?]}]
+  (when (integer? chat-id)
+    (let [message (cond-> {:chat {:id chat-id
+                                  :type (if (or group? thread-id (neg? chat-id))
+                                          "supergroup" "private")}
+                           :message_id (or message-id 0)
+                           :theseus/auto-resume? true}
+                    thread-id (assoc :message_thread_id thread-id :is_topic_message true))]
+      (when (= id (group/session-id message)) message))))
 
 (defn resume-pending-turn!
-  "Auto-resume an interrupted Telegram turn recovered from pending-turns.edn
-   after a daemon restart. Caps retries via pending-turns/bump-resume! so a
-   crash-looping turn reports failure instead of looping forever."
-  [cfg bot entry]
+  "Replay an interrupted turn only on its original Telegram session and topic."
+  [cfg bot {:keys [session/id chat-id thread-id message-id] :as entry}]
   (let [telegram-cfg (:telegram cfg)
-        sid (:session/id entry)
-        chat-id (:chat-id entry)
-        thread-id (:thread-id entry)
-        reply-to-id (:message-id entry)
-        bumped (pending-turns/bump-resume! sid)]
-    (if-not bumped
-      (try
-        (delivery/send-or-enqueue!
-         telegram-cfg chat-id
-         "⚠️ Stopped auto-resuming an interrupted turn after repeated restarts."
-         {:thread-id thread-id :reply-to-message-id reply-to-id})
-        (catch Exception e
-          (binding [*out* *err*]
-            (println (str "auto-resume cap notice failed: " (.getMessage e))))))
-      (let [turn-flow (flow/make-flow {:async? true})
-            _ ((flow/flow-emit turn-flow telegram-cfg chat-id thread-id)
-               {:status :turn/self-heal
-                :attempt (:resume-count bumped)
-                :max-attempts pending-turns/max-resumes
-                :reason "auto-resume after restart"})
-             synthetic-msg (cond-> {:chat {:id chat-id
-                                           :type (if (:group? bumped) "supergroup" "private")}
-                                    :message_id (or reply-to-id 0)
-                                    :theseus/auto-resume? true
-                                    :theseus/update-ids (:update-ids bumped)
-                                    :text (pending-turns/continuation-prompt bumped)}
-                             thread-id (assoc :message_thread_id thread-id)
-                             ;; Re-attach only attachments that still exist on disk;
-                             ;; a vanished temp file must drop, never point at nothing.
-                             (seq (:user/images bumped))
-                             (assoc :user/images (surviving-images (:user/images bumped))))]
-        (try
-          (run-telegram-turn! cfg bot telegram-cfg turn-flow synthetic-msg reply-to-id)
-          (catch Exception e
-            (flow/settle! turn-flow telegram-cfg chat-id false)
-            (notify-turn-failure! telegram-cfg chat-id thread-id reply-to-id e)))))))
+        expected {:channel :telegram :chat-id chat-id :thread-id thread-id
+                  :message-id message-id :started/at-ms (:started/at-ms entry)
+                  :resume-count (:resume-count entry)}]
+    (when-let [synthetic (replay-message entry)]
+      (when-let [bumped (pending-turns/bump-resume! id expected)]
+        (when-let [prompt (pending-turns/continuation-prompt bumped)]
+          (let [turn-flow (flow/make-flow {:async? true})
+                input (assoc synthetic :text prompt
+                             :user/images (not-empty (pending-turns/surviving-images (:user/images bumped))))]
+            ((flow/flow-emit turn-flow telegram-cfg chat-id thread-id)
+             {:status :turn/self-heal
+              :attempt (:resume-count bumped)
+              :max-attempts pending-turns/max-resumes
+              :reason "auto-resume after restart"})
+            (try
+              (run-telegram-turn! cfg bot telegram-cfg turn-flow input message-id)
+              (catch Exception e
+                (flow/settle! turn-flow telegram-cfg chat-id false)
+                (notify-turn-failure! telegram-cfg chat-id thread-id message-id e)))))))))
 
 (defn process-message!
   [cfg bot message]

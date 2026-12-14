@@ -531,8 +531,7 @@
   ;; resumes asynchronously on its (chat, topic) lane.
   (let [resumed-sids (atom #{})]
     (try
-      (pending-turns/prune-stale!)
-      (when-let [interrupted (seq (pending-turns/recoverable :telegram))]
+      (when-let [interrupted (seq (filter intake/replay-message (pending-turns/recoverable :telegram)))]
         (let [cfg (config/load-config)
               bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))
               resumed-uids (vec (mapcat :update-ids interrupted))]
@@ -567,14 +566,8 @@
                          (println (str "plan auto-resume get-bot failed (non-fatal): " (.getMessage e)))
                          nil))]
           (println (str "boot plan auto-resume: queuing " (count plan-turns) " unfinished plan(s)"))
-          (doseq [{:keys [chat-id thread-id prompt] :as item} plan-turns]
-            (let [sid (:session/id item)
-                  entry {:session/id sid
-                         :channel :telegram
-                         :chat-id chat-id
-                         :thread-id thread-id
-                         :text prompt}]
-              (pending-turns/record-start! entry)
+          (doseq [{:keys [chat-id thread-id] :as item} plan-turns]
+            (let [entry (pending-turns/record-start! (assoc item :channel :telegram))]
               (session-lane/submit!
                telegram-lanes
                [chat-id thread-id]

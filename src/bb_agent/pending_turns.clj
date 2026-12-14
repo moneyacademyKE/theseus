@@ -62,10 +62,32 @@
               (.isAlive ^java.lang.ProcessHandle (.get opt))))
        (catch Exception _ false)))))
 
+(def ^:private restart-header "[Auto-resume after daemon restart")
+(def ^:private restart-preface
+  (str "]\nA process restart occurred while you were processing the request below.\n"
+       "Inspect current workspace/session state, do NOT blindly repeat already-completed side effects, and continue naturally to completion.\n\n"
+       "Original request:\n"))
+
+(defn surviving-images
+  "Return journaled images whose files still exist."
+  [images]
+  (filterv (fn [{:keys [path]}]
+             (and (string? path) (not (str/blank? path))
+                  (.isFile (java.io.File. path))))
+           images))
+
+(defn- recoverable-input? [{:keys [prompt] :as entry}]
+  (let [text (when (string? prompt) prompt)]
+    ;; Older workers journaled the rendered envelope, sometimes in a different
+    ;; topic. It is not original input and its original route is not known.
+    (and (not (and text (str/starts-with? text restart-header)
+                   (str/includes? text restart-preface)))
+         (or (not (str/blank? text)) (seq (surviving-images (:user/images entry)))))))
+
 (defn record-start!
-  "Persist an in-flight turn entry keyed by :session/id. Stamps :owner/pid and
-   :updated/at-ms for zombie-turn liveness tracking (ADR 0107). Preserves
-   existing :resume-count if this is a resumed attempt."
+  "Persist a fresh in-flight turn keyed by :session/id. Stamps :owner/pid and
+   :updated/at-ms for zombie-turn liveness tracking (ADR 0107). A replay claims
+   the existing record with bump-resume! instead of saving its rendered prompt."
   [{:keys [session/id channel chat-id thread-id message-id job-id prompt resume-count update-ids images]
     :as entry}]
   (when id
@@ -114,12 +136,17 @@
              (assoc m sid (assoc rec :tools tools :updated/at-ms now :updated/at now-iso)))
            m))))))
 
+(defn- matches? [entry expected]
+  (every? (fn [[k v]] (= v (get entry k))) expected))
+
 (defn complete!
-  "Remove a pending turn entry upon clean finish or cancellation."
-  [session-id]
-  (when session-id
-    (mutate! #(dissoc % (str session-id))))
-  nil)
+  "Remove a finished turn. With expected fields, leave other checkpoints alone."
+  ([session-id] (complete! session-id {}))
+  ([session-id expected]
+   (when session-id
+     (let [sid (str session-id)]
+       (mutate! #(if (matches? (get % sid) expected) (dissoc % sid) %))))
+   nil))
 
 (defn get-entry
   "Return the current pending turn entry for `session-id`, or nil."
@@ -170,61 +197,64 @@
      @pruned)))
 
 (defn recoverable
-  "Return all non-stale pending turn entries for `channel` (e.g. :telegram, :web)
-   that have not exceeded `max-resumes`, oldest first."
+  "Return recent replayable checkpoints for channel, oldest first. During boot
+   the old process is expected to be dead; age and retry caps still apply."
   ([channel] (recoverable channel {}))
-  ([channel {:keys [now-ms max-age]
-             :or {now-ms (System/currentTimeMillis)
-                  max-age max-age-ms}}]
-   (->> (vals (read-store))
-        (filter (fn [rec]
-                  (and (= channel (:channel rec))
-                       (< (long (or (:resume-count rec) 0)) max-resumes)
-                       (<= (- now-ms (long (or (:started/at-ms rec) now-ms))) max-age))))
-        (sort-by :started/at-ms)
-        (vec))))
+  ([channel opts]
+   (let [opts (assoc opts :check-pid? false)]
+     (->> (vals (read-store))
+          (filter #(and (= channel (:channel %))
+                        (not (stale-entry? % opts))
+                        (recoverable-input? %)))
+          (sort-by :started/at-ms)
+          vec))))
 
 (defn bump-resume!
-  "Increment :resume-count for `session-id`. If the new count exceeds
-   `max-resumes`, deletes the entry and returns nil (crash-loop guard);
-   otherwise persists and returns the updated entry."
-  [session-id]
-  (when session-id
-    (let [sid (str session-id)
-          result (volatile! nil)]
-      (mutate!
-       (fn [m]
-         (if-let [rec (get m sid)]
-           (let [next-count (inc (long (or (:resume-count rec) 0)))]
-             (if (> next-count max-resumes)
-               (do (vreset! result nil)
-                   (dissoc m sid))
-               (let [updated (assoc rec
-                                    :resume-count next-count
-                                    :resumed/at (str (java.time.Instant/now)))]
-                 (vreset! result updated)
-                 (assoc m sid updated))))
-           (do (vreset! result nil) m))))
-      @result)))
+  "Claim a replayable checkpoint at worker start, optionally matching route or
+   job fields. Keep the original input, age and breadcrumbs; update ownership,
+   heartbeat and retry count. Stale/capped records are retired."
+  ([session-id] (bump-resume! session-id {}))
+  ([session-id expected]
+   (when session-id
+     (let [sid (str session-id)
+           now (System/currentTimeMillis)
+           now-iso (str (java.time.Instant/now))
+           result (volatile! nil)]
+       (mutate!
+        (fn [m]
+          (let [rec (get m sid)]
+            (cond
+              (not (and rec (matches? rec expected))) m
+              (stale-entry? rec {:check-pid? false :now-ms now}) (dissoc m sid)
+              (not (recoverable-input? rec)) m
+              :else (let [updated (-> rec
+                                      (update :resume-count (fnil inc 0))
+                                      (assoc :owner/pid (current-pid)
+                                             :updated/at-ms now
+                                             :updated/at now-iso
+                                             :resumed/at now-iso))]
+                      (vreset! result updated)
+                      (assoc m sid updated))))))
+       @result))))
 
 (defn continuation-prompt
   "Build a context-aware restoration prompt from an interrupted turn record so
    the resumed agent verifies disk/state and continues naturally without blindly
    repeating already-completed side effects."
-  [{:keys [prompt tools resume-count]}]
-  (let [tool-lines (when (seq tools)
-                     (->> tools
-                          (map (fn [{:keys [tool context ok?]}]
-                                 (str "  - " (if ok? "✓ " "✗ ") tool
-                                      (when-not (str/blank? context)
-                                        (str " (" context ")")))))
-                          (str/join "\n")))]
-    (str "[Auto-resume after daemon restart"
-         (when (pos? (long (or resume-count 0)))
-           (str ", attempt " resume-count "/" max-resumes))
-         "]\n"
-         "A process restart occurred while you were processing the request below.\n"
-         "Inspect current workspace/session state, do NOT blindly repeat already-completed side effects, and continue naturally to completion.\n\n"
-         "Original request:\n" (or prompt "")
-         (when tool-lines
-           (str "\n\nTools already executed before restart:\n" tool-lines)))))
+  [{:keys [prompt tools resume-count] :as entry}]
+  (when (recoverable-input? entry)
+    (let [tool-lines (when (seq tools)
+                       (->> tools
+                            (map (fn [{:keys [tool context ok?]}]
+                                   (str "  - " (if ok? "✓ " "✗ ") tool
+                                        (when-not (str/blank? context)
+                                          (str " (" context ")")))))
+                            (str/join "\n")))]
+      (str restart-header
+           (when (pos? (long (or resume-count 0)))
+             (str ", attempt " resume-count "/" max-resumes))
+           restart-preface
+           (if (and (string? prompt) (not (str/blank? prompt)))
+             prompt "[Images attached to the original request.]")
+           (when tool-lines
+             (str "\n\nTools already executed before restart:\n" tool-lines))))))
