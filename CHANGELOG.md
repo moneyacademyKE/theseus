@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.128.0 - 2026-12-14
+
+### Added — Embedded Single-Binary Telegram MTProto Userbot (`grammers` Sidecar + `bb-agent.userbot`, ADR `0139`)
+
+- **Minimal Rust `grammers` JSON Sidecar (`ops/tg-userbot/`):** Compiled stripped release binary (`theseus-tg-userbot`, **2.6 MB** raw / ~1.2 MB compressed) emitting strict JSON on stdout for `whoami`, `dialogs`, `topics` (`messages::GetForumTopics`), `history`, `search`, `download` (2 GB), `upload` (2 GB), `send`, and `login`. Reads credentials from `0600` config files via `THESEUS_USERBOT_CONFIG` (never CLI args) and accepts explicit `--session <path>`.
+- **Single-Binary Self-Extraction (`script/build-binary.sh`, `bb-agent.userbot`):** `script/build-binary.sh` embeds `theseus-tg-userbot` at `bin/theseus-tg-userbot` inside the `bb` app archive `.zip`; `userbot/resolve-binary!` extracts it once (cached by SHA-256 in `<home>/state/bin/`, mode `700`) so `theseus` remains **one standalone executable** (~77 MB) with zero new `bb.edn` dependencies.
+- **Safety Envelope (`src/bb_agent/userbot.clj`, registered in `certification/core-new-modules`):**
+  - Mechanical `FileChannel/.tryLock` session lock (`with-session-lock`) structurally prevents concurrent MTProto access and `AUTH_KEY_DUPLICATED` revocations.
+  - 3-tier safety classification (`:read` vs `:mutate` operator-approved vs `:destructive` explicit per-call confirmation).
+  - Credential shape validator (`validate-creds`), `0600` writer (`write-creds!`), automatic secret redactor (`redact-secrets`), and idempotent OpenCrabs session importer (`import-session!`).
+- **Tool, CLI & Hygiene Wiring (`tools.clj`, `tool.clj`, `bb.edn`, `state_hygiene.clj`):** Exposed `tg_userbot` tool to agents, added `bb userbot [whoami|dialogs|topics|history|search|download|upload|send|import-session]`, and registered `"bin"`/`"userbot"` in `state_hygiene/durable-entries`.
+- **214-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 212 to **214/214 probes** (`:userbot-creds-redaction-and-three-tier-approval-gate`, `:userbot-session-lock-contention-and-malformed-json-resilience`).
+- **Verified receipts:** Live `bb userbot import-session` + `bb userbot whoami` (`exit 0`, zero re-login), `bb lint` (`0` errors, `0` warnings), `bb anti-slop src/bb_agent/userbot.clj` (`PASS 0/100`), `bb chaos` (`214/214` probes passed), `userbot-test` + `chaos-certification-test` (`6` tests / `47` assertions, `0` fail), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.127.0 - 2026-12-14
 
 ### Changed & Added — Retire Legacy Goal Runner & Unify Plan Engine v2 Wiring (ADR `0138`)
