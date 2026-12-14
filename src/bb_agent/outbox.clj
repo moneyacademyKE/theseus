@@ -226,8 +226,13 @@
         record (aio/read-edn-safe f nil)]
     (if (map? record)
       (let [attempts (inc (long (or (:attempts record) 0)))]
-        (aio/write-private-file! f (pr-str (assoc record :attempts attempts
-                                                  :last-attempt/at (str (java.time.Instant/now)))))
+        ;; The in-flight live attempt has now finished (failed), so clear any
+        ;; in-flight `:next-attempt/at` grace window — the next drain is free
+        ;; to retry immediately without double-sending.
+        (aio/write-private-file! f (pr-str (-> record
+                                               (dissoc :next-attempt/at)
+                                               (assoc :attempts attempts
+                                                      :last-attempt/at (str (java.time.Instant/now))))))
         attempts)
       0)))
 
