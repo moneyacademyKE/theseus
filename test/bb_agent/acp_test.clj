@@ -5,6 +5,7 @@
             [bb-agent.model :as model]
             [bb-agent.plan :as plan]
             [bb-agent.session :as session]
+            [bb-agent.skill :as skill]
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
@@ -370,6 +371,25 @@
             (is (= 1 @llm-calls))
             (is (str/includes? @captured-prompt "Always inspect tests first."))
             (is (str/includes? @captured-prompt "src/app.clj"))))))))
+
+(deftest missing-skill-prerequisite-returns-an-acp-error-without-running-a-turn
+  (with-temp-home
+    (fn [dir]
+      (let [folder (fs/create-dirs (fs/path dir "skills" "integration-check"))
+            _ (spit (str (fs/path folder "SKILL.md"))
+                    "---\nname: integration-check\ndescription: Check integration\nrequires-env: TEST_INTEGRATION_TOKEN\n---\nCheck it.\n")
+            calls (atom 0)
+            state (acp/new-state {:cfg (sample-cfg)
+                                  :run-turn! (fn [_ _] (swap! calls inc))})
+            send (fn [method params]
+                   (acp/handle-message! state {:jsonrpc "2.0" :id 1 :method method :params params}
+                                        (constantly nil)))
+            sid (get-in (send "session/new" {:cwd dir}) [:result :sessionId])]
+        (with-redefs [skill/env-value (constantly nil)]
+          (let [reply (send "session/prompt" {:sessionId sid :prompt "/integration-check"})]
+            (is (= -32000 (get-in reply [:error :code])))
+            (is (str/includes? (get-in reply [:error :message] "") "TEST_INTEGRATION_TOKEN"))
+            (is (zero? @calls))))))))
 
 (deftest plan-mode-uses-auto-safe-cwd-filters-list-and-resource-link-reads-file
   (with-temp-home

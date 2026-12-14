@@ -17,6 +17,13 @@
          distinct
          vec)))
 
+(defn- requirement-names [fields field pattern]
+  (when-let [raw (get fields field)]
+    (let [names (mapv str/trim (str/split raw #"," -1))]
+      (when-not (every? #(re-matches pattern %) names)
+        (throw (ex-info (str (name field) " must be a comma-separated list of names") {:field field})))
+      (vec (distinct names)))))
+
 (defn parse-skill [raw]
   (let [match (re-find #"(?sm)\A---\r?\n(.*?)^---\r?(?:\n|\z)(.*)\z" raw)]
     (when-not match
@@ -35,6 +42,8 @@
           name (:name fields)
           description (:description fields)
           globs (parse-globs (:globs fields))
+          bins (requirement-names fields :requires-bins #"[A-Za-z0-9][A-Za-z0-9_.+-]*")
+          env (requirement-names fields :requires-env #"[A-Za-z_][A-Za-z0-9_]*")
           trust (when-let [t (some-> (:trust fields) str/trim str/lower-case not-empty)]
                   (keyword t))]
       (when (or (str/blank? name) (str/blank? description))
@@ -43,6 +52,9 @@
         (throw (ex-info "Invalid skill name" {:name name})))
       (cond-> {:name name :description description :body body}
         (seq globs) (assoc :globs globs)
+        (or (seq bins) (seq env)) (assoc :requires (cond-> {}
+                                                   (seq bins) (assoc :bins bins)
+                                                   (seq env) (assoc :env env)))
         trust (assoc :trust trust)))))
 
 (defn- glob->regex [glob]
@@ -161,7 +173,31 @@
             "Skills — saved workflows triggered by /<name>:\n"
             (str/join "\n" (map #(str "- /" (:name %) ": " (:description %)) skills)))))))
 
+(defn executable? [name] (boolean (fs/which name)))
+
+(defn env-value [name] (System/getenv name))
+
+(defn missing-prerequisites [{:keys [requires]}]
+  (let [bins (filterv (complement executable?) (:bins requires))
+        env (filterv #(str/blank? (env-value %)) (:env requires))]
+    (cond-> {}
+      (seq bins) (assoc :bins bins)
+      (seq env) (assoc :env env))))
+
+(defn not-ready? [e] (= :skill/not-ready (:type (ex-data e))))
+
+(defn- assert-ready! [skill]
+  (let [{:keys [bins env] :as missing} (missing-prerequisites skill)]
+    (when (seq missing)
+      (throw (ex-info (str "Skill /" (:name skill) " is not ready."
+                           (when (seq bins)
+                             (str " Missing executables on PATH: " (str/join ", " bins) "."))
+                           (when (seq env)
+                             (str " Unset or blank environment variables: " (str/join ", " env) ".")))
+                      {:type :skill/not-ready :missing missing})))))
+
 (defn compose-prompt [skill-or-body input]
+  (when (map? skill-or-body) (assert-ready! skill-or-body))
   (let [body (if (map? skill-or-body) (:body skill-or-body) skill-or-body)]
     (if (str/blank? input)
       body

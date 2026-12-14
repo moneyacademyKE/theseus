@@ -18,6 +18,7 @@
             [bb-agent.rich :as rich]
             [bb-agent.session :as session]
             [bb-agent.session-lane :as session-lane]
+            [bb-agent.skill :as skill]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.version :as version]
             [cheshire.core :as json]
@@ -418,7 +419,11 @@
       "_theseus/set_model" (handle-set-model state id params emit!)
       "session/set_mode" (handle-set-mode state id params emit!)
       "session/set_config_option" (handle-set-config-option state id params emit!)
-      "session/prompt" (handle-prompt state id params emit!)
+      "session/prompt" (try (handle-prompt state id params emit!)
+                            (catch clojure.lang.ExceptionInfo e
+                              (if (skill/not-ready? e)
+                                (err-resp id -32000 (ex-message e))
+                                (throw e))))
       "session/cancel" (handle-cancel state id params)
       "session/close" (handle-close-or-delete state id params false)
       "session/delete" (handle-close-or-delete state id params true)
