@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Telegram notices reuse their original outbox record after a failed send; a permanent rejection is not retried. This does not guarantee exactly-once delivery if Telegram accepted a send but the response was lost.
+- Long Markdown replies quote the exact Telegram document, so the full report can still be opened from its summary after a Theseus restart. A blocked file cannot fall back to inline text.
+- Added `beads show` conformance coverage across the CLI, Telegram command, and agent tool.
+
 ## v1.141.0 - 2026-12-14
 
 ### Merged & Fixed — PR #51 (Docs Drift, Correction Evals, Skill Readiness & Tool History), PR #49 (24h Equity Board Horizon) & `rsi-learn` Theme-Dedup Fix

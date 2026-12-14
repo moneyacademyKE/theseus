@@ -285,15 +285,17 @@
     attempts))
 
 (defn terminal-error?
-  "True when a delivery exception represents a permanent/terminal failure
-   (e.g., invalid chat_id, 400/403) that will never succeed on retry."
+  "True for a permanent rejection, rather than an exhausted inline attempt.
+   Telegram 5xx, timeouts, and rate limits remain eligible for outbox retry."
   [^Throwable e]
-  (let [d (ex-data e)
-        msg (str/lower-case (str (or (.getMessage e) "")))]
-    (boolean
-     (or (= :terminal (:kind d))
-         (:terminal? d)
-         (str/includes? msg "terminal")))))
+  (let [d (ex-data e)]
+    (if (:telegram/delivery? d)
+      (let [status (:failure/status d)]
+        (and (number? status) (<= 400 status 499) (not (#{408 429} status))))
+      (boolean
+       (or (= :terminal (:kind d))
+           (:terminal? d)
+           (str/includes? (str/lower-case (str (.getMessage e))) "terminal"))))))
 
 (defn drain!
   "Attempt every pending intent (oldest first, capped per call) through the
