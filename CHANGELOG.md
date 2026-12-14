@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.130.0 - 2026-12-14
+
+### Fixed — Restart Checkpoint & Delivery-Lane Preservation (PR #47) & Native `/plan` Command Test Sync
+
+- **Restart Checkpoint & Delivery-Lane Preservation (PR #47, `f5f7014`, Fixes #46):** Treats restart continuation prompts as render-only output (never overwriting the original user request), preserves valid attachments, breadcrumbs, and retry budgets, skips blank/legacy wrapped rows, separates boot recovery from live zombie-worker pruning, enforces Telegram route-to-session verification, and binds Web replays to the original job without repeating edits (`pending_turns.clj`, `telegram_intake.clj`, `telegram_lifecycle.clj`, `web_turn.clj`, `self_heal.clj`, `test/bb_agent/restart_checkpoint_test.clj`).
+- **Native Command Test Sync:** Updated `test/e2e/telegram_bot_commands_test.clj` native command-shadowing check from retired `/goal` to `/plan` (ADR `0138`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `e2e.telegram-bot-commands-test` + `restart-checkpoint-test` + `vision-resume-test` (`16` tests / `62` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.129.0 - 2026-12-14
 
 ### Added & Fixed — Topic-Pinned MTProto Userbot Writes (PR #43), Playable Social Videos in Telegram Topics (PR #45) & Outbox Grace-Window Fix
