@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.131.0 - 2026-12-14
+
+### Added — Native Babashka Code Mode v2: Auto-Generated `t/*` SCI SDK, Schema Compression & `/codemode` (ADR `0140`)
+
+- **Auto-Generated `t/*` SCI Tool SDK (`bb-agent.workflow`):** Dynamically projects `tools/definitions` into the SCI namespace `t` at `sci/init` time (`snake_case` → `kebab-case`, e.g. `(t/read-file {:path ...})`, `(t/tg-userbot {:action "whoami"})`), routing strictly through `call-tool-fn` (enforcing taint, secret firewall, approval gates, and `max-tool-calls`). Adds `(t/list)`, `(t/search q)`, `(t/help tool-name)`, `(t/ok! res)`, and `(call-tool! name args)` for fail-fast unwrapping.
+- **Schema Compression (`bb-agent.tools`, `bb-agent.core`):** Added `:tools/mode` support in `tools/active-definitions`: `:codemode` (3 tools: `discover_tools`, `plan`, `run_workflow` — **>85% schema reduction**), `:hybrid` (7 core tools — **>70% schema reduction**), and `:classic` (all 32 tools). Automatically injects `tools/codemode-prompt-block` when `:codemode` or `:hybrid` is active.
+- **Interactive `/codemode` Command (`bb-agent.telegram-intake`, `bb-agent.bot-commands`):** `/codemode [on|hybrid|off|status]` toggles and persists `:tools/mode` in `config.edn` and reports live tool count & schema token estimate.
+- **216-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 214 to **216/216 probes** (`:codemode-t-sdk-auto-generated-and-ok-bang-fail-fast`, `:codemode-schema-compression-and-slash-toggle`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `codemode-v2-test` + `workflow-test` + `chaos-certification-test` (`16` tests / `73` assertions, `0` failures, `0` errors), `bb chaos` (`216/216` probes passed), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.130.0 - 2026-12-14
 
 ### Fixed — Restart Checkpoint & Delivery-Lane Preservation (PR #47) & Native `/plan` Command Test Sync
