@@ -377,6 +377,8 @@ dialog[open]:where(:not([data-closing])) {
 .traj-chip { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-void); }
 .traj-chip.ok { color: var(--ok); border-color: rgb(31 138 82 / 0.35); }
 .traj-chip.err { color: var(--fail); border-color: rgb(200 45 45 / 0.35); }
+.traj-chip[data-outcome="blocked"] { color: var(--warn); border-color: var(--warn-soft); }
+.traj-chip[data-outcome="unknown"] { color: var(--dim); border-color: var(--border); }
 
 .turn-actions { display: flex; justify-content: flex-end; margin-top: 6px; opacity: 0; transition: opacity 140ms ease; }
 .turn-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 10.5px; color: var(--dim); }

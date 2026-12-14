@@ -17,6 +17,7 @@
             [bb-agent.config :as config]
             [bb-agent.provider :as provider]
             [bb-agent.session :as session]
+            [bb-agent.skill :as skill]
             [bb-agent.schedule :as schedule]
             [bb-agent.web :as web]
             [bb-agent.web-auth :as auth]
@@ -828,6 +829,47 @@
                 long-row (last (:rows env))]
             (is (= 9000 (count (:input long-row))))
             (is (str/ends-with? (:input long-row) "zzzz"))))))))
+
+(deftest transcript-shows-a-safe-reason-for-a-blocked-tool
+  (let [home (fixture-home!)
+        private "private-audit-detail"
+        blocked (tool/deny-result {:tool/name "shell" :tool/args {:cmd private}}
+                                  :shell-safety {:reason private})]
+    (auth/reset-sessions!)
+    (auth/reset-login-failures!)
+    (with-redefs [config/home (fn [] (str home))]
+      (session/save-turns! "blocked-tool" [{:session/id "blocked-tool"
+                                            :assistant/final "I did not run it."
+                                            :tool/results [blocked]}])
+      (let [token (:token (body-json (do-login deck-pass)))
+            res (web/app (req "/api/transcript"
+                              {:headers {"authorization" (str "Bearer " token)}
+                               :query-string "id=blocked-tool"}))]
+        (is (= 200 (:status res)))
+        (is (= [{:name "shell" :ok false :outcome "blocked"
+                 :reason "Shell safety rules blocked the call."}]
+               (get-in (body-json res) [:rows 0 :tools])))
+        (is (not (str/includes? (:body res) private)))))))
+
+(deftest blocked-skill-edit-does-not-drop-the-last-turn
+  (let [home (fixture-home!)
+        folder (fs/create-dirs (fs/path home "skills" "integration-check"))
+        original {:session/id "skill-edit" :user/input "original" :assistant/final "keep me"}]
+    (spit (str (fs/path folder "SKILL.md"))
+          "---\nname: integration-check\ndescription: Check integration\nrequires-env: TEST_INTEGRATION_TOKEN\n---\nCheck it.\n")
+    (auth/reset-sessions!)
+    (auth/reset-login-failures!)
+    (turn/reset-lane!)
+    (with-redefs [config/home (fn [] (str home))
+                  config/load-config (fn [] {:provider :fake})
+                  skill/env-value (constantly nil)]
+      (session/save-turns! "skill-edit" [original])
+      (let [token (:token (body-json (do-login deck-pass)))
+            res (post-turn token {:session "skill-edit" :text "/integration-check" :edit true})
+            job (wait-for-job (:job/id (body-json res)) 20000)]
+        (is (= :failed (:status job)))
+        (is (str/includes? (:error job) "TEST_INTEGRATION_TOKEN"))
+        (is (= ["keep me"] (mapv :assistant/final (session/load-turns "skill-edit"))))))))
 
 (deftest edit-last-re-runs-and-replaces
   (let [home (fixture-home!)]
