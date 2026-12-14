@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.124.0 - 2026-12-14
+
+### Added — Zero-Friction Inline Model Endpoint Auto-Switch Anywhere (ADR `0135`)
+
+- **Inline Model Endpoint Detection & Session Auto-Switch (`bb-agent.model`, `bb-agent.core`):** Mentioning any model endpoint (e.g. `cx/gpt-6.2-sol`, `zai/glm-5.4`, `infered/auto-plus`, `openrouter/anthropic/claude-3.7-sonnet`, or any model in `:models`/`:provider/fallbacks`) anywhere in a prompt automatically switches and persists the active session's model (`state/session-models/<sid>.edn` via atomic write) without requiring `/model`.
+- **Bare Switch vs. Same-Turn Execution:** Sending just `"cx/gpt-6.2-sol"` (or `"switch to cx/gpt-6.2-sol"`) switches immediately and replies with confirmation (0 LLM calls); sending `"cx/gpt-6.2-sol explain this diff"` switches the session model AND executes that turn immediately on `cx/gpt-6.2-sol`. Wired at `core/run-turn!` so Telegram, Web Deck, CLI, ACP, and subagents all inherit it automatically.
+- **False-Positive Hardening:** Ignores file paths (`src/bb_agent/core.clj`, `/Users/...`, `*.md`), URLs (`https://...`), fenced code blocks (` ```...``` `), English slash pairs (`red/green`, `yes/no`), and Telegram `[Recent group history ... --- end history ---]` headers; takes the last matched endpoint so `"switch from X to Y"` picks `Y`.
+- **206-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 204 to **206/206 probes** (`:inline-model-switch-detects-endpoints-and-ignores-paths-urls-history`, `:inline-model-switch-persists-session-model-bare-and-inline`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`206/206` probes passed), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `inline-model-switch-test` + `core-test` + `e2e.*` (`80` tests / `568` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.123.0 - 2026-12-14
 
 ### Fixed & Added — Eliminate Tool-Call Burn Class & 3× Tool-Round Limits (ADR `0134`)
