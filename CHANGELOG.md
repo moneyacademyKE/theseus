@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.133.0 - 2026-12-14
+
+### Added — Live Archetype Auto-Routing Across Normal Turns, Code Mode & `/archetype` (ADR `0142`)
+
+- **Zero-LLM-Call Intent Router (`bb-agent.archetypes`):** Added `infer-archetype` (ordered engineering-intent matcher covering `:security-auditor`, `:scientific-debugger`, `:spec-auditor`, `:hammock-architect`, `:dependency-steward`, `:dataflow-optimizer`, and `:repl-scientist`; returns `nil` for casual chat so plain Eileen stays untouched) and `resolve-for-turn` (`:auto` default, `:off` disables, explicit archetype keyword/string pins).
+- **Normal Turn Injection (`bb-agent.core`):** Wired `archetypes/resolve-for-turn` into `core/run-turn!` — injects `archetypes/format-directive` as a `:system` message, stamps `:turn/archetype` on the returned turn map, and emits `{:status :archetype/active :archetype id :label label :source :auto|:pinned}`.
+- **Code Mode Child-Agent Resolution + SCI Hoist Fix (`bb-agent.workflow`):** Wired `archetypes/resolve-archetype` into `default-run-agent` (passes `:archetype/mode` into child `run-turn!`, preserving `[Role: ...]` fallback for arbitrary custom role strings) and fixed a pre-existing SCI-context bug by hoisting `(requiring-resolve 'bb-agent.core/run-turn!)` outside `sci/eval-string*` so live `(agent ...)` calls resolve cleanly.
+- **Interactive `/archetype` Command (`bb-agent.telegram-intake`, `bb-agent.bot-commands`):** Added `/archetype [auto|off|<name>|list]` (persists `:archetype/mode` in `config.edn`) and registered `"archetype"` in `bot-commands/native-commands`.
+- **220-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 218 to **220/220 probes** (`:archetype-infer-routes-engineering-and-spares-casual-chat`, `:archetype-core-turn-injects-directive-and-respects-off-mode`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `archetype-live-wiring-test` + `archetypes-test` + `workflow-test` + `e2e.telegram-bot-commands-test` (`28` tests / `199` assertions, `0` failures, `0` errors), `chaos-certification-test` (**220/220 probes**), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.132.0 - 2026-12-14
 
 ### Added — Compound ACI Tools, Turn-0 Deterministic Prefetcher & Streak-to-CodeMode Nudger (ADR `0141`)
