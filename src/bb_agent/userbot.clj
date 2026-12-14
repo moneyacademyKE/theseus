@@ -173,18 +173,21 @@
           (f)
           busy)))))
 
-(defn- build-argv [bin session-path {:keys [action chat query msg_id file_path out_path caption text limit]}]
-  (let [base [bin "--session" session-path action]]
+(defn- build-argv [bin session-path {:keys [action chat query msg_id file_path out_path caption text limit topic_id]}]
+  ;; Separate subcommands ensure older sidecars reject topic writes rather than
+  ;; interpreting them as chat-wide writes to General.
+  (let [base [bin "--session" session-path (if topic_id (str action "-to-topic") action)]
+        destination (cond-> (conj base (str chat)) topic_id (conj (str topic_id)))]
     (case action
       "whoami" base
       "dialogs" (cond-> base limit (conj (str limit)))
-      "topics" (cond-> (conj base (str chat)) limit (conj (str limit)))
-      "history" (cond-> (conj base (str chat)) limit (conj (str limit)))
-      "search" (cond-> (conj base (str chat) (str query)) limit (conj (str limit)))
-      "download" (conj base (str chat) (str msg_id) (str out_path))
-      "upload" (cond-> (conj base (str chat) (str file_path))
+      "topics" (cond-> destination limit (conj (str limit)))
+      "history" (cond-> destination limit (conj (str limit)))
+      "search" (cond-> (conj destination (str query)) limit (conj (str limit)))
+      "download" (conj destination (str msg_id) (str out_path))
+      "upload" (cond-> (conj destination (str file_path))
                  (not (str/blank? (str caption))) (conj (str caption)))
-      "send" (conj base (str chat) (str text))
+      "send" (conj destination (str text))
       "login" base
       base)))
 
@@ -195,6 +198,7 @@
   (let [norm-args (into {} (map (fn [[k v]] [(keyword (name k)) v]) (or args {})))
         action (some-> (:action norm-args) str str/trim str/lower-case)
         tier (action-tier action)
+        topic-id (:topic_id norm-args)
         op-approved? (true? (:userbot/operator-approved? cfg))
         confirm-dest? (true? (or (:confirm_destructive norm-args)
                                  (:confirm-destructive? norm-args)))]
@@ -215,6 +219,14 @@
        :tool/name "tg_userbot"
        :destructive-confirm-required? true
        :error/message (str "Destructive userbot action `" action "` requires operator approval AND confirm_destructive=true.")}
+
+      (and (contains? norm-args :topic_id)
+           (not (and (#{"upload" "send"} action)
+                     (integer? topic-id)
+                     (<= 2 topic-id Integer/MAX_VALUE))))
+      {:status :error
+       :tool/name "tg_userbot"
+       :error/message "topic_id must be an integer from 2 to 2147483647 and is only supported for upload or send."}
 
       (= "import_session" action)
       (let [src (or (:source norm-args)
@@ -262,8 +274,15 @@
          :tool/name "tg_userbot"
          :error/message "theseus-tg-userbot binary not found (run `cd ops/tg-userbot && cargo build --release` or use standalone `theseus` binary)."}))))
 
+(defn- cli-topic-write [action [chat topic-id payload caption]]
+  (let [topic-id (when topic-id (parse-long topic-id))
+        args {:action action :chat chat :topic_id topic-id}]
+    (case action
+      "upload" (assoc args :file_path payload :caption caption)
+      "send" (assoc args :text payload))))
+
 (defn -main
-  "CLI entrypoint: `bb userbot <whoami|dialogs|topics|history|search|download|upload|send|import-session> ...`"
+  "CLI entrypoint for `bb userbot`. For forum writes, use `upload-to-topic <chat> <topic_id> <file_path> [caption]` or `send-to-topic <chat> <topic_id> <text>`."
   [& args]
   (let [[cmd & rest-args] args]
     (case cmd
@@ -283,6 +302,8 @@
                      "download" {:action "download" :chat (first rest-args) :msg_id (second rest-args) :out_path (nth rest-args 2 nil)}
                      "upload" {:action "upload" :chat (first rest-args) :file_path (second rest-args) :caption (nth rest-args 2 nil)}
                      "send" {:action "send" :chat (first rest-args) :text (second rest-args)}
+                     "upload-to-topic" (cli-topic-write "upload" rest-args)
+                     "send-to-topic" (cli-topic-write "send" rest-args)
                      {:action (or cmd "whoami")})
             res (run-userbot-tool parsed {:userbot/operator-approved? true})]
         (println (json/generate-string res))

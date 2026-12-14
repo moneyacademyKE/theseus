@@ -8,7 +8,9 @@
 //!   search <chat> <query> [limit]
 //!   download <chat> <msg_id> <out_path>
 //!   upload <chat> <file_path> [caption]
+//!   upload-to-topic <chat> <topic_id> <file_path> [caption]
 //!   send <chat> <text>
+//!   send-to-topic <chat> <topic_id> <text>
 //!   login
 //!
 //! Options:
@@ -21,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use grammers_client::message::InputMessage;
+use grammers_client::message::{InputMessage, Message};
 use grammers_client::{tl, Client, SignInError};
 use grammers_mtsender::SenderPool;
 use grammers_session::storages::SqliteSession;
@@ -128,6 +130,65 @@ async fn resolve_peer(client: &Client, who: &str) -> anyhow::Result<PeerRef> {
         .await
         .map_err(|e| anyhow::anyhow!("to_ref failed: {e}"))?
         .ok_or_else(|| anyhow::anyhow!("peer {who} has no access hash"))
+}
+
+async fn require_open_topic(client: &Client, peer: PeerRef, topic_id: i32) -> anyhow::Result<()> {
+    let res = client
+        .invoke(&tl::functions::messages::GetForumTopicsById {
+            peer: peer.into(),
+            topics: vec![topic_id],
+        })
+        .await?;
+    let tl::enums::messages::ForumTopics::Topics(topics) = res;
+    for topic in topics.topics {
+        if let tl::enums::ForumTopic::Topic(topic) = topic
+            && topic.id == topic_id
+        {
+            anyhow::ensure!(!topic.closed, "forum topic {topic_id} is closed");
+            return Ok(());
+        }
+    }
+    anyhow::bail!("forum topic {topic_id} not found in destination chat");
+}
+
+fn message_topic(message: &Message) -> Option<i32> {
+    match message.reply_header()? {
+        tl::enums::MessageReplyHeader::Header(header) if header.forum_topic => {
+            header.reply_to_top_id.or(header.reply_to_msg_id)
+        }
+        _ => None,
+    }
+}
+
+async fn send_write(
+    client: &Client,
+    peer: PeerRef,
+    message: InputMessage,
+    topic_id: Option<i32>,
+) -> anyhow::Result<String> {
+    // Telegram routes a new forum message by the topic's root message ID.
+    // top_msg_id is only needed when replying to a *different* message in that topic.
+    let sent = client.send_message(peer, message.reply_to(topic_id)).await?;
+    let id = sent.id();
+    let Some(expected) = topic_id else {
+        return Ok(format!("{{\"ok\":true,\"message_id\":{id}}}"));
+    };
+    // A short send response can omit the reply header. Keep the message ID
+    // even if the read-back fails, so a failed verification isn't a retry signal.
+    let actual = match message_topic(&sent) {
+        Some(actual) => Some(actual),
+        None => client
+            .get_messages_by_id(peer, &[id])
+            .await
+            .ok()
+            .and_then(|msgs| msgs.into_iter().flatten().next())
+            .and_then(|m| message_topic(&m)),
+    };
+    let verified = actual == Some(expected);
+    let actual = actual.map_or_else(|| "null".into(), |id| id.to_string());
+    Ok(format!(
+        "{{\"ok\":true,\"message_id\":{id},\"topic_id\":{actual},\"topic_verified\":{verified}}}"
+    ))
 }
 
 async fn await_file(path: &Path, mins: u64) -> anyhow::Result<String> {
@@ -271,23 +332,37 @@ async fn run_cmd(client: &Client, creds: &Creds, session_path: &Path, args: &[St
             let size = std::fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
             Ok(format!("{{\"ok\":true,\"path\":{},\"bytes\":{}}}", jstr(out_path), size))
         }
-        "upload" => {
-            let who = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: upload <chat> <file_path> [caption]"))?;
-            let file_path = args.get(2).ok_or_else(|| anyhow::anyhow!("file_path required"))?;
-            let caption = args.get(3).map(|s| s.as_str()).unwrap_or("");
+        "upload" | "upload-to-topic" | "send" | "send-to-topic" => {
+            let who = args.get(1).ok_or_else(|| anyhow::anyhow!("chat required"))?;
+            let (topic_id, payload_index) = if cmd.ends_with("-to-topic") {
+                let topic_id: i32 = args
+                    .get(2)
+                    .ok_or_else(|| anyhow::anyhow!("topic_id required"))?
+                    .parse()?;
+                anyhow::ensure!(
+                    topic_id > 1,
+                    "topic_id must identify a non-General forum topic"
+                );
+                (Some(topic_id), 3)
+            } else {
+                (None, 2)
+            };
+            let uploading = cmd.starts_with("upload");
+            let payload = args.get(payload_index).ok_or_else(|| {
+                anyhow::anyhow!(if uploading { "file_path required" } else { "text required" })
+            })?;
             let peer = resolve_peer(client, who).await?;
-            let uploaded = client.upload_file(file_path).await?;
-            let sent = client
-                .send_message(peer, InputMessage::new().text(caption).document(uploaded))
-                .await?;
-            Ok(format!("{{\"ok\":true,\"message_id\":{}}}", sent.id()))
-        }
-        "send" => {
-            let who = args.get(1).ok_or_else(|| anyhow::anyhow!("usage: send <chat> <text>"))?;
-            let text = args.get(2).ok_or_else(|| anyhow::anyhow!("text required"))?;
-            let peer = resolve_peer(client, who).await?;
-            let sent = client.send_message(peer, text.as_str()).await?;
-            Ok(format!("{{\"ok\":true,\"message_id\":{}}}", sent.id()))
+            if let Some(id) = topic_id {
+                require_open_topic(client, peer, id).await?;
+            }
+            let message = if uploading {
+                let caption = args.get(payload_index + 1).map(String::as_str).unwrap_or("");
+                let uploaded = client.upload_file(payload).await?;
+                InputMessage::new().text(caption).document(uploaded)
+            } else {
+                InputMessage::from(payload.as_str())
+            };
+            send_write(client, peer, message, topic_id).await
         }
         "login" => {
             if client.is_authorized().await? {

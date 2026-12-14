@@ -328,6 +328,8 @@
                    "file_path" {:type "string" :description "Local file path to upload (for upload)"}
                    "out_path" {:type "string" :description "Destination file path (for download)"}
                    "caption" {:type "string" :description "Optional caption (for upload)"}
+                   "topic_id" {:type "integer" :minimum 2 :maximum 2147483647
+                               :description "Exact non-General forum topic ID (for upload or send). Required when targeting a specific topic."}
                    "text" {:type "string" :description "Message text (for send)"}
                    "limit" {:type "integer" :description "Max items to fetch (default 30-50, max 200)"}}
       :required ["action"]}}}

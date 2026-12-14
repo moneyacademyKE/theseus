@@ -118,3 +118,43 @@
        (let [res (ub/run-userbot-tool {:action "whoami"} {:userbot/bin bad-bin})]
          (is (= :error (:status res)))
          (is (str/includes? (str/lower-case (str (:error/message res))) "json")))))))
+
+(deftest forum-topic-writes-keep-the-destination-or-fail-closed
+  (with-temp-home
+   (fn [dir]
+     (let [bin (str (fs/path dir "stub-userbot"))
+           session (str (fs/path dir "session.sqlite"))
+           receipt (str session ".argv")
+           cfg {:userbot/bin bin :userbot/session session :userbot/operator-approved? true}
+           upload {"action" "upload" "chat" "-1001234567890" "topic_id" 705
+                   "file_path" "video with spaces.mp4" "caption" "1080p60"}
+           send {:action "send" :chat "-1001234567890" :topic_id 705 :text "hi"}
+           captured #(vec (str/split-lines (slurp receipt)))]
+       (spit bin (str "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$2.argv\"\n"
+                      "printf '%s\\n' '{\"ok\":true,\"message_id\":42}'\n"))
+       (fs/set-posix-file-permissions bin "rwxr-xr-x")
+
+       (testing "both write actions carry the exact topic; old positional commands still work"
+         (is (= :ok (:status (ub/run-userbot-tool upload cfg))))
+         (is (= ["--session" session "upload-to-topic" "-1001234567890" "705"
+                 "video with spaces.mp4" "1080p60"] (captured)))
+         (is (= :ok (:status (ub/run-userbot-tool send cfg))))
+         (is (= ["--session" session "send-to-topic" "-1001234567890" "705" "hi"] (captured)))
+         (is (= :ok (:status (ub/run-userbot-tool (dissoc send :topic_id) cfg))))
+         (is (= ["--session" session "send" "-1001234567890" "hi"] (captured))))
+
+       (testing "invalid or unsupported topic inputs never reach a sidecar"
+         (spit receipt "")
+         (doseq [bad [nil 0 1 -705 "705" 2147483648]]
+           (is (= :error (:status (ub/run-userbot-tool (assoc send :topic_id bad) cfg)))
+               (pr-str bad)))
+         (is (= :error (:status (ub/run-userbot-tool {:action "history" :chat "-1001234567890" :topic_id 705} cfg))))
+         (is (true? (:approval-required? (ub/run-userbot-tool upload (dissoc cfg :userbot/operator-approved?)))))
+         (is (= "" (slurp receipt))))
+
+       (testing "a legacy sidecar cannot mistake a topic write for a chat-wide write"
+         (spit bin (str "#!/bin/sh\ncase \"$3\" in\n"
+                        "  upload|send) echo '{\"ok\":true,\"message_id\":99}' ;;\n"
+                        "  *) echo '{\"ok\":false,\"error\":\"unknown subcommand\"}'; exit 1 ;;\nesac\n"))
+         (doseq [args [send upload]]
+           (is (= "unknown subcommand" (:error/message (ub/run-userbot-tool args cfg))))))))))
