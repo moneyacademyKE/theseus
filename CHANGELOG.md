@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.129.0 - 2026-12-14
+
+### Added & Fixed — Topic-Pinned MTProto Userbot Writes (PR #43), Playable Social Videos in Telegram Topics (PR #45) & Outbox Grace-Window Fix
+
+- **Forum Topic-Pinned Userbot Writes (PR #43, `371b860`, Fixes #42):** `bb-agent.userbot` and `ops/tg-userbot/src/main.rs` now preserve forum `topic_id` on both `upload` and `send` (with dedicated sidecar subcommands so legacy builds fail closed instead of silently dropping posts into General), validating destinations before writing and reporting `topic_verified: true`.
+- **Automated Playable Social Videos in Opted-In Telegram Topics (PR #45, `04835e0`, Fixes #44):** Added `src/bb_agent/social_video.clj`, `src/bb_agent/telegram_social_video.clj`, and `docs/telegram-social-video.md` — an opt-in Telegram route turning operator-posted social links into streaming MP4 uploads via topic-pinned MTProto writes, backed by a durable deduplicating queue that never retries ambiguous sends.
+- **Outbox Grace-Window Drain Fix (`0cf92d3`):** `outbox/mark-attempt!` now clears the in-flight `:next-attempt/at` grace window once a live send attempt finishes with failure, fixing the pre-existing `e2e/outbox_test.clj` (`send-failure-leaves-intent-for-drain`) CI failure.
+- **Verified receipts:** `cargo build --locked --release` (`ops/tg-userbot`), `bb lint` (`0` errors, `0` warnings), `e2e.outbox-test` + `userbot-test` + `social-video-test` + `telegram-social-video-test` + `telegram-lifecycle-test` (`27` tests / `182` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.128.0 - 2026-12-14
 
 ### Added — Embedded Single-Binary Telegram MTProto Userbot (`grammers` Sidecar + `bb-agent.userbot`, ADR `0139`)
