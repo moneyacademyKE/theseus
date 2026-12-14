@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v1.136.0 - 2026-12-14
+
+### Added — Telegram Anti-Boredom Engine: Narrative Beats, Live Steering, Streaming, Next-Move Chips, Reactions, GIFs/Stickers & Image Generation (ADR `0145`)
+
+- **Narrative Beats + Archetype Badge + Progress Bar (`bb-agent.telegram-delight`, `bb-agent.telegram-flow`):** Live Flow Cards now render an Eileen phase beat, active archetype badge (`:archetype/active`), and visual `▰▰▰▱▱` progress bar above the folded `<blockquote expandable>` tool trace.
+- **Mid-Turn Inline Steering Buttons (`bb-agent.telegram-delight`, `bb-agent.telegram-flow`, `bb-agent.telegram-intake`, `bb-agent.telegram-lifecycle`):** Active Flow Cards expose `[⚡ CodeMode]`, `[🧠 Escalate]`, and `[🛑 Stop]` callback buttons wired directly into `core/run-turn!` via `:turn/drain-steer` (and automatically cleared on `settle!`).
+- **Throttled Streaming First-Thought Preview (`bb-agent.telegram-flow`, `bb-agent.telegram-intake`):** Enables `:stream/enabled?` on Telegram turns and edits `:text/delta` previews onto the live Flow Card (throttled ~1.2s) so reading starts before final synthesis finishes.
+- **1-Tap Next-Move Completion Chips (`bb-agent.telegram-delight`, `bb-agent.telegram-upload`, `bb-agent.telegram-intake`):** Completed replies attach 2–3 context-aware follow-up buttons (`🧪 Run tests`, `🔍 Audit siblings`, `📦 Ship release`, `⚡ Fix top items`, `📋 Turn into Plan`, `⏭️ Next Bead`, `🎨 Visual card`) that launch follow-up turns in 1 tap.
+- **Live Reaction Choreography (`bb-agent.telegram-delight`, `bb-agent.telegram-flow`):** Deduplicated `setMessageReaction` transitions (`👀` reading → `⚡` editing → `🧪` running → `🔥`/`💥` settled) on the user's prompt.
+- **Native Telegram GIFs, Stickers & Provider Image Generation (`bb-agent.telegram-delight`, `bb-agent.image-gen`, `bb-agent.tools`, `bb-agent.tool`):** Added `send-animation!` (`sendAnimation`), `send-sticker!` (`sendSticker`), `maybe-celebrate!`, `build-curiosity-teaser`, `image-gen/generate!` (defaults to `oai/gpt-image-2.6-sunburst` on configured `:openai-compatible` provider), and exposed `generate_image` + `telegram_media` tools.
+- **226-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 224 to **226/226 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `telegram-delight-test` + `telegram-md-offload-test` (`9` tests / `38` assertions, `0` failures, `0` errors), **226/226 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.135.0 - 2026-12-14
 
 ### Added — Whimsy-First Chat & Mechanical `.md` Offload Backstop (ADR `0144`)
