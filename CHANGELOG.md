@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.141.0 - 2026-12-14
+
+### Merged & Fixed — PR #51 (Docs Drift, Correction Evals, Skill Readiness & Tool History), PR #49 (24h Equity Board Horizon) & `rsi-learn` Theme-Dedup Fix
+
+- **Fixed `rsi-learn` Theme-Dedup False Positive (`9581b3f`):** Excluded boilerplate field tokens (`created`, `steal`, `none`, `lens`, `refuse`, `fork`, `lang`, `readme`) and raised minimum substantive theme token floor to 6 in `bb-agent.rsi-learn/propose!`, restoring `e2e.rsi-learn-test` (`44` tests / `158` assertions, `0` failures).
+- **Merged PR #51 (`98a3937`):** Operator docs drift check against Telegram router (`test/bb_agent/telegram_docs_test.clj`), opt-in correction evals (`docs/correction-evals.md`, `eval_harness.clj`), skill prerequisite readiness checks (`skill.clj`), and blocked-tool reason visibility (`web_data.clj`, `web_turn.clj`, `acp.clj`).
+- **Merged PR #49 (`7e6dd6e`):** Grades published equity-perp boards at a fixed 24-hour horizon (`scripts/equity_perp_rotation.bb`, `src/bb_agent/equity_rotation_score.clj`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), 7 merged test suites (`74` tests / `337` assertions, `0` failures, `0` errors), **230/230 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.140.0 - 2026-12-14
 
 ### Changed — Autonomous Pure CodeMode Promotion & Streak-2 Shell Batching (ADR `0149`)
