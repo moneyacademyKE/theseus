@@ -22,6 +22,7 @@
             [bb-agent.tool.common :as common]
             [bb-agent.tool.bb-eval :as bb-eval]
             [bb-agent.tool.beads :as beads]
+            [bb-agent.tool-efficiency :as tool-efficiency]
             [bb-agent.tool-hints :as hints]
             [bb-agent.tool-name-heal :as name-heal]
             [bb-agent.tool.file :as file]
@@ -100,10 +101,15 @@
   (let [q (or (:query args) (get args "query") "")
         matches (tools/search-deferred-tools cfg q)
         names (mapv #(get-in % [:function :name]) matches)
-        summary (if (seq matches)
-                  (str "Discovered tools (now unlocked for subsequent rounds): "
-                       (clojure.string/join ", " names))
-                  (str "No deferred tools matched query: " q))]
+        locked-note (when (and (= :codemode (:tools/mode cfg))
+                               (not (:tools/codemode-allow-raw-shell? cfg))
+                               (re-find #"(?i)\b(?:shell|bb_eval|bash|exec)\b" (str q)))
+                      " Note: `shell` and `bb_eval` stay locked inside `run_workflow` in `:codemode` — call `(t/shell {:commands [...]})` or Clojure directly in `run_workflow`.")
+        summary (str (if (seq matches)
+                       (str "Discovered tools (now unlocked for subsequent rounds): "
+                            (clojure.string/join ", " names))
+                       (str "No deferred tools matched query: " q))
+                     locked-note)]
     (common/ok-result "discover_tools"
                       {:query q
                        :discovered names
@@ -238,6 +244,23 @@
                       ;; BEFORE execution. A tool absent from the prompt must not
                       ;; run just because a model hallucinated its name.
                       (deny-result request :dormant)
+
+                      (tools/codemode-locked? cfg (:tool/name request))
+                      ;; ADR 0151: once in :codemode, shell and bb_eval stay inside
+                      ;; run_workflow (t/shell / native Clojure) so discover_tools
+                      ;; or prior-round schema memory cannot jailbreak back to raw loops.
+                      (deny-result request :codemode-lock
+                                   {:reason (str "`" (:tool/name request) "` is locked in `:codemode` — run it inside "
+                                                 "`run_workflow` using `(t/shell {:commands [...]})` or native Babashka Clojure "
+                                                 "to batch work into one round.")})
+
+                      (tool-efficiency/shell-batch-block-reason (:session/id cfg) (:tool/name request) (:tool/args request) cfg)
+                      ;; ADR 0151: after 4 single-command shell calls in a session without
+                      ;; batching (even interleaved with reads), require shell {:commands [...]}
+                      ;; or run_workflow.
+                      (deny-result request :shell-batch-gate
+                                   {:reason (tool-efficiency/shell-batch-block-reason
+                                             (:session/id cfg) (:tool/name request) (:tool/args request) cfg)})
 
                       (:blocked? gate)
                       (deny-result request (:source gate) {:reason (:reason gate)})

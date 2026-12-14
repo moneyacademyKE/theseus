@@ -13,16 +13,57 @@
 (def ^:private max-tracked-sessions 256)
 (def ^:private streak-threshold 3)
 (def ^:private shell-streak-threshold 2)
+(def ^:private shell-batch-enforce-threshold 4)
 (def ^:private tracked-streak-tools #{"bb_eval" "shell" "read_file"})
 
 (defonce ^:private session-streaks (atom {}))
+(defonce ^:private single-shell-counts (atom {}))
 
 (defn reset-session!
-  "Clear tracked tool-efficiency streaks for `session-id`."
+  "Clear tracked tool-efficiency streaks and single-shell counters for `session-id`."
   [session-id]
   (when session-id
-    (swap! session-streaks dissoc (str session-id)))
+    (let [k (str session-id)]
+      (swap! session-streaks dissoc k)
+      (swap! single-shell-counts dissoc k)))
   nil)
+
+(defn- bump-single-shell! [sid]
+  (let [k (str (or sid "default"))
+        next-map (swap! single-shell-counts
+                        (fn [m]
+                          (let [m* (if (>= (count m) max-tracked-sessions)
+                                     (dissoc m (first (keys m)))
+                                     m)]
+                            (update m* k (fnil inc 0)))))]
+    (long (get next-map k 1))))
+
+(defn- reset-single-shell! [sid]
+  (when sid
+    (swap! single-shell-counts dissoc (str sid)))
+  nil)
+
+(defn shell-batch-block-reason
+  "Mechanical shell-batch gate (ADR 0151): after `threshold` (default 4)
+   single-command `shell` calls in a session without batching (even if
+   interleaved with reads), refuse further single-command `shell` calls until
+   the model batches via `shell {:commands [...]}` or uses `run_workflow`.
+   Never blocks inside `run_workflow` (`:workflow/depth` > 0), background jobs,
+   or when `:tools/shell-batch-enforce? false`."
+  [session-id tool-name args cfg]
+  (when (and session-id
+             (= "shell" (str tool-name))
+             (not (false? (:tools/shell-batch-enforce? cfg)))
+             (not (pos? (long (or (:workflow/depth cfg) 0))))
+             (nil? (or (:commands args) (get args "commands")))
+             (not (or (:background args) (get args "background"))))
+    (let [threshold (max 1 (long (or (:tools/shell-batch-enforce-after cfg)
+                                     shell-batch-enforce-threshold)))
+          cnt (long (get @single-shell-counts (str session-id) 0))]
+      (when (>= cnt threshold)
+        (str "Shell batch gate: " cnt " single-command shell calls in this session without batching. "
+             "Combine commands in ONE call via shell {:commands [\"cmd1\" \"cmd2\"]} "
+             "(even a 1-item vector resets this gate) or use run_workflow (`(t/shell ...)`).")))))
 
 (defn shell-file-slicing?
   "True when a `shell` command is slicing a file with `sed -n`, `head -n`, or `tail -n`
@@ -51,7 +92,18 @@
    `:efficiency/hint` string when a known tool-call burn pattern is detected, or nil."
   [session-id tool-name args result]
   (let [sid (str (or session-id "default"))
-        tname (str (or tool-name ""))]
+        tname (str (or tool-name ""))
+        batched-shell? (and (= "shell" tname)
+                            (seq (or (:commands args) (get args "commands"))))
+        single-shell? (and (= "shell" tname)
+                           (not batched-shell?)
+                           (not (or (:background args) (get args "background"))))]
+    (cond
+      (or (= "run_workflow" tname) batched-shell?)
+      (reset-single-shell! sid)
+
+      (and single-shell? (not (false? (:executed? result))))
+      (bump-single-shell! sid))
     (if (contains? tracked-streak-tools tname)
       (let [streak (bump-tool-streak! sid tname)]
         (cond

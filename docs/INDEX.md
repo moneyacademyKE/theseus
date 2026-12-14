@@ -126,6 +126,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0148 — 1-Tap Highest-Utility Next Action Button & Sticker Removal (`v1.139.0`)](adr/0148-v1-139-0-highest-utility-next-action-and-remove-stickers.md)
 - [ADR 0149 — Autonomous Pure CodeMode Promotion & Streak-2 Shell Batching (`v1.140.0`)](adr/0149-v1-140-0-auto-pure-codemode-and-streak2-nudger.md)
 - [ADR 0150 — Retire and Delete Web Deck (`v1.144.0`)](adr/0150-v1-144-0-retire-and-delete-webdeck.md)
+- [ADR 0151 — CodeMode `discover_tools` Lock & Mechanical Shell-Batch Gate (`v1.145.0`)](adr/0151-v1-145-0-codemode-lock-and-mechanical-shell-batch-gate.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

@@ -502,6 +502,22 @@
   "Minimal 2-tool set advertised alongside `discover_tools` in `:tools/mode :codemode` (ADR 0140)."
   #{"plan" "run_workflow"})
 
+(def codemode-locked-tools
+  "High-burn primitive tools that stay inside `run_workflow` (`t/*`) when
+   `:tools/mode :codemode` is active, preventing `discover_tools` from
+   jailbreaking back to raw single-command loops (ADR 0151).
+   Opt-out via `:tools/codemode-allow-raw-shell? true`."
+  #{"shell" "bb_eval"})
+
+(defn codemode-locked?
+  "True when `name` is locked behind `run_workflow` in `:codemode` for top-level
+   turns (never inside `run_workflow`, where `:workflow/depth` > 0)."
+  [cfg name]
+  (and (= :codemode (:tools/mode cfg))
+       (not (:tools/codemode-allow-raw-shell? cfg))
+       (not (pos? (long (or (:workflow/depth cfg) 0))))
+       (contains? codemode-locked-tools (str name))))
+
 (defn codemode-prompt-block
   "Compact Code Mode SDK cheat-sheet injected into the system prompt when
    `:tools/mode` is `:codemode` or `:hybrid`, or nil in `:classic` mode."
@@ -528,9 +544,10 @@
                       (when lazy? core-lazy-tools))]
     (filterv (fn [d]
                (let [n (get-in d [:function :name])]
-                 (if (optional-tools n)
-                   (contains? enabled n)
-                   (boolean (and allowed-set (not (contains? allowed-set n)))))))
+                 (and (not (codemode-locked? cfg n))
+                      (if (optional-tools n)
+                        (contains? enabled n)
+                        (boolean (and allowed-set (not (contains? allowed-set n))))))))
              definitions)))
 
 (defn search-deferred-tools
@@ -568,6 +585,9 @@
                    (remove (fn [d]
                              (let [n (get-in d [:function :name])]
                                (cond
+                                 (codemode-locked? cfg n)
+                                 true
+
                                  (optional-tools n)
                                  (or (not (contains? enabled n))
                                      (and (or defer-opt? lazy? mode-set)

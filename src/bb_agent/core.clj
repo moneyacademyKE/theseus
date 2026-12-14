@@ -1030,7 +1030,9 @@
                                     seen-calls*
                                     read-cache*
                                     exposure*
-                                    discovered-tools*
+                                    (if (and promote-hybrid? (= :codemode auto-target))
+                                      (apply disj discovered-tools* tools/codemode-locked-tools)
+                                      discovered-tools*)
                                     (or extend? final-nudge-used?)
                                     0
                                     0
