@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.127.0 - 2026-12-14
+
+### Changed & Added — Retire Legacy Goal Runner & Unify Plan Engine v2 Wiring (ADR `0138`)
+
+- **Retire Active Goal Runner Dispatch (`bb-agent.telegram-intake`, `bb-agent.web-turn`, `bb-agent.tools`, `bb-agent.tool.goal`, `bb.edn`):**
+  - Removed `:build-goal` silent auto-hijack so build-verb prompts run natively inside normal turns with **Plan Engine v2**.
+  - Unadvertised `launch_goal` from `tools/definitions` and made `bb-agent.tool.goal` fail closed (`:retired? true`, `:replacement "plan"`) redirecting to `plan` + `beads_task`.
+  - Added `goal-command->plan-prompt` so `/goal <task>` rewrites seamlessly into a planned normal turn (zero broken muscle memory), while bare `/goal` explains retirement and points to `/plan`. Marked `bb goal` `[RETIRED]`.
+- **Complete Plan Engine v2 Channel Wiring (`bb-agent.telegram-intake`, `bb-agent.bot-commands`, `bb-agent.telegram-lifecycle`, `bb-agent.web-data`, `bb-agent.web`, `bb-agent.doctor`):**
+  - Added `/plan [archive|clear]` slash command (with `/plans` and `/goals` aliased to it) and replaced `goal`/`goals` in `bot_commands` menu with `plan`.
+  - Wired `plan/resumable-plans` into Telegram boot (`telegram-session-lane` + `collect-resumable-plan-turns`, deduplicated against `pending-turns/recoverable`, bounded by `:max-resumes 3`), retiring `goal-bridge/recover-interrupted!` from boot.
+  - Added `web_data/plan-rows`, `:plans` in `web/snapshot`, `GET /api/plans`, and `doctor/check-plan-health` for `state/plans/*.edn`.
+- **Doctrine & Brainfiles Updated:** Updated `AGENTS.md` (Rule 24) and runtime brainfiles (`goal-methodology.md`, `task-plane.md`, `execution-discipline.md`, `boot-and-self-maintenance.md`) to establish **Plan Engine v2 + Beads** as the single execution spine.
+- **212-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 210 to **212/212 probes** (`:goal-runner-retired-no-hijack-and-launch-goal-fail-closed`, `:plan-boot-recovery-and-web-doctor-plan-wiring`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb chaos` (`212/212` probes passed), `bb test:fast` (`exit 0`, goal unit tests + `29/29` Node web tests), focused unit + chaos + Telegram/Web e2e (`67` tests / `520` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.126.0 - 2026-12-14
 
 ### Added — Complete Goal-Runner Parity & Plan Engine v2: Auto-Resume, Auto-Escalation, DAG, `verify_all_cmd`, Step Timing, `skip`/`add_step` & Archive CLI (ADR `0137`)
