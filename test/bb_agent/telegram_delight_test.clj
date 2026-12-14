@@ -60,18 +60,15 @@
     (delight/react-phase! tracker tcfg 42 99 "⚡" opts)
     (is (= 2 (count @sent)))))
 
-(deftest telegram-gif-and-sticker-senders-hit-bot-api
+(deftest telegram-gif-sender-hits-bot-api
   (let [calls (atom [])
         opts {:transport (fn [url req]
                            (swap! calls conj {:url url :req req})
                            {:status 200 :body "{\"ok\":true,\"result\":{\"message_id\":77}}"})}
         r1 (delight/send-animation! {:token "t"} 42 "https://example.com/win.gif"
-                                    (assoc opts :caption "Shipped!"))
-        r2 (delight/send-sticker! {:token "t"} 42 "CAACAgIAAxkBAA" opts)]
+                                    (assoc opts :caption "Shipped!"))]
     (is (= 77 (:message-id r1)))
-    (is (= 77 (:message-id r2)))
-    (is (str/includes? (:url (first @calls)) "/sendAnimation"))
-    (is (str/includes? (:url (second @calls)) "/sendSticker"))))
+    (is (str/includes? (:url (first @calls)) "/sendAnimation"))))
 
 (deftest image-gen-writes-png-from-b64-provider-response
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-imggen-"}))

@@ -1103,18 +1103,16 @@
                       (nil? st2)
                       (seq (:inline_keyboard kb))
                       (= 2 @seen))))
-   (run-probe :telegram-gif-sticker-and-image-gen-offline-contract
+   (run-probe :telegram-gif-and-image-gen-offline-contract
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-img-"}))
                      send-anim! (requiring-resolve 'bb-agent.telegram-delight/send-animation!)
-                     send-stk! (requiring-resolve 'bb-agent.telegram-delight/send-sticker!)
                      gen! (requiring-resolve 'bb-agent.image-gen/generate!)
                      json-gen (requiring-resolve 'cheshire.core/generate-string)
                      tiny-b64 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
                      urls (atom [])]
                  (try
                    (let [tr (fn [u _] (swap! urls conj u) {:status 200 :body "{\"ok\":true,\"result\":{\"message_id\":9}}"})]
-                     (send-anim! {:token "t"} 1 "https://ex.test/a.gif" {:transport tr})
-                     (send-stk! {:token "t"} 1 "FILE_ID_1" {:transport tr}))
+                     (send-anim! {:token "t"} 1 "https://ex.test/a.gif" {:transport tr}))
                    (with-redefs [config/home (fn [] tmp)]
                      (let [r (gen! {:prompt "crab architect"}
                                    {:providers {:openai-compatible {:base-url "https://api.ex/v1" :api-key "k"}}}
@@ -1123,13 +1121,11 @@
                                                   :body (json-gen {:data [{:b64_json tiny-b64}]})})})]
                        (and (true? (:ok? r))
                             (fs/exists? (:path r))
-                            (some (fn [u] (str/includes? u "/sendAnimation")) @urls)
-                            (some (fn [u] (str/includes? u "/sendSticker")) @urls))))
+                            (some (fn [u] (str/includes? u "/sendAnimation")) @urls))))
                    (finally (fs/delete-tree tmp)))))
-   (run-probe :telegram-image-gen-fallback-and-eileen-sticker-registry
+   (run-probe :telegram-image-gen-fallback-and-mood-gif-celebration
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-stk-"}))
                      gen! (requiring-resolve 'bb-agent.image-gen/generate!)
-                     save-stk! (requiring-resolve 'bb-agent.telegram-stickers/save-mood-stickers!)
                      celebrate! (requiring-resolve 'bb-agent.telegram-delight/maybe-celebrate!)
                      json-gen (requiring-resolve 'cheshire.core/generate-string)
                      json-parse (requiring-resolve 'cheshire.core/parse-string)
@@ -1144,14 +1140,13 @@
                                                  (if (= "m-503" (:model (json-parse (:body req) true)))
                                                    {:status 503 :body "{\"error\":\"busy\"}"}
                                                    {:status 200 :body (json-gen {:data [{:b64_json tiny-b64}]})}))})]
-                       (save-stk! {:shipped {:kind :sticker :ref "STK_99" :emoji "🚀"}})
                        (celebrate! {:token "t"} 1 :shipped
                                    {:transport (fn [u req] (reset! sent [u (:body req)])
                                                  {:status 200 :body "{\"ok\":true,\"result\":{\"message_id\":1}}"})})
                        (and (true? (:ok? r))
                             (= "m-ok" (:model r))
-                            (str/includes? (str (first @sent)) "/sendSticker")
-                            (str/includes? (str (second @sent)) "STK_99"))))
+                            (str/includes? (str (first @sent)) "/sendAnimation")
+                            (str/includes? (str (second @sent)) "giphy.gif"))))
                    (finally (fs/delete-tree tmp)))))
    (run-probe :telegram-poll-to-taste-loop-and-eileen-zine
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-poll-"}))
@@ -1175,9 +1170,10 @@
                             (str/includes? (:text z) "Eileen Zine")
                             (str/includes? (:text z) "hammock-architect"))))
                    (finally (fs/delete-tree tmp)))))
-   (run-probe :parallel-gif-delight-and-stop-only-flow-keyboard
+   (run-probe :parallel-gif-delight-and-highest-utility-next-action-button
               #(let [run-par! (requiring-resolve 'bb-agent.telegram-delight/run-parallel!)
                      kb-fn (requiring-resolve 'bb-agent.telegram-delight/steering-keyboard)
+                     prompt-fn (requiring-resolve 'bb-agent.telegram-delight/chip-prompt)
                      gifs @(requiring-resolve 'bb-agent.telegram-delight/default-mood-gifs)
                      p (promise)
                      main-id (.getId (Thread/currentThread))
@@ -1187,7 +1183,8 @@
                  (and (number? wid)
                       (not= main-id wid)
                       (= 1 (count btns))
-                      (str/includes? (:callback_data (first btns)) "steer:stop:")
+                      (= "chip:auto_next" (:callback_data (first btns)))
+                      (string? (prompt-fn "auto_next" "s-par"))
                       (= :gif (get-in gifs [:shipped :kind])))))
    (run-probe :autonomous-hybrid-codemode-and-escalation-in-core
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-auto-"}))

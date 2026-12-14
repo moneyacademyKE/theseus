@@ -352,13 +352,13 @@
    {:type "function"
     :function
     {:name "telegram_media"
-     :description "Send a Telegram GIF (`gif`), sticker (`sticker`), or configured `:mood-media` celebration directly to the active chat/topic (ADR 0145)."
+     :description "Send a native Telegram GIF (`gif`) or built-in mood GIF (`shipped`, `all-green`, `bug-squashed`, `hammock`, `nope`, `spicy`) directly to the active chat/topic (ADR 0148)."
      :parameters
      {:type "object"
-      :properties {"kind" {:type "string" :description "gif or sticker"}
-                   "ref" {:type "string" :description "URL, Telegram file_id, or local file path"}
-                   "caption" {:type "string" :description "Optional caption (for gif)"}
-                   "mood" {:type "string" :description "Optional configured mood key (e.g. shipped, all-green)"}}
+      :properties {"kind" {:type "string" :description "gif"}
+                   "ref" {:type "string" :description "GIF URL, Telegram file_id, or local file path"}
+                   "caption" {:type "string" :description "Optional caption"}
+                   "mood" {:type "string" :description "Built-in mood key (shipped, all-green, bug-squashed, hammock, nope, spicy)"}}
       :required []}}}
    {:type "function"
     :function

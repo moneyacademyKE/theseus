@@ -10,7 +10,6 @@
             [bb-agent.taste :as taste]
             [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-polls :as polls]
-            [bb-agent.telegram-stickers :as stickers]
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
@@ -42,18 +41,16 @@
        (is (= "m2-ok" (:model res)))
        (is (= ["m1-503" "m2-ok"] @tried))))))
 
-(deftest stickers-registry-persists-and-feeds-maybe-celebrate
+(deftest mood-gif-celebration-fires-send-animation
   (with-temp-home
    (fn [_dir]
-     (stickers/save-mood-stickers! {:shipped {:kind :sticker :ref "STK_SHIPPED_1" :emoji "🚀"}})
-     (is (= "STK_SHIPPED_1" (get-in (stickers/load-mood-stickers) [:shipped :ref])))
      (let [sent (atom nil)]
        (delight/maybe-celebrate! {:token "t"} 42 :shipped
                                  {:transport (fn [url req]
                                                (reset! sent {:url url :body (:body req)})
                                                {:status 200 :body "{\"ok\":true,\"result\":{\"message_id\":88}}"})})
-       (is (str/includes? (:url @sent) "/sendSticker"))
-       (is (str/includes? (:body @sent) "STK_SHIPPED_1"))))))
+       (is (str/includes? (:url @sent) "/sendAnimation"))
+       (is (str/includes? (:body @sent) "giphy.gif"))))))
 
 (deftest telegram-poll-sends-and-records-vote-into-taste
   (with-temp-home

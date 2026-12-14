@@ -1,19 +1,20 @@
 (ns bb-agent.telegram-delight
-  "Telegram Anti-Boredom Engine (ADR 0145):
+  "Telegram Anti-Boredom Engine (ADRs 0145–0148):
+   - Dedicated parallel delight executor (`run-parallel!`)
    - Narrative Beat + Archetype Badge + visual progress bar for live Flow Cards
-   - Mid-turn inline Steering Buttons + per-session steer buffer
-   - Context-aware 1-tap Next-Move Completion Chips
+   - 1-Tap Highest-Utility Next Action button (`chip:auto_next`, zero typing)
+   - Context-aware Next-Move Completion Chips
    - Live deduplicated Reaction Choreography (👀 -> ⚡ -> 🧪 -> 🔥)
-   - Native Telegram GIF (sendAnimation) & Sticker (sendSticker) senders
-   - Rate-limited Curiosity Teasers (ready beads / RSI wins)"
+   - Native Telegram GIF (`sendAnimation`) delight catalog (no stickers/image-gen)
+   - Morning Eileen Zine & rate-limited Curiosity Teasers"
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.beads :as beads]
             [bb-agent.config :as config]
+            [bb-agent.plan :as plan]
             [bb-agent.rsi :as rsi]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-presence :as presence]
-            [bb-agent.telegram-stickers :as stickers]
             [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.string :as str])
@@ -121,19 +122,44 @@
                             (dissoc m k)))
       @taken)))
 
-(defn- short-sid [session-id]
-  (let [s (str (or session-id "default"))]
-    (if (<= (count s) 36) s (subs s (- (count s) 36)))))
+(defn highest-utility-next-action
+  "Deterministically compute the single highest-utility next action right now
+   so a 1-tap button eliminates typing (ADR 0148):
+   1. Active/unfinished plan in this session -> continue & verify remaining steps
+   2. Ready Bead in `.beads/tasks.edn` -> claim & execute top ready Bead
+   3. Fallback -> verify repo gates (tests/lint/heal) & propose highest-leverage move."
+  [session-id]
+  (let [unfinished (when session-id
+                     (try (plan/incomplete-steps session-id) (catch Exception _ nil)))
+        top-bead (try (first (beads/ready-queue (beads/repo-root))) (catch Exception _ nil))]
+    (cond
+      (seq unfinished)
+      {:label (str "⚡ Finish Step " (:index (first unfinished)))
+       :action "auto_next"
+       :prompt (str "Continue the active plan from step " (:index (first unfinished))
+                    " (" (:title (first unfinished)) "), verify it with receipts, and complete remaining steps.")}
+
+      top-bead
+      {:label (str "⚡ Next: " (subs (str (:title top-bead)) 0 (min 22 (count (str (:title top-bead))))))
+       :action "auto_next"
+       :prompt (str "Claim and execute ready Bead `" (:id top-bead) "` (" (:title top-bead)
+                    ") end-to-end with Red/Green TDD and verification receipts.")}
+
+      :else
+      {:label "⚡ Highest-Utility Next"
+       :action "auto_next"
+       :prompt "Inspect git status, open PRs/beads, and recent test/heal state, then immediately execute the single highest-utility next engineering action with full verification receipts."})))
 
 (defn steering-keyboard
-  "Minimal emergency-brake keyboard attached to an active Telegram Flow Card.
-   Hybrid CodeMode and Escalation run autonomously in core/run-turn! (ADR 0147)."
+  "1-tap Highest-Utility Next Action button attached to the Flow Card so you
+   never have to type the next move (ADR 0148). Hybrid CodeMode and Escalation
+   run autonomously in core/run-turn!."
   [session-id]
-  (let [sid (short-sid session-id)]
+  (let [{:keys [label]} (highest-utility-next-action session-id)]
     {:inline_keyboard
-     [[{:text "🛑 Stop" :callback_data (str "steer:stop:" sid)}]]}))
+     [[{:text label :callback_data "chip:auto_next"}]]}))
 
-;; ── 3. Next-Move Completion Chips (Telegram-native GIFs, no image_gen) ──────
+;; ── 3. Next-Move Completion Chips (Telegram-native GIFs only) ───────────────
 
 (def ^:private chip-prompts
   {"run_tests" "Run the relevant test suite and bb lint bare, and report the exact receipts."
@@ -142,12 +168,16 @@
    "fix_top" "Implement the top recommended action from that analysis with Red/Green TDD."
    "make_plan" "Turn those findings into a Plan Engine v2 checklist and start executing step 1."
    "next_bead" "Check the next ready Bead task via beads_task and start working on it."
-   "send_gif" "Drop a fitting Telegram GIF or Steampunk Eileen sticker via telegram_media to celebrate the mood."})
+   "send_gif" "Drop a fitting Telegram GIF via telegram_media to celebrate the mood."})
 
 (defn chip-prompt
-  "Map a chip action key to its concrete follow-up prompt string, or nil."
-  [action-key]
-  (get chip-prompts (str action-key)))
+  "Map a chip action key to its concrete follow-up prompt string, or nil.
+   `:auto_next` dynamically resolves the highest-utility next action for `session-id`."
+  ([action-key] (chip-prompt action-key nil))
+  ([action-key session-id]
+   (if (= "auto_next" (str action-key))
+     (:prompt (highest-utility-next-action session-id))
+     (get chip-prompts (str action-key)))))
 
 (defn next-move-chips
   "Deterministically pick 2–3 context-aware 1-tap follow-up chips from a
@@ -221,7 +251,7 @@
            (presence/reaction! telegram-cfg chat-id message-id (assoc opts :emoji emoji))
            (catch Exception _ nil)))))))
 
-;; ── 5. Native Telegram GIF (sendAnimation) & Sticker (sendSticker) ──────────
+;; ── 5. Native Telegram GIF (sendAnimation) Delight ──────────────────────────
 
 (defn- media-request [chat-id field value {:keys [caption thread-id]}]
   (let [local? (and (string? value) (fs/regular-file? value))]
@@ -247,21 +277,9 @@
     {:chat-id chat-id :thread-id (:thread-id opts)}
     (merge delivery/default-runtime (select-keys opts [:transport :sleep-fn])))))
 
-(defn send-sticker!
-  "Send a Telegram sticker via Bot API `sendSticker` (file_id, URL, or local
-   .webp/.tgs file). Rides the bounded delivery ladder."
-  ([telegram-cfg chat-id sticker] (send-sticker! telegram-cfg chat-id sticker {}))
-  ([telegram-cfg chat-id sticker opts]
-   (delivery/post-api
-    telegram-cfg "sendSticker"
-    (media-request chat-id "sticker" sticker opts)
-    {:chat-id chat-id :thread-id (:thread-id opts)}
-    (merge delivery/default-runtime (select-keys opts [:transport :sleep-fn])))))
-
 (def default-mood-gifs
   "Built-in Telegram-compatible GIF catalog for native `sendAnimation` delight
-   (zero image-gen dependency, ADR 0147). Overridden by persisted Steampunk
-   Eileen stickers (`state/eileen-stickers.edn`) or `(:mood-media telegram-cfg)`."
+   (zero image-gen or sticker dependency, ADRs 0147–0148)."
   {:shipped      {:kind :gif :ref "https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif" :caption "🚀 Shipped!"}
    :all-green    {:kind :gif :ref "https://media.giphy.com/media/111ebonMs90YLu/giphy.gif" :caption "✅ All green."}
    :bug-squashed {:kind :gif :ref "https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif" :caption "🐛 Squashed."}
@@ -270,18 +288,14 @@
    :spicy        {:kind :gif :ref "https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif" :caption "🌶️ Spicy find."}})
 
 (defn maybe-celebrate!
-  "Optional parallel celebration via Telegram native GIF or Steampunk Eileen
-   sticker. Priority: `(:mood-media telegram-cfg)` > persisted Steampunk Eileen
-   stickers (`state/eileen-stickers.edn`) > `default-mood-gifs`."
+  "Optional parallel celebration via Telegram native GIF (`sendAnimation`).
+   Priority: `(:mood-media telegram-cfg)` > `default-mood-gifs`."
   [telegram-cfg chat-id mood {:keys [thread-id parallel?] :as opts}]
-  (let [catalog (merge default-mood-gifs (stickers/load-mood-stickers) (:mood-media telegram-cfg))
+  (let [catalog (merge default-mood-gifs (:mood-media telegram-cfg))
         fire! (fn []
-                (when-let [{:keys [kind ref caption]} (get catalog mood)]
+                (when-let [{:keys [ref caption]} (get catalog mood)]
                   (try
-                    (case kind
-                      :sticker (send-sticker! telegram-cfg chat-id ref (assoc opts :thread-id thread-id))
-                      :gif (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
-                      nil)
+                    (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
                     (catch Exception _ nil))))]
     (if parallel?
       (run-parallel! fire!)
@@ -337,8 +351,8 @@
           (delivery/send-message! telegram-cfg chat-id text {:reply-markup reply-markup}))))))
 
 (defn run-media-tool
-  "Tool entrypoint for `telegram_media`: sends a GIF (`gif`), sticker
-   (`sticker`), or curated mood media directly to the active Telegram chat."
+  "Tool entrypoint for `telegram_media`: sends a native Telegram GIF (`gif`) or
+   curated mood GIF directly to the active Telegram chat."
   [{:keys [kind ref caption mood]} cfg]
   (let [tcfg (:telegram cfg)
         {:keys [chat-id thread-id]} (:telegram/send-context cfg)]
@@ -352,9 +366,9 @@
       mood
       (if-let [r (maybe-celebrate! tcfg chat-id (keyword mood) {:thread-id thread-id})]
         {:tool/name "telegram_media" :status :ok :executed? true :message-id (:message-id r)
-         :output (str "Sent mood media (" mood ") to Telegram.")}
+         :output (str "Sent mood GIF (" mood ") to Telegram.")}
         {:tool/name "telegram_media" :status :error :executed? false
-         :error/message (str "No :mood-media configured for :" mood " in config.edn")})
+         :error/message (str "Unknown mood GIF :" mood)})
 
       (= "gif" (str/lower-case (str (or kind ""))))
       (let [r (send-animation! tcfg chat-id ref (cond-> {:thread-id thread-id}
@@ -362,13 +376,8 @@
         {:tool/name "telegram_media" :status :ok :executed? true :message-id (:message-id r)
          :output "Sent GIF animation to Telegram."})
 
-      (= "sticker" (str/lower-case (str (or kind ""))))
-      (let [r (send-sticker! tcfg chat-id ref {:thread-id thread-id})]
-        {:tool/name "telegram_media" :status :ok :executed? true :message-id (:message-id r)
-         :output "Sent sticker to Telegram."})
-
       :else
       {:tool/name "telegram_media"
        :status :error
        :executed? false
-       :error/message "telegram_media requires :kind \"gif\"|\"sticker\" with :ref, or :mood."})))
+       :error/message "telegram_media requires :kind \"gif\" with :ref, or :mood (shipped|all-green|bug-squashed|hammock|nope|spicy)."})))

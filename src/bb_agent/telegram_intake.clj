@@ -1041,7 +1041,7 @@
 
         (str/starts-with? data "chip:")
         (let [[_ action] (str/split data #":" 2)
-              prompt (delight/chip-prompt action)]
+              prompt (delight/chip-prompt action session-id)]
           (try (delivery/answer-callback-query! tcfg cq-id (if prompt "⚡ Running…" "Unknown chip"))
                (catch Exception _ nil))
           (when (and prompt chat-id (guard/callback-allowed? cfg update))

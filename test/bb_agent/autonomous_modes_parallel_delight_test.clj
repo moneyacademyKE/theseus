@@ -10,7 +10,6 @@
             [bb-agent.core :as core]
             [bb-agent.provider :as provider]
             [bb-agent.telegram-delight :as delight]
-            [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
 (defn- with-temp-home [f]
@@ -31,8 +30,9 @@
         chips (delight/next-move-chips {:tool/results [] :assistant/final "hi"})]
     (is (number? wt))
     (is (not= caller-tid wt) "delight must execute on dedicated parallel thread")
-    (is (= 1 (count btns)) "only Stop emergency brake button on Flow Card")
-    (is (str/includes? (:callback_data (first btns)) "steer:stop:"))
+    (is (= 1 (count btns)) "1-tap highest-utility Next Action button on Flow Card")
+    (is (= "chip:auto_next" (:callback_data (first btns))))
+    (is (string? (delight/chip-prompt "auto_next" "s-1")))
     (is (not (some #(= "gen_visual" (:action %)) chips))
         "delight chips must use native Telegram GIFs, not image_gen")
     (is (map? (get delight/default-mood-gifs :shipped)))))
