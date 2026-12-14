@@ -778,7 +778,8 @@
                       "they" "them" "their" "there" "about" "which" "where" "while"
                       "only" "also" "more" "less" "each" "both" "some" "such" "over"
                       "under" "after" "before" "should" "could" "would" "knowledge" "code"
-                      "theme" "source" "repo" "github" "https"}
+                      "theme" "source" "repo" "github" "https"
+                      "created" "steal" "none" "lens" "refuse" "fork" "false" "true" "lang" "readme"}
           tokens-of (fn [s]
                       (->> (re-seq #"[a-z][a-z0-9_-]{3,}" (str/lower-case (str s)))
                            (remove stopwords)
@@ -789,7 +790,7 @@
           existing-token-sets (mapv (fn [[_ body]] (tokens-of body)) existing-blocks)
           theme-dup? (fn [body]
                        (let [bt (tokens-of body)]
-                         (and (>= (count bt) 4)
+                         (and (>= (count bt) 6)
                               (boolean (some #(>= (jaccard bt %) theme-threshold)
                                              existing-token-sets)))))
           ;; Four outcomes in one pass: :name, :id, :theme, :fresh.
