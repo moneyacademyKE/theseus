@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.138.0 - 2026-12-14
+
+### Added — Parallel Telegram-GIF Delight & Autonomous Hybrid CodeMode / Escalation (ADR `0147`)
+
+- **Parallel Delight Executor (`bb-agent.telegram-delight`, `bb-agent.telegram-flow`):** Added a dedicated 2-thread daemon pool (`delight/run-parallel!`) so reaction choreography, GIF/sticker celebrations, and delight side-effects execute strictly in parallel to the active session without ever blocking the turn thread.
+- **Telegram-Native GIF & Sticker Delight (`bb-agent.telegram-delight`):** Replaced `gen_visual` (`generate_image`) delight chips with native Telegram GIFs (`default-mood-gifs` + `🎞️ Mood GIF`) and persisted Steampunk Eileen stickers (`state/eileen-stickers.edn`), eliminating image-gen latency/503 exposure in the delight loop.
+- **Autonomous Hybrid CodeMode (`bb-agent.core`, `bb-agent.telegram-flow`):** Automatically promotes `:classic` turns to `:tools/mode :hybrid` after `:tools/auto-hybrid-after-rounds` (default `3`, opt-out via `:tools/auto-hybrid? false`), recomputes `round-tools` dynamically, stamps `:turn/auto-hybrid? true`, and emits `:codemode/auto-promoted` onto the live Flow Card.
+- **Autonomous Escalation (`bb-agent.core`, `bb-agent.telegram-flow`):** Automatically escalates to `"strong"` tier (and `:escalation/model` / `:plan/escalation-model` if configured) on doom-loop nudge, cycle-2 repeat, plan step stall, **2+ consecutive tool-error rounds**, or **>= 60% round budget consumed**, stamping `:turn/auto-escalated? true` and emitting `:infered/escalate`.
+- **Decluttered Flow Card (`bb-agent.telegram-delight`):** Removed manual `[⚡ CodeMode]` and `[🧠 Escalate]` buttons — only `[🛑 Stop]` remains as the emergency brake.
+- **230-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 228 to **230/230 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `autonomous-modes-parallel-delight-test` + `telegram-delight-test` + `telegram-stickers-polls-zine-test` (`13` tests / `50` assertions, `0` failures, `0` errors), **230/230 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.137.0 - 2026-12-14
 
 ### Added — Steampunk Eileen Sticker Pack, Telegram Polls → Taste Loop, `/zine` & Image-Model Fallback (ADR `0146`)
