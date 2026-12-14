@@ -267,15 +267,18 @@
    {:type "function"
     :function
     {:name "plan"
-     :description "Manage the structured session plan (actions: init, start, complete, status, clear). Supports optional shell verify_cmd on complete to verify step completion."
+     :description "Manage the structured session plan (actions: init, start, complete, skip, add_step, status, clear). Supports step dependencies (depends_on), per-step verify_cmd + rollback_on_fail, whole-plan verify_all_cmd, and live Telegram checklist cards."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: init, start, complete, status, clear"}
-                   "title" {:type "string" :description "Plan title (for init)"}
-                   "steps" {:type "array" :items {:type "string"} :description "Ordered step titles (for init)"}
-                   "step" {:type "integer" :description "1-based step index (for start/complete)"}
+      :properties {"action" {:type "string" :description "One of: init, start, complete, skip, add_step, status, clear"}
+                   "title" {:type "string" :description "Plan title (for init) or new step title (for add_step)"}
+                   "steps" {:type "array" :description "Ordered step titles (strings) or objects ({title, depends_on}) (for init)"}
+                   "step" {:type "integer" :description "1-based step index (for start/complete/skip)"}
+                   "depends_on" {:type "array" :items {:type "integer"} :description "Optional 1-based prerequisite step indices (for add_step)"}
                    "verify_cmd" {:type "string" :description "Optional shell verification command (exit 0 required to mark step done)"}
+                   "verify_all_cmd" {:type "string" :description "Optional whole-plan shell verification command required before archiving (for init)"}
                    "rollback_on_fail" {:type "boolean" :description "Auto-rollback workspace to the step's shadow checkpoint if verify_cmd fails (default false)"}
+                   "reason" {:type "string" :description "Optional skip reason (for skip)"}
                    "note" {:type "string" :description "Optional completion note"}}
       :required ["action"]}}}
    {:type "function"

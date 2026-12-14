@@ -773,4 +773,36 @@
                          (and (true? (:rolled-back? r1))
                               (= "ok\n" (slurp f))
                               (true? (:escalate-recommended? r2))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :plan-v2-dag-skip-add-verify-all-and-archive
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-pv2-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [cfg {:session/id "cpv2-1" :cwd tmp}]
+                       (plan/run-plan-tool {:action "init"
+                                            :title "DAG"
+                                            :steps [{:title "A"} {:title "B" :depends-on [1]}]
+                                            :verify_all_cmd "true"} cfg)
+                       (let [blk (plan/run-plan-tool {:action "start" :step 2} cfg)
+                             _ (plan/run-plan-tool {:action "add_step" :title "C"} cfg)
+                             _ (plan/run-plan-tool {:action "complete" :step 1} cfg)
+                             _ (plan/run-plan-tool {:action "skip" :step 2 :reason "na"} cfg)
+                             fin (plan/run-plan-tool {:action "complete" :step 3} cfg)]
+                         (and (= :error (:status blk))
+                              (= :completed (get-in fin [:plan :status]))
+                              (= 1 (count (plan/list-archived-plans)))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :plan-v2-resumable-plans-respects-max-resumes-cap
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-pres-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (plan/init-plan! "pres-1" "Night" ["A" "B"] {:max-resumes 2})
+                     (let [before (count (plan/resumable-plans))
+                           p1 (plan/record-resume! "pres-1")
+                           pr1 (plan/resume-prompt p1)
+                           _ (plan/record-resume! "pres-1")
+                           after (count (plan/resumable-plans))]
+                       (and (= 1 before)
+                            (str/includes? pr1 "Night")
+                            (= 0 after))))
                    (finally (fs/delete-tree tmp)))))])

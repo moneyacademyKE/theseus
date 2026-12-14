@@ -929,22 +929,32 @@
                                                               (= :cycle-2 (:pattern obs)))
                                                      (:nudge obs))))
                                                tool-requests)
+                             plan-escalate? (boolean (some :escalate-recommended? tool-results))
                              _ (when (and (not= "strong" @infered-tier)
                                           (or (= :nudge (:verdict doom-res))
-                                              (some? cycle-nudge)))
+                                              (some? cycle-nudge)
+                                              plan-escalate?))
                                  (reset! infered-tier "strong")
                                  (safe-emit active-cfg {:status :infered/escalate
                                                         :tier "strong"
-                                                        :reason (if cycle-nudge :cycle-2 :doom-loop-nudge)}))]
+                                                        :reason (cond
+                                                                  plan-escalate? :plan-step-stall
+                                                                  cycle-nudge :cycle-2
+                                                                  :else :doom-loop-nudge)}))
+                             active-cfg* (if (and plan-escalate? (:plan/escalation-model active-cfg))
+                                           (assoc active-cfg :model (:plan/escalation-model active-cfg))
+                                           active-cfg)]
                          (if (= :trip (:verdict doom-res))
-                           (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                           (finish-turn id active-cfg* prompt memory-matches semantic-ctx
                                         (assoc turn* :turn/ok false :turn/doom-loop? true
                                                :doom-loop/failure-key (:failure-key doom-res))
                                         (:message doom-res) (:usage response))
-                           (let [steer-msg (when-let [drain (:turn/drain-steer active-cfg)]
+                           (let [steer-msg (when-let [drain (:turn/drain-steer active-cfg*)]
                                              (drain))
                                  steered? (and (string? steer-msg) (not (str/blank? steer-msg)))
-                                 turn** (cond-> turn* steered? (assoc :turn/steered? true))
+                                 turn** (cond-> turn*
+                                          steered? (assoc :turn/steered? true)
+                                          plan-escalate? (assoc :plan/escalated? true))
                                  rounds-next (dec rounds-left)
                                  extend? (and (neg? rounds-next)
                                               (pos? nudge-final-rounds)
@@ -973,7 +983,7 @@
                                       (inc truncation-nudges)
                                       truncation-nudges)
                                     execute-nudges
-                                    active-cfg
+                                    active-cfg*
                                     loop-tried-providers
                                     eos-attempts
                                     nil)))))

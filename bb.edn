@@ -36,6 +36,9 @@
      taste {:doc "Structured taste profile (list/stats/record/score/pack/forget). Usage: bb taste [cmd] [args]"
             :requires ([bb-agent.taste :as taste])
             :task (apply taste/-main *command-line-args*)}
+     plan {:doc "Inspect active/archived session plans. Usage: bb plan [active|archive|show <sid>]"
+           :requires ([bb-agent.plan :as plan])
+           :task (apply plan/-main *command-line-args*)}
      chaos {:doc "Run all 15 deterministic fault-injection chaos probes. Usage: bb chaos"
             :requires ([bb-agent.chaos-harness :as chaos])
             :task (apply chaos/-main *command-line-args*)}
@@ -257,6 +260,7 @@
                               [bb-agent.tool-efficiency-test]
                               [bb-agent.inline-model-switch-test]
                               [bb-agent.plan-goal-parity-test]
+                              [bb-agent.plan-engine-v2-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -469,6 +473,7 @@
                                             'bb-agent.tool-efficiency-test
                                             'bb-agent.inline-model-switch-test
                                             'bb-agent.plan-goal-parity-test
+                                            'bb-agent.plan-engine-v2-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test

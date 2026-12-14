@@ -112,6 +112,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0134 — Eliminating the Tool-Call Burn Class: `job_output` `wait_ms`, Actionable `bb_eval` Errors, `:repl-gate` Parity & Live Efficiency Advisories (`v1.123.0`)](adr/0134-v1-123-0-eliminate-tool-call-burn-class.md)
 - [ADR 0135 — Zero-Friction Inline Model Endpoint Auto-Switch (`cx/gpt-6.2-sol` Anywhere) (`v1.124.0`)](adr/0135-v1-124-0-inline-model-endpoint-auto-switch.md)
 - [ADR 0136 — Goal-Runner Parity Inside Normal Prompts: Live Telegram Plan Card, Mechanical Completion Gate, Per-Step Rollback & Stall Escalation (`v1.125.0`)](adr/0136-v1-125-0-unified-plan-goal-parity-and-telegram-plan-card.md)
+- [ADR 0137 — Complete Goal-Runner Parity & Unified Plan Engine v2: Auto-Resume, Live Model Escalation, Step DAG, Whole-Plan Verification, Timing, Skip/Add-Step & Plan Archive (`v1.126.0`)](adr/0137-v1-126-0-complete-goal-runner-parity-and-plan-engine-v2.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
