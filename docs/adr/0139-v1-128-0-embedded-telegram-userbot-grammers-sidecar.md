@@ -16,6 +16,7 @@ An empirical Babashka probe confirmed that while Babashka exposes AES-ECB, SHA-1
 1. **Minimal Rust `grammers` JSON Sidecar (`ops/tg-userbot/`):**
    - Single stripped release binary (`theseus-tg-userbot`, ~5–8 MB, ~2–3 MB compressed inside the app archive).
    - Strict JSON stdout contract for `whoami`, `dialogs`, `topics`, `history`, `search`, `download`, `upload`, `send`, and `login`.
+   - For a non-General forum topic, pass `topic_id` with `upload` or `send`, or run `bb userbot upload-to-topic <chat> <topic_id> <file_path> [caption]` / `bb userbot send-to-topic <chat> <topic_id> <text>`. Distinct sidecar subcommands prevent older builds from silently posting to General. The sidecar checks the topic before sending and reports `message_id`, observed `topic_id`, and `topic_verified`. A returned `message_id` with `topic_verified: false` means the send was acknowledged but the intended route wasn't confirmed; inspect the message before retrying.
    - Credentials loaded strictly from a `0600` file via `THESEUS_USERBOT_CONFIG` (never CLI args); explicit `--session <path>` (never cwd-relative).
    - Binary-compatible with OpenCrabs' existing `grammers` `SqliteSession` (`user_version = 1`), enabling zero-relogin session import.
 2. **Single-Binary Self-Extraction (`script/build-binary.sh` + `bb-agent.userbot`):**

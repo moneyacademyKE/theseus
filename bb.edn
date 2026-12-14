@@ -42,7 +42,7 @@
      plan {:doc "Inspect active/archived session plans. Usage: bb plan [active|archive|show <sid>]"
            :requires ([bb-agent.plan :as plan])
            :task (apply plan/-main *command-line-args*)}
-     userbot {:doc "Telegram MTProto userbot (embedded grammers sidecar, ADR 0139). Usage: bb userbot [whoami|dialogs|topics|history|search|download|upload|send|import-session] ..."
+     userbot {:doc "Telegram MTProto userbot (embedded grammers sidecar, ADR 0139). Usage: bb userbot [whoami|dialogs|topics|history|search|download|upload|upload-to-topic|send|send-to-topic|import-session] ..."
               :requires ([bb-agent.userbot :as ub])
               :task (apply ub/-main *command-line-args*)}
      chaos {:doc "Run all 15 deterministic fault-injection chaos probes. Usage: bb chaos"
