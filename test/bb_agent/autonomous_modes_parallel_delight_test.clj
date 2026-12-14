@@ -10,6 +10,7 @@
             [bb-agent.core :as core]
             [bb-agent.provider :as provider]
             [bb-agent.telegram-delight :as delight]
+            [bb-agent.tool-efficiency :as eff]
             [clojure.test :refer [deftest is]]))
 
 (defn- with-temp-home [f]
@@ -66,9 +67,16 @@
                       :status/emit #(swap! events conj %)}
                      "inspect files")]
            (is (true? (:turn/auto-hybrid? turn)))
-           (is (some #(= :codemode/auto-promoted (:status %)) @events))
-           (is (< (last @tool-counts) (first @tool-counts))
-               "tool schema count must drop automatically when promoted to :hybrid")))))))
+           (is (some #(and (= :codemode/auto-promoted (:status %))
+                           (= :codemode (:to %))) @events))
+           (is (= 3 (last @tool-counts))
+               "tool schema count must drop to pure :codemode (3 tools) hiding raw shell")))))))
+
+(deftest shell-streak-nudger-fires-at-2-for-single-cmd-and-spares-batch
+  (eff/reset-session! "s-sh2")
+  (is (nil? (eff/record-and-advise! "s-sh2" "shell" {:cmd "echo 1"} {:status :ok})))
+  (is (string? (eff/record-and-advise! "s-sh2" "shell" {:cmd "echo 2"} {:status :ok})))
+  (is (nil? (eff/record-and-advise! "s-sh2" "shell" {:commands ["echo 3" "echo 4"]} {:status :ok}))))
 
 (deftest core-autonomously-escalates-on-consecutive-tool-errors
   (with-temp-home

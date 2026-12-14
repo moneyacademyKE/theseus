@@ -301,7 +301,7 @@
       :codemode/auto-promoted
       (do (swap! flow update :entries conj
                  {:name "codemode"
-                  :context "auto-switched to :hybrid"
+                  :context "auto-switched to :codemode"
                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 

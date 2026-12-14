@@ -12,6 +12,7 @@
 
 (def ^:private max-tracked-sessions 256)
 (def ^:private streak-threshold 3)
+(def ^:private shell-streak-threshold 2)
 (def ^:private tracked-streak-tools #{"bb_eval" "shell" "read_file"})
 
 (defonce ^:private session-streaks (atom {}))
@@ -58,14 +59,17 @@
                (shell-file-slicing? (or (:cmd args) (:command args))))
           "Efficiency tip: avoid slicing files with shell sed/head/tail — use read_file (with offset/limit or paths) or clj_edit {op: \"read_form\"}."
 
+          (and (= "shell" tname)
+               (nil? (or (:commands args) (get args "commands")))
+               (>= streak shell-streak-threshold))
+          (str "Efficiency tip: " streak " consecutive single-command shell calls. "
+               "Batch commands in ONE call via shell {:commands [\"cmd1\" \"cmd2\"]} or run_workflow (`(t/shell ...)` Code Mode).")
+
           (>= streak streak-threshold)
           (case tname
             "bb_eval"
             (str "Efficiency tip: " streak " consecutive stateless bb_eval calls (cold process each time). "
                  "Switch to repl_eval (sticky nREPL session) to keep namespaces/vars loaded and batch checks.")
-            "shell"
-            (str "Efficiency tip: " streak " consecutive shell calls. "
-                 "Batch checks with shell {:commands [...]} or use run_workflow (`t/*` Code Mode) to save round-trips.")
             "read_file"
             (str "Efficiency tip: " streak " consecutive read_file calls. "
                  "Batch reads with read_file {:paths [...]} or run_workflow `(parallel files #(t/ok! (t/read-file {:path %})))`.")

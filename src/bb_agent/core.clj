@@ -960,15 +960,17 @@
                                  (swap! tool-error-streak inc)
                                  (reset! tool-error-streak 0))
                              auto-hybrid-threshold (long (or (:tools/auto-hybrid-after-rounds active-cfg) 3))
+                             auto-target (or (:tools/auto-codemode-target active-cfg) :codemode)
+                             cur-tools-mode (or (:tools/mode active-cfg) :classic)
                              promote-hybrid? (and (not @auto-hybrid-fired?)
                                                   (not (false? (:tools/auto-hybrid? active-cfg)))
-                                                  (= :classic (or (:tools/mode active-cfg) :classic))
+                                                  (not= cur-tools-mode auto-target)
                                                   (>= (inc consumed) auto-hybrid-threshold))
                              _ (when promote-hybrid?
                                  (reset! auto-hybrid-fired? true)
                                  (safe-emit active-cfg {:status :codemode/auto-promoted
-                                                        :from :classic
-                                                        :to :hybrid
+                                                        :from cur-tools-mode
+                                                        :to auto-target
                                                         :round (inc consumed)}))
                              err-escalate? (>= @tool-error-streak 2)
                              budget-escalate? (and (>= max-rounds 6)
@@ -993,7 +995,7 @@
                                                         :reason esc-reason}))
                              esc-model (or (:escalation/model active-cfg) (:plan/escalation-model active-cfg))
                              active-cfg* (cond-> active-cfg
-                                           promote-hybrid? (assoc :tools/mode :hybrid)
+                                           promote-hybrid? (assoc :tools/mode auto-target)
                                            (and should-escalate? esc-model) (assoc :model esc-model))]
                          (if (= :trip (:verdict doom-res))
                            (finish-turn id active-cfg* prompt memory-matches semantic-ctx

@@ -124,6 +124,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0146 — Custom Eileen Sticker Pack, Telegram Polls → Taste Loop, Eileen Zine & Image-Model Fallback (`v1.137.0`)](adr/0146-v1-137-0-eileen-stickers-polls-taste-zine.md)
 - [ADR 0147 — Parallel Telegram-GIF Delight & Autonomous Hybrid CodeMode / Escalation (`v1.138.0`)](adr/0147-v1-138-0-parallel-gif-delight-and-autonomous-modes.md)
 - [ADR 0148 — 1-Tap Highest-Utility Next Action Button & Sticker Removal (`v1.139.0`)](adr/0148-v1-139-0-highest-utility-next-action-and-remove-stickers.md)
+- [ADR 0149 — Autonomous Pure CodeMode Promotion & Streak-2 Shell Batching (`v1.140.0`)](adr/0149-v1-140-0-auto-pure-codemode-and-streak2-nudger.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

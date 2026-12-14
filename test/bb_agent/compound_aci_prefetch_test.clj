@@ -95,8 +95,7 @@
 (deftest tool-efficiency-nudges-shell-and-read-file-streaks
   (te/reset-session! "s-streak")
   (is (nil? (te/record-and-advise! "s-streak" "shell" {:cmd "echo 1"} {:status :ok})))
-  (is (nil? (te/record-and-advise! "s-streak" "shell" {:cmd "echo 2"} {:status :ok})))
-  (let [hint (te/record-and-advise! "s-streak" "shell" {:cmd "echo 3"} {:status :ok})]
+  (let [hint (te/record-and-advise! "s-streak" "shell" {:cmd "echo 2"} {:status :ok})]
     (is (string? hint))
     (is (or (str/includes? hint "commands") (str/includes? hint "run_workflow"))))
   (te/reset-session! "s-rstreak")

@@ -22,6 +22,7 @@
     (is (nil? (eff/record-and-advise! sid "bb_eval" {:code "(+ 1 5)"} {:status :ok})))
     ;; Shell file slicing advisory
     (let [hs (eff/record-and-advise! sid "shell" {:cmd "sed -n 1,80p src/bb_agent/core.clj"} {:status :ok})
+          _ (eff/reset-session! sid)
           hn (eff/record-and-advise! sid "shell" {:cmd "git status --short"} {:status :ok})]
       (is (string? hs))
       (is (str/includes? hs "read_file"))
