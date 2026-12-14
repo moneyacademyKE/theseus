@@ -18,6 +18,12 @@
 
 (def default-timeout-ms 15000)
 
+(def ^:private send-grace-ms
+  ;; Don't let the drain overlap a live request still on the 429 retry ladder.
+  (+ (* max-attempts default-timeout-ms)
+     (* (dec max-attempts) max-inline-wait-ms)
+     5000))
+
 (def default-runtime
   {:transport (fn [url request]
                 (http/post url (merge {:timeout default-timeout-ms}
@@ -65,7 +71,9 @@
       {:ok true
        :message-id (get-in parsed [:result :message_id])}
       {:ok false
-       :status status
+       :status (if (and (<= 200 status 299) (false? (:ok parsed)))
+                 (or (safe-long (:error_code parsed)) status)
+                 status)
        :retry-after (safe-long (get-in parsed [:parameters :retry_after]))
        :description (:description parsed)})))
 
@@ -110,38 +118,39 @@
                           :attempts attempt})))))
 
 (defn- post-message
-  "Every sendMessage rides the durable edge: the intent is enqueued BEFORE
-   the attempt, and only a confirmed API success acks it. A crash mid-send
-   leaves the file for the next drain — at-least-once, never silent loss.
-   An outbox write failure must not block an attempt: durability is a
-   safety net, not a gate (the send proceeds and the throw surfaces)."
-  [cfg chat-id text opts {:keys [transport sleep-fn]}]
+  "Persist exactly one intent before a live attempt. Transport failures leave
+   that record for the drain. Confirmed delivery and definitive rejection both
+   retire it; an unconfirmed send is not an exactly-once Telegram operation."
+  [cfg chat-id text opts {:keys [return-queued?] :as runtime}]
   (let [body (request-body chat-id text opts)
+        routing {:chat-id chat-id :thread-id (:thread-id opts)}
         intent-id (try
-                    (outbox/enqueue! cfg {:method "sendMessage"
-                                          :params body
-                                          :grace-ms 30000
-                                          :routing {:chat-id chat-id
-                                                    :thread-id (:thread-id opts)}})
+                    (outbox/enqueue! cfg {:method "sendMessage" :params body
+                                          :routing routing :grace-ms send-grace-ms})
                     (catch Exception e
                       (println (str "outbox enqueue failed (sending anyway): "
                                     (.getMessage e)
                                     " @ " (java.time.Instant/now)))
                       (flush)
-                      nil))]
-    (try
-      (let [result (post-api cfg "sendMessage"
-                             {:headers {"content-type" "application/json"}
-                              :body (json/generate-string body)}
-                             {:chat-id chat-id :thread-id (:thread-id opts)}
-                             {:transport transport :sleep-fn sleep-fn})]
-        (when intent-id (outbox/ack! cfg intent-id))
-        result)
-      (catch Exception e
-        (when intent-id
-          (try (outbox/mark-attempt! cfg intent-id)
-               (catch Exception _ nil)))
-        (throw e)))))
+                      nil))
+        result (try
+                 (post-api cfg "sendMessage"
+                           {:headers {"content-type" "application/json"}
+                            :body (json/generate-string body)}
+                           routing runtime)
+                 (catch Exception e
+                   (if (outbox/terminal-error? e)
+                     (do (when intent-id (outbox/ack! cfg intent-id))
+                         (throw e))
+                     (let [marked (when intent-id
+                                    (try (outbox/mark-attempt! cfg intent-id)
+                                         (catch Exception _ nil)))]
+                       (if (and return-queued? (pos? (or marked 0)))
+                         {:ok true :queued? true :intent-id intent-id}
+                         (throw e))))))]
+    (when (and intent-id (not (:queued? result)))
+      (outbox/ack! cfg intent-id))
+    result))
 
 (def ^:private pre-code-re #"(?s)<(pre|code)[^>]*>(.*?)</\1>")
 (def ^:private link-re #"(?s)<a\s+href=\"([^\"]+)\"[^>]*>(.*?)</a>")
@@ -294,29 +303,14 @@
 
 
 (defn send-or-enqueue!
-  "Deliver `text` via `send-message!`, falling back to durable `outbox/enqueue!`
-   on any transient (non-terminal) delivery failure so user-facing notices never
-   vanish silently on a Telegram timeout (ADR 0112). Terminal 4xx errors rethrow
-   so dead chats/threads never poison the outbox."
-  ([telegram-cfg chat-id text] (send-or-enqueue! telegram-cfg chat-id text {}))
-  ([telegram-cfg chat-id text {:keys [thread-id reply-to-message-id] :as opts}]
-   (try
-     (send-message! telegram-cfg chat-id text opts)
-     (catch Exception e
-       (if (= :terminal (:failure/kind (ex-data e)))
-         (throw e)
-         (do
-           (binding [*out* *err*]
-             (println (str "telegram notice failed (enqueuing to outbox): " (.getMessage e))))
-           (outbox/enqueue! telegram-cfg
-                            {:method "sendMessage"
-                             :params (cond-> {:chat_id chat-id
-                                              :text (str text)}
-                                       thread-id (assoc :message_thread_id thread-id)
-                                       reply-to-message-id (assoc :reply_to_message_id reply-to-message-id))
-                             :routing (cond-> {:chat-id chat-id}
-                                        thread-id (assoc :thread-id thread-id))})
-           {:ok true :queued? true}))))))
+  "Send a notice, or return {:ok true :queued? true :intent-id id} for the
+   same persisted intent if the live send failed transiently. Permanent
+   rejections and failures without a retry record surface to the caller."
+  ([cfg chat-id text] (send-or-enqueue! cfg chat-id text {}))
+  ([cfg chat-id text opts]
+   (post-message cfg chat-id text opts
+                 (merge default-runtime (select-keys opts [:transport :sleep-fn])
+                        {:return-queued? true}))))
 
 ;; ── Mechanical `.md` Offload Backstop (ADR 0144) ────────────────────────────
 
@@ -352,7 +346,7 @@
     (str/trim candidate)))
 
 (defn plan-md-offload
-  "Pure decision for ADR 0144: keep short replies inline; offload long Markdown
+  "Keep short replies inline; offload long Markdown
    replies (> `:md-offload-chars`, default 1800) into an attached `.md` file
    with only the compass excerpt in chat. Opt out via `:md-offload? false`."
   ([text] (plan-md-offload text {}))
@@ -361,8 +355,7 @@
          threshold (max 400 (long (or md-offload-chars default-md-offload-chars)))]
      (if (and (not (false? md-offload?))
               (> (count raw) threshold))
-       (let [ts (quot (System/currentTimeMillis) 1000)
-             filename (str "reply-" ts ".md")
+       (let [filename (str "reply-" (random-uuid) ".md")
              compass (str (compass-excerpt raw)
                           "\n\n📎 Full report attached (`" filename "`).")]
          {:offload? true

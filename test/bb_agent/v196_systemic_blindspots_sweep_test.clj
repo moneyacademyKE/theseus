@@ -21,28 +21,23 @@
 
 (deftest delivery-send-or-enqueue-queues-transient-and-rethrows-terminal
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v196-soe-"}))
-        tcfg {:bot-token "test-tok" :outbox-root tmp}]
+        tcfg {:token "test-tok" :base-url "https://telegram.test" :outbox-root tmp}]
     (try
-      (testing "transient timeout enqueues into durable outbox and returns :queued? true"
-        (with-redefs [delivery/send-message! (fn [& _]
-                                               (throw (ex-info "request timed out" {:timeout true})))]
-          (let [res (delivery/send-or-enqueue! tcfg -1004253270604 "important notice"
-                                               {:thread-id 161 :reply-to-message-id 99})
-                pend (outbox/pending tcfg)]
-            (is (true? (:queued? res)))
-            (is (= 1 (count pend)))
-            (is (= "sendMessage" (get-in (first pend) [:record :method])))
-            (is (= 161 (get-in (first pend) [:record :params :message_thread_id]))))))
-      (testing "terminal Telegram 4xx error is NOT enqueued into outbox"
-        (with-redefs [delivery/send-message! (fn [& _]
-                                               (throw (ex-info "Telegram delivery failed: terminal"
-                                                               {:telegram/delivery? true
-                                                                :failure/kind :terminal})))]
+      (testing "a timeout keeps the one durable send record"
+        (let [res (delivery/send-or-enqueue! tcfg -1001 "important notice"
+                                             {:thread-id 161 :reply-to-message-id 99
+                                              :transport (fn [& _] (throw (ex-info "request timed out" {})))})
+              records (mapv :record (outbox/pending tcfg))]
+          (is (true? (:queued? res)))
+          (is (= [(:intent-id res)] (mapv :id records)))
+          (is (= "sendMessage" (:method (first records))))
+          (is (= 161 (get-in (first records) [:params :message_thread_id])))))
+      (testing "a permanent rejection leaves no extra record"
+        (let [reject (fn [& _] {:status 403 :body "{\"ok\":false,\"description\":\"Forbidden\"}"})]
           (is (thrown-with-msg? clojure.lang.ExceptionInfo #"terminal"
-                                (delivery/send-or-enqueue! tcfg -1004253270604 "gone" {})))
+                                (delivery/send-or-enqueue! tcfg -1001 "gone" {:transport reject})))
           (is (= 1 (count (outbox/pending tcfg))))))
-      (finally
-        (fs/delete-tree tmp)))))
+      (finally (fs/delete-tree tmp)))))
 
 (deftest web-context-budget-reports-real-tool-schemas-and-model-window
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v196-webcb-"}))]

@@ -4,7 +4,9 @@
             [babashka.process :as p]
             [bb-agent.beads :as beads]
             [bb-agent.beads-cli :as cli]
+            [bb-agent.config :as config]
             [bb-agent.telegram-intake :as intake]
+            [bb-agent.tool :as tool]
             [bb-agent.tool.beads :as beads-tool]
             [bb-agent.web-http :as web-http]
             [bb-agent.web-beads :as web-beads]
@@ -145,6 +147,51 @@
       (let [bad (h {"action" "frobnicate" "repo" repo})]
         (is (= :error (:status bad)))
         (is (str/includes? (:error/message bad) "unknown action"))))))
+
+(deftest show-conforms-across-cli-telegram-and-agent
+  (let [ws (temp-dir)
+        expected {:id "bd-target" :title "Ship the ledger" :status :open :priority :p1
+                  :owner "operator" :labels ["ledger"] :depends-on ["bd-gate"]
+                  :description "Check the printed and structured detail."
+                  :acceptance-criteria ["State is visible."]}
+        cli-show (fn [id] @(p/process ["bb" "beads" "show" id "--repo" ws]
+                                     {:out :string :err :string}))
+        telegram-show (fn [id]
+                        (let [text (str "/beads show " id)]
+                          ;; The Telegram service resolves its ambient repo.
+                          ;; Leave CLI and agent repo resolution unmocked.
+                          (with-redefs [beads/repo-root (constantly ws)]
+                            (intake/handle-chat-command (intake/chat-command text)
+                                                        "telegram-1" text nil nil))))
+        agent-show (fn [id]
+                     (tool/handle-tool-request {:tool/name "beads"
+                                                :tool/args {"action" "show" "id" id}}
+                                               {:cwd ws :approval/ask (constantly :approved)}))]
+    (try
+      (beads/add-bead! ws {:id "bd-gate" :title "Check the schema"})
+      (beads/add-bead! ws expected)
+      (with-redefs [config/home (constantly ws)]
+        (let [{:keys [exit out err]} (cli-show "bd-target")
+              telegram (telegram-show "bd-target")
+              agent (agent-show "bd-target")]
+          (is (= 0 exit) err)
+          (doseq [detail [out telegram]
+                  field ["bd-target [open p1] Ship the ledger" "  owner: operator"
+                         "  labels: ledger" "  blocked-by: bd-gate"
+                         "  criterion: State is visible." (:description expected)]]
+            (is (str/includes? detail field) (pr-str [field detail])))
+          (is (= :ok (:status agent)))
+          (is (= expected (select-keys (:bead agent) (keys expected))))
+          (is (= {:blocked? true :blocked-by ["bd-gate"]} (:blocked agent))))
+        (let [{:keys [exit out]} (cli-show "bd-missing")
+              telegram (telegram-show "bd-missing")
+              agent (agent-show "bd-missing")]
+          (is (= 1 exit))
+          (is (= "not-found bd-missing" (str/trim out)))
+          (is (= "not-found bd-missing\n(exit 1)" telegram))
+          (is (= :error (:status agent)))
+          (is (str/includes? (:error/message agent) "bd-missing"))))
+      (finally (fs/delete-tree ws)))))
 
 (deftest telegram-beads-surface-delegates-gates-and-truncates
   "The chat surface is the CLI, not a second implementation: every verb the CLI

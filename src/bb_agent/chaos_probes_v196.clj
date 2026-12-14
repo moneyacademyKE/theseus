@@ -52,18 +52,18 @@
   [run-probe]
   [(run-probe :telegram-send-or-enqueue-queues-transient-rethrows-terminal
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v196-soe-"}))
-                     tcfg {:bot-token "tok" :outbox-root tmp}]
+                     tcfg {:token "tok" :base-url "https://telegram.test" :outbox-root tmp}
+                     timeout (fn [& _] (throw (ex-info "timeout" {})))
+                     reject (fn [& _] {:status 403 :body "{\"ok\":false}"})]
                  (try
-                   (let [q (with-redefs [delivery/send-message! (fn [& _] (throw (ex-info "timeout" {})))]
-                             (delivery/send-or-enqueue! tcfg -1001 "hi" {:thread-id 9}))
-                         term? (with-redefs [delivery/send-message! (fn [& _]
-                                                                      (throw (ex-info "terminal" {:failure/kind :terminal})))]
-                                 (try
-                                   (delivery/send-or-enqueue! tcfg -1001 "gone" {})
-                                   false
-                                   (catch Exception e (= :terminal (:failure/kind (ex-data e))))))]
+                   (let [q (delivery/send-or-enqueue! tcfg -1001 "hi" {:thread-id 9 :transport timeout})
+                         term? (try
+                                 (delivery/send-or-enqueue! tcfg -1001 "gone" {:transport reject})
+                                 false
+                                 (catch Exception e (= 403 (:failure/status (ex-data e)))))]
                      (and (true? (:queued? q))
-                          (= 1 (count (outbox/pending tcfg)))
+                          (string? (:intent-id q))
+                          (= [(:intent-id q)] (mapv (comp :id :record) (outbox/pending tcfg)))
                           (true? term?)))
                    (finally (fs/delete-tree tmp)))))
    (run-probe :session-caps-tool-request-args-and-doctor-accepts-consumed-keys

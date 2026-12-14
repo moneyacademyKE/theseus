@@ -14,8 +14,8 @@ Empirical audit of 33 recent live LLM replies in `/Users/moe/theseus/state/sessi
 1. **Doctrinal update (`brain/00-soul.md`):** Separated register by surface — Eileen in chat (≤ 8 lines / ~800 chars, dryly human even on refusals/bad news), seriousness in `.md` attachments.
 2. **Mechanical `.md` offload backstop (`bb-agent.telegram-delivery`, `bb-agent.telegram-upload`, `bb-agent.telegram-intake`):**
    - `delivery/plan-md-offload` checks any outbound turn reply against `:md-offload-chars` (default `1800`; opt-out via `:md-offload? false`).
-   - Replies exceeding the threshold are automatically written to `<home>/state/reply-docs/<slug>-<ts>.md`, uploaded via `upload/send-file!` (preserving preflight secret checks + bounded delivery ladder), and accompanied in chat by only the **compass excerpt** (clean paragraph/sentence boundary ≤ 650 chars + attachment pointer).
-   - Fail-open fallback: if document upload fails (e.g. preflight or transport error), delivery falls back cleanly to `delivery/send-html!` so no reply is ever lost.
+   - Replies exceeding the threshold are written to a private `<home>/state/reply-docs/reply-<uuid>.md` snapshot, then uploaded via `upload/send-file!` with the normal secret preflight and bounded delivery ladder. The **compass excerpt** replies to the confirmed document in the same chat and topic. Telegram holds the attachment and reply reference, so reopening it does not require the bot or its local file. Deleting the Telegram document removes that route; Theseus does not expose a second download endpoint.
+   - Upload failures without a confirmed document fall back to inline HTML. A secret-preflight refusal does **not** fall back to inline output.
    - `/command` outputs stay inline (offload applies only to LLM turn replies via `run-telegram-turn!`).
 
 ## Consequences

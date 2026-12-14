@@ -54,19 +54,24 @@
 
 (deftest notify-turn-failure-enqueues-to-outbox-on-telegram-timeout
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v194-ob-"}))
-        tcfg {:bot-token "test-token" :outbox-root tmp :react-ack false}]
+        tcfg {:token "test-token" :base-url "https://telegram.test"
+              :outbox-root tmp :react-ack false}
+        calls (atom 0)
+        timeout (fn [& _]
+                  (swap! calls inc)
+                  (throw (ex-info "request timed out" {:timeout true})))]
     (try
-      (with-redefs [delivery/send-message! (fn [& _]
-                                             (throw (ex-info "request timed out" {:timeout true})))
+      (with-redefs [delivery/default-runtime (assoc delivery/default-runtime :transport timeout)
                     presence/reaction-async! (constantly nil)]
         (#'intake/notify-turn-failure! tcfg -1004253270604 161 42
                                        (ex-info "All providers in fallback chain failed" {}))
+        (is (= 1 @calls))
         (let [pending (outbox/pending tcfg)]
-          (is (= 1 (count pending)) "failure notice must be durably enqueued on timeout")
+          (is (= 1 (count pending)) "failure notice must retain one durable intent on timeout")
           (let [rec (:record (first pending))]
             (is (= "sendMessage" (:method rec)))
             (is (= -1004253270604 (get-in rec [:params :chat_id])))
             (is (= 161 (get-in rec [:params :message_thread_id])))
+            (is (= 42 (get-in rec [:params :reply_parameters :message_id])))
             (is (str/includes? (str (get-in rec [:params :text])) "Turn failed")))))
-      (finally
-        (fs/delete-tree tmp)))))
+      (finally (fs/delete-tree tmp)))))

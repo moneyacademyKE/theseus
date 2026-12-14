@@ -1,15 +1,20 @@
 (ns e2e.telegram-delivery-test
-  (:require [bb-agent.telegram-delivery :as delivery]
+  (:require [babashka.fs :as fs]
+            [bb-agent.outbox :as outbox]
+            [bb-agent.telegram-delivery :as delivery]
             [cheshire.core :as json]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing use-fixtures]]))
 
-(def telegram-config
-  {:base-url "https://telegram.test"
-   :token "TESTTOKEN"
-   ;; 2026-09-08 durable outbox: every send now persists intent first — point
-   ;; the queue at a throwaway dir so tests never touch a live home.
-   :outbox-root (str (System/getProperty "java.io.tmpdir") "/delivery-test-outbox")})
+(def telegram-config {:base-url "https://telegram.test" :token "TESTTOKEN"})
+
+(use-fixtures :each
+  (fn [f]
+    (let [root (fs/create-temp-dir {:prefix "telegram-delivery-test-"})]
+      (try
+        (with-redefs [telegram-config (assoc telegram-config :outbox-root (str root))]
+          (f))
+        (finally (fs/delete-tree root))))))
 
 (defn- response
   [status body]
@@ -27,6 +32,48 @@
 (defn- request-bodies
   [calls]
   (mapv #(json/parse-string (get-in % [:request :body]) keyword) @calls))
+
+(deftest a-notice-reuses-the-intent-persisted-before-its-failed-send
+  (let [cfg telegram-config
+        live-id (atom nil)
+        payload (atom nil)
+        opts {:thread-id 7 :reply-to-message-id 9
+              :reply-markup {:inline_keyboard [[{:text "OK" :callback_data "ok"}]]}}
+        queued (delivery/send-or-enqueue!
+                cfg -1000123 "report ready"
+                (assoc opts :transport
+                       (fn [_ request]
+                         (reset! live-id (get-in (first (outbox/pending cfg)) [:record :id]))
+                         (reset! payload (json/parse-string (:body request) keyword))
+                         (throw (ex-info "timed out" {})))))
+        retry-calls (atom [])]
+    (is (string? @live-id))
+    (is (= {:ok true :queued? true :intent-id @live-id} queued))
+    (is (= [@live-id] (mapv (comp :id :record) (outbox/pending cfg))))
+    (is (= 9 (get-in @payload [:reply_parameters :message_id])))
+    (is (= 1 (:sent (outbox/drain! cfg #(swap! retry-calls conj %)))))
+    (is (= [{:id @live-id :method "sendMessage" :params @payload
+             :routing {:chat-id -1000123 :thread-id 7}}]
+           (mapv #(select-keys % [:id :method :params :routing]) @retry-calls)))
+    (is (empty? (outbox/pending cfg)))))
+
+(deftest terminal-notices-do-not-leave-a-retry
+  (doseq [rejection [(response 403 {:ok false :description "Forbidden"})
+                     (response 200 {:ok false :error_code 403 :description "Forbidden"})]]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"terminal"
+                          (delivery/send-or-enqueue! telegram-config 1 "notice"
+                                                     {:transport (constantly rejection)})))
+    (is (empty? (outbox/pending telegram-config)))))
+
+(deftest identical-deliberate-notices-keep-distinct-intents-on-a-server-error
+  (let [send #(delivery/send-or-enqueue! telegram-config 1 "notice"
+                                         {:transport (constantly (response 503 {:ok false}))})
+        a (send)
+        b (send)]
+    (is (every? :queued? [a b]))
+    (is (not= (:intent-id a) (:intent-id b)))
+    (is (= #{(:intent-id a) (:intent-id b)}
+           (set (map (comp :id :record) (outbox/pending telegram-config)))))))
 
 (deftest retry-after-is-bounded-and-routing-is-stable
   (testing "a short 429 waits once and then delivers"
