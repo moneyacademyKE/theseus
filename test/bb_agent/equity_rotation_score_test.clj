@@ -7,7 +7,9 @@
   (:require [clojure.test :refer [deftest is testing]]
             [clojure.string :as str]
             [babashka.fs :as fs]
-            [bb-agent.equity-rotation-score :as s]))
+            [bb-agent.config :as config]
+            [bb-agent.equity-rotation-score :as s]
+            [bb-agent.telegram-delivery :as delivery]))
 
 (def board
   {:at "Sun 13 Dec 2026 20:29 EAT"
@@ -186,3 +188,164 @@
     (testing "a corrupt ledger reads as empty rather than crashing the board"
       (spit path "{not edn")
       (is (= [] (s/read-ledger path))))))
+
+(def day (* 24 60 60 1000))
+(def minute-ms 60000)
+(def origin 1797224400000)
+
+(defn review-fn [sym & args]
+  (apply (or (ns-resolve 'bb-agent.equity-rotation-score sym)
+             (constantly ::not-implemented)) args))
+
+(deftest exits-use-only-fresh-completed-trades-at-the-cutoff
+  (let [cutoff (+ origin day)
+        bar (fn [lag price trades]
+              [nil nil nil nil price nil (- cutoff lag) nil trades])]
+    (is (= 98.0 (review-fn 'cutoff-price cutoff
+                           [(bar 1 "0" 5) (bar 2 "97" 0) (bar 3 "98" 2)
+                            (bar -1 "120" 4) (bar 0 "121" 1) (bar 60000 "99" 3)])))
+    (is (nil? (review-fn 'cutoff-price cutoff [(bar (inc (* 5 minute-ms)) "99" 5)])))))
+
+(deftest maturity-uses-the-original-cutoff-not-the-run-time
+  (let [p (assoc board :as-of-ms origin :weights {})
+        later (assoc p :as-of-ms (+ origin (* 4 60 minute-ms)))
+        cutoff (+ origin day)
+        probes (atom [])
+        price (fn [sym at] (swap! probes conj [sym at]) (marks sym))]
+    (is (= [] (review-fn 'due-boards [board p later] (dec cutoff))))
+    (is (= [p] (review-fn 'due-boards [board p later] cutoff)))
+    (let [review (review-fn 'settle-board p price)]
+      (is (= cutoff (:due-ms review)))
+      (is (= (mapv #(vector % cutoff) ["NFLXUSDT" "SNXXUSDT" "AAPLUSDT"]) @probes))
+      (is (= 3 (get-in review [:scored :n])))
+      (is (= [later] (review-fn 'due-boards [p later {:reviews [review]}] (+ cutoff day)))))))
+
+(deftest no-fake-zero-or-cross-side-contrast
+  (let [sides (concat (repeat 4 {:side :short :pnl -2.0 :components [(comp "short rule" true)]})
+                      (repeat 4 {:side :long :pnl 1.0 :components [(comp "long rule" true)]}))
+        absent (repeat 4 {:side :short :pnl 1.0 :components [(comp "short rule" nil)]})]
+    (is (nil? (s/blindspot {:n 8 :rows sides})))
+    (is (nil? (s/blindspot {:n 8 :rows (concat (take 4 sides) absent)})))
+    (is (nil? (s/call-pnl {:side :long :entry 100.0} ##NaN)))
+    (is (= ["SNXXUSDT" "AAPLUSDT"]
+           (:missing (s/score-board {:board (assoc-in board [:longs 0 :entry] 0.0)
+                                    :marks (dissoc marks "SNXXUSDT")}))))))
+
+(deftest learning-uses-complete-nonoverlapping-boards-from-this-policy
+  (let [w {"covering" 1.5}
+        make (fn [delta weights missing]
+               {:as-of-ms (+ origin delta) :due-ms (+ origin delta day) :weights weights
+                :scored (assoc losing :missing missing)})
+        reviews [(make 0 w []) (make (* 4 60 minute-ms) w [])
+                 (make day w ["DEADUSDT"]) (make (* 2 day) {} [])
+                 (make (* 3 day) w [])]
+        sample (review-fn 'learning-sample reviews w)]
+    (is (= 18 (:n sample)))
+    (is (= "covering" (get-in (s/adapt-weights w sample) [:nudges 0 :label])))
+    (is (= 1.35 (get-in (s/adapt-weights {} (update losing :rows #(mapv (fn [r] (update r :components (fn [cs] (mapv (fn [c] (assoc c :weight 1.5)) cs)))) %))) [:nudges 0 :to])))
+    (is (empty? (:nudges (s/adapt-weights {"covering" 1.35}
+                                          (review-fn 'learning-sample reviews {"covering" 1.35})))))))
+
+(deftest legacy-map-is-history-not-a-24h-prediction
+  (let [path (str (fs/create-temp-file))]
+    (try
+      (spit path (pr-str board))
+      (is (= board (s/previous path)))
+      (is (= [] (review-fn 'due-boards (s/read-ledger path) (+ origin day))))
+      (finally (fs/delete-if-exists path)))))
+
+(deftest a-complete-receipt-is-the-only-publish-boundary
+  (let [d (fs/create-temp-dir)
+        path (str (fs/path d "boards.edn"))
+        next-board {:at "new" :as-of-ms origin :weights {"rule" 0.9}
+                    :snapshot {:at "new"} :reviews [{:as-of-ms (- origin day)}]}
+        write! (fn [receipts] (review-fn 'record-published! path next-board receipts))]
+    (try
+      (s/record! path board)
+      (doseq [receipts [[] [{:message-id 17} {:queued? true}]
+                       [{:message-id 17} {:message-id 17}]]]
+        (is (thrown? clojure.lang.ExceptionInfo (write! receipts)))
+        (is (= [board] (s/read-ledger path))))
+      (is (= (assoc next-board :message-ids [17 18])
+             (write! [{:message-id 17} {:message-id 18}])))
+      (is (= (:weights next-board) (:weights (s/previous path))))
+      (is (= (:snapshot next-board) (:snapshot (s/previous path))))
+      (finally (fs/delete-tree d)))))
+
+(deftest board-replay-from-due-call-through-confirmed-topic-post
+  (let [script (binding [*ns* (create-ns 'equity-rotation-script-test)]
+                 (clojure.core/refer 'clojure.core)
+                 (load-file "scripts/equity_perp_rotation.bb")
+                 *ns*)
+        v #(ns-resolve script %)
+        dir (fs/create-temp-dir)
+        ledger (str (fs/path dir "ledger.edn"))
+        schedules (fs/path dir "state" "schedules.edn")
+        target {:chat-id "-1001234" :thread-id "8"}
+        job {:schedule/id "equity-rotation-4h" :schedule/deliver-to target}
+        opened (- (System/currentTimeMillis) (* 2 day))
+        prior (assoc board :at "original board" :as-of-ms opened :weights {})
+        syms #{"AAPLUSDT" "NFLXUSDT" "SNXXUSDT" "EWYUSDT"}
+        row (fn [sym] {:sym sym :last 100.0 :qv-24h 12000.0 :pct-14d 20.0
+                       :pct-7d -2.0 :val 101.0 :vah 115.0 :taker 1.1})
+        reads (atom [])
+        sends (atom [])
+        delivery-fails? (atom true)
+        bindings {(v 'report-dir) (str dir)
+                  (v 'ledger-file) ledger
+                  (v 'load-weights) (constantly {})
+                  (v 'read-snapshot) (constantly nil)
+                  (v 'equity-symbols) (constantly syms)
+                  (v 'screen-row) row
+                  (v 'detail-row) row
+                  (v 'pmap-bounded) mapv
+                  (v 'price-at) (fn [sym cutoff]
+                                  (swap! reads conj [sym cutoff]) (marks sym))
+                  (v 'entry-quotes) (fn [names]
+                                     (zipmap names (repeat {:price "100" :time (System/currentTimeMillis)})))
+                  #'config/home (constantly (str dir))
+                  #'config/load-config (constantly {:telegram {}})
+                  #'delivery/send-or-enqueue!
+                  (fn [& _] (throw (IllegalStateException. "untracked outbox delivery")))
+                  #'delivery/send-message!
+                  (fn [_ chat text opts]
+                    (when @delivery-fails? (throw (ex-info "mock wire failure" {})))
+                    (swap! sends conj [chat (:thread-id opts) text])
+                    {:message-id (+ 100 (count @sends))})}]
+    (try
+      (s/record! ledger prior)
+      (with-redefs-fn bindings
+        (fn []
+          (testing "unknown inputs are not false controls on either side"
+            (doseq [f [(v 'short-components) (v 'long-components)]]
+              (is (= [true true true true true] (mapv #(nil? (:ok? %)) (f {}))))))
+          (let [preview (with-out-str ((v '-main) "--dry" "--send"))]
+            (is (clojure.string/includes? preview "24h Autopsy (original board)"))
+            (is (clojure.string/includes? preview "before fees, spread and funding"))
+            (is (clojure.string/includes? preview "weights: held")))
+          (is (= [prior] (s/read-ledger ledger)))
+          (is (empty? @sends))
+          (is (thrown-with-msg? clojure.lang.ExceptionInfo #"exactly one" ((v '-main) "--send")))
+          (fs/create-dirs (fs/parent schedules))
+          (spit (str schedules) (pr-str [job job]))
+          (is (thrown-with-msg? clojure.lang.ExceptionInfo #"exactly one" ((v '-main) "--send")))
+          (spit (str schedules) (pr-str [job]))
+          (is (thrown-with-msg? clojure.lang.ExceptionInfo #"mock wire failure"
+                                (with-out-str ((v '-main) "--send"))))
+          (is (= [prior] (s/read-ledger ledger)))
+          (reset! delivery-fails? false)
+          (with-out-str ((v '-main) "--send"))
+          (let [{:keys [at as-of-ms due-ms snapshot reviews message-ids shorts longs]} (s/previous ledger)]
+            (is (= #{(+ opened day)} (set (map second @reads))))
+            (is (= 2 (count (s/read-ledger ledger))))
+            (is (= (+ as-of-ms day) due-ms))
+            (is (= at (:at snapshot)))
+            (is (= [opened] (mapv :as-of-ms reviews)))
+            (is (every? :entry-ms (concat shorts longs)))
+            (is (= (count @sends) (count message-ids)))
+            (is (seq message-ids))
+            (is (every? (fn [[chat topic]] (= [(:chat-id target) (:thread-id target)]
+                                               [(str chat) (str topic)])) @sends))
+            (is (clojure.string/starts-with? (nth (first @sends) 2) "24h Autopsy (original board)"))
+            (is (empty? (s/due-boards (s/read-ledger ledger) as-of-ms))))))
+      (finally (fs/delete-tree dir)))))

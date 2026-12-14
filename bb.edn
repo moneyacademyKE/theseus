@@ -167,6 +167,7 @@
                                [bb-agent.boot-health-test]
                                [bb-agent.skill-economy-test]
                                [bb-agent.release-test]
+                               [bb-agent.equity-rotation-score-test]
                                [bb-agent.digest-test]
                                [bb-agent.what-changed-test]
                                [bb-agent.schedule-test]
@@ -390,6 +391,7 @@
                                              'bb-agent.goal-methodology-test
                                              'bb-agent.skill-economy-test
                                              'bb-agent.release-test
+                                             'bb-agent.equity-rotation-score-test
                                              'bb-agent.digest-test
                                              'bb-agent.what-changed-test
                                              'bb-agent.schedule-test
