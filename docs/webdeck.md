@@ -1,4 +1,8 @@
-# The Web Deck
+# The Web Deck (Retired — ADR 0150)
+
+> [!WARNING]
+> **Retired and deleted in `v1.144.0` ([ADR 0150](adr/0150-v1-144-0-retire-and-delete-webdeck.md)).**
+> This document is kept strictly as historical architecture reference. `web/`, `com.theseus.web`, and all Web Deck/Mini App routes no longer exist; Telegram and the CLI are the active operator surfaces.
 
 The deck is Theseus' cockpit over HTTP: read-only columns over the same
 state files Telegram reads, plus one write lane (the cockpit) that

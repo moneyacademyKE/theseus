@@ -1,10 +1,10 @@
 # Theseus hot-code reload
 
-Theseus hot reload is an opt-in development supervisor. It watches the source, scripts, Webdeck assets, skills, config, and launchd plist trees, then restarts only the affected long-lived service through launchd.
+Theseus hot reload is an opt-in development supervisor. It watches the source, scripts, skills, config, and launchd plist trees, then restarts only the affected long-lived service through launchd.
 
 ## Enable
 
-Load `ops/launchd/com.theseus.hot-reload.plist` for the user launchd domain. The plist sets `THESEUS_HOT_RELOAD=1`, points at the Theseus checkout, and polls once per second. It is separate from `com.theseus.web` and `com.theseus.telegram`; those production plists are not modified.
+Load `ops/launchd/com.theseus.hot-reload.plist` for the user launchd domain. The plist sets `THESEUS_HOT_RELOAD=1`, points at the Theseus checkout, and polls once per second. It is separate from `com.theseus.telegram`; production plists are not modified.
 
 To disable it, unload only `com.theseus.hot-reload`. Do not edit the production service plists to control this feature.
 
@@ -12,8 +12,7 @@ To disable it, unload only `com.theseus.hot-reload`. Do not edit the production 
 
 | Change | Action |
 |---|---|
-| `src/`, `scripts/`, `config.edn`, or `skills/` | Restart Webdeck and Telegram |
-| `web/` asset | Restart Webdeck |
+| `src/`, `scripts/`, `config.edn`, or `skills/` | Restart Telegram (`com.theseus.telegram`) |
 | `ops/launchd/` plist | No automatic reload; manually reload the affected launchd job |
 | runtime data and transcripts | No code reload; normal request/turn reads the data |
 
@@ -21,6 +20,6 @@ The supervisor snapshots file mtimes, detects creation and deletion, and applies
 
 ## Verification
 
-Run `bb scripts/probe_reload.bb`. It checks the impact classifier, touches a Webdeck asset, waits for a changed Webdeck PID, and requires HTTP 200 from the local deck. Focused unit coverage is in `test/bb_agent/hot_reload_test.clj`.
+Focused unit coverage is in `test/bb_agent/hot_reload_test.clj`. (Web Deck was retired in `v1.144.0`, ADR 0150.)
 
 This is development convenience, not production magic: code remains process state, and the restart boundary stays explicit and observable.

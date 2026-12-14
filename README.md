@@ -8,7 +8,7 @@ It provides a local, hackable agentic shell with provider calls, configurable to
 
 - Babashka (`bb`)
 - `pod-babashka-go-sqlite3` (`../.pods/pod-babashka-go-sqlite3`) for SQLite-backed memory, usage index, and FTS5 session search
-- Optional: `pdftotext` (`poppler`) for PDF attachment ingest and `node` (`>= 20`) for web deck JS unit tests
+- Optional: `pdftotext` (`poppler`) for PDF attachment ingest
 
 ## Quick Start
 
@@ -55,7 +55,7 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 - `bb agent [--ask] <prompt>` runs one agent turn (defaults `:cwd` to caller's `user.dir`).
 - `bb archetypes` lists the 9 talk-grounded agent archetypes (`bb-agent.archetypes`), read-only flags, and primary lineages.
 - `bb repl:eval '<expr>'` evaluates Clojure/Babashka via the persistent managed nREPL (`repl_eval` + structural `clj_edit` inside turns).
-- `bb certify` runs the Rich Hickey release-certification scorecard (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`, `web-graph`).
+- `bb certify` runs the Rich Hickey release-certification scorecard (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
 - `bb benchmark` runs the offline exit-0 benchmark harness (`plain-turn`, `memory-recall`, `tool-denial`, `retry-absorb`).
 - `bb skill list` lists validated `skills/<name>/SKILL.md` workflows.
 - `bb skill run <name> [input...]` runs a skill through the existing agent loop. A skill can declare `requires-bins: cmd, node` and/or `requires-env: SERVICE_TOKEN` in its `SKILL.md` front matter as comma-separated names. Missing executables on the process `PATH` or blank environment variables stop the run before prompt expansion. This doesn't install anything, verify credentials, or grant permissions. Skills without declarations work as before.
@@ -107,7 +107,6 @@ Durable state lives in `state/` (a hygiene gate in `bb-agent.state-hygiene` pins
 - `state/schedules.edn`, `state/schedule-runs.edn`
 - `state/digest.edn`, `state/memory.edn`, `state/memory.sqlite`, `state/search.db`
 - `state/approvals.edn`, `state/approvals.edn.lock` (companion lock for cross-process approval serialization)
-- `state/web-lane.edn`, `state/web-sessions.edn` (web deck jobs and SHA-256-hashed session tokens)
 - `state/a2a-token`, `state/a2a-opencrabs-token`, `state/skill-research/`, `state/subagents.edn`, `state/repl-journal.edn`
 - `goals/` (registry `active.edn` + one workspace per goal: spec, config, ledgers, run.log, verdicts)
 - `skills/<name>/SKILL.md` (YAML frontmatter plus inert workflow prompt body)
@@ -181,8 +180,6 @@ runtime. Process sources live in `ops/launchd/` (installed copies are at
 | `com.theseus.schedule-tick` | every 60s | `bb daemon start --once` — fires due schedules |
 | `com.theseus.ai-stock-brief` | hourly at :05 | `bb brief` |
 | `com.theseus.watchdog-briefs` | every 60s | Brief-freshness watchdog + one debounced retry |
-| `com.theseus.web` | KeepAlive | The web deck: interactive cockpit + read-only columns on `127.0.0.1:8787` |
-| `com.theseus.tunnel` | KeepAlive | Cloudflare quick tunnel exposing the deck online |
 
 Every job sets `THESEUS_HOME=/Users/moe/theseus`; without the env var,
 Theseus defaults to `~/theseus`, so the variable is an override, not a
@@ -196,91 +193,7 @@ launchctl bootout gui/$(id -u)/com.theseus.telegram
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.theseus.telegram.plist
 ```
 
-## Web deck
-
-A TweetDeck-style dashboard over live state: the **cockpit** column is
-the interactive surface (full parity with how Theseus interacts over
-Telegram — architecture, state machines, and AX contract live in
-`docs/webdeck.md`), and
-the rest are read-only columns for LLM turns, the tool-funnel table,
-the RSI digest, session summaries, goals, schedule runs, and system
-health. Run it directly:
-
-```sh
-bb src/bb_agent/web.clj     # serves 127.0.0.1:8787 (THESEUS_WEB_PORT overrides)
-```
-
-**Parity highlights (bk-3eeb).** Generated files ship as download
-links (`web_send_file` tool → authenticated `/api/artifact/<id>` with
-serve-time path revalidation); transcripts paginate from the tail (`?page=`, "load older")
-with untruncated fields; a session that grew on the other channel
-re-renders its open transcript live; the microphone (MediaRecorder)
-and camera (`capture="environment"`) ride the same upload lane as
-file attachments; the last message can be edited and re-run with true
-replacement semantics; logins survive a deck restart
-(`state/web-sessions.edn`), the browser can rotate the master
-password, and an optional read-only password (`bb-agent.web-auth`,
-`set-ro-password!`) grants read-only access that 403s every write
-route; schedule definitions can be created and deleted from the
-schedules column.
-
-**The cockpit (interactive).** Compose a message and the deck runs the
-same `core/run-turn!` the Telegram poller runs — one engine, two
-transports. A POST `/api/turn` queues a job on a single-threaded lane;
-the job streams tool-call events into the page (the ⚙️/✅/❌ flow), and
-when a tool call needs approval the job surfaces **approve / approve
-rest / deny** buttons (or a plain `approve`/`deny` message — same
-contract as Telegram, resolved through the same `state/approvals.edn`).
-The cockpit shares the [Telegram command router](#telegram-command-reference) and
-accepts named skills with input. Attachments upload via `PUT /api/attachment` and ride the same pipeline: text
-extraction for documents, the vision chain for images, STT for audio.
-The transcript is the session file itself — a session continued in the
-deck is the same conversation, and `POST /api/turn` results land in the
-history Telegram reads too. In each completed turn, tool labels distinguish a
-blocked call from a failed or successful execution. Blocked calls show a fixed,
-operator-readable reason when one was recorded, without revealing tool arguments,
-outputs, or free-form audit details.
-
-**The read-only API** (`/api/status|turns|tools|rsi|sessions|goals|
-schedules`, plus `/api/session-list`, `/api/transcript?id=`) and the
-static UI (`web/`) are served by `bb-agent.web` / `bb-agent.web-data`,
-with the turn lane in `bb-agent.web-turn`. Shape contract and auth
-behavior are pinned in `test/e2e/web_test.clj` (pure handler tests —
-the whole HTTP surface is one function, plus an end-to-end turn pin
-through the `:fake` provider):
-
-```sh
-bb test:e2e:web
-```
-
-**Security shape.** The write surface sits behind the same single gate
-as everything else: a master password. One-time setup on the host with
-`bb scripts/set_web_password.bb` (typed twice, minimum 8 characters;
-only a PBKDF2-SHA256 salt+hash lands on disk, at
-`<home>/.web-pass.edn`, owner-only permissions — never the password).
-The browser login exchanges it for a session token (7-day TTL, stored
-SHA-256-hashed in `state/web-sessions.edn`: surviving service restarts,
-while password rotation or `.web-pass-ro.edn` change/removal revokes sessions,
-including open `/api/events` SSE streams)
-and every `/api/*` route requires that token in the Authorization
-header. Login is rate-limited: five consecutive misses lock it for a
-minute, even for the right password. Until a password is set the deck
-answers 401 and says so. Static assets are served from an exact-path
-whitelist, so traversal has no grammar, and uploads are name-sanitized
-and byte-capped (20 MB).
-
-**Online access.** `com.theseus.tunnel` runs a Cloudflare quick tunnel to
-the local server. Find the current public URL anytime:
-
-```sh
-grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' ~/theseus/logs/tunnel.log | tail -1
-```
-
-Quick-tunnel URLs rotate on restart (they are unguessable but not
-stable). For a permanent `theseus.<your-domain>` URL, run
-`cloudflared tunnel login` once, then create a named tunnel and point its
-ingress at `http://127.0.0.1:8787` — the plist is the only thing that
-changes.
+> **Note:** The Web Deck (`com.theseus.web`, `web/`, Mini App) was retired and deleted in `v1.144.0` ([ADR 0150](docs/adr/0150-v1-144-0-retire-and-delete-webdeck.md)). Telegram and the CLI are the active operator surfaces.
 
 ## Releases & rollback
 
