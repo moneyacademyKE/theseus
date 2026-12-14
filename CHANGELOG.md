@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.132.0 - 2026-12-14
+
+### Added — Compound ACI Tools, Turn-0 Deterministic Prefetcher & Streak-to-CodeMode Nudger (ADR `0141`)
+
+- **Batch `read_file` (`paths: [...]`) (`bb-agent.tool.file`, `bb-agent.tools`):** Reads up to 12 files/line ranges in one round-trip, directly eliminating `read_file → read_file` chains (1,090× in live receipts).
+- **Batch `shell` (`commands: [...]`) + Failure Footprint Extractor (`bb-agent.tool.process`, `bb-agent.tools`):** Runs up to 12 sequential shell commands (`fail_fast` default true) in one round-trip (eliminating `shell → shell` 5,242×) and extracts up to 12 high-signal failure lines (`:failure/footprint`: `FAIL in`, `ERROR in`, `expected:`, `actual:`, `Exception`, `file:line`) on non-zero exit.
+- **Compound `edit_file` Inline `verify_cmd` (`bb-agent.tool.file`, `bb-agent.tool.process`, `bb-agent.tools`):** Runs an optional safe `verify_cmd` inline right after writing and attaches `:verify {:ok? :exit/code :stdout :stderr :failure/footprint}` in the same tool round.
+- **Turn-0 Deterministic Context Prefetcher (`bb-agent.prefetch`, `bb-agent.core`, registered in `certification/core-new-modules`):** Before round 1, extracts existing non-secret file paths explicitly named in the user's prompt (zero LLM calls) and pre-injects `git status --short` + bounded 45-line file previews (opt-out via `:prefetch/enabled? false`; zero overhead when no files are mentioned).
+- **Streak-to-CodeMode Nudger (`bb-agent.tool-efficiency`):** Flags 3+ consecutive `shell` or `read_file` calls and steers toward `shell {:commands [...]}` / `read_file {:paths [...]}` or `run_workflow` (`t/*` Code Mode).
+- **218-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 216 to **218/218 probes** (`:compound-aci-batch-read-shell-edit-verify-and-footprint`, `:turn-0-prefetch-secret-filter-and-streak-nudger`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop src/bb_agent/prefetch.clj src/bb_agent/tool_efficiency.clj` (`PASS 0/100`), `compound-aci-prefetch-test` + `tool-efficiency-test` + `chaos-certification-test` (`12` tests / `64` assertions, `0` failures, `0` errors), `bb chaos` (`218/218` probes passed), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.131.0 - 2026-12-14
 
 ### Added — Native Babashka Code Mode v2: Auto-Generated `t/*` SCI SDK, Schema Compression & `/codemode` (ADR `0140`)
