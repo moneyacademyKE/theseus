@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.137.0 - 2026-12-14
+
+### Added — Steampunk Eileen Sticker Pack, Telegram Polls → Taste Loop, `/zine` & Image-Model Fallback (ADR `0146`)
+
+- **Custom Steampunk Eileen Sticker Pack (`bb-agent.telegram-stickers`, `bb-agent.telegram-delight`):** Added `to-sticker-image!`, `create-sticker-set!`, `get-sticker-set`, and `sync-pack-to-state!`. Rendered and registered the live 6-sticker **Steampunk Eileen (Theseus)** pack (`eileen_theseus_by_eileenslybot`: `:shipped`, `:all-green`, `:bug-squashed`, `:hammock`, `:nope`, `:spicy`) and synced live `file_id`s to `state/eileen-stickers.edn` (auto-loaded by `delight/maybe-celebrate!` and `telegram_media {:mood ...}`).
+- **Telegram Native Polls → `bb-agent.taste` Learning Loop (`bb-agent.telegram-polls`, `bb-agent.telegram-lifecycle`, `bb-agent.tools`, `bb-agent.tool`):** Added `telegram_poll` tool (`sendPoll`, non-anonymous), persisted active polls in `state/active-polls.edn`, subscribed to `"poll_answer"` in `allowed_updates`, and routed every poll vote into `taste/record!` (`:source :telegram-poll`).
+- **Morning "Eileen Zine" & `/zine` (`bb-agent.telegram-delight`, `bb-agent.telegram-intake`, `bb-agent.bot-commands`, `bb-agent.telegram-lifecycle`):** Added `build-eileen-zine` combining `rsi/digest` `:wins` + top ready Bead + 1-tap chips (`[⚡ Run top Bead]`, `[🎨 Visual card]`, `[⏭️ Snooze 24h]`), registered `/zine` in Telegram command menu, and wired opt-in 24h `maybe-curiosity-ping!` into `telegram_lifecycle`.
+- **Automatic Image-Model Fallback (`bb-agent.image-gen`):** Cascades across `(:image/models cfg)` / `default-image-models` on `503`/`429`/`403`/`404` and reports `:tried-models`.
+- **228-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 226 to **228/228 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `telegram-stickers-polls-zine-test` + `telegram-delight-test` (`10` tests / `38` assertions, `0` failures, `0` errors), **228/228 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.136.0 - 2026-12-14
 
 ### Added — Telegram Anti-Boredom Engine: Narrative Beats, Live Steering, Streaming, Next-Move Chips, Reactions, GIFs/Stickers & Image Generation (ADR `0145`)
