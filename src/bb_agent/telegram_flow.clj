@@ -18,7 +18,8 @@
      clean message at the bottom;
    - contexts are redacted and middle-truncated; a flow failure never
      blocks the turn (try/catch at every Telegram call)."
-  (:require [bb-agent.session :as session]
+  (:require [bb-agent.plan :as plan]
+            [bb-agent.session :as session]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-presence :as presence]
             [clojure.string :as str]))
@@ -229,13 +230,33 @@
               (swap! flow assoc :worker-running? false))))))
     (do-upsert! flow telegram-cfg chat-id thread-id)))
 
+(defn- upsert-plan-card!
+  "Send or edit in place a dedicated Telegram checklist card for `:plan/update`
+   events (ADR 0136). Fail-open: never throws into the turn."
+  [flow telegram-cfg chat-id thread-id p]
+  (when-let [html (plan/render-plan-card-html p)]
+    (try
+      (if-let [mid (:plan-msg-id @flow)]
+        (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
+        (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
+                                                           {:thread-id thread-id
+                                                            :parse-mode "HTML"})]
+          (when message-id
+            (swap! flow assoc :plan-msg-id message-id))))
+      (catch Exception e
+        (binding [*out* *err*]
+          (println (str "telegram plan card upsert failed: " (.getMessage e))))))))
+
 (defn flow-emit
   "The :status/emit handler for core/run-turn!: one entry per tool call,
-   icon flipped on completion. Delegates I/O to upsert! (non-blocking when
-   the flow was created with {:async? true})."
+   icon flipped on completion, plus live in-place Telegram plan cards on
+   `:plan/update`. Delegates I/O to upsert! (non-blocking when `:async?` is true)."
   [flow telegram-cfg chat-id thread-id]
-  (fn [{:keys [status tool args attempt max-attempts reason]}]
+  (fn [{:keys [status tool args attempt max-attempts reason plan]}]
     (case status
+      :plan/update
+      (upsert-plan-card! flow telegram-cfg chat-id thread-id plan)
+
       :tool/call
       (do (swap! flow update :entries conj
                  {:name tool :context (tool-context tool args) :status :running})

@@ -275,6 +275,7 @@
                    "steps" {:type "array" :items {:type "string"} :description "Ordered step titles (for init)"}
                    "step" {:type "integer" :description "1-based step index (for start/complete)"}
                    "verify_cmd" {:type "string" :description "Optional shell verification command (exit 0 required to mark step done)"}
+                   "rollback_on_fail" {:type "boolean" :description "Auto-rollback workspace to the step's shadow checkpoint if verify_cmd fails (default false)"}
                    "note" {:type "string" :description "Optional completion note"}}
       :required ["action"]}}}
    {:type "function"

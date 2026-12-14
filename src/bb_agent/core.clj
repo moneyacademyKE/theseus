@@ -1162,6 +1162,29 @@
                                   eos-attempts
                                   nil)
 
+                           (and (zero? execute-nudges)
+                                (not (false? (:plan/completion-gate? active-cfg)))
+                                (seq (plan/incomplete-steps id)))
+                           (recur (-> messages
+                                      (conj {:role :assistant :content content})
+                                      (conj {:role :user
+                                             :content (plan/completion-gate-nudge id)}))
+                                  turn*
+                                  (dec rounds-left)
+                                  seen-calls*
+                                  read-cache*
+                                  exposure*
+                                  discovered-tools*
+                                  final-nudge-used?
+                                  0
+                                  phantom-streak
+                                  truncation-nudges
+                                  (inc execute-nudges)
+                                  active-cfg
+                                  loop-tried-providers
+                                  eos-attempts
+                                  nil)
+
                            :else
                            (let [stitched (if (and eos-partial
                                                    (not (trunc/degenerate-continuation? eos-partial content)))

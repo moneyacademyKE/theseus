@@ -21,6 +21,7 @@
             [bb-agent.model :as model]
             [babashka.process :as p]
             [bb-agent.outbox :as outbox]
+            [bb-agent.plan :as plan]
             [bb-agent.policy :as policy]
             [bb-agent.provider :as provider]
             [bb-agent.repl :as repl]
@@ -735,4 +736,41 @@
                             (true? (:switched? r2))
                             (false? (:switch-only? r2))
                             (= "zai/glm-5.4" (:model (model/load-session-model "cm-1"))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :plan-card-auto-archives-and-renders-telegram-html-in-place
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-pcard-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [cfg {:session/id "cp-1"}
+                           _ (plan/run-plan-tool {:action "init" :title "Export" :steps ["A" "B"]} cfg)
+                           _ (plan/run-plan-tool {:action "complete" :step 1} cfg)
+                           fin (plan/run-plan-tool {:action "complete" :step 2} cfg)
+                           html (plan/render-plan-card-html (:plan fin))]
+                       (and (= :completed (get-in fin [:plan :status]))
+                            (false? (plan/has-active-plan? "cp-1"))
+                            (str/includes? html "✅ Export")
+                            (str/includes? html "Plan completed and archived."))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :plan-step-verify-fail-auto-rollbacks-and-signals-escalation
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-prb-"}))
+                     repo (str (fs/path tmp "r"))
+                     f (str (fs/path repo "x.txt"))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (fs/create-dirs repo)
+                     (p/sh {:dir repo} "git" "init" "-q")
+                     (p/sh {:dir repo} "git" "config" "user.email" "t@t.local")
+                     (p/sh {:dir repo} "git" "config" "user.name" "T")
+                     (spit f "ok\n")
+                     (p/sh {:dir repo} "git" "add" "x.txt")
+                     (p/sh {:dir repo} "git" "commit" "-q" "-m" "init")
+                     (let [cfg {:session/id "cp-2" :cwd repo}]
+                       (plan/run-plan-tool {:action "init" :title "T" :steps ["S"]} cfg)
+                       (plan/run-plan-tool {:action "start" :step 1} cfg)
+                       (spit f "bad\n")
+                       (let [r1 (plan/run-plan-tool {:action "complete" :step 1 :verify_cmd "false" :rollback_on_fail true} cfg)
+                             r2 (plan/run-plan-tool {:action "complete" :step 1 :verify_cmd "false"} cfg)]
+                         (and (true? (:rolled-back? r1))
+                              (= "ok\n" (slurp f))
+                              (true? (:escalate-recommended? r2))))))
                    (finally (fs/delete-tree tmp)))))])
