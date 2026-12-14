@@ -79,6 +79,7 @@
    "src/bb_agent/tool_efficiency.clj"
    "src/bb_agent/plan.clj"
    "src/bb_agent/taste.clj"
+   "src/bb_agent/userbot.clj"
    "web/js/agent-canvas.js"])
 
 (defn certify!

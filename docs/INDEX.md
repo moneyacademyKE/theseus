@@ -114,6 +114,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0136 — Goal-Runner Parity Inside Normal Prompts: Live Telegram Plan Card, Mechanical Completion Gate, Per-Step Rollback & Stall Escalation (`v1.125.0`)](adr/0136-v1-125-0-unified-plan-goal-parity-and-telegram-plan-card.md)
 - [ADR 0137 — Complete Goal-Runner Parity & Unified Plan Engine v2: Auto-Resume, Live Model Escalation, Step DAG, Whole-Plan Verification, Timing, Skip/Add-Step & Plan Archive (`v1.126.0`)](adr/0137-v1-126-0-complete-goal-runner-parity-and-plan-engine-v2.md)
 - [ADR 0138 — Retire Legacy Goal Runner & Unify Plan Engine v2 Wiring (`v1.127.0`)](adr/0138-v1-127-0-retire-goal-runner-and-unify-plan-engine-wiring.md)
+- [ADR 0139 — Embedded Single-Binary Telegram Userbot (`grammers` Sidecar + `bb-agent.userbot`, `v1.128.0`)](adr/0139-v1-128-0-embedded-telegram-userbot-grammers-sidecar.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
@@ -124,6 +125,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [Wave 2: 17 More Runtime Robustness Upgrades (2026-11-24)](audits/robustness-wave2-17-gap-analysis-2026-11-24.md) — 17 additional crash/corruption fixes across 14 namespaces.
 - [Enforced REPL-Driven Development Gap Analysis (2026-11-27)](audits/repl-driven-development-gap-analysis-2026-11-27.md) — `repl_eval` tool, `:repl-gate`, and pre-write `edamame` syntax guard.
 - [ShellBench Benchmark Audit (2026-12-04)](audits/shellbench-benchmark-2026-12-04.md) — long-horizon ShellBench evaluation and hillclimb findings.
+- [Telegram Userbot Gap Analysis & Solutions (2026-12-14)](audits/theseus-telegram-userbot-gap-analysis-2026-12-14.md) — Bot API 9.x vs. OpenCrabs `grammers` spike vs. Hybrid `grammers 0.12` JSON sidecar architecture.
 - [RSI Knowledge Repair Risks](rsi-knowledge-repair-risks.md) — guardrails and failure modes for automated knowledge-corpus curation.
 - [Hot-Code Reload](hot-reload.md) — opt-in launchd development supervisor (`THESEUS_HOT_RELOAD=1`).
 - [Goal Runner × OpenCode Dogfood Ladder](opencode-dogfood.md) — dogfood contract pinned by `test/bb_agent/goal/phase9_opencode_dogfood_test.clj`.

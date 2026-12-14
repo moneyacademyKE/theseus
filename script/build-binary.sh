@@ -88,6 +88,14 @@ rm -f "$APP"
 ( cd "$STAGE/src" && zip -qr "$APP" . )   # classpath root: the namespaces
 ( cd "$STAGE" && zip -qr "$APP" web skills configs ops script scripts bench \
     bb.edn config.example.edn AGENTS.md CHANGELOG.md README.md META-INF )
+# Embed compiled grammers Telegram userbot sidecar into the app archive (ADR 0139)
+# so `theseus` remains ONE standalone binary (~2.6 MB raw / ~1.2 MB compressed).
+USERBOT_BIN="$ROOT/ops/tg-userbot/target/release/theseus-tg-userbot"
+if [ -x "$USERBOT_BIN" ]; then
+  mkdir -p "$STAGE/bin"
+  cp "$USERBOT_BIN" "$STAGE/bin/theseus-tg-userbot"
+  ( cd "$STAGE" && zip -qr "$APP" bin/theseus-tg-userbot )
+fi
 # bb-excel is a source dependency: app archives do not resolve bb.edn Maven
 # coordinates at runtime, so unpack its source into the archive classpath.
 BB_EXCEL_JAR="$(bb print-deps --format classpath | tr ':' '\n' | grep 'bb-excel-.*\.jar$' | head -1)"

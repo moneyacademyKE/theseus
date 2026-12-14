@@ -843,4 +843,36 @@
                               (= 2 (count rows))
                               (true? (:ok? h-ok))
                               (false? (:ok? h-bad))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :userbot-creds-redaction-and-three-tier-approval-gate
+              #(let [validate (requiring-resolve 'bb-agent.userbot/validate-creds)
+                     redact (requiring-resolve 'bb-agent.userbot/redact-secrets)
+                     run-ub (requiring-resolve 'bb-agent.userbot/run-userbot-tool)
+                     h "abcdef0123456789abcdef0123456789"
+                     ok-v (validate {:api-id "12345" :api-hash h :phone "+254700000001"})
+                     bad-v (validate {:api-id "x" :api-hash "bad" :phone "0700"})
+                     red (redact (str "err " h " pw123") {:api-hash h :password "pw123"})
+                     mut-blk (run-ub {:action "send" :chat "1" :text "hi"} {})
+                     dst-blk (run-ub {:action "delete_channel" :chat "1"} {:userbot/operator-approved? true})]
+                 (and (true? (:ok? ok-v))
+                      (false? (:ok? bad-v))
+                      (not (str/includes? red h))
+                      (not (str/includes? red "pw123"))
+                      (true? (:approval-required? mut-blk))
+                      (true? (:destructive-confirm-required? dst-blk)))))
+   (run-probe :userbot-session-lock-contention-and-malformed-json-resilience
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-ub-"}))
+                     with-lock (requiring-resolve 'bb-agent.userbot/with-session-lock)
+                     run-ub (requiring-resolve 'bb-agent.userbot/run-userbot-tool)
+                     sess (str (fs/path tmp "state" "userbot" "session.sqlite"))
+                     bad-bin (str (fs/path tmp "bad.sh"))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (spit bad-bin "#!/bin/sh\necho 'not-json'\n")
+                     (fs/set-posix-file-permissions bad-bin "rwxr-xr-x")
+                     (let [nested (with-lock sess (fn [] (with-lock sess (fn [] {:ok? true}))))
+                           bad-res (run-ub {:action "whoami"} {:userbot/bin bad-bin})]
+                       (and (true? (:lock-busy? nested))
+                            (= :error (:status bad-res))
+                            (str/includes? (str/lower-case (str (:error/message bad-res))) "json"))))
                    (finally (fs/delete-tree tmp)))))])

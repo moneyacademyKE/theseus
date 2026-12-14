@@ -60,7 +60,9 @@
     ;; Durable runtime stores added for RDD journal, knowledge usage, reports,
     ;; background shell jobs, and pre-write safety snapshots.
     "knowledge-usage.ednl" "repl-journal.edn" "repl-journal.edn.lock"
-    "reports" "shell-jobs" "brain-snapshots" "code-snapshots"})
+    "reports" "shell-jobs" "brain-snapshots" "code-snapshots"
+    ;; Embedded single-binary extracted tools and MTProto userbot session store (ADR 0139).
+    "bin" "userbot"})
 
 (defn violations
   "Top-level entries under state-dir that are not allowlisted durable

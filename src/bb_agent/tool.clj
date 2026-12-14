@@ -27,6 +27,7 @@
             [bb-agent.tool.telegram :as telegram]
             [bb-agent.tool.web :as web]
             [bb-agent.usage :as usage]
+            [bb-agent.userbot :as userbot]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.workflow :as workflow]
             [clojure.string]))
@@ -193,6 +194,7 @@
                                     req)
                               res (case (:tool/name req)
                                     "plan" (plan/run-plan-tool (:tool/args req) cfg)
+                                    "tg_userbot" (userbot/run-userbot-tool (:tool/args req) cfg)
                                     "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
                                     "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)
                                     (execute-tool-request req))]

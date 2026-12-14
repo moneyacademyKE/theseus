@@ -42,6 +42,9 @@
      plan {:doc "Inspect active/archived session plans. Usage: bb plan [active|archive|show <sid>]"
            :requires ([bb-agent.plan :as plan])
            :task (apply plan/-main *command-line-args*)}
+     userbot {:doc "Telegram MTProto userbot (embedded grammers sidecar, ADR 0139). Usage: bb userbot [whoami|dialogs|topics|history|search|download|upload|send|import-session] ..."
+              :requires ([bb-agent.userbot :as ub])
+              :task (apply ub/-main *command-line-args*)}
      chaos {:doc "Run all 15 deterministic fault-injection chaos probes. Usage: bb chaos"
             :requires ([bb-agent.chaos-harness :as chaos])
             :task (apply chaos/-main *command-line-args*)}
@@ -265,6 +268,7 @@
                               [bb-agent.plan-goal-parity-test]
                               [bb-agent.plan-engine-v2-test]
                              [bb-agent.goal-retirement-wiring-test]
+                             [bb-agent.userbot-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -479,6 +483,7 @@
                                             'bb-agent.plan-goal-parity-test
                                             'bb-agent.plan-engine-v2-test
                                            'bb-agent.goal-retirement-wiring-test
+                                           'bb-agent.userbot-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test

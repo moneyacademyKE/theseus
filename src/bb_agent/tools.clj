@@ -317,6 +317,22 @@
       :required ["action"]}}}
    {:type "function"
     :function
+    {:name "tg_userbot"
+     :description "Telegram MTProto Userbot (embedded grammers sidecar, ADR 0139). Use ONLY for capabilities Telegram Bot API cannot do: enumerating forum topics (`topics`), listing dialogs (`dialogs`), reading/searching pre-join history (`history`, `search`), 2 GB downloads (`download`), or operator-approved 2 GB `upload`/`send`. Read-only actions run freely; mutating actions require operator approval; session access is mechanically locked."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: whoami, dialogs, topics, history, search, download, upload, send"}
+                   "chat" {:type "string" :description "Numeric chat/channel ID or @username (for topics, history, search, download, upload, send)"}
+                   "query" {:type "string" :description "Search query (for search)"}
+                   "msg_id" {:type "integer" :description "Message ID (for download)"}
+                   "file_path" {:type "string" :description "Local file path to upload (for upload)"}
+                   "out_path" {:type "string" :description "Destination file path (for download)"}
+                   "caption" {:type "string" :description "Optional caption (for upload)"}
+                   "text" {:type "string" :description "Message text (for send)"}
+                   "limit" {:type "integer" :description "Max items to fetch (default 30-50, max 200)"}}
+      :required ["action"]}}}
+   {:type "function"
+    :function
     {:name "blackboard_ops"
      :description "Coordinate parallel workers via the CAS shared blackboard and TTL file leases (actions: status, put, lease, release)."
      :parameters
