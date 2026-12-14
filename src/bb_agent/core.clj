@@ -442,7 +442,17 @@
 
 (defn run-turn! [cfg prompt]
   (redact/register-config-secrets! cfg)
-  (let [cfg (model/effective-config cfg)
+  (let [cfg0 (model/effective-config cfg)
+        auto-sw (model/maybe-auto-switch! cfg0 prompt)]
+    (if (:switch-only? auto-sw)
+      {:assistant/final (str "🤖 Session model switched: " (or (:from auto-sw) "default")
+                             " → " (:to auto-sw) " (persisted for this session).")
+       :model (:to auto-sw)
+       :model/auto-switched (select-keys auto-sw [:from :to])
+       :turn/ok true
+       :tool/requests []
+       :tool/results []}
+      (let [cfg (:cfg auto-sw)
         cfg (vision-chain-cfg cfg)
         saver-state (saver/evaluate cfg)
         cfg (saver/apply-cfg cfg saver-state)
@@ -1223,4 +1233,4 @@
                                           receipt (:usage response))
                              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false)
-                                          (reasoning-death-message streak) (:usage response))))))))))))))))))
+                                          (reasoning-death-message streak) (:usage response))))))))))))))))))))

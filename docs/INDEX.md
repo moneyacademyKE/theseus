@@ -110,6 +110,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0132 — Eliminating Long-Horizon Compaction Amnesia: Deterministic Tool-Artifact & Failed-Path Extraction + Structured Handoff Packets (`v1.121.0`)](adr/0132-v1-121-0-compaction-anti-amnesia-and-handoff-packets.md)
 - [ADR 0133 — RDD Macroexpansion Introspection (`macroexpand-1`/`macroexpand`) & Read-Only Structural Form Reading (`clj_edit` `read_form` + Rich Comment Indexing) (`v1.122.0`)](adr/0133-v1-122-0-rdd-macroexpand-and-clj-edit-read-form.md)
 - [ADR 0134 — Eliminating the Tool-Call Burn Class: `job_output` `wait_ms`, Actionable `bb_eval` Errors, `:repl-gate` Parity & Live Efficiency Advisories (`v1.123.0`)](adr/0134-v1-123-0-eliminate-tool-call-burn-class.md)
+- [ADR 0135 — Zero-Friction Inline Model Endpoint Auto-Switch (`cx/gpt-6.2-sol` Anywhere) (`v1.124.0`)](adr/0135-v1-124-0-inline-model-endpoint-auto-switch.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

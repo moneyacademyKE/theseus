@@ -18,6 +18,7 @@
             [bb-agent.goal.progress :as gprogress]
             [bb-agent.knowledge-usage :as ku]
             [bb-agent.memory :as memory]
+            [bb-agent.model :as model]
             [babashka.process :as p]
             [bb-agent.outbox :as outbox]
             [bb-agent.policy :as policy]
@@ -715,4 +716,23 @@
                    (and (nil? h1) (nil? h2)
                         (string? h3) (str/includes? h3 "repl_eval")
                         (string? hs) (str/includes? hs "read_file")
-                        (false? rg)))))])
+                        (false? rg)))))
+   (run-probe :inline-model-switch-detects-endpoints-and-ignores-paths-urls-history
+              #(and (= "cx/gpt-6.2-sol" (model/extract-inline-model "switch from infered/auto to cx/gpt-6.2-sol" {}))
+                    (nil? (model/extract-inline-model "edit src/bb_agent/core.clj" {}))
+                    (nil? (model/extract-inline-model "check https://example.com/cx/gpt-6.2-sol" {}))
+                    (nil? (model/extract-inline-model "```\ncx/gpt-6.2-sol\n```" {}))
+                    (nil? (model/extract-inline-model "[Recent group history (1):\nmoe: cx/gpt-6.2-sol\n--- end history ---]\nrun tests" {}))))
+   (run-probe :inline-model-switch-persists-session-model-bare-and-inline
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-imodel-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [r1 (model/maybe-auto-switch! {:session/id "cm-1" :provider :infered-local :model "infered/auto"} "cx/gpt-6.2-sol")
+                           r2 (model/maybe-auto-switch! {:session/id "cm-1" :provider :infered-local :model "cx/gpt-6.2-sol"} "zai/glm-5.4 fix bug")]
+                       (and (true? (:switched? r1))
+                            (true? (:switch-only? r1))
+                            (= "cx/gpt-6.2-sol" (:to r1))
+                            (true? (:switched? r2))
+                            (false? (:switch-only? r2))
+                            (= "zai/glm-5.4" (:model (model/load-session-model "cm-1"))))))
+                   (finally (fs/delete-tree tmp)))))])

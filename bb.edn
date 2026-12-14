@@ -255,6 +255,7 @@
                               [bb-agent.equity-rotation-score-test]
                               [bb-agent.rdd-macroexpand-read-form-test]
                               [bb-agent.tool-efficiency-test]
+                              [bb-agent.inline-model-switch-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -465,6 +466,7 @@
                                             'bb-agent.equity-rotation-score-test
                                             'bb-agent.rdd-macroexpand-read-form-test
                                             'bb-agent.tool-efficiency-test
+                                            'bb-agent.inline-model-switch-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test
