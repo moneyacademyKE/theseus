@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v1.123.0 - 2026-12-14
+
+### Fixed & Added — Eliminate Tool-Call Burn Class & 3× Tool-Round Limits (ADR `0134`)
+
+- **Blocking `wait_ms` on `job_output` (`bb-agent.tool.process`, `bb-agent.tools`):** Added optional `wait_ms` (`0..30000` ms, 150 ms poll cadence, returns `:waited_ms`) so background jobs finish in 1 `job_output` call instead of 10–14 busy-poll rounds and loop-guard trips. Updated `shell` background note to recommend `wait_ms: 5000`.
+- **Actionable `bb_eval` Error Messages (`bb-agent.tool.bb-eval`):** Surfaces the first meaningful stderr line directly in `:error/message` on non-zero exit instead of opaque `"bb_eval exited 1"`.
+- **Live Zero-I/O Tool-Efficiency Advisor (`bb-agent.tool-efficiency`, `bb-agent.autonomy-wiring`, `bb-agent.certification`):** Wired `tool-efficiency/record-and-advise!` into `post-tool-pipeline`, attaching a concise `:efficiency/hint` on 3+ consecutive stateless `bb_eval` streaks (steering to sticky `repl_eval`), `shell` `sed -n`/`head -n`/`tail -n` file slicing (steering to `read_file` / `clj_edit read_form`), and zero-wait `:running` `job_output` polls. Registered in `certification/core-new-modules`.
+- **`:repl-gate` Parity & Prompt Alignment (`bb-agent.repl`, `bb-agent.tool`, `bb-agent.tools`, `bb-agent.core`):** Exempted `clj_edit` `read_form` from `repl-gate-blocked?`, counted `:ok` `bb_eval` toward `:repl/evals` (eliminating false `REPL-driven gate` bounces), and aligned `shell`/`bb_eval` tool descriptions and `checkpoint-nudge-message` toward sticky `repl_eval`.
+- **3× Tool-Call & Tool-Round Limits (`d816345`):** Tripled defaults across `core.clj`, `modes.clj`, `workflow.clj`, `subagent.clj`, `orchestrator.clj`, `goal_bridge.clj`, and `saver_mode.clj` (plus live `config.edn` `:max-tool-rounds 600` / `:goal/max-authoring-rounds 600`).
+- **204-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 202 to **204/204 probes** (`:job-output-wait-ms-avoids-busy-poll-and-bb-eval-surfaces-stderr`, `:tool-efficiency-flags-bb-eval-streak-shell-slicing-and-repl-gate-parity`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`204/204` probes passed), `bb test:bb-agent` (`1067` tests / `6189` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.122.0 - 2026-12-14
 
 ### Added — Pillar 1 RDD Macroexpansion Introspection & Structural `read_form` (ADR `0133`)
