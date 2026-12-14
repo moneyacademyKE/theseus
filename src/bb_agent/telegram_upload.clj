@@ -82,16 +82,17 @@
    the punchy compass excerpt in chat. Falls back cleanly to full HTML if upload
    fails so no reply is ever lost."
   ([telegram-cfg chat-id markdown] (deliver-turn-reply! telegram-cfg chat-id markdown {}))
-  ([telegram-cfg chat-id markdown {:keys [thread-id reply-to-message-id] :as opts}]
+  ([telegram-cfg chat-id markdown {:keys [thread-id reply-to-message-id reply-markup] :as opts}]
    (let [offload-opts {:md-offload? (if (contains? telegram-cfg :md-offload?)
                                       (:md-offload? telegram-cfg)
                                       (:md-offload? opts true))
                        :md-offload-chars (or (:md-offload-chars telegram-cfg)
                                              (:md-offload-chars opts))}
-         plan (delivery/plan-md-offload markdown offload-opts)]
+         plan (delivery/plan-md-offload markdown offload-opts)
+         send-opts (cond-> {:thread-id thread-id :reply-to-message-id reply-to-message-id}
+                     reply-markup (assoc :reply-markup reply-markup))]
      (if-not (:offload? plan)
-       (delivery/send-html! telegram-cfg chat-id (tr/to-html (str (or markdown "")))
-                            {:thread-id thread-id :reply-to-message-id reply-to-message-id})
+       (delivery/send-html! telegram-cfg chat-id (tr/to-html (str (or markdown ""))) send-opts)
        (let [docs-dir (fs/path (config/home) "state" "reply-docs")
              doc-path (str (fs/path docs-dir (:filename plan)))
              uploaded? (try
@@ -105,4 +106,4 @@
          (delivery/send-html!
           telegram-cfg chat-id
           (tr/to-html (if uploaded? (:compass-text plan) (:full-markdown plan)))
-          {:thread-id thread-id :reply-to-message-id reply-to-message-id}))))))
+          send-opts))))))

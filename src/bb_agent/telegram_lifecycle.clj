@@ -281,7 +281,8 @@
                                                  "✅ Registered this group/channel — ready to respond.")
                          (catch Exception _ nil))))
                    (when (:callback_query u)
-                     (approval-ui/handle-callback! @live-cfg u)))
+                     (or (intake/handle-delight-callback! @live-cfg bot u)
+                         (approval-ui/handle-callback! @live-cfg u))))
                  (mark-done! seen processed [u])))))))
      (when-not async?
        (doseq [p @pending]

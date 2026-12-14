@@ -4,6 +4,7 @@
             [bb-agent.clj-edit :as clj-edit]
             [bb-agent.config :as config]
             [bb-agent.datalog :as datalog]
+            [bb-agent.image-gen :as image-gen]
             [bb-agent.plan :as plan]
             [bb-agent.redact :as redact]
             [bb-agent.repl :as repl]
@@ -12,6 +13,7 @@
             [bb-agent.security :as sec]
             [bb-agent.skill :as skill]
             [bb-agent.subagent :as subagent]
+            [bb-agent.telegram-delight :as tg-delight]
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.net-search :as net-search]
             [bb-agent.browser-tool :as browser-tool]
@@ -195,6 +197,8 @@
                               res (case (:tool/name req)
                                     "plan" (plan/run-plan-tool (:tool/args req) cfg)
                                     "tg_userbot" (userbot/run-userbot-tool (:tool/args req) cfg)
+                                    "generate_image" (image-gen/run-generate-image-tool (:tool/args req) cfg)
+                                    "telegram_media" (tg-delight/run-media-tool (:tool/args req) cfg)
                                     "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
                                     "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)
                                     (execute-tool-request req))]

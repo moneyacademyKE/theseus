@@ -120,6 +120,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0142 — Live Archetype Auto-Routing Across Normal Turns, Code Mode & `/archetype` (`v1.133.0`)](adr/0142-v1-133-0-live-archetype-routing-and-command.md)
 - [ADR 0143 — Mechanize 7 High-Utility Archived Rules into Code (`v1.134.0`)](adr/0143-v1-134-0-mechanized-archived-rules.md)
 - [ADR 0144 — Whimsy-First Chat & Mechanical `.md` Offload Backstop (`v1.135.0`)](adr/0144-v1-135-0-whimsy-md-offload-backstop.md)
+- [ADR 0145 — Telegram Anti-Boredom Engine: Narrative Beats, Steering, Streaming, Next-Move Chips, Reactions & Visual Media (`v1.136.0`)](adr/0145-v1-136-0-telegram-anti-boredom-engine.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

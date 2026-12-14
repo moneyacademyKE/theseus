@@ -218,17 +218,18 @@
              (merge default-runtime (select-keys opts [:transport :sleep-fn])))))
 
 (defn edit-message-text!
-  "Replace a sent message's text and drop its inline keyboard, so a decided
-   approval can never be clicked twice. Rides the bounded ladder."
+  "Replace a sent message's text and update its inline keyboard (defaults to
+   empty `{}` so a decided approval or settled flow clears buttons). Rides
+   the bounded ladder."
   ([cfg chat-id message-id text] (edit-message-text! cfg chat-id message-id text {}))
-  ([cfg chat-id message-id text {:keys [parse-mode] :as opts}]
+  ([cfg chat-id message-id text {:keys [parse-mode reply-markup] :as opts}]
    (post-api cfg "editMessageText"
              {:headers {"content-type" "application/json"}
               :body (json/generate-string
                      (cond-> {:chat_id chat-id
                               :message_id message-id
                               :text text
-                              :reply_markup {}}
+                              :reply_markup (or reply-markup {})}
                        parse-mode (assoc :parse_mode parse-mode)))}
              {:chat-id chat-id}
              (merge default-runtime (select-keys opts [:transport :sleep-fn])))))

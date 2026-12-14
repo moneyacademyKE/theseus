@@ -37,6 +37,7 @@
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-attachment :as attachment]
             [bb-agent.telegram-cockpit :as cockpit]
+            [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as extract]
             [bb-agent.telegram-flow :as flow]
@@ -829,7 +830,9 @@
                           :session/id session-id
                           :session/shared? (group/group-chat? input-message)
                           :graceful-max-rounds? true
+                          :stream/enabled? (not (false? (:stream/enabled? cfg)))
                           :turn/cancel? cancel-atom
+                          :turn/drain-steer #(delight/drain-steer! session-id)
                           :status/emit (wrap-turn-emit
                                         session-id
                                         (flow/flow-emit turn-flow telegram-cfg chat-id thread-id))
@@ -843,11 +846,14 @@
                  (try (pending-turns/complete! session-id {:channel :telegram})
                       (catch Exception _ nil))))]
     (flow/settle! turn-flow telegram-cfg chat-id true)
-    (let [delivered (upload/deliver-turn-reply!
+    (let [chips-kb (when-not (false? (:next-move-chips telegram-cfg))
+                     (delight/next-move-keyboard turn))
+          delivered (upload/deliver-turn-reply!
                      telegram-cfg chat-id
                      (:assistant/final turn)
-                     {:thread-id thread-id
-                      :reply-to-message-id reply-to-id})]
+                     (cond-> {:thread-id thread-id
+                              :reply-to-message-id reply-to-id}
+                       chips-kb (assoc :reply-markup chips-kb)))]
       (when (= 1 (count delivered))
         (state/record-reply! chat-id reply-to-id
                              (:message-id (first delivered))))
@@ -912,7 +918,9 @@
         ;; attachment-context via stt-bin).
         saved (when (and authorized? (attachment/persistable? message))
                 (attachment/persist! (config/home) telegram-cfg message))
-        turn-flow (flow/make-flow {:async? true})]
+        turn-flow (flow/make-flow {:async? true
+                                   :session-id session-id
+                                   :reply-to-id (:message_id message)})]
     (try
       (when (and authorized?
                (or (seq text) saved)
@@ -994,6 +1002,55 @@
         (notify-turn-failure! telegram-cfg chat-id thread-id (:message_id message) e)))))
 
 
+(defn handle-delight-callback!
+  "Handle `steer:*` (mid-turn steering) and `chip:*` (1-tap Next-Move Chip)
+   Telegram callback queries (ADR 0145). Returns true when handled, nil if not
+   a delight callback (so approval-ui handles everything else)."
+  [cfg bot update]
+  (when-let [cq (:callback_query update)]
+    (let [data (str (or (:data cq) ""))
+          tcfg (:telegram cfg)
+          cq-id (:id cq)
+          msg (:message cq)
+          chat-id (get-in msg [:chat :id])
+          thread-id (group/topic-id msg)
+          session-id (when msg (group/session-id msg))]
+      (cond
+        (str/starts-with? data "steer:")
+        (let [[_ action _sid] (str/split data #":" 3)
+              toast (case action
+                      "stop" (if (request-stop! session-id) "🛑 Stopping turn…" "Nothing running.")
+                      "codemode" (do (delight/push-steer! session-id "Switch to run_workflow Code Mode (t/*) for remaining steps.")
+                                     "⚡ Steered → Code Mode")
+                      "escalate" (do (delight/push-steer! session-id "Pause and re-examine from first principles; escalate approach if stuck.")
+                                     "🧠 Steered → Escalate")
+                      "snooze" "⏭️ Snoozed for 24h"
+                      "👌 Noted")]
+          (try (delivery/answer-callback-query! tcfg cq-id toast) (catch Exception _ nil))
+          true)
+
+        (str/starts-with? data "chip:")
+        (let [[_ action] (str/split data #":" 2)
+              prompt (delight/chip-prompt action)]
+          (try (delivery/answer-callback-query! tcfg cq-id (if prompt "⚡ Running…" "Unknown chip"))
+               (catch Exception _ nil))
+          (when (and prompt chat-id (guard/callback-allowed? cfg update))
+            (let [synth-msg (cond-> {:chat (:chat msg)
+                                     :from (:from cq)
+                                     :message_id (:message_id msg)
+                                     :text prompt}
+                              thread-id (assoc :message_thread_id thread-id :is_topic_message true))
+                  turn-flow (flow/make-flow {:async? true :session-id session-id :reply-to-id (:message_id msg)})]
+              (future
+                (try
+                  (run-telegram-turn! cfg bot tcfg turn-flow synth-msg (:message_id msg))
+                  (catch Exception e
+                    (flow/settle! turn-flow tcfg chat-id false)
+                    (notify-turn-failure! tcfg chat-id thread-id (:message_id msg) e))))))
+          true)
+
+        :else nil))))
+
 (defn process-album!
   "Run one turn for a media-group batch. The captioned member activates the
    turn; every member persists, including captionless ones."
@@ -1004,7 +1061,9 @@
                                    messages))
                     (first messages))
         text (group/normalize-command (or (media/activation-text messages) "") bot)
-        turn-flow (flow/make-flow {:async? true})]
+        turn-flow (flow/make-flow {:async? true
+                                   :session-id (when primary (group/session-id primary))
+                                   :reply-to-id (:message_id primary)})]
     (try
       (when (and primary
                (guard/message-allowed? cfg primary)

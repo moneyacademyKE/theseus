@@ -1079,4 +1079,50 @@
                             (= :document (:kind @uploaded))
                             (str/includes? (str @sent) "Crisp verdict")
                             (< (count (str @sent)) 1000))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :telegram-delight-narrative-beats-steering-chips-and-reactions
+              #(let [beat-fn (requiring-resolve 'bb-agent.telegram-delight/narrative-beat)
+                     push! (requiring-resolve 'bb-agent.telegram-delight/push-steer!)
+                     drain! (requiring-resolve 'bb-agent.telegram-delight/drain-steer!)
+                     kb-fn (requiring-resolve 'bb-agent.telegram-delight/next-move-keyboard)
+                     tracker ((requiring-resolve 'bb-agent.telegram-delight/new-reaction-tracker))
+                     react! (requiring-resolve 'bb-agent.telegram-delight/react-phase!)
+                     seen (atom 0)
+                     beat (beat-fn {:archetype :scientific-debugger
+                                    :archetype-label "Scientific Debugger"
+                                    :entries [{:name "edit_file" :status :running}]})
+                     _ (push! "ch-steer-1" "go fast")
+                     st1 (drain! "ch-steer-1")
+                     st2 (drain! "ch-steer-1")
+                     kb (kb-fn {:tool/results [{:tool/name "edit_file" :status :ok}] :assistant/final "ok"})]
+                 (react! tracker {:token "t"} 1 2 "👀" {:transport (fn [_ _] (swap! seen inc) {:status 200 :body "{\"ok\":true}"})})
+                 (react! tracker {:token "t"} 1 2 "👀" {:transport (fn [_ _] (swap! seen inc) {:status 200 :body "{\"ok\":true}"})})
+                 (react! tracker {:token "t"} 1 2 "🔥" {:transport (fn [_ _] (swap! seen inc) {:status 200 :body "{\"ok\":true}"})})
+                 (and (str/includes? beat "Scientific Debugger")
+                      (= "go fast" st1)
+                      (nil? st2)
+                      (seq (:inline_keyboard kb))
+                      (= 2 @seen))))
+   (run-probe :telegram-gif-sticker-and-image-gen-offline-contract
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-img-"}))
+                     send-anim! (requiring-resolve 'bb-agent.telegram-delight/send-animation!)
+                     send-stk! (requiring-resolve 'bb-agent.telegram-delight/send-sticker!)
+                     gen! (requiring-resolve 'bb-agent.image-gen/generate!)
+                     json-gen (requiring-resolve 'cheshire.core/generate-string)
+                     tiny-b64 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                     urls (atom [])]
+                 (try
+                   (let [tr (fn [u _] (swap! urls conj u) {:status 200 :body "{\"ok\":true,\"result\":{\"message_id\":9}}"})]
+                     (send-anim! {:token "t"} 1 "https://ex.test/a.gif" {:transport tr})
+                     (send-stk! {:token "t"} 1 "FILE_ID_1" {:transport tr}))
+                   (with-redefs [config/home (fn [] tmp)]
+                     (let [r (gen! {:prompt "crab architect"}
+                                   {:providers {:openai-compatible {:base-url "https://api.ex/v1" :api-key "k"}}}
+                                   {:transport (fn [_ _]
+                                                 {:status 200
+                                                  :body (json-gen {:data [{:b64_json tiny-b64}]})})})]
+                       (and (true? (:ok? r))
+                            (fs/exists? (:path r))
+                            (some (fn [u] (str/includes? u "/sendAnimation")) @urls)
+                            (some (fn [u] (str/includes? u "/sendSticker")) @urls))))
                    (finally (fs/delete-tree tmp)))))])

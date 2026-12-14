@@ -339,6 +339,29 @@
       :required ["action"]}}}
    {:type "function"
     :function
+    {:name "generate_image"
+     :description "Generate a custom image via the configured image generation model (default oai/gpt-image-2.6-sunburst) and optionally upload it directly to the active Telegram chat (ADR 0145)."
+     :parameters
+     {:type "object"
+      :properties {"prompt" {:type "string" :description "Rich visual description of the image to generate"}
+                   "model" {:type "string" :description "Optional image model ID (e.g. oai/gpt-image-2.6-sunburst, alitp/qwen-image-3.0-pro, mm/MiniMax-H3-Image-Highspeed)"}
+                   "size" {:type "string" :description "Optional size such as 1024x1024 (default)"}
+                   "caption" {:type "string" :description "Optional short Telegram caption"}
+                   "send_to_telegram" {:type "boolean" :description "Upload directly to active Telegram chat (default true)"}}
+      :required ["prompt"]}}}
+   {:type "function"
+    :function
+    {:name "telegram_media"
+     :description "Send a Telegram GIF (`gif`), sticker (`sticker`), or configured `:mood-media` celebration directly to the active chat/topic (ADR 0145)."
+     :parameters
+     {:type "object"
+      :properties {"kind" {:type "string" :description "gif or sticker"}
+                   "ref" {:type "string" :description "URL, Telegram file_id, or local file path"}
+                   "caption" {:type "string" :description "Optional caption (for gif)"}
+                   "mood" {:type "string" :description "Optional configured mood key (e.g. shipped, all-green)"}}
+      :required []}}}
+   {:type "function"
+    :function
     {:name "blackboard_ops"
      :description "Coordinate parallel workers via the CAS shared blackboard and TTL file leases (actions: status, put, lease, release)."
      :parameters

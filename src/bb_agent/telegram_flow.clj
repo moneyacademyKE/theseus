@@ -20,6 +20,7 @@
      blocks the turn (try/catch at every Telegram call)."
   (:require [bb-agent.plan :as plan]
             [bb-agent.session :as session]
+            [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-presence :as presence]
             [clojure.string :as str]))
@@ -126,30 +127,39 @@
       (str (quot secs 60) " min " (mod secs 60) "s"))))
 
 (defn render-flow
-  "Pure: flow state → final Telegram HTML. Lone tool line stays a plain
-   one-liner; anything bigger wraps in the expandable blockquote with the
-   footer line (live ⚙️ Working… / settled ✅ Finished / ❌ Failed).
-   Long renders adapt rather than drop: full detail while it fits, then
-   run-length compression, with head+tail truncation only as the final
-   net. The footer survives every tier."
-  [{:keys [entries started-ms settled] :as _state}]
+  "Pure: flow state → final Telegram HTML. Renders Narrative Beat + Archetype
+   Badge (and optional live streaming first-thought preview) while active, with
+   the tool trace folded inside `<blockquote expandable>`."
+  [{:keys [entries started-ms settled archetype archetype-label stream-preview] :as state}]
   (let [line-strs (map line-html entries)
         n (count entries)
-        dur (humanize-duration (- (System/currentTimeMillis) (or started-ms 0)))]
-    (if (<= n 1)
-      (or (first line-strs) "")
+        dur (humanize-duration (- (System/currentTimeMillis) (or started-ms 0)))
+        beat-hdr (when (and (not settled) (or archetype archetype-label (>= n 2)))
+                   (str "<i>" (esc (delight/narrative-beat state)) "</i>\n"))
+        preview-blk (when (and (not settled) (not (str/blank? (str stream-preview))))
+                      (str "\n💬 " (esc (middle-truncate (str/trim (str stream-preview)) 360))))]
+    (cond
+      (and (zero? n) (not (str/blank? (str stream-preview))))
+      (str (or beat-hdr "") "💬 " (esc (middle-truncate (str/trim (str stream-preview)) 360)))
+
+      (<= n 1)
+      (str (or beat-hdr "") (or (first line-strs) "") (or preview-blk ""))
+
+      :else
       (let [footer (if settled
                      (if (:ok? settled)
                        (str "✅ Finished (" n " tool calls, " dur ")")
                        (str "❌ Failed (" n " tool calls, " dur ")"))
                      (str "⚙️ Working • " n " tool " (if (= 1 n) "call" "calls") " • " dur))
-            wrapper (count "<blockquote expandable></blockquote>\n")
+            wrapper (+ (count "<blockquote expandable></blockquote>\n")
+                       (count (or beat-hdr ""))
+                       (count (or preview-blk "")))
             budget (max 0 (- render-cap wrapper (count footer)))
             full (str/join "\n" line-strs)
             body (if (<= (count full) budget)
                    full
                    (fit-groups (compress-entries entries) budget))]
-        (str "<blockquote expandable>" body "</blockquote>\n" footer)))))
+        (str (or beat-hdr "") "<blockquote expandable>" body "</blockquote>\n" footer (or preview-blk ""))))))
 
 (defn make-flow
   "Per-turn flow state: entries in order, the flow message id once sent,
@@ -157,9 +167,14 @@
    Pass {:async? true} in live daemons so Telegram HTTP stalls never block
    the turn thread."
   ([] (make-flow {:async? false}))
-  ([{:keys [async?] :or {async? false}}]
+  ([{:keys [async? session-id reply-to-id] :or {async? false}}]
    (atom {:entries []
           :msg-id nil
+          :session-id session-id
+          :reply-to-id reply-to-id
+          :reaction-tracker (delight/new-reaction-tracker)
+          :stream-preview ""
+          :last-stream-edit-ms 0
           :started-ms (System/currentTimeMillis)
           :async? (boolean async?)
           :consecutive-errors 0
@@ -175,16 +190,21 @@
         state @flow]
     (when (>= now (long (or (:backoff-until state) 0)))
       (try
-        (let [html (render-flow state)]
+        (let [html (render-flow state)
+              kb (when (and (not (:settled state)) (:session-id state))
+                   (delight/steering-keyboard (:session-id state)))]
           (if-let [mid (:msg-id state)]
             (do
-              (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
+              (delivery/edit-message-text! telegram-cfg chat-id mid html
+                                           (cond-> {:parse-mode "HTML"}
+                                             kb (assoc :reply-markup kb)))
               (presence/typing! telegram-cfg chat-id {:thread-id thread-id})
               (swap! flow assoc :consecutive-errors 0 :backoff-until 0))
-            (when (seq (:entries state))
+            (when (or (seq (:entries state)) (not (str/blank? (str (:stream-preview state)))))
               (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
-                                                                 {:thread-id thread-id
-                                                                  :parse-mode "HTML"})]
+                                                                 (cond-> {:thread-id thread-id
+                                                                          :parse-mode "HTML"}
+                                                                   kb (assoc :reply-markup kb)))]
                 (swap! flow (fn [s]
                               (cond-> (assoc s :consecutive-errors 0 :backoff-until 0)
                                 message-id (assoc :msg-id message-id))))
@@ -252,14 +272,38 @@
    icon flipped on completion, plus live in-place Telegram plan cards on
    `:plan/update`. Delegates I/O to upsert! (non-blocking when `:async?` is true)."
   [flow telegram-cfg chat-id thread-id]
-  (fn [{:keys [status tool args attempt max-attempts reason plan]}]
+  (fn [{:keys [status tool args attempt max-attempts reason plan archetype label delta]}]
     (case status
+      :archetype/active
+      (swap! flow assoc :archetype archetype :archetype-label label)
+
+      :text/delta
+      (when (and (string? delta) (not (str/blank? delta)))
+        (let [now (System/currentTimeMillis)
+              should-edit? (volatile! false)]
+          (swap! flow (fn [s]
+                        (let [cur (str (:stream-preview s))
+                              next-p (if (< (count cur) 420)
+                                       (subs (str cur delta) 0 (min 420 (+ (count cur) (count delta))))
+                                       cur)
+                              elapsed (- now (long (or (:last-stream-edit-ms s) 0)))]
+                          (if (and (>= elapsed 1200) (not= next-p cur))
+                            (do (vreset! should-edit? true)
+                                (assoc s :stream-preview next-p :last-stream-edit-ms now))
+                            (assoc s :stream-preview next-p)))))
+          (when @should-edit?
+            (upsert! flow telegram-cfg chat-id thread-id))))
+
       :plan/update
-      (upsert-plan-card! flow telegram-cfg chat-id thread-id plan)
+      (do (swap! flow assoc :plan plan)
+          (upsert-plan-card! flow telegram-cfg chat-id thread-id plan))
 
       :tool/call
       (do (swap! flow update :entries conj
                  {:name tool :context (tool-context tool args) :status :running})
+          (when-let [rid (:reply-to-id @flow)]
+            (when-let [em (delight/phase-emoji tool :running)]
+              (future (delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid em))))
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :turn/self-heal
@@ -322,6 +366,9 @@
    :backoff-until so an unreachable Telegram API never stalls reply delivery."
   [flow telegram-cfg chat-id ok?]
   (swap! flow assoc :settled {:ok? ok?})
+  (when-let [rid (:reply-to-id @flow)]
+    (future (delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid
+                                  (delight/phase-emoji nil (if ok? :settled-ok :settled-fail)))))
   (if (:async? @flow)
     (when (seq (:entries @flow))
       (future
