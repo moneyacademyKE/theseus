@@ -49,6 +49,7 @@
             [bb-agent.telegram-presence :as presence]
             [bb-agent.telegram-rich :as tr]
             [bb-agent.telegram-state :as state]
+            [bb-agent.telegram-upload :as upload]
             [bb-agent.telegram-voice :as voice]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.turn-diagnostics :as turn-diag]
@@ -842,9 +843,9 @@
                  (try (pending-turns/complete! session-id {:channel :telegram})
                       (catch Exception _ nil))))]
     (flow/settle! turn-flow telegram-cfg chat-id true)
-    (let [delivered (delivery/send-html!
+    (let [delivered (upload/deliver-turn-reply!
                      telegram-cfg chat-id
-                     (tr/to-html (:assistant/final turn))
+                     (:assistant/final turn)
                      {:thread-id thread-id
                       :reply-to-message-id reply-to-id})]
       (when (= 1 (count delivered))

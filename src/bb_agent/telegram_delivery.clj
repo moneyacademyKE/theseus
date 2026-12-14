@@ -316,3 +316,57 @@
                              :routing (cond-> {:chat-id chat-id}
                                         thread-id (assoc :thread-id thread-id))})
            {:ok true :queued? true}))))))
+
+;; ── Mechanical `.md` Offload Backstop (ADR 0144) ────────────────────────────
+
+(def default-md-offload-chars
+  "Replies longer than this threshold automatically offload their full Markdown
+   body to an attached `.md` document, leaving only the compass excerpt in chat."
+  1800)
+
+(def ^:private compass-max-chars 650)
+
+(defn- compass-excerpt
+  "Extract the punchy opening compass from a long Markdown reply, stopping at a
+   clean paragraph or sentence boundary without slicing inside a code fence."
+  [text]
+  (let [trimmed (str/trim (str text))
+        paras (remove str/blank? (str/split trimmed #"\r?\n\r?\n"))
+        first-p (first paras)
+        candidate (if (and first-p (<= (count first-p) compass-max-chars)
+                           (not (str/includes? first-p "```")))
+                    (let [second-p (second paras)
+                          combined (when (and second-p
+                                              (not (str/starts-with? (str/trim second-p) "#"))
+                                              (not (str/includes? second-p "```"))
+                                              (<= (+ (count first-p) 2 (count second-p)) compass-max-chars))
+                                     (str first-p "\n\n" second-p))]
+                      (or combined first-p))
+                    (let [head (subs trimmed 0 (min compass-max-chars (count trimmed)))
+                          fence-idx (str/index-of head "```")
+                          safe (if (and fence-idx (pos? fence-idx))
+                                 (str/trim (subs head 0 fence-idx))
+                                 head)]
+                      (str (str/trim safe) "…")))]
+    (str/trim candidate)))
+
+(defn plan-md-offload
+  "Pure decision for ADR 0144: keep short replies inline; offload long Markdown
+   replies (> `:md-offload-chars`, default 1800) into an attached `.md` file
+   with only the compass excerpt in chat. Opt out via `:md-offload? false`."
+  ([text] (plan-md-offload text {}))
+  ([text {:keys [md-offload? md-offload-chars] :or {md-offload? true}}]
+   (let [raw (str (or text ""))
+         threshold (max 400 (long (or md-offload-chars default-md-offload-chars)))]
+     (if (and (not (false? md-offload?))
+              (> (count raw) threshold))
+       (let [ts (quot (System/currentTimeMillis) 1000)
+             filename (str "reply-" ts ".md")
+             compass (str (compass-excerpt raw)
+                          "\n\n📎 Full report attached (`" filename "`).")]
+         {:offload? true
+          :filename filename
+          :compass-text compass
+          :full-markdown raw})
+       {:offload? false
+        :text raw}))))

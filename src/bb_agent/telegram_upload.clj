@@ -7,8 +7,10 @@
   (:require [babashka.fs :as fs]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [bb-agent.config :as config]
             [bb-agent.preflight :as preflight]
-            [bb-agent.telegram-delivery :as delivery]))
+            [bb-agent.telegram-delivery :as delivery]
+            [bb-agent.telegram-rich :as tr]))
 
 (def document-max-bytes 52428800)
 (def photo-max-bytes 10485760)
@@ -71,3 +73,36 @@
                         {:multipart parts}
                         {:chat-id chat-id :thread-id thread-id}
                         runtime))))
+
+(defn deliver-turn-reply!
+  "Deliver an LLM turn's Markdown reply to Telegram with the ADR 0144 mechanical
+   `.md` offload backstop: short replies go inline via `delivery/send-html!`;
+   long replies (> `:md-offload-chars`, default 1800) write the full Markdown to
+   `<home>/state/reply-docs/<filename>`, upload it as a document, and send only
+   the punchy compass excerpt in chat. Falls back cleanly to full HTML if upload
+   fails so no reply is ever lost."
+  ([telegram-cfg chat-id markdown] (deliver-turn-reply! telegram-cfg chat-id markdown {}))
+  ([telegram-cfg chat-id markdown {:keys [thread-id reply-to-message-id] :as opts}]
+   (let [offload-opts {:md-offload? (if (contains? telegram-cfg :md-offload?)
+                                      (:md-offload? telegram-cfg)
+                                      (:md-offload? opts true))
+                       :md-offload-chars (or (:md-offload-chars telegram-cfg)
+                                             (:md-offload-chars opts))}
+         plan (delivery/plan-md-offload markdown offload-opts)]
+     (if-not (:offload? plan)
+       (delivery/send-html! telegram-cfg chat-id (tr/to-html (str (or markdown "")))
+                            {:thread-id thread-id :reply-to-message-id reply-to-message-id})
+       (let [docs-dir (fs/path (config/home) "state" "reply-docs")
+             doc-path (str (fs/path docs-dir (:filename plan)))
+             uploaded? (try
+                         (fs/create-dirs docs-dir)
+                         (spit doc-path (:full-markdown plan))
+                         (send-file! telegram-cfg chat-id doc-path :document
+                                     (cond-> {}
+                                       thread-id (assoc :thread-id thread-id)))
+                         true
+                         (catch Exception _ false))]
+         (delivery/send-html!
+          telegram-cfg chat-id
+          (tr/to-html (if uploaded? (:compass-text plan) (:full-markdown plan)))
+          {:thread-id thread-id :reply-to-message-id reply-to-message-id}))))))

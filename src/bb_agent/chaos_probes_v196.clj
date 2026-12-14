@@ -40,6 +40,7 @@
             [bb-agent.truncation :as trunc]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-extract :as tg-extract]
+            [bb-agent.telegram-upload :as tg-upload]
             [bb-agent.telegram-voice :as tg-voice]
             [bb-agent.tool.file :as tf]
             [bb-agent.tool.path :as tpath]
@@ -1058,4 +1059,24 @@
                             (<= (:total-chars r1) 200)
                             (= 1 (count (:quarantined rev)))
                             (not (some (fn [s] (str/includes? s "drop.md")) idx)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :telegram-whimsy-md-offload-backstop-and-fallback
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-mdoff-"}))
+                     uploaded (atom nil)
+                     sent (atom nil)]
+                 (try
+                   (let [short-p (delivery/plan-md-offload "Short witty reply." {})
+                         long-txt (str "Crisp verdict.\n\n" (apply str (repeat 2000 "m")))
+                         long-p (delivery/plan-md-offload long-txt {})]
+                     (with-redefs [config/home (fn [] tmp)
+                                   tg-upload/send-file!
+                                   (fn [_ _ path kind _] (reset! uploaded {:path path :kind kind}) {:attempts 1 :message-id 1})
+                                   delivery/send-html!
+                                   (fn [_ _ html _] (reset! sent html) [{:attempts 1 :message-id 2}])]
+                       (tg-upload/deliver-turn-reply! {:token "t"} 1 long-txt {:thread-id 2})
+                       (and (false? (:offload? short-p))
+                            (true? (:offload? long-p))
+                            (= :document (:kind @uploaded))
+                            (str/includes? (str @sent) "Crisp verdict")
+                            (< (count (str @sent)) 1000))))
                    (finally (fs/delete-tree tmp)))))])
