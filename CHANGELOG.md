@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.140.0 - 2026-12-14
+
+### Changed — Autonomous Pure CodeMode Promotion & Streak-2 Shell Batching (ADR `0149`)
+
+- **Auto-Promote to Pure `:codemode` (`bb-agent.core`, `bb-agent.telegram-flow`):** After `:tools/auto-hybrid-after-rounds` (default `3`), `core/run-turn!` now promotes turns to **`:codemode`** (3 tools: `run_workflow`, `discover_tools`, `plan` — >85% schema reduction; configurable via `:tools/auto-codemode-target`), hiding raw `shell` so multi-command exploration & verification collapse into `run_workflow` (`t/shell`, `t/read-file`).
+- **Streak-2 Single-Command Shell Nudger (`bb-agent.tool-efficiency`):** Tightened single-command `shell` streak threshold from `3` → **`2`** (sparing `shell {:commands [...]}` batch calls) with a concrete batching/CodeMode hint.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `autonomous-modes-parallel-delight-test` + `compound-aci-prefetch-test` + `tool-efficiency-test` (`14` tests / `69` assertions, `0` failures, `0` errors), **230/230 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.139.0 - 2026-12-14
 
 ### Changed — 1-Tap Highest-Utility Next Action Button & Sticker Removal (ADR `0148`)
