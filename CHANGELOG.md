@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.134.0 - 2026-12-14
+
+### Added — Mechanized 7 High-Utility Archived Rules into Code (ADR `0143`)
+
+- **`stuck-phase-diagnosis` (`bb-agent.plan`, `bb-agent.plan-manifest`):** Persists bounded `:fail-history` (last 5 attempts with `:attempt`, `:cmd`, `:exit`, `:summary`) per failed plan step and renders prior failures directly inside `plan-state-block` so retries stop repeating disproven fixes.
+- **`capability-manifests` (`:may-touch`) (`bb-agent.plan`, `bb-agent.plan-manifest`, `bb-agent.autonomy-wiring`):** `plan/init-plan!` accepts optional `:may-touch` path globs; `autonomy-wiring/pre-tool-gate` enforces them fail-closed (`:source :plan-manifest`) on all mutating write tools before any out-of-scope file is touched (with macOS `/var` → `/private/var` ancestor canonicalization).
+- **`mcp-policy` Code-Mode-Only Gate (`bb-agent.mcp-client`):** `mcp-client/list-tools` refuses external MCP servers exposing more than `:max-tools` (default `6`) with `:mcp/policy-refused? true` unless the caller explicitly sets `:allow-per-operation? true`.
+- **`attempt-ledger` (`bb-agent.rsi-learn`):** Records zero-output scout attempts to `state/rsi/attempt-ledger.edn` (`record-attempt!`, `recent-zero-attempt?`) and skips fresh unexpired zeros in `fetch!` unless `:force? true`.
+- **`theme-dedup-at-propose` (`bb-agent.rsi-learn`):** `propose!` runs token-Jaccard theme dedup (`>= 0.45`) against existing `brain/improvements.md` blocks alongside exact heading & repo-ID checks, attributing skips via `:skipped-by-theme`.
+- **`win-ledger` (`bb-agent.rsi`, `bb-agent.core`):** `rsi/wins-aggregate` groups verified successful turns by `[:turn/archetype :tools/mode]` (with `:wins`, `:avg-tool-calls`, `:avg-ms`), wired into `rsi/digest` + `write-digest!`, and populated by `core/finish-turn`.
+- **`lesson-recall-budget` + `source-revocation` (`bb-agent.brain`, `bb-agent.knowledge`):** `brain/recall-lessons` caps retrieved knowledge by `:max-pages` (default `2`) and `:max-chars` (default `4000`) while excluding `status: quarantined` pages from both `knowledge-index` and `recall-lessons`; `knowledge/revoke-source!` (`bb knowledge revoke <source> [--dry-run]`) tombstones revocations in `state/knowledge-revocations.edn` and quarantines all derived pages reversibly.
+- **223-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 220 to **223/223 probes**.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `mechanized-rules-test` + `mcp-client-test` + `brain-test` + `knowledge-test` (`82` tests / `483` assertions, `0` failures, `0` errors), **223/223 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.133.0 - 2026-12-14
 
 ### Added — Live Archetype Auto-Routing Across Normal Turns, Code Mode & `/archetype` (ADR `0142`)
