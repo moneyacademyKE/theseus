@@ -9,7 +9,6 @@
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.pending-turns :as pending-turns]
-            [bb-agent.telegram-intake :as intake]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -49,12 +48,12 @@
     (with-redefs [config/home (constantly home)]
       (let [images [{:kind :photo :path live :mime-type "image/jpeg"}
                     {:kind :photo :path gone :mime-type "image/jpeg"}]
-            surviving (#'intake/surviving-images images)]
+            surviving (pending-turns/surviving-images images)]
         (testing "the file on disk survives, the vanished one drops"
           (is (= 1 (count surviving)))
           (is (= live (:path (first surviving))))))
       (testing "no path, no image"
-        (is (empty? (#'intake/surviving-images [{:kind :photo}])))))))
+        (is (empty? (pending-turns/surviving-images [{:kind :photo}])))))))
 
 (deftest a-resumed-photo-turn-carries-a-viewable-image
   (let [home (temp-home)
@@ -68,7 +67,7 @@
       (let [bumped (pending-turns/bump-resume! "tg-img-2")
             synthetic (cond-> {:text (pending-turns/continuation-prompt bumped)}
                         (seq (:user/images bumped))
-                        (assoc :user/images (#'intake/surviving-images (:user/images bumped))))]
+                        (assoc :user/images (pending-turns/surviving-images (:user/images bumped))))]
         (testing "the resumed prompt still describes an attached image"
           (is (str/includes? (:text synthetic) "what does this chart say?")))
         (testing "and the vision lane actually gets the file"

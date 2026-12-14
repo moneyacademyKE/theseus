@@ -126,7 +126,7 @@
                     :task (System/exit (gl/-main *command-line-args*))}
      test {:doc "Run all registered tests."
          :depends [test:e2e:all]}
-   test:fast {:doc "Run lint, goal unit tests, web module graph, and Node tests in an isolated home."
+   test:fast {:doc "Run lint, goal and restart unit tests, web module graph, and Node tests in an isolated home."
               :requires ([bb-agent.test-gate :as gate])
               :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:fast:internal"])]
                       (when (pos? exit) (System/exit exit)))}
@@ -142,10 +142,16 @@
                                      (shell "bb" "lint")
                                      (println "clj-kondo binary missing; skipping lint")))
                                  (shell "bb" "test:goal")
+                                 (shell "bb" "test:restart-checkpoint")
                                  (shell "bb" "scripts/check_web_graph.bb")
                                  (apply shell "node" "--test" "--test-reporter=tap" (map str (sort (fs/glob "test/web" "*.test.mjs")))))}
    test:goal {:doc "Run goal-runner unit tests."
                  :task (shell "bb" "-m" "bb-agent.goal.run-tests")}
+   test:restart-checkpoint {:doc "Run the Telegram and Web restart checkpoint regression gate."
+                            :extra-paths ["test"]
+                            :requires ([bb-agent.restart-checkpoint-test] [clojure.test :as t])
+                            :task (let [{:keys [fail error]} (t/run-tests 'bb-agent.restart-checkpoint-test)]
+                                    (when (pos? (+ fail error)) (System/exit 1)))}
      test:bb-agent {:doc "Run bb_agent unit tests (notify listener, brain, autonomy)."
                     :extra-paths ["test"]
                     :requires ([clojure.test :as t]
@@ -251,6 +257,7 @@
                                [bb-agent.loopforge-wave3-test]
                                [bb-agent.acp-test]
                                [bb-agent.autoresume-async-test]
+                               [bb-agent.restart-checkpoint-test]
                                [bb-agent.orchestrator-test]
                                [bb-agent.ops-observability-test]
                                [bb-agent.anti-slop-test]
@@ -468,6 +475,7 @@
                                              'bb-agent.loopforge-wave3-test
                                              'bb-agent.acp-test
                                              'bb-agent.autoresume-async-test
+                                             'bb-agent.restart-checkpoint-test
                                              'bb-agent.orchestrator-test
                                              'bb-agent.ops-observability-test
                                              'bb-agent.anti-slop-test

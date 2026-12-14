@@ -472,7 +472,7 @@
   "Safe startup auto-repair for corrupt EDN schemas, expired leases, and stale locks."
   []
   (try
-    (let [res (self-heal/heal! {:apply? true})]
+    (let [res (self-heal/heal! {:apply? true :boot? true})]
       (println (str "boot self-heal: " (self-heal/format-heal-report res)))
       res)
     (catch Throwable t
