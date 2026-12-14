@@ -32,7 +32,7 @@
 (deftest mid-turn-steering-queue-and-keyboard
   (let [kb (delight/steering-keyboard "sess-1")]
     (is (= 1 (count (:inline_keyboard kb))))
-    (is (= 3 (count (first (:inline_keyboard kb)))))
+    (is (= 1 (count (first (:inline_keyboard kb)))))
     (delight/push-steer! "sess-1" "Switch to Code Mode immediately.")
     (is (= "Switch to Code Mode immediately." (delight/drain-steer! "sess-1")))
     (is (nil? (delight/drain-steer! "sess-1")))))

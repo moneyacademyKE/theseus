@@ -533,6 +533,9 @@
         doom-tracker (atom (doom-loop/new-tracker))
         repeat-tracker (tool-repeat/create-tracker)
         infered-tier (atom (:infered/tier cfg))
+        tool-error-streak (atom 0)
+        auto-hybrid-fired? (atom false)
+        auto-escalated? (atom false)
         turn-archetype (archetypes/resolve-for-turn cfg prompt)
         arch-directive (when turn-archetype (archetypes/format-directive turn-archetype))
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
@@ -636,7 +639,8 @@
                                true (assoc :repl/enforce repl-enforce?)
                                true (assoc :turn/tool-calls (count (:tool/results turn)))
                                (seq discovered-tools) (assoc :tools/discovered discovered-tools))
-                   round-tools (if (seq discovered-tools)
+                   round-tools (if (or (seq discovered-tools)
+                                       (not= (:tools/mode round-cfg) (:tools/mode cfg)))
                                  (tools/active-definitions round-cfg)
                                  active-tools)
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
@@ -952,20 +956,45 @@
                                                      (:nudge obs))))
                                                tool-requests)
                              plan-escalate? (boolean (some :escalate-recommended? tool-results))
-                             _ (when (and (not= "strong" @infered-tier)
-                                          (or (= :nudge (:verdict doom-res))
-                                              (some? cycle-nudge)
-                                              plan-escalate?))
+                             _ (if (some #(= :error (:status %)) tool-results)
+                                 (swap! tool-error-streak inc)
+                                 (reset! tool-error-streak 0))
+                             auto-hybrid-threshold (long (or (:tools/auto-hybrid-after-rounds active-cfg) 3))
+                             promote-hybrid? (and (not @auto-hybrid-fired?)
+                                                  (not (false? (:tools/auto-hybrid? active-cfg)))
+                                                  (= :classic (or (:tools/mode active-cfg) :classic))
+                                                  (>= (inc consumed) auto-hybrid-threshold))
+                             _ (when promote-hybrid?
+                                 (reset! auto-hybrid-fired? true)
+                                 (safe-emit active-cfg {:status :codemode/auto-promoted
+                                                        :from :classic
+                                                        :to :hybrid
+                                                        :round (inc consumed)}))
+                             err-escalate? (>= @tool-error-streak 2)
+                             budget-escalate? (and (>= max-rounds 6)
+                                                   (>= (inc consumed) (max 4 (long (Math/ceil (* 0.6 max-rounds))))))
+                             should-escalate? (or (= :nudge (:verdict doom-res))
+                                                  (some? cycle-nudge)
+                                                  plan-escalate?
+                                                  err-escalate?
+                                                  budget-escalate?)
+                             esc-reason (cond
+                                          plan-escalate? :plan-step-stall
+                                          cycle-nudge :cycle-2
+                                          (= :nudge (:verdict doom-res)) :doom-loop-nudge
+                                          err-escalate? :consecutive-tool-errors
+                                          budget-escalate? :round-budget-pressure)
+                             newly-escalated? (and should-escalate? (not @auto-escalated?))
+                             _ (when (and should-escalate? (or (not= "strong" @infered-tier) newly-escalated?))
                                  (reset! infered-tier "strong")
+                                 (reset! auto-escalated? true)
                                  (safe-emit active-cfg {:status :infered/escalate
                                                         :tier "strong"
-                                                        :reason (cond
-                                                                  plan-escalate? :plan-step-stall
-                                                                  cycle-nudge :cycle-2
-                                                                  :else :doom-loop-nudge)}))
-                             active-cfg* (if (and plan-escalate? (:plan/escalation-model active-cfg))
-                                           (assoc active-cfg :model (:plan/escalation-model active-cfg))
-                                           active-cfg)]
+                                                        :reason esc-reason}))
+                             esc-model (or (:escalation/model active-cfg) (:plan/escalation-model active-cfg))
+                             active-cfg* (cond-> active-cfg
+                                           promote-hybrid? (assoc :tools/mode :hybrid)
+                                           (and should-escalate? esc-model) (assoc :model esc-model))]
                          (if (= :trip (:verdict doom-res))
                            (finish-turn id active-cfg* prompt memory-matches semantic-ctx
                                         (assoc turn* :turn/ok false :turn/doom-loop? true
@@ -976,7 +1005,9 @@
                                  steered? (and (string? steer-msg) (not (str/blank? steer-msg)))
                                  turn** (cond-> turn*
                                           steered? (assoc :turn/steered? true)
-                                          plan-escalate? (assoc :plan/escalated? true))
+                                          plan-escalate? (assoc :plan/escalated? true)
+                                          @auto-hybrid-fired? (assoc :turn/auto-hybrid? true)
+                                          @auto-escalated? (assoc :turn/auto-escalated? true))
                                  rounds-next (dec rounds-left)
                                  extend? (and (neg? rounds-next)
                                               (pos? nudge-final-rounds)

@@ -298,12 +298,26 @@
       (do (swap! flow assoc :plan plan)
           (upsert-plan-card! flow telegram-cfg chat-id thread-id plan))
 
+      :codemode/auto-promoted
+      (do (swap! flow update :entries conj
+                 {:name "codemode"
+                  :context "auto-switched to :hybrid"
+                  :status :ok})
+          (upsert! flow telegram-cfg chat-id thread-id))
+
+      :infered/escalate
+      (do (swap! flow update :entries conj
+                 {:name "escalate"
+                  :context (middle-truncate (str "auto-escalated (" (name (or reason :pressure)) ")") context-cap)
+                  :status :ok})
+          (upsert! flow telegram-cfg chat-id thread-id))
+
       :tool/call
       (do (swap! flow update :entries conj
                  {:name tool :context (tool-context tool args) :status :running})
           (when-let [rid (:reply-to-id @flow)]
             (when-let [em (delight/phase-emoji tool :running)]
-              (future (delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid em))))
+              (delight/run-parallel! #(delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid em))))
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :turn/self-heal
@@ -367,8 +381,9 @@
   [flow telegram-cfg chat-id ok?]
   (swap! flow assoc :settled {:ok? ok?})
   (when-let [rid (:reply-to-id @flow)]
-    (future (delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid
-                                  (delight/phase-emoji nil (if ok? :settled-ok :settled-fail)))))
+    (delight/run-parallel!
+     #(delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid
+                            (delight/phase-emoji nil (if ok? :settled-ok :settled-fail)))))
   (if (:async? @flow)
     (when (seq (:entries @flow))
       (future

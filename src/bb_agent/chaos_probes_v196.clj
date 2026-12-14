@@ -1174,4 +1174,47 @@
                             (= ["Steampunk"] (:chosen a))
                             (str/includes? (:text z) "Eileen Zine")
                             (str/includes? (:text z) "hammock-architect"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :parallel-gif-delight-and-stop-only-flow-keyboard
+              #(let [run-par! (requiring-resolve 'bb-agent.telegram-delight/run-parallel!)
+                     kb-fn (requiring-resolve 'bb-agent.telegram-delight/steering-keyboard)
+                     gifs @(requiring-resolve 'bb-agent.telegram-delight/default-mood-gifs)
+                     p (promise)
+                     main-id (.getId (Thread/currentThread))
+                     _ (run-par! (fn [] (deliver p (.getId (Thread/currentThread)))))
+                     wid (deref p 2000 :timeout)
+                     btns (first (:inline_keyboard (kb-fn "s-par")))]
+                 (and (number? wid)
+                      (not= main-id wid)
+                      (= 1 (count btns))
+                      (str/includes? (:callback_data (first btns)) "steer:stop:")
+                      (= :gif (get-in gifs [:shipped :kind])))))
+   (run-probe :autonomous-hybrid-codemode-and-escalation-in-core
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-auto-"}))
+                     run-turn! (requiring-resolve 'bb-agent.core/run-turn!)
+                     r1 (atom 0)
+                     r2 (atom 0)]
+                 (try
+                   (spit (str (fs/path tmp "f.txt")) "hi\n")
+                   (with-redefs [config/home (fn [] tmp)
+                                 provider/complete
+                                 (fn [_prov _req]
+                                   (let [n (swap! r1 inc)]
+                                     (if (<= n 3)
+                                       {:content "" :tool/requests [{:tool/id (str "a" n) :tool/name "list_files" :tool/args {:path tmp :depth n}}] :usage {:input 5 :output 3}}
+                                       {:content "done" :usage {:input 5 :output 3}})))]
+                     (let [t-hyb (run-turn! {:provider :fake :model "m" :cwd tmp :react-ack false
+                                             :tools/mode :classic :tools/auto-hybrid-after-rounds 2 :approval/mode :auto-all}
+                                            "inspect")]
+                       (with-redefs [provider/complete
+                                     (fn [_prov _req]
+                                       (let [n (swap! r2 inc)]
+                                         (if (<= n 2)
+                                           {:content "" :tool/requests [{:tool/id (str "e" n) :tool/name "read_file" :tool/args {:path (str (fs/path tmp (str "nope-" n ".txt")))}}] :usage {:input 5 :output 3}}
+                                           {:content "ok" :usage {:input 5 :output 3}})))]
+                         (let [t-esc (run-turn! {:provider :fake :model "fast" :escalation/model "strong" :cwd tmp
+                                                 :react-ack false :approval/mode :auto-all}
+                                                "read")]
+                           (and (true? (:turn/auto-hybrid? t-hyb))
+                                (true? (:turn/auto-escalated? t-esc)))))))
                    (finally (fs/delete-tree tmp)))))])

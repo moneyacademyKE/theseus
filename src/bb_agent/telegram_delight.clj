@@ -16,7 +16,29 @@
             [bb-agent.telegram-stickers :as stickers]
             [cheshire.core :as json]
             [clojure.java.io :as io]
-            [clojure.string :as str]))
+            [clojure.string :as str])
+  (:import [java.util.concurrent Executors ThreadFactory]))
+
+;; ── 0. Dedicated Parallel Delight Executor (ADR 0147) ───────────────────────
+
+(defonce ^:private delight-executor
+  (Executors/newFixedThreadPool
+   2
+   (reify ThreadFactory
+     (newThread [_ r]
+       (doto (Thread. r "theseus-delight")
+         (.setDaemon true))))))
+
+(defn run-parallel!
+  "Run a delight side-effect strictly in parallel to the active session on a
+   dedicated daemon pool. Fail-open: never throws or blocks the turn thread."
+  [f]
+  (when (fn? f)
+    (try
+      (.submit ^java.util.concurrent.ExecutorService delight-executor
+               ^Runnable (fn []
+                           (try (f) (catch Throwable _ nil))))
+      (catch Throwable _ nil))))
 
 ;; ── 1. Narrative Beats & Visual Progress ────────────────────────────────────
 
@@ -104,15 +126,14 @@
     (if (<= (count s) 36) s (subs s (- (count s) 36)))))
 
 (defn steering-keyboard
-  "Inline keyboard attached to an active Telegram Flow Card for live control."
+  "Minimal emergency-brake keyboard attached to an active Telegram Flow Card.
+   Hybrid CodeMode and Escalation run autonomously in core/run-turn! (ADR 0147)."
   [session-id]
   (let [sid (short-sid session-id)]
     {:inline_keyboard
-     [[{:text "⚡ CodeMode" :callback_data (str "steer:codemode:" sid)}
-       {:text "🧠 Escalate" :callback_data (str "steer:escalate:" sid)}
-       {:text "🛑 Stop" :callback_data (str "steer:stop:" sid)}]]}))
+     [[{:text "🛑 Stop" :callback_data (str "steer:stop:" sid)}]]}))
 
-;; ── 3. Next-Move Completion Chips ───────────────────────────────────────────
+;; ── 3. Next-Move Completion Chips (Telegram-native GIFs, no image_gen) ──────
 
 (def ^:private chip-prompts
   {"run_tests" "Run the relevant test suite and bb lint bare, and report the exact receipts."
@@ -121,7 +142,7 @@
    "fix_top" "Implement the top recommended action from that analysis with Red/Green TDD."
    "make_plan" "Turn those findings into a Plan Engine v2 checklist and start executing step 1."
    "next_bead" "Check the next ready Bead task via beads_task and start working on it."
-   "gen_visual" "Generate a sharp visual summary image for what we just built and send it here."})
+   "send_gif" "Drop a fitting Telegram GIF or Steampunk Eileen sticker via telegram_media to celebrate the mood."})
 
 (defn chip-prompt
   "Map a chip action key to its concrete follow-up prompt string, or nil."
@@ -149,7 +170,7 @@
         has-ready-bead? (conj {:label "⏭️ Next Bead" :action "next_bead"}))
 
       :else
-      (cond-> [{:label "🎨 Visual card" :action "gen_visual"}]
+      (cond-> [{:label "🎞️ Mood GIF" :action "send_gif"}]
         has-ready-bead? (conj {:label "⏭️ Next Bead" :action "next_bead"})
         (not has-ready-bead?) (conj {:label "🧪 Run tests" :action "run_tests"})))))
 
@@ -237,18 +258,34 @@
     {:chat-id chat-id :thread-id (:thread-id opts)}
     (merge delivery/default-runtime (select-keys opts [:transport :sleep-fn])))))
 
+(def default-mood-gifs
+  "Built-in Telegram-compatible GIF catalog for native `sendAnimation` delight
+   (zero image-gen dependency, ADR 0147). Overridden by persisted Steampunk
+   Eileen stickers (`state/eileen-stickers.edn`) or `(:mood-media telegram-cfg)`."
+  {:shipped      {:kind :gif :ref "https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif" :caption "🚀 Shipped!"}
+   :all-green    {:kind :gif :ref "https://media.giphy.com/media/111ebonMs90YLu/giphy.gif" :caption "✅ All green."}
+   :bug-squashed {:kind :gif :ref "https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif" :caption "🐛 Squashed."}
+   :hammock      {:kind :gif :ref "https://media.giphy.com/media/a5viI92PAF89q/giphy.gif" :caption "🪑 Hammock time."}
+   :nope         {:kind :gif :ref "https://media.giphy.com/media/xiMUwBRn5RDLhzwO80/giphy.gif" :caption "🙅 Nope."}
+   :spicy        {:kind :gif :ref "https://media.giphy.com/media/5VKbvrjxpVJCM/giphy.gif" :caption "🌶️ Spicy find."}})
+
 (defn maybe-celebrate!
-  "Optional rate-limited celebration GIF/sticker from `(:mood-media telegram-cfg)`
-   merged with persisted Eileen stickers (`state/eileen-stickers.edn`, ADR 0146)."
-  [telegram-cfg chat-id mood {:keys [thread-id] :as opts}]
-  (let [catalog (merge (stickers/load-mood-stickers) (:mood-media telegram-cfg))]
-    (when-let [{:keys [kind ref caption]} (get catalog mood)]
-      (try
-        (case kind
-          :sticker (send-sticker! telegram-cfg chat-id ref (assoc opts :thread-id thread-id))
-          :gif (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
-          nil)
-        (catch Exception _ nil)))))
+  "Optional parallel celebration via Telegram native GIF or Steampunk Eileen
+   sticker. Priority: `(:mood-media telegram-cfg)` > persisted Steampunk Eileen
+   stickers (`state/eileen-stickers.edn`) > `default-mood-gifs`."
+  [telegram-cfg chat-id mood {:keys [thread-id parallel?] :as opts}]
+  (let [catalog (merge default-mood-gifs (stickers/load-mood-stickers) (:mood-media telegram-cfg))
+        fire! (fn []
+                (when-let [{:keys [kind ref caption]} (get catalog mood)]
+                  (try
+                    (case kind
+                      :sticker (send-sticker! telegram-cfg chat-id ref (assoc opts :thread-id thread-id))
+                      :gif (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
+                      nil)
+                    (catch Exception _ nil))))]
+    (if parallel?
+      (run-parallel! fire!)
+      (fire!))))
 
 ;; ── 6. Morning "Eileen Zine" & Curiosity Pings ──────────────────────────────
 
@@ -277,7 +314,7 @@
       :reply-markup {:inline_keyboard
                      [(cond-> []
                         top-bead (conj {:text "⚡ Run top Bead" :callback_data "chip:next_bead"})
-                        true (conj {:text "🎨 Visual card" :callback_data "chip:gen_visual"})
+                        true (conj {:text "🎞️ Mood GIF" :callback_data "chip:send_gif"})
                         true (conj {:text "⏭️ Snooze 24h" :callback_data "steer:snooze:curiosity"}))]}})))
 
 (defn build-curiosity-teaser

@@ -122,6 +122,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0144 — Whimsy-First Chat & Mechanical `.md` Offload Backstop (`v1.135.0`)](adr/0144-v1-135-0-whimsy-md-offload-backstop.md)
 - [ADR 0145 — Telegram Anti-Boredom Engine: Narrative Beats, Steering, Streaming, Next-Move Chips, Reactions & Visual Media (`v1.136.0`)](adr/0145-v1-136-0-telegram-anti-boredom-engine.md)
 - [ADR 0146 — Custom Eileen Sticker Pack, Telegram Polls → Taste Loop, Eileen Zine & Image-Model Fallback (`v1.137.0`)](adr/0146-v1-137-0-eileen-stickers-polls-taste-zine.md)
+- [ADR 0147 — Parallel Telegram-GIF Delight & Autonomous Hybrid CodeMode / Escalation (`v1.138.0`)](adr/0147-v1-138-0-parallel-gif-delight-and-autonomous-modes.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
