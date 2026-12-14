@@ -200,7 +200,7 @@
           (is (seq (str (:assistant/final cmd-turn))) "with the reply text as final")
           (let [entries (gctx/recent group-id 30)]
             (is (some #(and (= "assistant" (:from %))
-                            (str/includes? (str/lower-case (str (:text %))) "goal"))
+                            (str/includes? (str/lower-case (str (:text %))) "plan"))
                       entries)
                 "command reply visible in the group buffer"))))
       (finally

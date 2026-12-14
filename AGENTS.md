@@ -122,3 +122,12 @@ Every rule below is indexed to a real incident; the full ledger lives in
 23. **Sibling instance ≠ adjacent wart.** Rule 22 bounds rule 5 of
     `code-standards.md` (match the request exactly): the same defect found twice
     is still the request. A *different* nearby bug is reported, not absorbed.
+24. **Goal Runner is retired (ADR 0138, `v1.127.0`).** Do not use, advertise,
+    or wire `launch_goal`, `:build-goal` auto-hijack, or detached `bb goal`
+    runs. All multi-step work runs inside normal turns via **Plan Engine v2**
+    (`plan` tool: live Telegram Plan Card, step DAG `:depends-on`, `verify_cmd`,
+    `verify_all_cmd`, shadow-git rollback, auto-escalation, `skip`/`add_step`,
+    archive, and boot auto-resume) paired with **Beads** (`beads_task` /
+    `.beads/tasks.edn`) for durable repo-level work tracking. `/goal <task>`
+    rewrites seamlessly into a planned normal turn; `/plan` and `bb plan` are
+    the inspection surfaces.

@@ -187,6 +187,41 @@
                                 errors))
            ". Poller keeps running; fix and kickstart."))))
 
+(defn check-plan-health
+  "Scan `<home>/state/plans/*.edn` for corrupt EDN or active resumable plans (ADR 0138)."
+  []
+  (let [plans-dir (fs/path (config/home) "state" "plans")]
+    (if-not (fs/directory? plans-dir)
+      {:status :ok
+       :ok? true
+       :check :plan-health
+       :message "No plans directory yet (clean)"}
+      (let [files (->> (fs/list-dir plans-dir)
+                       (filter #(and (fs/regular-file? %)
+                                     (str/ends-with? (str %) ".edn"))))
+            parsed (map (fn [f]
+                          (try
+                            (let [v (edn/read-string (slurp (str f)))]
+                              (if (map? v)
+                                {:ok? true :file (str (fs/file-name f)) :plan v}
+                                {:ok? false :file (str (fs/file-name f)) :error "not a map"}))
+                            (catch Exception e
+                              {:ok? false :file (str (fs/file-name f)) :error (or (ex-message e) (str e))})))
+                        files)
+            corrupt (filter (complement :ok?) parsed)
+            active (count (filter #(and (:ok? %) (not= :completed (:status (:plan %)))) parsed))]
+        (if (seq corrupt)
+          {:status :error
+           :ok? false
+           :check :plan-health
+           :message (str (count corrupt) " corrupt plan file(s): "
+                         (str/join ", " (map :file corrupt)))
+           :corrupt (vec corrupt)}
+          {:status :ok
+           :ok? true
+           :check :plan-health
+           :message (str (count files) " plan file(s), " active " active")})))))
+
 (defn check-goal-health
   "Scan `<home>/goals/*` for graveyard anomalies (missing/unborn git HEAD,
    uncaught watcher crashes, split-brain halt records). Surfaces as :warning
@@ -265,6 +300,7 @@
                   (check-edn-file :memory-store (memory/memory-file))
                   (check-edn-file :semantic-store (semantic-memory/store-file))
                   (check-edn-file :usage-store (usage/usage-file))
+                  (check-plan-health)
                   (check-goal-health)]
            deep? (conj (check-provider-completion cfg))))))))
 

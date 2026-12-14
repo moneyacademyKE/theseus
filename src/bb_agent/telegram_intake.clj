@@ -17,14 +17,13 @@
             [bb-agent.doctor :as doctor]
             [bb-agent.what-changed :as what-changed]
             [bb-agent.episodic :as episodic]
-            [bb-agent.goal-bridge :as goal-bridge]
-            [bb-agent.goal.progress :as goal-progress]
             [bb-agent.hooks :as hooks]
             [bb-agent.model-commands :as model-commands]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
+            [bb-agent.plan :as plan]
             [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
             [bb-agent.review-queue :as rq]
@@ -169,18 +168,31 @@
          (when (seq reactions)
            (str "\n" (str/join "\n" reactions) "\n")))))
 
+(defn goal-command->plan-prompt
+  "Rewrite `/goal <task>` into a normal turn prompt with Plan Engine v2
+   guidance (ADR 0138). Returns nil for bare `/goal` or non-goal prompts."
+  [text]
+  (when (string? text)
+    (let [t (str/trim text)]
+      (when (str/starts-with? t "/goal ")
+        (let [spec (str/trim (subs t (count "/goal ")))]
+          (when-not (str/blank? spec)
+            (str "[Plan Mode — Goal Runner retired (ADR 0138)] Use the `plan` tool (with verify_cmd / verify_all_cmd) to create a step checklist and execute this end-to-end:\n\n"
+                 spec)))))))
+
 (defn chat-command
-  "Session-level commands answered without an LLM turn. /goal (with args)
-  also routes here so it never reaches the LLM or the skill matcher.
-  Build-verb messages auto-route to the goal loop too (owner directive
-  2026-09-06) — deterministic, never an LLM judgment. Public: the web
-  turn lane (bb-agent.web-turn) routes its compose box through the same
-  dispatch so both channels agree on what a command is."
+  "Session-level commands answered without an LLM turn. Public: the web
+   turn lane (bb-agent.web-turn) routes its compose box through the same
+   dispatch so both channels agree on what a command is."
   [text]
   (cond
+    (and text (= "/goal" (str/trim text)))
+    :goal-retired
+
     (and text (let [t (str/trim text)]
-                (or (str/starts-with? t "/goal ") (= "/goal" t))))
-    :goal-request
+                (or (= "/plan" t)
+                    (str/starts-with? t "/plan "))))
+    :plan
 
     (and text (let [t (str/trim text)]
                 (or (= "/orchestrate" t)
@@ -322,12 +334,11 @@
     (or (case text
     ("/new" "/reset") :new
     ("/usage" "/stats") :usage
-    "/autonomy" :autonomy
-    "/goals" :goals
+    ("/autonomy") :autonomy
+    ("/plans" "/goals") :plan
     ("/skills" "/help") :skills
     nil)
-      (when (stop-intent/stop-intent? text) :stop)
-      (when (goal-bridge/build-intent? text) :build-goal))))
+      (when (stop-intent/stop-intent? text) :stop))))
 
 (defn skill-command
   "If text starts with /<skill-name>, returns composed prompt with skill
@@ -372,7 +383,7 @@
    /outbox, /new, /remember, /forget) require `:operator? true`. `:beads`
    enforces `:operator?` internally for mutating subcommands."
   #{:doctor :deck :what-changed :anti-slop :modes :checkpoints :diff
-    :budget :stats :usage :goals :goal :skills :autonomy :help :beads})
+    :budget :stats :usage :plan :goal-retired :skills :autonomy :help :beads})
 
 (defn handle-chat-command
   "Answer a chat command without an LLM turn. Public: shared verbatim
@@ -514,9 +525,51 @@
     :stop (if (request-stop! session-id)
             "🛑 Stopping the active turn."
             "🛑 Nothing running right now.")
-    :goals (or (when-let [lines (goal-progress/list-goals)]
-                 (str "🎯 Goals:\n" (str/join "\n" lines)))
-               "No goals yet — /goal <what to build> launches one.")
+    :goal-retired
+    "🎯 Goal runner is retired (ADR 0138). Normal prompts now have full Plan Engine v2 parity (live checklist, verification, auto-rollback, escalation & auto-resume). Use /plan [archive|clear] to inspect plans, or /goal <task> as a shortcut for a planned turn."
+    :plan
+    (let [arg (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) "")))]
+      (cond
+        (= "clear" (str/lower-case arg))
+        (if (plan/load-plan session-id)
+          (do (plan/clear-plan! session-id)
+              "🧹 Plan cleared for this session.")
+          "📋 No active plan in this session to clear.")
+
+        (= "archive" (str/lower-case arg))
+        (let [archived (take 10 (plan/list-archived-plans))]
+          (if (seq archived)
+            (str "📦 Archived Plans (latest " (count archived) "):\n"
+                 (str/join "\n"
+                           (map (fn [p]
+                                  (str "• ✅ " (or (:title p) "Untitled")
+                                       " (" (count (:steps p)) " steps) — "
+                                       (or (:session/id p) (:session-id p) "?")))
+                                archived)))
+            "📦 No archived plans yet."))
+
+        :else
+        (if-let [p (plan/load-plan session-id)]
+          (let [steps (or (:steps p) [])
+                lines (map (fn [{:keys [status title]}]
+                             (str (case status
+                                    :done "☑️ "
+                                    :in-progress "⏳ "
+                                    :skipped "⏭️ "
+                                    "⬜ ")
+                                  title))
+                           steps)]
+            (str "📋 " (or (:title p) "Active Plan") "\n"
+                 (str/join "\n" lines)))
+          (let [resumable (plan/resumable-plans)]
+            (if (seq resumable)
+              (str "📋 Active Plans (" (count resumable) "):\n"
+                   (str/join "\n"
+                             (map (fn [p]
+                                    (str "• " (or (:title p) "Untitled")
+                                         " [" (or (:session/id p) (:session-id p) "?") "]"))
+                                  resumable)))
+              "📋 No active plan in this session. Use /plan archive to view completed plans.")))))
     :models (:reply (model-commands/apply! (config/load-config)
                                            (model-commands/parse text)))
     :new (do (session/reset! session-id)
@@ -554,7 +607,7 @@
                      (str "🤖 Model switched: " (:model cfg) " → " arg
                           "\nPersisted to config — the next message runs on it.")))))
     :skills (let [skills (skill/discover-all-skills)
-                  native "⌨️ Commands: /new /reset /usage /autonomy /model /models /goal <spec> /goals /skills"
+                  native "⌨️ Commands: /new /reset /usage /autonomy /plan /model /models /skills"
                   lines (map (fn [{:keys [name description]}]
                                (str "• /" name " — "
                                     (let [d (str/replace (or description "") #"\s+" " ")]
@@ -848,19 +901,9 @@
                "🔒 Operator only: tool approvals require an operator.")
              {:thread-id thread-id})
             (if-let [cmd (chat-command text)]
-              (let [reply-text (if (contains? #{:goal-request :build-goal} cmd)
-                                 (if-not is-op?
-                                   "🔒 Operator only: launching goals requires an operator."
-                                   ;; V1a: goal launches return instantly (authoring
-                                   ;; is detached into goal_launch.bb with its own
-                                   ;; progress message) — no turn-scoped flow needed
-                                   (case cmd
-                                     :goal-request (goal-bridge/handle-request! text chat-id thread-id)
-                                     :build-goal (goal-bridge/route-build-request! text chat-id thread-id)
-                                     nil))
-                                 (handle-chat-command
-                                  cmd session-id text chat-id thread-id
-                                  {:operator? is-op?}))
+              (let [reply-text (handle-chat-command
+                                cmd session-id text chat-id thread-id
+                                {:operator? is-op?})
                   markup (when (= :deck cmd) (miniapp/deck-button (config/load-config)))
                   sent (delivery/send-message!
                         telegram-cfg chat-id reply-text
@@ -891,7 +934,9 @@
                                :source :command
                                :created/at (str (java.time.Instant/now))})))
               sent)
-          (let [composed-text (or (skill-command text) text)
+          (let [composed-text (or (goal-command->plan-prompt text)
+                                  (skill-command text)
+                                  text)
                 edit-context (or (session-context-notes session-id) "")
                 history-context (if (and (:group-context telegram-cfg true)
                                          (group/group-chat? message))

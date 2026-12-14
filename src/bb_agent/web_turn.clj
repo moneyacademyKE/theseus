@@ -20,7 +20,6 @@
             [bb-agent.approval :as approval]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
-            [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.session :as session]
             [bb-agent.session-lane :as session-lane]
@@ -179,21 +178,6 @@
               {:web/registered true})
     :on-expire (fn [_ _] (job-update! id dissoc :approval))}))
 
-(defn- goal-request-reply
-  "Web /goal and build-verb routing: the goal loop detaches exactly as it
-  does from Telegram; progress and deliverables land in the chat/topic
-  named by [:web :goal-chat-id] — config data, not a hardcode. Unset
-  gets the honest refusal, never a silent no-op."
-  [cfg text kind]
-  (if-let [chat-id (get-in cfg [:web :goal-chat-id])]
-    (let [thread-id (get-in cfg [:web :goal-thread-id])]
-      (case kind
-        :goal-request (goal-bridge/handle-request! text chat-id thread-id)
-        :build-goal (goal-bridge/route-build-request! text chat-id thread-id)))
-    (str "Goal launching from the web needs a delivery route — add\n"
-         "[:web {:goal-chat-id .. :goal-thread-id ..}] to config.edn.\n"
-         "Or launch from Telegram and watch it here in the Goals column.")))
-
 (defn- run-job!
   [id]
   (when-let [job (get @jobs id)]
@@ -224,9 +208,7 @@
               (let [cfg (config/load-config)
                     cmd (when-not (= :a2a (:source job)) (intake/chat-command text))
                     final (if cmd
-                            (let [reply (if (contains? #{:goal-request :build-goal} cmd)
-                                          (goal-request-reply cfg text cmd)
-                                          (intake/handle-chat-command cmd sid text nil nil))]
+                            (let [reply (intake/handle-chat-command cmd sid text nil nil)]
                               (when-not (= :new cmd)
                                 (session/append-turn!
                                  sid {:session/id sid
@@ -235,7 +217,9 @@
                                       :source :command
                                       :created/at (str (java.time.Instant/now))}))
                               (str reply))
-                            (let [composed (or (intake/skill-command text) text)
+                            (let [composed (or (intake/goal-command->plan-prompt text)
+                                               (intake/skill-command text)
+                                               text)
                                   contexts (apply str
                                                   (map #(intake/attachment-context
                                                          (:telegram cfg) %)

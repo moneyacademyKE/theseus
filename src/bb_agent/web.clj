@@ -279,6 +279,7 @@
    :tools        (data/tool-rows)
    :rsi          (data/rsi-snapshot)
    :sessions     (data/session-rows)
+   :plans        (data/plan-rows)
    :goals        (data/goal-rows)
    :schedules    (data/schedule-rows 40)
    :session-list (data/session-list)
@@ -295,6 +296,7 @@
    "/api/tools"     data/tool-rows
    "/api/rsi"       data/rsi-snapshot
    "/api/sessions"  data/session-rows
+   "/api/plans"     data/plan-rows
    "/api/goals"     data/goal-rows
    "/api/schedules" #(data/schedule-rows 40)})
 

@@ -805,4 +805,42 @@
                        (and (= 1 before)
                             (str/includes? pr1 "Night")
                             (= 0 after))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :goal-runner-retired-no-hijack-and-launch-goal-fail-closed
+              #(let [intake-cmd (requiring-resolve 'bb-agent.telegram-intake/chat-command)
+                     goal-rewrite (requiring-resolve 'bb-agent.telegram-intake/goal-command->plan-prompt)
+                     tool-defs @(requiring-resolve 'bb-agent.tools/definitions)
+                     handle-req (requiring-resolve 'bb-agent.tool/handle-tool-request)
+                     names (set (map (fn [d] (get-in d [:function :name])) tool-defs))
+                     res (handle-req {:tool/name "launch_goal"
+                                      :tool/args {"spec" "x"}
+                                      :approval/policy :auto-all} {})]
+                 (and (nil? (intake-cmd "build a hello world cli"))
+                      (nil? (intake-cmd "/goal build x"))
+                      (string? (goal-rewrite "/goal build x"))
+                      (= :goal-retired (intake-cmd "/goal"))
+                      (= :plan (intake-cmd "/plan"))
+                      (not (contains? names "launch_goal"))
+                      (= :error (:status res))
+                      (true? (:retired? res)))))
+   (run-probe :plan-boot-recovery-and-web-doctor-plan-wiring
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-pboot-"}))
+                     collect (requiring-resolve 'bb-agent.telegram-lifecycle/collect-resumable-plan-turns)
+                     plan-rows (requiring-resolve 'bb-agent.web-data/plan-rows)
+                     check-health (requiring-resolve 'bb-agent.doctor/check-plan-health)]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (plan/init-plan! "telegram--10055-9" "Boot Plan" ["Step 1"])
+                     (plan/init-plan! "telegram-11" "Dup Plan" ["Step 1"])
+                     (let [items (collect #{"telegram-11"})
+                           rows (plan-rows)
+                           h-ok (check-health)]
+                       (spit (str (fs/path tmp "state" "plans" "corrupt.edn")) "{:bad")
+                       (let [h-bad (check-health)]
+                         (and (= 1 (count items))
+                              (= -10055 (:chat-id (first items)))
+                              (= 9 (:thread-id (first items)))
+                              (= 2 (count rows))
+                              (true? (:ok? h-ok))
+                              (false? (:ok? h-bad))))))
                    (finally (fs/delete-tree tmp)))))])

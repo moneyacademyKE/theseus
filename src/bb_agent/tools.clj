@@ -305,14 +305,6 @@
       :required ["script"]}}}
    {:type "function"
     :function
-    {:name "launch_goal"
-     :description "Launch a supervised goal runner for a complex build. It loops — acts, measures observers, rolls back on integrity violations — until the goal is met or halts, and posts progress plus the outcome to this chat. Use it when a build needs more than a few tool rounds (multi-file projects, tests that must pass); do not use it for simple one-shot answers."
-      :parameters
-      {:type "object"
-      :properties {"spec" {:type "string" :description "What to build, stated as an inspectable end state: the files that must exist and the checks that must pass"}}
-      :required ["spec"]}}}
-   {:type "function"
-    :function
     {:name "beads_task"
      :description "Manage Git-native Beads DAG tasks (actions: list, ready, add, done) for multi-step dependency planning."
      :parameters

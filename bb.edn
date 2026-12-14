@@ -12,9 +12,12 @@
   what-changed {:doc "Plain-English note of the newest Theseus release. Usage: bb what-changed"
                 :requires ([bb-agent.what-changed :as what-changed])
                 :task (println (what-changed/current))}
-     goal {:doc "Goal runner. Usage: bb goal <config.edn> [--max-iters N] [--once] | bb goal status|pause|resume|stop <config.edn>"
+     goal {:doc "[RETIRED — ADR 0138] Legacy goal runner. Use normal prompts with Plan Engine v2 and `bb plan` instead."
            :requires ([bb-agent.goal.main :as goal-main])
-           :task (apply goal-main/-main *command-line-args*)}
+           :task (do
+                   (binding [*out* *err*]
+                     (println "⚠️  `bb goal` is retired (ADR 0138). Use normal prompts with Plan Engine v2 and `bb plan [active|archive|show]`."))
+                   (apply goal-main/-main *command-line-args*))}
      orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> TDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
                   :requires ([bb-agent.orchestrator :as orch])
                   :task (apply orch/-main *command-line-args*)}
@@ -261,6 +264,7 @@
                               [bb-agent.inline-model-switch-test]
                               [bb-agent.plan-goal-parity-test]
                               [bb-agent.plan-engine-v2-test]
+                             [bb-agent.goal-retirement-wiring-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -474,6 +478,7 @@
                                             'bb-agent.inline-model-switch-test
                                             'bb-agent.plan-goal-parity-test
                                             'bb-agent.plan-engine-v2-test
+                                           'bb-agent.goal-retirement-wiring-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test

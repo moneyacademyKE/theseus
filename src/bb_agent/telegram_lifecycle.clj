@@ -14,12 +14,12 @@
             [bb-agent.digest :as digest]
             [bb-agent.doctor :as doctor]
             [bb-agent.what-changed :as what-changed]
-            [bb-agent.goal-bridge :as goal-bridge]
             [bb-agent.goal.outcomes :as goal-outcomes]
             [bb-agent.goal.registry :as goal-registry]
             [bb-agent.log-cap :as log-cap]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
+            [bb-agent.plan :as plan]
             [bb-agent.session :as session]
             [bb-agent.session-lane :as session-lane]
             [bb-agent.stop-intent :as stop-intent]
@@ -438,6 +438,36 @@
             (Thread/sleep (long interval-ms))
             (recur (inc cycles) 0)))))))
 
+(defn telegram-session-lane
+  "Parse a Telegram session id (`telegram-<chat-id>` or
+   `telegram-<chat-id>-<thread-id>`, supporting negative supergroup IDs) into
+   `[chat-id thread-id]`, or nil for non-Telegram sessions."
+  [session-id]
+  (when (and (string? session-id) (str/starts-with? session-id "telegram-"))
+    (let [rest-str (subs session-id (count "telegram-"))]
+      (when-let [[_ chat-str thread-str] (re-matches #"^(-?\d+)(?:-(\d+))?$" rest-str)]
+        [(parse-long chat-str) (when thread-str (parse-long thread-str))]))))
+
+(defn collect-resumable-plan-turns
+  "Find active resumable Plan Engine v2 plans for Telegram sessions not already
+   being resumed by pending-turns, record a resume attempt (bounded by
+   :max-resumes), and return turn descriptors ready for telegram-lanes."
+  [already-resuming-sids]
+  (let [skip (set (or already-resuming-sids #{}))]
+    (->> (plan/resumable-plans)
+         (keep (fn [p]
+                 (let [sid (or (:session/id p) (:session-id p))]
+                   (when (and sid (not (contains? skip sid)))
+                     (when-let [[chat-id thread-id] (telegram-session-lane sid)]
+                       (when-let [updated (plan/record-resume! sid)]
+                         (when-let [prompt (plan/resume-prompt updated)]
+                           {:session/id sid
+                            :chat-id chat-id
+                            :thread-id thread-id
+                            :title (:title p)
+                            :prompt prompt})))))))
+         vec)))
+
 (defn poll-loop!
   "Continuous polling with a sleep between cycles. Stop with ctrl-c.
    A getUpdates conflict (another active client) backs off 5x for one
@@ -484,50 +514,66 @@
       (catch Exception e
         (println (str "boot health check failed (non-fatal): " (.getMessage e)))))
     (flush))
-  ;; 2026-09-08 restart auto-resume: a poller/daemon restart used to orphan
-  ;; every active goal silently. Recover: announce verdicts that landed
-  ;; while we were down, re-launch runs that died mid-flight (detached —
-  ;; never author on the boot path).
-  (try
-    (let [telegram-cfg (:telegram (config/load-config))]
-      (doseq [{:keys [chat-id thread-id text]} (goal-bridge/recover-interrupted!)]
-        (try (delivery/send-or-enqueue! telegram-cfg chat-id text {:thread-id thread-id})
-             (catch Exception e
-               (println (str "recovery announce failed: " (.getMessage e)))))))
-    (catch Exception e
-      (println (str "goal recovery at boot failed: " (.getMessage e)))))
+  ;; Legacy Goal Runner boot recovery retired (ADR 0138).
+  ;; Plan Engine v2 post-restart auto-resume runs below right after pending-turns
+  ;; so active plans are deduplicated against interrupted turns.
   (aw/recover-orchestrators-async! nil)
-  ;; Durable pending-turn auto-resume: any Telegram chat turn interrupted by
-  ;; a process crash/restart resumes asynchronously on its (chat, topic) lane
-  ;; with a continuation prompt and its completed tool breadcrumbs.
-  (try
-    (pending-turns/prune-stale!)
-    (when-let [interrupted (seq (pending-turns/recoverable :telegram))]
-      (let [cfg (config/load-config)
-            bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))
-            resumed-uids (vec (mapcat :update-ids interrupted))]
-        ;; Deduplicate against getUpdates: mark the interrupted updates as seen
-        ;; and in-flight BEFORE polling starts so the raw message isn't queued
-        ;; a second time behind resume-pending-turn!.
-        (when (seq resumed-uids)
-          (locking ledger-lock
-            (state/save-seen! (into (state/load-seen) resumed-uids)))
-          (swap! in-flight-updates into resumed-uids))
-        (println (str "boot turn auto-resume: queuing " (count interrupted) " interrupted Telegram turn(s)"))
-        (doseq [entry interrupted]
-          (let [lane-key [(:chat-id entry) (:thread-id entry)]
-                uids (vec (:update-ids entry))]
-            (session-lane/submit!
-             telegram-lanes
-             lane-key
-             (fn []
-               (try
-                 (intake/resume-pending-turn! cfg bot entry)
-                 (finally
-                   (when (seq uids)
-                     (swap! in-flight-updates #(apply disj % uids)))))))))))
-    (catch Exception e
-      (println (str "turn auto-resume at boot failed (non-fatal): " (.getMessage e)))))
+  ;; Durable pending-turn auto-resume + Plan Engine v2 boot recovery:
+  ;; any Telegram turn or active plan interrupted by a process crash/restart
+  ;; resumes asynchronously on its (chat, topic) lane.
+  (let [resumed-sids (atom #{})]
+    (try
+      (pending-turns/prune-stale!)
+      (when-let [interrupted (seq (pending-turns/recoverable :telegram))]
+        (let [cfg (config/load-config)
+              bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))
+              resumed-uids (vec (mapcat :update-ids interrupted))]
+          (swap! resumed-sids into (map :session/id interrupted))
+          ;; Deduplicate against getUpdates: mark the interrupted updates as seen
+          ;; and in-flight BEFORE polling starts so the raw message isn't queued
+          ;; a second time behind resume-pending-turn!.
+          (when (seq resumed-uids)
+            (locking ledger-lock
+              (state/save-seen! (into (state/load-seen) resumed-uids)))
+            (swap! in-flight-updates into resumed-uids))
+          (println (str "boot turn auto-resume: queuing " (count interrupted) " interrupted Telegram turn(s)"))
+          (doseq [entry interrupted]
+            (let [lane-key [(:chat-id entry) (:thread-id entry)]
+                  uids (vec (:update-ids entry))]
+              (session-lane/submit!
+               telegram-lanes
+               lane-key
+               (fn []
+                 (try
+                   (intake/resume-pending-turn! cfg bot entry)
+                   (finally
+                     (when (seq uids)
+                       (swap! in-flight-updates #(apply disj % uids)))))))))))
+      (catch Exception e
+        (println (str "turn auto-resume at boot failed (non-fatal): " (.getMessage e)))))
+    (try
+      (when-let [plan-turns (seq (collect-resumable-plan-turns @resumed-sids))]
+        (let [cfg (config/load-config)
+              bot (try (get-bot (:telegram cfg))
+                       (catch Exception e
+                         (println (str "plan auto-resume get-bot failed (non-fatal): " (.getMessage e)))
+                         nil))]
+          (println (str "boot plan auto-resume: queuing " (count plan-turns) " unfinished plan(s)"))
+          (doseq [{:keys [chat-id thread-id prompt] :as item} plan-turns]
+            (let [sid (:session/id item)
+                  entry {:session/id sid
+                         :channel :telegram
+                         :chat-id chat-id
+                         :thread-id thread-id
+                         :text prompt}]
+              (pending-turns/record-start! entry)
+              (session-lane/submit!
+               telegram-lanes
+               [chat-id thread-id]
+               (fn []
+                 (intake/resume-pending-turn! cfg bot entry)))))))
+      (catch Exception e
+        (println (str "plan auto-resume at boot failed (non-fatal): " (.getMessage e))))))
   (flush)
   (let [lifecycle (install-shutdown-hook!
                    (atom {:running? true :in-cycle? false}) 10000)]

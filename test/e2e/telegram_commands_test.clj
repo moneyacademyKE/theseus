@@ -153,7 +153,7 @@
                                                     "---\nname: explain\ndescription: Explain concepts concisely\n---\nExplain.\n"))))
           [reply] (replies calls)]
       (try
-        (is (str/includes? (or reply "") "/goal <spec>") "native commands listed")
+        (is (str/includes? (or reply "") "/plan") "native commands listed")
         (is (str/includes? (or reply "") "Skills (1)") "count present")
         (is (str/includes? (or reply "") "/explain — Explain concepts concisely")
             "skill name + description listed")
@@ -168,65 +168,35 @@
           (fs/delete-tree home))))))
 
 (deftest goal-seam-answers-in-chat
-  (testing "/goal plumbing: usage, detached authoring with queued failure
-            verdict, and /goals listing (V1a: the launch acks instantly; the
-            authoring verdict arrives via the outcome queue)"
+  (testing "ADR 0138: bare /goal explains retirement, /goal <task> routes to normal planned turn, /goals aliases /plan"
     (let [{:keys [home calls]} (run-poll [(dm-message 1 50 "/goal")
                                           (dm-message 2 51 "/goal build a hello world script")
                                           (dm-message 3 52 "/goals")])
-          [usage-reply goal-reply goals-reply] (replies calls)]
+          all-replies (replies calls)
+          usage-reply (first all-replies)
+          goals-reply (last all-replies)]
       (try
-        (is (str/includes? (or usage-reply "") "Usage:") "bare /goal explains itself")
-        (is (str/includes? (or goal-reply "") "authoring started")
-            "the launch acks immediately — authoring is detached (V1a)")
-        (is (some #(str/includes? % "build-a-hello-world-scri")
-                  (re-seq #"build-a-hello-world-scri[^\"]*" (or goals-reply "")))
-            (str "/goals reply was: " (pr-str goals-reply)))
-        (testing "the detached author's failure verdict lands via the outcome queue"
-          (let [ws-dir (java.io.File. (str (fs/path home "goals")))
-                deadline (+ (System/currentTimeMillis) 30000)]
-            (loop []
-              (let [outcome (when (.exists ws-dir)
-                              (some (fn [d]
-                                      (let [f (java.io.File. d "outcome.edn")]
-                                        (when (.exists f) (slurp f))))
-                                    (.listFiles ws-dir)))]
-                (cond
-                  (and outcome (str/includes? outcome "🚫 Goal authoring failed"))
-                  (is true "fake provider wrote no config — the validator judged, honestly")
-                  (< (System/currentTimeMillis) deadline)
-                  (do (Thread/sleep 500) (recur))
-                  :else (is (some? outcome) "outcome file never landed"))))))
+        (is (str/includes? (str/lower-case (or usage-reply "")) "retired")
+            "bare /goal explains goal runner retirement")
+        (is (str/includes? (or usage-reply "") "/plan")
+            "bare /goal points to /plan")
+        (is (some #(str/includes? (or % "") "fake:") all-replies)
+            (str "/goal <task> executes through the normal LLM turn (Plan Engine v2), replies: " (pr-str all-replies)))
+        (is (str/includes? (str/lower-case (or goals-reply "")) "plan")
+            (str "/goals aliases /plan, got: " (pr-str goals-reply)))
         (finally
           (fs/delete-tree home))))))
 
 (deftest build-verbs-auto-route-to-goal
-  (testing "a plain build-verb message routes to the goal loop, not the LLM"
+  (testing "ADR 0138: build-verb messages flow directly to normal LLM turns (no detached goal hijack)"
     (let [{:keys [home calls]} (run-poll [(dm-message 1 60 "Build a hello world script")
                                           (dm-message 2 61 "tell me a joke")])
           [build-reply joke-reply] (replies calls)]
       (try
-        (is (str/includes? (or build-reply "") "authoring started")
-            "build verb → detached goal path (V1a ack)")
-        (is (not (str/includes? (or build-reply "") "fake:"))
-            "never an inline LLM answer for build verbs")
+        (is (str/includes? (or build-reply "") "fake:")
+            "build-verb message runs in normal turn with Plan Engine v2")
         (is (str/includes? (or joke-reply "") "fake:")
             "non-build text still gets the normal inline turn")
-        (testing "the routed goal's verdict lands via the outcome queue"
-          (let [ws-dir (java.io.File. (str (fs/path home "goals")))
-                deadline (+ (System/currentTimeMillis) 30000)]
-            (loop []
-              (let [outcome (when (.exists ws-dir)
-                              (some (fn [d]
-                                      (let [f (java.io.File. d "outcome.edn")]
-                                        (when (.exists f) (slurp f))))
-                                    (.listFiles ws-dir)))]
-                (cond
-                  (and outcome (str/includes? outcome "🚫 Goal authoring failed"))
-                  (is true "goal loop took it — validator judged")
-                  (< (System/currentTimeMillis) deadline)
-                  (do (Thread/sleep 500) (recur))
-                  :else (is (some? outcome) "outcome file never landed"))))))
         (finally
           (fs/delete-tree home))))))
 

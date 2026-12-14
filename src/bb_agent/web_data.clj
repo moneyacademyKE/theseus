@@ -13,6 +13,7 @@
             [clojure.string :as str]
             [bb-agent.config :as config]
             [bb-agent.goal.control :as control]
+            [bb-agent.plan :as plan]
             [bb-agent.rsi :as rsi]
             [bb-agent.secret-mask :as secret-mask]
             [bb-agent.session :as session]))
@@ -207,6 +208,24 @@
         (reduce (fn [n ^java.io.File child] (if (.isDirectory child) (inc n) n)) 0 xs)
         0)
       0)))
+
+(defn plan-rows
+  "Active and recent archived Plan Engine v2 plans for the Web Deck (ADR 0138)."
+  []
+  (let [summarize (fn [p]
+                    (let [steps (or (:steps p) [])
+                          done (count (filter #(contains? #{:done :skipped} (:status %)) steps))]
+                      {:session/id (or (:session/id p) (:session-id p))
+                       :title (or (:title p) "Untitled Plan")
+                       :status (or (:status p) :active)
+                       :done done
+                       :total (count steps)
+                       :resume-count (or (:resume-count p) 0)
+                       :updated-at (or (:archived-at p) (:updated-at p) (:created-at p))}))
+        active (map summarize (plan/resumable-plans))
+        archived (->> (take 25 (plan/list-archived-plans))
+                      (map #(summarize (assoc % :status :completed))))]
+    (vec (concat active archived))))
 
 (defn goal-rows
   "Goal workspaces: name, liveness (watcher pid), last activity, last log line.
