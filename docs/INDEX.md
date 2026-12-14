@@ -108,6 +108,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0130 — Structured Taste Learning: Durable Profile, Passive Correction Distillation, Rubric Scoring & Bounded Context Packing (`v1.119.0`)](adr/0130-v1-119-0-taste-profile-distillation-rubric-and-packing.md)
 - [ADR 0131 — Empirical RSI Loop Closure: Persistent Failure-Signature Clustering, Before/After Digest Deltas & Anti-Circularity Eval Guard (`v1.120.0`)](adr/0131-v1-120-0-rsi-failure-clusters-delta-and-anticircularity.md)
 - [ADR 0132 — Eliminating Long-Horizon Compaction Amnesia: Deterministic Tool-Artifact & Failed-Path Extraction + Structured Handoff Packets (`v1.121.0`)](adr/0132-v1-121-0-compaction-anti-amnesia-and-handoff-packets.md)
+- [ADR 0133 — RDD Macroexpansion Introspection (`macroexpand-1`/`macroexpand`) & Read-Only Structural Form Reading (`clj_edit` `read_form` + Rich Comment Indexing) (`v1.122.0`)](adr/0133-v1-122-0-rdd-macroexpand-and-clj-edit-read-form.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

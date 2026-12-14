@@ -657,4 +657,33 @@
                       (true? (:truncated? pkt))
                       (str/includes? (:text pkt) "Ship v1.121.0")
                       (str/includes? (:text pkt) "src/bb_agent/compression.clj")
-                      (str/includes? (:text pkt) "old regex broke"))))])
+                      (str/includes? (:text pkt) "old regex broke"))))
+   (run-probe :rdd-inspect-macroexpand-expands-live-and-cold-macros
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-mexp-"}))
+                     sf (fs/path tmp "src" "cmexp" "m.clj")]
+                 (try
+                   (fs/create-dirs (fs/parent sf))
+                   (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+                   (spit (str sf) "(ns cmexp.m)\n(defmacro dbl [x] `(+ ~x ~x))\n")
+                   (let [r1 (repl/run-repl-tool! {:action "inspect" :kind "macroexpand-1"
+                                                  :target "(when true :ok)" :cwd tmp :session/id "cmexp"})
+                         r2 (repl/run-repl-tool! {:action "inspect" :kind "macroexpand"
+                                                  :target "(cmexp.m/dbl 9)" :cwd tmp :session/id "cmexp"})
+                         bad (repl/run-repl-tool! {:action "inspect" :kind "macroexpand-1"
+                                                   :target "(unbalanced" :cwd tmp :session/id "cmexp"})]
+                     (and (= :ok (:status r1))
+                          (str/includes? (str (:value r1)) "(if true (do :ok))")
+                          (= :ok (:status r2))
+                          (str/includes? (str (:value r2)) "+ 9 9")
+                          (= :error (:status bad))))
+                   (finally
+                     (repl-session/stop-server! tmp)
+                     (fs/delete-tree tmp)))))
+   (run-probe :clj-edit-read-form-reads-defn-and-rich-comment-readonly
+              #(let [src "(ns d)\n(defn f [x] (+ x 1))\n(comment (f 41))\n"
+                     rf (clj-edit/apply-structural-edit src {:op :read-form :symbol "f"})
+                     rc (clj-edit/apply-structural-edit src {:op :read-form :symbol "comment"})]
+                 (and (true? (:ok? rf))
+                      (= "(defn f [x] (+ x 1))" (:form rf))
+                      (true? (:ok? rc))
+                      (= "(comment (f 41))" (:form rc)))))])

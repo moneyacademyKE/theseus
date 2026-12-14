@@ -242,7 +242,7 @@
                    "var" {:type "string" :description "Test var name or ns/var (for action=test)"}
                    "file" {:type "string" :description "Source or test Clojure file path (for action=reload or action=test; auto-discovers namespace / *-test)"}
                    "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
-                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), apropos, meta, last-error"}
+                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), macroexpand-1, macroexpand, apropos, meta, last-error"}
                    "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
                    "query" {:type "string" :description "Optional case-insensitive substring filter (for action=history)"}
                    "limit" {:type "integer" :description "Max entries to return (for action=taps or action=history, default 20)"}
@@ -253,11 +253,11 @@
    {:type "function"
     :function
     {:name "clj_edit"
-     :description "Structural top-level Clojure form inspector and editor powered by edamame (no paren drift, preserves all comments/formatting, auto-reloads namespace if a live REPL is active). Ops: list_forms, replace_form, insert_after, insert_before, delete_form."
+     :description "Structural top-level Clojure form inspector and editor powered by edamame (no paren drift, preserves all comments/formatting, auto-reloads namespace if a live REPL is active). Ops: list_forms, read_form, replace_form, insert_after, insert_before, delete_form."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Path to a Clojure/Babashka file (.clj/.cljc/.cljs/.bb)"}
-                   "op" {:type "string" :description "One of: list_forms (default), replace_form, insert_after, insert_before, delete_form"}
+                   "op" {:type "string" :description "One of: list_forms (default), read_form, replace_form, insert_after, insert_before, delete_form"}
                    "symbol" {:type "string" :description "Target top-level form symbol name (required for mutating ops)"}
                    "form" {:type "string" :description "Valid Clojure form text (for replace_form, insert_after, insert_before)"}
                    "occurrence" {:type "integer" :description "Optional 1-based occurrence index when multiple top-level forms share :symbol"}

@@ -207,9 +207,31 @@
       (when (valid-sym-str? qns)
         (str "(try (require '" qns ") (catch Exception _e nil)) ")))))
 
+(defn- macroexpand-code
+  "Validate `target` as a single Clojure form via edamame, auto-require its
+   qualified head namespace if any, and build a bounded pprint macroexpand expr."
+  [expand-fn target]
+  (when (and (string? target) (not (str/blank? target)))
+    (let [parsed (try (edamame/parse-string target {:all true
+                                                    :auto-resolve {:current 'user}
+                                                    :readers (fn [_] identity)})
+                      (catch Exception e
+                        (binding [*out* *err*]
+                          (println "[repl-ops] macroexpand target parse failed:" (.getMessage e)))
+                        ::parse-error))]
+      (when (not= ::parse-error parsed)
+        (let [head (when (and (seq? parsed) (symbol? (first parsed)))
+                     (str (first parsed)))
+              req-pre (or (auto-require-prefix head) "")]
+          (str "(do " req-pre
+               "(require 'clojure.pprint) "
+               "(let [expanded (" expand-fn " '" target ") "
+               "      s (with-out-str (clojure.pprint/pprint expanded))] "
+               "  (if (> (count s) 2000) (str (subs s 0 2000) \"...\") (clojure.string/trimr s))))"))))))
+
 (defn inspect!
   "Live runtime introspection in the nREPL session.
-   `kind`: `doc` | `source` | `dir` | `apropos` | `meta` | `ns-vars` | `sample` | `last-error`."
+   `kind`: `doc` | `source` | `dir` | `apropos` | `meta` | `ns-vars` | `sample` | `macroexpand-1` | `macroexpand` | `last-error`."
   [{:keys [kind target ns cwd session-id timeout-ms nrepl-port]
     :or {kind "doc" timeout-ms 10000}}]
   (let [k (keyword (str/replace (str/lower-case (str (or kind "doc"))) "_" "-"))
@@ -252,6 +274,8 @@
                           (str "(do (require 'clojure.repl) (vec (take 50 (clojure.repl/apropos " (pr-str t) "))))"))
                :meta (when (valid-sym-str? t)
                        (str "(do " req-pre "(select-keys (meta (resolve '" t ")) [:name :ns :arglists :doc :line :file :macro :private]))"))
+               :macroexpand-1 (macroexpand-code "macroexpand-1" t)
+               :macroexpand (macroexpand-code "macroexpand" t)
                :last-error "(if *e (let [m (Throwable->map *e)] {:cause (:cause m) :phase (:phase m) :via (mapv (fn [v] (cond-> {:type (str (:type v)) :message (:message v)} (:data v) (assoc :data (:data v)))) (:via m)) :trace (vec (take 10 (map str (:trace m))))}) {:none true})"
                nil)]
     (if-not code

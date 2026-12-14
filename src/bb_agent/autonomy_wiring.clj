@@ -44,7 +44,7 @@
   [tname args]
   (or (contains? write-tools tname)
       (and (= "clj_edit" tname)
-           (not (#{"list_forms" "list-forms"}
+           (not (#{"list_forms" "list-forms" "read_form" "read-form"}
                  (some-> (or (:op args) (get args "op") "list_forms") name str/lower-case))))))
 
 ;; ── Pre-Tool Execution Gate ──────────────────────────────────────────────────
