@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.145.0 - 2026-12-14
+
+### Added — CodeMode `discover_tools` Lock & Mechanical Shell-Batch Gate (ADR `0151`)
+
+- **CodeMode Lock (`bb-agent.tools`, `bb-agent.tool`, `bb-agent.core`):** Locked `shell` and `bb_eval` behind `run_workflow` (`t/*`) whenever `:tools/mode :codemode` is active (`:denial/source :codemode-lock`), closing the `discover_tools` jailbreak that let models re-expose raw `shell` right after round-3 auto-promotion. Inner `run_workflow` calls (`:workflow/depth > 0`) and explicit `:tools/codemode-allow-raw-shell? true` remain allowed.
+- **Mechanical Shell-Batch Gate (`bb-agent.tool-efficiency`, `bb-agent.tool`):** Tracks per-session single-command `shell` calls across interleaved reads and mechanically denies the 5th single-command `shell` call (`:denial/source :shell-batch-gate`) until the model batches via `shell {:commands [...]}` or uses `run_workflow` (which immediately resets the counter). Never blocks `:background true` or inner `run_workflow` calls.
+- **Verified receipts:** Red/Green TDD (`autonomous-modes-parallel-delight-test`: `6` tests / `37` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.144.0 - 2026-12-14
 
 ### Removed — Retire and Delete Web Deck (ADR `0150`, `-23,043` LOC)
