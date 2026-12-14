@@ -12,6 +12,11 @@
   (:import [java.util Base64]))
 
 (def default-image-model "oai/gpt-image-2.6-sunburst")
+(def default-image-models
+  ["oai/gpt-image-2.6-sunburst"
+   "oai/gpt-image-2.6-flare"
+   "mm/MiniMax-H3-Image-Highspeed"
+   "alitp/qwen-image-3.0-pro"])
 (def ^:private default-size "1024x1024")
 (def ^:private default-timeout-ms 90000)
 
@@ -41,60 +46,79 @@
     (fs/write-bytes out-path raw-bytes)
     {:path out-path :bytes (alength raw-bytes)}))
 
+(defn- try-one-model [url api-key mdl p-txt sz post]
+  (let [resp (try
+               (post url {:headers (cond-> {"Content-Type" "application/json"}
+                                     api-key (assoc "Authorization" (str "Bearer " api-key)))
+                          :body (json/generate-string
+                                 {:model mdl
+                                  :prompt p-txt
+                                  :size sz
+                                  :n 1
+                                  :response_format "b64_json"})})
+               (catch Exception e
+                 {:status -1 :error (.getMessage e)}))
+        status (:status resp)]
+    (if-not (and (integer? status) (<= 200 status 299))
+      {:ok? false
+       :status status
+       :model mdl
+       :retryable? (contains? #{403 404 429 500 502 503 504} status)
+       :error (or (:error resp)
+                  (str "Image generation failed (HTTP " status ") "
+                       (subs (str (or (:body resp) "")) 0 (min 240 (count (str (or (:body resp) "")))))))}
+      (let [parsed (try (json/parse-string (:body resp) true) (catch Exception _ nil))
+            item (first (:data parsed))
+            b64 (:b64_json item)
+            img-url (:url item)]
+        (cond
+          (and (string? b64) (not (str/blank? b64)))
+          (let [raw (.decode (Base64/getDecoder) b64)
+                {:keys [path bytes]} (save-png-bytes! p-txt raw)]
+            {:ok? true :path path :bytes bytes :model mdl})
+
+          (and (string? img-url) (not (str/blank? img-url)))
+          (let [dl (http/get img-url {:as :bytes :throw false :timeout 30000})]
+            (if (and (<= 200 (:status dl) 299) (:body dl))
+              (let [{:keys [path bytes]} (save-png-bytes! p-txt (:body dl))]
+                {:ok? true :path path :bytes bytes :model mdl :source-url img-url})
+              {:ok? false :model mdl :error "Failed to download generated image URL"}))
+
+          :else
+          {:ok? false :model mdl :error "Image provider returned neither b64_json nor url"})))))
+
 (defn generate!
   "Generate an image from `:prompt` using the configured image generation model
-   (`:model`, default `oai/gpt-image-2.6-sunburst`). Supports both `b64_json`
-   and `url` responses. Injectable `:transport` for deterministic offline tests."
+   (`:model` or fallback chain `(:image/models cfg)` / `default-image-models`).
+   Cascades automatically on 503/429/403/404. Injectable `:transport` for tests."
   ([args cfg] (generate! args cfg {}))
   ([{:keys [prompt model size]} cfg {:keys [transport]}]
    (let [p-txt (str/trim (str (or prompt "")))]
      (if (str/blank? p-txt)
        {:ok? false :error "generate_image requires a non-empty :prompt"}
        (if-let [{:keys [base-url api-key]} (resolve-image-provider cfg)]
-         (let [mdl (or model (:image/model cfg) default-image-model)
+         (let [candidates (cond
+                            (and (string? model) (not (str/blank? model))) [model]
+                            (seq (:image/models cfg)) (vec (:image/models cfg))
+                            (:image/model cfg) [(:image/model cfg)]
+                            :else default-image-models)
                sz (or size default-size)
                url (str (str/replace (str base-url) #"/+$" "") "/images/generations")
                post (or transport
                         (fn [u req]
-                          (http/post u (assoc req :throw false :timeout default-timeout-ms))))
-               resp (try
-                      (post url {:headers (cond-> {"Content-Type" "application/json"}
-                                            api-key (assoc "Authorization" (str "Bearer " api-key)))
-                                 :body (json/generate-string
-                                        {:model mdl
-                                         :prompt p-txt
-                                         :size sz
-                                         :n 1
-                                         :response_format "b64_json"})})
-                      (catch Exception e
-                        {:status -1 :error (.getMessage e)}))
-               status (:status resp)]
-           (if-not (and (integer? status) (<= 200 status 299))
-             {:ok? false
-              :status status
-              :model mdl
-              :error (or (:error resp)
-                         (str "Image generation failed (HTTP " status ") "
-                              (subs (str (or (:body resp) "")) 0 (min 240 (count (str (or (:body resp) "")))))))}
-             (let [parsed (try (json/parse-string (:body resp) true) (catch Exception _ nil))
-                   item (first (:data parsed))
-                   b64 (:b64_json item)
-                   img-url (:url item)]
-               (cond
-                 (and (string? b64) (not (str/blank? b64)))
-                 (let [raw (.decode (Base64/getDecoder) b64)
-                       {:keys [path bytes]} (save-png-bytes! p-txt raw)]
-                   {:ok? true :path path :bytes bytes :model mdl})
-
-                 (and (string? img-url) (not (str/blank? img-url)))
-                 (let [dl (http/get img-url {:as :bytes :throw false :timeout 30000})]
-                   (if (and (<= 200 (:status dl) 299) (:body dl))
-                     (let [{:keys [path bytes]} (save-png-bytes! p-txt (:body dl))]
-                       {:ok? true :path path :bytes bytes :model mdl :source-url img-url})
-                     {:ok? false :model mdl :error "Failed to download generated image URL"}))
-
-                 :else
-                 {:ok? false :model mdl :error "Image provider returned neither b64_json nor url"}))))
+                          (http/post u (assoc req :throw false :timeout default-timeout-ms))))]
+           (loop [[mdl & more] candidates
+                  tried []
+                  last-err nil]
+             (if-not mdl
+               (assoc (or last-err {:ok? false :error "All image models failed"}) :tried-models tried)
+               (let [r (try-one-model url api-key mdl p-txt sz post)
+                     tried* (conj tried mdl)]
+                 (if (:ok? r)
+                   (assoc r :tried-models tried*)
+                   (if (and (:retryable? r) (seq more))
+                     (recur more tried* r)
+                     (assoc r :tried-models tried*)))))))
          {:ok? false :error "No image-capable provider configured in config.edn"})))))
 
 (defn run-generate-image-tool

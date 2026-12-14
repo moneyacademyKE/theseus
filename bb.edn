@@ -223,6 +223,7 @@
                                [bb-agent.mechanized-rules-test]
                                [bb-agent.telegram-md-offload-test]
                                [bb-agent.telegram-delight-test]
+                               [bb-agent.telegram-stickers-polls-zine-test]
                                [bb-agent.rdd-journal-test]
                                [bb-agent.component-wiring-test]
                                [bb-agent.audit-wave1-test]
@@ -447,6 +448,7 @@
                                              'bb-agent.mechanized-rules-test
                                              'bb-agent.telegram-md-offload-test
                                              'bb-agent.telegram-delight-test
+                                             'bb-agent.telegram-stickers-polls-zine-test
                                              'bb-agent.rdd-journal-test
                                              'bb-agent.component-wiring-test
                                              'bb-agent.audit-wave1-test

@@ -8,6 +8,7 @@
             [bb-agent.approval :as approval]
             [bb-agent.atomic-io :as aio]
             [bb-agent.autonomy-wiring :as aw]
+            [bb-agent.beads :as beads]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.crash-flag :as crash-flag]
@@ -25,11 +26,13 @@
             [bb-agent.stop-intent :as stop-intent]
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-auto-register :as auto-reg]
+            [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-group-context :as gctx]
             [bb-agent.telegram-group :as group]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.telegram-media :as media]
+            [bb-agent.telegram-polls :as polls]
             [bb-agent.telegram-social-video :as social-video]
             [bb-agent.telegram-state :as state]
             [bb-agent.version :as version]
@@ -100,7 +103,8 @@
                                   (json/generate-string
                                    ["message" "edited_message" "channel_post"
                                     "edited_channel_post" "callback_query"
-                                    "message_reaction" "my_chat_member"]))))]
+                                    "message_reaction" "my_chat_member"
+                                    "poll_answer"]))))]
     (if (and (map? body) (true? (:ok body)))
       (do (clear-poll-error!)
           {:updates (or (:result body) []) :conflict? false})
@@ -280,7 +284,11 @@
                          (delivery/send-message! telegram-cfg (:chat-id res)
                                                  "✅ Registered this group/channel — ready to respond.")
                          (catch Exception _ nil))))
-                   (when (:callback_query u)
+                   (cond
+                     (:poll_answer u)
+                     (polls/handle-poll-answer! @live-cfg (:poll_answer u))
+
+                     (:callback_query u)
                      (or (intake/handle-delight-callback! @live-cfg bot u)
                          (approval-ui/handle-callback! @live-cfg u))))
                  (mark-done! seen processed [u])))))))
@@ -305,6 +313,10 @@
             :hour (.getHour (java.time.LocalTime/now))})
           (catch Exception e
             (binding [*out* *err*] (println (str "[telegram] maybe-digest error: " (.getMessage e))))))
+     (try (when-let [primary-chat (first (:allowed-chat-ids telegram-cfg))]
+            (delight/maybe-curiosity-ping! telegram-cfg primary-chat (beads/repo-root)))
+          (catch Exception e
+            (binding [*out* *err*] (println (str "[telegram] curiosity-ping error: " (.getMessage e))))))
      (when announce?
        (try (what-changed/maybe-announce!
              telegram-cfg

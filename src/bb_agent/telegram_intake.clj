@@ -208,6 +208,11 @@
     :archetype
 
     (and text (let [t (str/trim text)]
+                (or (= "/zine" t)
+                    (str/starts-with? t "/zine "))))
+    :zine
+
+    (and text (let [t (str/trim text)]
                 (or (= "/orchestrate" t)
                     (str/starts-with? t "/orchestrate "))))
     :orchestrate
@@ -396,7 +401,7 @@
    /outbox, /new, /remember, /forget) require `:operator? true`. `:beads`
    enforces `:operator?` internally for mutating subcommands."
   #{:doctor :deck :what-changed :anti-slop :modes :checkpoints :diff
-    :budget :stats :usage :plan :goal-retired :codemode :skills :autonomy :help :beads})
+    :budget :stats :usage :plan :goal-retired :codemode :zine :skills :autonomy :help :beads})
 
 (defn handle-chat-command
   "Answer a chat command without an LLM turn. Public: shared verbatim
@@ -578,6 +583,8 @@
           (do (config/write-config! (assoc cfg :archetype/mode (:id spec)))
               (str "🎭 Archetype pinned to `" (name (:id spec)) "` (" (:label spec) "). Send `/archetype auto` to resume auto-routing."))
           (str "❓ Unknown archetype `" arg "`. Send `/archetype list` to see available archetypes."))))
+    :zine
+    (:text (delight/build-eileen-zine))
     :plan
     (let [arg (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) "")))]
       (cond
@@ -943,7 +950,10 @@
               (let [reply-text (handle-chat-command
                                 cmd session-id text chat-id thread-id
                                 {:operator? is-op?})
-                  markup (when (= :deck cmd) (miniapp/deck-button (config/load-config)))
+                  markup (case cmd
+                           :deck (miniapp/deck-button (config/load-config))
+                           :zine (:reply-markup (delight/build-eileen-zine))
+                           nil)
                   sent (delivery/send-message!
                         telegram-cfg chat-id reply-text
                         (cond-> {:thread-id thread-id

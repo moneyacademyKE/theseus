@@ -14,6 +14,7 @@
             [bb-agent.skill :as skill]
             [bb-agent.subagent :as subagent]
             [bb-agent.telegram-delight :as tg-delight]
+            [bb-agent.telegram-polls :as tg-polls]
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.net-search :as net-search]
             [bb-agent.browser-tool :as browser-tool]
@@ -199,6 +200,7 @@
                                     "tg_userbot" (userbot/run-userbot-tool (:tool/args req) cfg)
                                     "generate_image" (image-gen/run-generate-image-tool (:tool/args req) cfg)
                                     "telegram_media" (tg-delight/run-media-tool (:tool/args req) cfg)
+                                    "telegram_poll" (tg-polls/run-poll-tool (:tool/args req) cfg)
                                     "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
                                     "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)
                                     (execute-tool-request req))]

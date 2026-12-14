@@ -362,6 +362,17 @@
       :required []}}}
    {:type "function"
     :function
+    {:name "telegram_poll"
+     :description "Send a native non-anonymous Telegram poll for quick architectural forks or taste calibration; votes automatically record into bb-agent.taste (ADR 0146)."
+     :parameters
+     {:type "object"
+      :properties {"question" {:type "string" :description "Poll question (max 300 chars)"}
+                   "options" {:type "array" :items {:type "string"} :description "2 to 10 concise answer options"}
+                   "domain" {:type "string" :description "Optional taste domain (e.g. ui-style, architecture, voice)"}
+                   "allows_multiple" {:type "boolean" :description "Allow multiple selections (default false)"}}
+      :required ["question" "options"]}}}
+   {:type "function"
+    :function
     {:name "blackboard_ops"
      :description "Coordinate parallel workers via the CAS shared blackboard and TTL file leases (actions: status, put, lease, release)."
      :parameters

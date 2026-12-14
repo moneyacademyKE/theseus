@@ -25,6 +25,7 @@
    ["plan" "Inspect or manage plans: /plan · /plan archive · /plan clear"]
    ["codemode" "Toggle Code Mode toolcalls: /codemode [on|hybrid|off]"]
    ["archetype" "Set or inspect talk-grounded archetype: /archetype [auto|off|<name>]"]
+   ["zine" "Show the Eileen Zine (win-ledger + ready Bead + 1-tap chips)"]
    ["model" "Show or switch the LLM model"]
    ["models" "Configure default and fallback models"]
    ["skills" "List all commands and skills"]

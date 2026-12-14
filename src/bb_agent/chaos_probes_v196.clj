@@ -1125,4 +1125,53 @@
                             (fs/exists? (:path r))
                             (some (fn [u] (str/includes? u "/sendAnimation")) @urls)
                             (some (fn [u] (str/includes? u "/sendSticker")) @urls))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :telegram-image-gen-fallback-and-eileen-sticker-registry
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-stk-"}))
+                     gen! (requiring-resolve 'bb-agent.image-gen/generate!)
+                     save-stk! (requiring-resolve 'bb-agent.telegram-stickers/save-mood-stickers!)
+                     celebrate! (requiring-resolve 'bb-agent.telegram-delight/maybe-celebrate!)
+                     json-gen (requiring-resolve 'cheshire.core/generate-string)
+                     json-parse (requiring-resolve 'cheshire.core/parse-string)
+                     tiny-b64 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                     sent (atom nil)]
+                 (try
+                   (with-redefs [config/home (fn [] tmp)]
+                     (let [r (gen! {:prompt "steampunk crab"}
+                                   {:image/models ["m-503" "m-ok"]
+                                    :providers {:openai-compatible {:base-url "https://api.ex/v1" :api-key "k"}}}
+                                   {:transport (fn [_ req]
+                                                 (if (= "m-503" (:model (json-parse (:body req) true)))
+                                                   {:status 503 :body "{\"error\":\"busy\"}"}
+                                                   {:status 200 :body (json-gen {:data [{:b64_json tiny-b64}]})}))})]
+                       (save-stk! {:shipped {:kind :sticker :ref "STK_99" :emoji "🚀"}})
+                       (celebrate! {:token "t"} 1 :shipped
+                                   {:transport (fn [u req] (reset! sent [u (:body req)])
+                                                 {:status 200 :body "{\"ok\":true,\"result\":{\"message_id\":1}}"})})
+                       (and (true? (:ok? r))
+                            (= "m-ok" (:model r))
+                            (str/includes? (str (first @sent)) "/sendSticker")
+                            (str/includes? (str (second @sent)) "STK_99"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :telegram-poll-to-taste-loop-and-eileen-zine
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-poll-"}))
+                     send-p! (requiring-resolve 'bb-agent.telegram-polls/send-poll!)
+                     ans-p! (requiring-resolve 'bb-agent.telegram-polls/handle-poll-answer!)
+                     zine-fn (requiring-resolve 'bb-agent.telegram-delight/build-eileen-zine)
+                     json-gen (requiring-resolve 'cheshire.core/generate-string)]
+                 (try
+                   (with-redefs [config/home (fn [] tmp)]
+                     (let [p (send-p! {:token "t"} 1 "Style?" ["Steampunk" "Flat"]
+                                      {:taste-domain :visual
+                                       :transport (fn [_ _]
+                                                    {:status 200
+                                                     :body (json-gen {:ok true :result {:message_id 5 :poll {:id "p-1"}}})})})
+                           a (ans-p! {} {:poll_id "p-1" :option_ids [0]})
+                           z (zine-fn {:wins {[:hammock-architect :codemode] {:wins 3}}
+                                       :ready-beads [{:id "bd-1" :title "Next"}]})]
+                       (and (= "p-1" (:poll-id p))
+                            (true? (:recorded? a))
+                            (= ["Steampunk"] (:chosen a))
+                            (str/includes? (:text z) "Eileen Zine")
+                            (str/includes? (:text z) "hammock-architect"))))
                    (finally (fs/delete-tree tmp)))))])

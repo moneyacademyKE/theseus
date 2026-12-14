@@ -10,8 +10,10 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.beads :as beads]
             [bb-agent.config :as config]
+            [bb-agent.rsi :as rsi]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-presence :as presence]
+            [bb-agent.telegram-stickers :as stickers]
             [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.string :as str]))
@@ -236,32 +238,54 @@
     (merge delivery/default-runtime (select-keys opts [:transport :sleep-fn])))))
 
 (defn maybe-celebrate!
-  "Optional rate-limited celebration GIF/sticker when `(:mood-media telegram-cfg)`
-   maps `mood` (e.g. `:shipped` `:all-green`) to `{:kind :sticker|:gif :ref ...}`."
+  "Optional rate-limited celebration GIF/sticker from `(:mood-media telegram-cfg)`
+   merged with persisted Eileen stickers (`state/eileen-stickers.edn`, ADR 0146)."
   [telegram-cfg chat-id mood {:keys [thread-id] :as opts}]
-  (when-let [{:keys [kind ref caption]} (get-in telegram-cfg [:mood-media mood])]
-    (try
-      (case kind
-        :sticker (send-sticker! telegram-cfg chat-id ref (assoc opts :thread-id thread-id))
-        :gif (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
-        nil)
-      (catch Exception _ nil))))
+  (let [catalog (merge (stickers/load-mood-stickers) (:mood-media telegram-cfg))]
+    (when-let [{:keys [kind ref caption]} (get catalog mood)]
+      (try
+        (case kind
+          :sticker (send-sticker! telegram-cfg chat-id ref (assoc opts :thread-id thread-id))
+          :gif (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
+          nil)
+        (catch Exception _ nil)))))
 
-;; ── 6. Curiosity / "While You Were Away" Teaser ─────────────────────────────
+;; ── 6. Morning "Eileen Zine" & Curiosity Pings ──────────────────────────────
 
 (defn- curiosity-state-path []
   (fs/path (config/home) "state" "curiosity-ping.edn"))
+
+(defn build-eileen-zine
+  "Build a crisp 1-panel Morning Eileen Zine combining verified `win-ledger`
+   leaders (`rsi/digest`) + top ready Bead (`beads/ready-queue`) + 1-tap chips."
+  ([] (build-eileen-zine {}))
+  ([{:keys [wins ready-beads repo-root]}]
+   (let [w-map (or wins (try (:wins (rsi/digest)) (catch Exception _ {})))
+         beads-q (or ready-beads (try (beads/ready-queue (or repo-root (beads/repo-root))) (catch Exception _ [])))
+         top-win (first (sort-by (comp :wins val) > w-map))
+         top-bead (first beads-q)
+         lines (cond-> ["🗞️ *Eileen Zine* — quick pulse between ships"]
+                 top-win
+                 (conj (let [[[arch mode] {:keys [wins avg-tool-calls]}] top-win]
+                         (str "🏆 Top winner: `" (name arch) "` × `" (name mode) "` — " wins " clean win(s)"
+                              (when avg-tool-calls (format " (avg %.1f tools)" (double avg-tool-calls))))))
+                 top-bead
+                 (conj (str "🎯 Ready Bead `" (:id top-bead) "`: *" (:title top-bead) "*"))
+                 (and (nil? top-win) (nil? top-bead))
+                 (conj "Quiet deck — all caught up. Drop a spicy problem and let's roll."))]
+     {:text (str/join "\n" lines)
+      :reply-markup {:inline_keyboard
+                     [(cond-> []
+                        top-bead (conj {:text "⚡ Run top Bead" :callback_data "chip:next_bead"})
+                        true (conj {:text "🎨 Visual card" :callback_data "chip:gen_visual"})
+                        true (conj {:text "⏭️ Snooze 24h" :callback_data "steer:snooze:curiosity"}))]}})))
 
 (defn build-curiosity-teaser
   "Build a 2-line Eileen teaser from ready Beads tasks when idle, or nil."
   [repo-root]
   (let [ready (try (beads/ready-queue repo-root) (catch Exception _ []))]
-    (when-let [top (first ready)]
-      {:text (str "👀 Quick poke while things are quiet — bead `" (:id top) "` is ready: *"
-                  (:title top) "*.\nWant me to take a swing at it?")
-       :reply-markup {:inline_keyboard
-                      [[{:text "⚡ Run it" :callback_data "chip:next_bead"}
-                        {:text "⏭️ Snooze" :callback_data "steer:snooze:curiosity"}]]}})))
+    (when (seq ready)
+      (build-eileen-zine {:ready-beads ready :repo-root repo-root}))))
 
 (defn maybe-curiosity-ping!
   "Rate-limited (once per 24h) opt-in curiosity ping when `:curiosity-pings? true`."
