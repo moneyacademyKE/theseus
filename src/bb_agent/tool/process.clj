@@ -252,7 +252,7 @@
                          :cwd (str cwd)
                          :stdout out-path
                          :stderr err-path
-                         :note "poll with job_output {id}, stop with job_kill {id}"}))
+                         :note "poll with job_output {id, wait_ms: 5000}, stop with job_kill {id}"}))
     (catch Exception e
       (common/error-result "shell"
                            (str "Could not start background job: "
@@ -270,7 +270,7 @@
       (process-alive? pid) {:status :running}
       :else {:status :finished-no-exit-code})))
 
-(defn- job-output! [{:keys [id max_chars]}]
+(defn- job-output! [{:keys [id max_chars wait_ms]}]
   (if-let [dir (job-dir-for id)]
     (if-not (fs/exists? dir)
       (common/error-result "job_output" (str "No such job: " id) {:job/id id})
@@ -278,12 +278,24 @@
                           (when (string? max_chars) (parse-long max_chars))
                           job-tail-chars))
             cap (max 500 (min 64000 cap))
-            st (job-status dir)]
+            wait-budget (max 0 (min 30000 (long (or (when (integer? wait_ms) wait_ms)
+                                                    (when (string? wait_ms) (parse-long wait_ms))
+                                                    0))))
+            t0 (System/currentTimeMillis)
+            deadline (+ t0 wait-budget)
+            st (loop [cur (job-status dir)]
+                 (if (and (= :running (:status cur))
+                          (< (System/currentTimeMillis) deadline))
+                   (do (Thread/sleep (min 150 (max 10 (- deadline (System/currentTimeMillis)))))
+                       (recur (job-status dir)))
+                   cur))
+            waited (- (System/currentTimeMillis) t0)]
         (common/ok-result "job_output"
-                          (merge {:job/id (str id)
-                                  :stdout (tail-file (fs/path dir "stdout.log") cap)
-                                  :stderr (tail-file (fs/path dir "stderr.log") cap)}
-                                 st))))
+                          (cond-> (merge {:job/id (str id)
+                                          :stdout (tail-file (fs/path dir "stdout.log") cap)
+                                          :stderr (tail-file (fs/path dir "stderr.log") cap)}
+                                         st)
+                            (pos? wait-budget) (assoc :waited_ms waited)))))
     (common/error-result "job_output" "job_output requires a valid :id" {:executed? false})))
 
 (defn- job-kill! [{:keys [id]}]

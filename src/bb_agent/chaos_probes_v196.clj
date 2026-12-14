@@ -32,6 +32,8 @@
             [bb-agent.skill :as skill]
             [bb-agent.skill-trust :as st]
             [bb-agent.taste :as taste]
+            [bb-agent.tool :as tool]
+            [bb-agent.tool-efficiency :as eff]
             [bb-agent.tools :as tools]
             [bb-agent.truncation :as trunc]
             [bb-agent.telegram-delivery :as delivery]
@@ -686,4 +688,31 @@
                  (and (true? (:ok? rf))
                       (= "(defn f [x] (+ x 1))" (:form rf))
                       (true? (:ok? rc))
-                      (= "(comment (f 41))" (:form rc)))))])
+                      (= "(comment (f 41))" (:form rc)))))
+   (run-probe :job-output-wait-ms-avoids-busy-poll-and-bb-eval-surfaces-stderr
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-wait-"}))]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [cfg {:session/id "c-wait" :cwd tmp :approval/mode :auto-all :repl/enforce false}
+                           st (tool/handle-tool-request {:tool/name "shell" :tool/args {:cmd "sleep 0.15 && echo ok-wait" :background true}} cfg)
+                           out (tool/handle-tool-request {:tool/name "job_output" :tool/args {:id (:job/id st) :wait_ms 3000}} cfg)
+                           bad (tool/handle-tool-request {:tool/name "bb_eval" :tool/args {:code "(/ 1 0)"}} cfg)]
+                       (and (= :done (:status out))
+                            (str/includes? (str (:stdout out)) "ok-wait")
+                            (pos? (long (or (:waited_ms out) 0)))
+                            (= :error (:status bad))
+                            (str/includes? (str (:error/message bad)) "Divide by zero"))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :tool-efficiency-flags-bb-eval-streak-shell-slicing-and-repl-gate-parity
+              #(let [sid "c-eff"]
+                 (eff/reset-session! sid)
+                 (let [h1 (eff/record-and-advise! sid "bb_eval" {:code "1"} {:status :ok})
+                       h2 (eff/record-and-advise! sid "bb_eval" {:code "2"} {:status :ok})
+                       h3 (eff/record-and-advise! sid "bb_eval" {:code "3"} {:status :ok})
+                       hs (eff/record-and-advise! sid "shell" {:cmd "sed -n 1,40p a.clj"} {:status :ok})
+                       rg (repl/repl-gate-blocked? {:repl/enforce true :repl/evals (atom 0)} "clj_edit" "src/a.clj" {:op "read_form"})]
+                   (eff/reset-session! sid)
+                   (and (nil? h1) (nil? h2)
+                        (string? h3) (str/includes? h3 "repl_eval")
+                        (string? hs) (str/includes? hs "read_file")
+                        (false? rg)))))])

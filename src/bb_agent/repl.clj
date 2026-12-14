@@ -183,7 +183,7 @@
   ([cfg tool-name path args]
    (let [read-only-clj? (and (= "clj_edit" tool-name)
                              (let [op (some-> (or (:op args) (get args "op") "list_forms") name str/lower-case)]
-                               (contains? #{"list_forms" "list-forms"} op)))]
+                               (contains? #{"list_forms" "list-forms" "read_form" "read-form"} op)))]
      (boolean
       (and (:repl/enforce cfg)
            (contains? gated-tools tool-name)

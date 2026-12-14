@@ -44,9 +44,8 @@
        "Take stock before continuing: what's done, what remains? Prioritize "
        "the fastest path to finishing; avoid re-reading files you already "
        "know or re-running exploratory commands. If you still need several "
-       "read-only probes (grep, ls, cat, sed), batch them into one script "
-       "(bb_eval or a temp file) instead of one call each \u2014 946 of 5,648 "
-       "shell calls in the last audit were single probes that belonged in one pass."))
+       "read-only probes (grep, ls, cat, sed), batch them into one sticky repl_eval "
+       "or single script instead of one call each — never micro-slice files with sed -n."))
 
 (defn- final-nudge-message
   "The extension window's opening message: converge now."

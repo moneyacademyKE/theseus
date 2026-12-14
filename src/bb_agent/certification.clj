@@ -76,6 +76,7 @@
    "src/bb_agent/cost_guard.clj"
    "src/bb_agent/hashline.clj"
    "src/bb_agent/tool_breaker.clj"
+   "src/bb_agent/tool_efficiency.clj"
    "src/bb_agent/taste.clj"
    "web/js/agent-canvas.js"])
 

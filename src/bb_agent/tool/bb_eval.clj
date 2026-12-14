@@ -92,9 +92,17 @@
                           :cwd dir}]
                 (if (zero? (:exit res))
                   (common/ok-result "bb_eval" body)
-                  (common/error-result "bb_eval"
-                                       (str "bb_eval exited " (:exit res))
-                                       body)))))
+                  (let [err-line (->> (str/split-lines (str (:err res)))
+                                      (map str/trim)
+                                      (remove #(or (str/blank? %)
+                                                   (str/starts-with? % "-----")
+                                                   (str/starts-with? % "Type:")))
+                                      first)
+                        msg (if err-line
+                              (str "bb_eval exited " (:exit res) ": "
+                                   (subs err-line 0 (min 160 (count err-line))))
+                              (str "bb_eval exited " (:exit res)))]
+                    (common/error-result "bb_eval" msg body))))))
           (catch Exception e
             (common/error-result "bb_eval"
                                  (or (ex-message e) (.getName (class e)))

@@ -196,14 +196,15 @@
                                     "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
                                     "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)
                                     (execute-tool-request req))]
-                          (when (and (= "repl_eval" (:tool/name req))
-                                     (= :ok (:status res))
+                          (when (and (= :ok (:status res))
                                      (:repl/evals cfg)
-                                     (let [act (some-> (or (get-in req [:tool/args :action])
-                                                           (get-in req [:tool/args "action"])
-                                                           "eval")
-                                                       name clojure.string/lower-case)]
-                                       (contains? #{"eval" "test" "reload" "inspect" "taps"} act)))
+                                     (or (= "bb_eval" (:tool/name req))
+                                         (and (= "repl_eval" (:tool/name req))
+                                              (let [act (some-> (or (get-in req [:tool/args :action])
+                                                                    (get-in req [:tool/args "action"])
+                                                                    "eval")
+                                                                name clojure.string/lower-case)]
+                                                (contains? #{"eval" "test" "reload" "inspect" "taps"} act)))))
                             (swap! (:repl/evals cfg) inc))
                           res))
          gate (when-not (:tool/args-malformed? request)

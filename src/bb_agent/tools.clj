@@ -47,7 +47,7 @@
    {:type "function"
     :function
     {:name "shell"
-     :description "Run a shell command and return stdout/stderr (subject to approval policy). Prefer bb_eval over shell for Babashka/Clojure snippets (no shell quoting). For anything expected to run longer than ~30s (test suites, builds, renders), pass background=true: it returns a job id immediately and you poll with job_output instead of blocking a turn or sleeping inside the command."
+     :description "Run a shell command and return stdout/stderr (subject to approval policy). Never slice files with sed -n/head/tail (use read_file or clj_edit read_form). Prefer repl_eval for iterative Clojure work and bb_eval for one-shot scripts. For anything expected to run longer than ~30s, pass background=true and poll with job_output {id, wait_ms: 5000}."
      :parameters
      {:type "object"
       :properties {"cmd" {:type "string" :description "The shell command to run"}
@@ -58,7 +58,7 @@
    {:type "function"
     :function
     {:name "bb_eval"
-     :description "Run Babashka (Clojure) code from a temp script file and return stdout/stderr/exit code. Prefer this over shell with `bb -e`: the code never passes through a shell, so nested quotes need no escaping. Use for data munging, JSON/EDN work, file rewrites, and multi-step scripts. Print what you want to see."
+     :description "Run a ONE-SHOT Babashka (Clojure) script in a cold stateless process (no shell quoting). For iterative multi-step Clojure exploration/testing, prefer repl_eval instead so namespaces and vars stay loaded across calls."
      :parameters
      {:type "object"
       :properties {"code" {:type "string" :description "Babashka code to run, exactly as you would write it in a .clj file"}
@@ -93,11 +93,12 @@
    {:type "function"
     :function
     {:name "job_output"
-     :description "Read the current stdout/stderr of a background shell job started with shell {background: true}, plus its status (:running, :done with exit code, or :finished-no-exit-code)."
+     :description "Read the current stdout/stderr of a background shell job started with shell {background: true}, plus its status (:running, :done with exit code, or :finished-no-exit-code). Pass wait_ms (e.g. 5000-15000) to wait for completion instead of tight-loop polling."
      :parameters
      {:type "object"
       :properties {"id" {:type "string" :description "Job id returned by shell {background: true}"}
-                   "max_chars" {:type "integer" :description "Tail size in characters per stream (default 8000, max 64000)"}}
+                   "max_chars" {:type "integer" :description "Tail size in characters per stream (default 8000, max 64000)"}
+                   "wait_ms" {:type "integer" :description "Optional ms to wait (0-30000) for a running job to finish before returning (recommended: 5000)"}}
       :required ["id"]}}}
    {:type "function"
     :function

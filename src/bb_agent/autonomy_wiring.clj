@@ -29,6 +29,7 @@
             [bb-agent.taste :as taste]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.tool-breaker :as tool-breaker]
+            [bb-agent.tool-efficiency :as tool-efficiency]
             [bb-agent.tool.beads :as beads-tool]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
@@ -277,7 +278,9 @@
                   (if (seq hits)
                     (assoc res* :anti-slop/warnings (vec (take 5 hits)))
                     res*))
-                res*)]
+                res*)
+        eff-hint (tool-efficiency/record-and-advise! (:session/id cfg) tname args res**)
+        res** (cond-> res** eff-hint (assoc :efficiency/hint eff-hint))]
     (when-not (false? (:hooks/enabled? cfg))
       (try
         (let [hs (project-hooks (:cwd cfg) cfg)]
