@@ -10,7 +10,6 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.telegram-intake :as intake]
-            [bb-agent.web-turn :as web-turn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -71,15 +70,6 @@
         (is (str/includes? txt (:version h)))
         (is (str/includes? txt "pending turns: 1"))
         (is (str/includes? txt "orchestrator: 1 running"))))))
-
-(deftest web-turn-drain-and-shutdown-flushes-lane-state
-  (let [home (temp-home)]
-    (with-redefs [config/home (constantly home)]
-      (web-turn/reset-lane!)
-      (let [receipt (web-turn/drain-and-shutdown! {:grace-ms 100 :shutdown-pool? false})]
-        (is (true? (:flushed? receipt)))
-        (is (zero? (:remaining-lanes receipt)))
-        (is (fs/exists? (fs/path home "state" "web-lane.edn")))))))
 
 (deftest shared-doctor-and-outbox-chat-commands-dispatch
   (let [home (temp-home)]

@@ -13,9 +13,6 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.session :as session]
             [bb-agent.telegram-delivery :as delivery]
-            [bb-agent.web-http :as web-http]
-            [bb-agent.web-routes :as web-routes]
-            [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -38,28 +35,6 @@
                                 (delivery/send-or-enqueue! tcfg -1001 "gone" {:transport reject})))
           (is (= 1 (count (outbox/pending tcfg))))))
       (finally (fs/delete-tree tmp)))))
-
-(deftest web-context-budget-reports-real-tool-schemas-and-model-window
-  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v196-webcb-"}))]
-    (try
-      (spit (str (fs/path tmp "config.edn"))
-            (pr-str {:provider :fake :model "infered/auto" :cwd tmp}))
-      (with-redefs [config/home (constantly tmp)
-                    web-http/authorized? (constantly true)]
-        (session/append-turn! "s-web" {:user/input (apply str (repeat 80 "session history "))
-                                       :assistant/final "ok"})
-        (let [resp (web-routes/handle-context-budget {:query-string "session=s-web" :headers {}})
-              body (json/parse-string (:body resp) true)
-              acct (:account body)]
-          (is (= 200 (:status resp)))
-          (is (= 128000 (:window-tokens acct)) "must reflect real model window (infered/auto = 128000)")
-          (is (> (get-in acct [:slots :tools :tokens]) 200)
-              (str "must count real tool definitions, not placeholder string (got "
-                   (get-in acct [:slots :tools]) ")"))
-          (is (> (get-in acct [:slots :history :tokens]) 50)
-              "must include live session history when ?session= is provided")))
-      (finally
-        (fs/delete-tree tmp)))))
 
 (deftest session-append-turn-caps-oversized-tool-request-args
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v196-sess-"}))

@@ -4,13 +4,11 @@
   (:require [babashka.fs :as fs]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
-            [bb-agent.doctor :as doctor]
             [bb-agent.plan :as plan]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.telegram-lifecycle :as lifecycle]
             [bb-agent.tool :as tool]
             [bb-agent.tools :as tools]
-            [bb-agent.web-data :as web-data]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -99,25 +97,3 @@
          (is (= 7 (:thread-id item)))
          (is (str/includes? (:prompt item) "Topic plan"))
          (is (= 1 (:resume-count (plan/load-plan "telegram--100222-7")))))))))
-
-(deftest web-data-plan-rows-and-doctor-plan-health
-  (with-temp-home
-   (fn [dir]
-     (plan/init-plan! "s-active" "Active Plan" ["One" "Two"])
-     (plan/complete-step! "s-active" 1 {})
-     (let [rows (web-data/plan-rows)
-           row (first rows)]
-       (is (= 1 (count rows)))
-       (is (= "s-active" (:session/id row)))
-       (is (= "Active Plan" (:title row)))
-       (is (= :active (:status row)))
-       (is (= 1 (:done row)))
-       (is (= 2 (:total row))))
-     (let [ok-check (doctor/check-plan-health)]
-       (is (= :plan-health (:check ok-check)))
-       (is (true? (:ok? ok-check))))
-     ;; Corrupt plan EDN triggers doctor failure
-     (spit (str (fs/path dir "state" "plans" "broken.edn")) "{:unclosed")
-     (let [bad-check (doctor/check-plan-health)]
-       (is (false? (:ok? bad-check)))
-       (is (str/includes? (str/lower-case (:message bad-check)) "corrupt"))))))

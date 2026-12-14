@@ -14,9 +14,6 @@
             [bb-agent.semantic-memory :as sm]
             [bb-agent.skill :as skill]
             [bb-agent.tool :as tool]
-            [bb-agent.web :as web]
-            [bb-agent.web-auth :as auth]
-            [bb-agent.web-search :as web-search]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -80,26 +77,6 @@
       (finally
         (fs/delete-tree home)))))
 
-(deftest fix-8-web-search-handles-non-sequential-session-edn
-  (let [home (fs/create-temp-dir {:prefix "theseus-ws-rob-"})]
-    (try
-      (fs/create-dirs (fs/path home "state" "sessions"))
-      (spit (str (fs/path home "state" "sessions" "bad.edn")) "42")
-      (spit (str (fs/path home "state" "sessions" "good.edn"))
-            (pr-str [{:user/input "unique-needle-xyz" :assistant/final "found it"}]))
-      (with-redefs [config/home (constantly (str home))]
-        (let [hits (web-search/search "unique-needle-xyz")]
-          (is (= 1 (count hits)))))
-      (finally
-        (fs/delete-tree home)))))
-
-(deftest fix-9-and-10-web-port-parse-and-redacted-500
-  (is (= 8787 (web/parse-port nil 8787)))
-  (is (= 8787 (web/parse-port "" 8787)))
-  (is (= 8787 (web/parse-port "not-a-port" 8787)))
-  (is (= 8787 (web/parse-port "99999" 8787)))
-  (is (= 9000 (web/parse-port "9000" 8787))))
-
 (deftest fix-11-and-12-retry-backoff-overflow-and-zero-max-attempts
   (let [ms (retry/backoff-ms {:base-ms 100 :max-ms 5000 :jitter 0.5 :rand (constantly 0.5)} 100)]
     (is (>= ms 0))
@@ -138,16 +115,6 @@
                  {:ok true})))]
     (is (= true (:ok res)))
     (is (string? (:fallback/reason (first (:fallback/tried res)))))))
-
-(deftest fix-17-web-auth-load-sessions-survives-non-map-edn
-  (let [home (fs/create-temp-dir {:prefix "theseus-auth-rob-"})]
-    (try
-      (fs/create-dirs (fs/path home "state"))
-      (spit (str (fs/path home "state" "web-sessions.edn")) "42")
-      (with-redefs [config/home (constantly (str home))]
-        (is (= {} (auth/load-sessions!))))
-      (finally
-        (fs/delete-tree home)))))
 
 (deftest top-level-reasoning-effort-is-accepted-by-doctor-and-forwarded-by-core
   (let [home (fs/create-temp-dir {:prefix "theseus-re-rob-"})

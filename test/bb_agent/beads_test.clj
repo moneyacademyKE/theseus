@@ -8,9 +8,6 @@
             [bb-agent.telegram-intake :as intake]
             [bb-agent.tool :as tool]
             [bb-agent.tool.beads :as beads-tool]
-            [bb-agent.web-http :as web-http]
-            [bb-agent.web-beads :as web-beads]
-            [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -235,62 +232,3 @@
               out (intake/handle-chat-command :beads "s1" (str "/beads show " (:id b)) nil nil)]
           (is (<= (count out) 4096))
           (is (str/includes? out "truncated")))))))
-
-;; ── web deck surface ────────────────────────────────────────────────────────
-;; The deck's beads API is a pipe into the CLI, not a second verb table. These
-;; tests pin that: same store as the CLI, every verb reachable, a typo fails
-;; loudly, and a refused verb leaves the store alone.
-
-(defn- web-req [payload]
-  {:request-method :post
-   :uri "/api/beads"
-   :headers {"authorization" "Bearer test"}
-   :body (java.io.ByteArrayInputStream.
-          (.getBytes (json/generate-string payload) "UTF-8"))})
-
-(defn- call-beads-action
-  "Drive POST /api/beads through its real guard with an owner session."
-  [ws payload]
-  (with-redefs [web-http/authorized? (constantly true)
-                web-http/owner? (constantly true)
-                beads/repo-root (constantly ws)]
-    (let [res (web-beads/handle-beads-action (web-req payload))]
-      {:status (:status res) :body (json/parse-string (:body res) true)})))
-
-(deftest web-deck-beads-surface-parity
-  (let [ws (temp-dir)]
-    (with-redefs [beads/repo-root (constantly ws)]
-      (testing "the list route reads the store the CLI reads, and says which"
-        (beads/add-bead! ws {:title "Deck bead" :priority :p1})
-        (with-redefs [web-http/authorized? (constantly true)]
-          (let [res (web-beads/handle-beads-list {:request-method :get
-                                               :uri "/api/beads"
-                                               :headers {"authorization" "Bearer test"}})
-                body (json/parse-string (:body res) true)]
-            (is (= 200 (:status res)))
-            (is (= ws (:root body)))
-            (is (= 1 (count (:beads body)))))))
-      (testing "a read verb runs through the CLI"
-        (let [{:keys [status body]} (call-beads-action ws {:action "cli" :argv ["ready"]})]
-          (is (= 200 status))
-          (is (true? (:ok body)))
-          (is (str/includes? (:output body) "bd-"))))
-      (testing "an unknown verb fails loudly instead of no-oping"
-        (let [{:keys [body]} (call-beads-action ws {:action "cli" :argv ["frobnicate"]})]
-          (is (false? (:ok body)))
-          (is (= 2 (:exit body)))
-          (is (str/includes? (:output body) "unknown command"))))
-      (testing "the add shim still creates a bead for the kanban"
-        (let [{:keys [body]} (call-beads-action ws {:action "add" :title "From kanban" :priority "p1"})
-              id (str/trim (:output body))]
-          (is (true? (:ok body)))
-          (is (str/starts-with? id "bd-"))
-          (is (= "From kanban" (:title (get-in (beads/load-store ws) [:beads id]))))))
-      (testing "a refused verb does not mutate the store"
-        (let [before (count (:beads (beads/load-store ws)))
-              {:keys [body]} (call-beads-action ws {:action "complete" :id "bd-nope"})]
-          (is (false? (:ok body)))
-          (is (= before (count (:beads (beads/load-store ws)))))))
-      (testing "an unknown action is a 400, not a silent success"
-        (let [{:keys [status]} (call-beads-action ws {:action "nonsense"})]
-          (is (= 400 status)))))))

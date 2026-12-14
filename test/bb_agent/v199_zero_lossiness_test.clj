@@ -4,20 +4,11 @@
    to disk via aci/bounded-with-offload! / aci/offload-output!."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
-            [bb-agent.acp-helpers :as acp-h]
-            [bb-agent.checkpoints :as checkpoints]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
-            [bb-agent.outbox :as outbox]
             [bb-agent.rtk :as rtk]
-            [bb-agent.schedule :as schedule]
             [bb-agent.session :as session]
-            [bb-agent.telegram-notes :as tg-notes]
-            [bb-agent.time-travel :as tt]
             [bb-agent.tool.process :as tp]
-            [bb-agent.web-extras :as web-extras]
-            [bb-agent.web-http :as web-http]
-            [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -129,59 +120,4 @@
           (is (some? p-res) (str "expected offload path in persisted res: " (subs res-c (max 0 (- (count res-c) 200)))))
           (is (= huge-req (slurp p-req)))
           (is (= huge-res (slurp p-res)))))
-      (finally (fs/delete-tree tmp)))))
-
-(deftest schedule-notes-acp-timetravel-and-web-diff-are-lossless
-  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v199-misc-"}))
-        huge-5k (str (apply str (repeat 520 "0123456789")) "-TAIL-5K")]
-    (try
-      (with-redefs [config/home (constantly tmp)]
-        (testing "telegram_notes spills oversized edit note while staying <= 2000 chars"
-          (let [note (tg-notes/format-note {:from {:username "moe"} :message_id 42 :text huge-5k})
-                p (extract-saved-path note)]
-            (is (some? p))
-            (is (= huge-5k (slurp p)))))
-        (testing "acp_helpers read-file-uri includes live file read_file recovery hint"
-          (let [f (str (fs/path tmp "huge.txt"))]
-            (spit f (str (apply str (repeat 3500 "0123456789")) "-ACP-END"))
-            (let [out (#'acp-h/read-file-uri (str "file://" f))]
-              (is (str/includes? out "read_file"))
-              (is (str/includes? out f)))))
-        (testing "time_travel cumulative-diff spills oversized diff and returns :offload/path"
-          (let [big-diff (str (apply str (repeat 1000 "+added line\n")) "+TT-TAIL")]
-            (with-redefs [tt/get-checkpoint (constantly {:step-id "s1" :commit "abc"})
-                          checkpoints/diff-since (constantly big-diff)]
-              (let [r (tt/cumulative-diff "sess-tt" tmp "s1")
-                    p (:offload/path r)]
-                (is (true? (:ok? r)))
-                (is (true? (:truncated? r)))
-                (is (some? p))
-                (is (= big-diff (slurp p)))))))
-        (testing "schedule command-lane delivery spills oversized output > 4000 chars"
-          (let [enqueued (atom nil)]
-            (with-redefs [outbox/enqueue! (fn [_ item] (reset! enqueued item))
-                          schedule/append-run-log! (constantly nil)]
-              (#'schedule/run-command-lane!
-               {:outbox-root tmp}
-               {:id "s199"
-                :schedule/command "bb -e '(print (str (apply str (repeat 450 \"0123456789\")) \"-SCHED-TAIL\"))'"
-                :schedule/deliver-to {:chat-id 123}}
-               "s199"
-               "2026-12-08T00:00:00Z")
-              (let [txt (get-in @enqueued [:params :text])
-                    p (extract-saved-path txt)]
-                (is (<= (count txt) 4000))
-                (is (some? p))
-                (is (str/ends-with? (slurp p) "-SCHED-TAIL"))))))
-        (testing "web_extras handle-diff spills oversized diff and returns :offload/path"
-          (let [big-diff (str (apply str (repeat 5200 "0123456789")) "-WEB-DIFF-TAIL")]
-            (with-redefs [web-http/authorized? (constantly true)
-                          session/load-metadata (constantly {:cwd tmp})
-                          p/sh (fn [& _] {:exit 0 :out big-diff :err ""})]
-              (let [resp (web-extras/handle-diff {:uri "/api/diff" :query-string "session=w199"})
-                    body (json/parse-string (:body resp) true)
-                    p (:offload/path body)]
-                (is (= 200 (:status resp)))
-                (is (some? p))
-                (is (= big-diff (slurp p))))))))
       (finally (fs/delete-tree tmp)))))

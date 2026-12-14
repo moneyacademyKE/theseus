@@ -4,7 +4,6 @@
             [bb-agent.policy :as policy]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.tool :as tool]
-            [bb-agent.web-http :as whttp]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest shell-lexer-regression-fixes-test
@@ -79,18 +78,3 @@
             (is (= :ok (:status w)) "write_file must succeed once paginated chunks cover 1..total"))))
       (finally
         (fs/delete-tree tmp)))))
-
-(deftest web-http-default-port-host-matching-test
-  (testing "Origin https://deck.example.com matches Host deck.example.com:443 (and :80 for http)"
-    (is (false? (whttp/cross-origin-mutation?
-                 {:request-method :post
-                  :headers {"host" "deck.example.com:443"
-                            "origin" "https://deck.example.com"}})))
-    (is (false? (whttp/cross-origin-mutation?
-                 {:request-method :post
-                  :headers {"host" "deck.example.com:80"
-                            "origin" "http://deck.example.com"}})))
-    (is (true? (whttp/cross-origin-mutation?
-                {:request-method :post
-                 :headers {"host" "deck.example.com:443"
-                           "origin" "https://evil.example.com"}})))))

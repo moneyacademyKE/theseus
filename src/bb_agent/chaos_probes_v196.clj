@@ -44,7 +44,6 @@
             [bb-agent.telegram-voice :as tg-voice]
             [bb-agent.tool.file :as tf]
             [bb-agent.tool.path :as tpath]
-            [bb-agent.web-data :as wd]
             [clojure.string :as str]))
 
 (defn v196-plus-probes
@@ -327,28 +326,6 @@
                    (finally
                      (tf/clear-search-text-cache!)
                      (fs/delete-tree tmp)))))
-   (run-probe :web-data-o1-aggregates-and-goal-tail-read-invalidate-cleanly
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v1105-wd-"})
-                     st-dir (fs/path tmp "state")
-                     g-dir (fs/path tmp "goals" "g1")
-                     uf (fs/path st-dir "usage.edn")]
-                 (try
-                   (fs/create-dirs st-dir)
-                   (fs/create-dirs g-dir)
-                   (spit (str (fs/path g-dir "run.log"))
-                         (str (apply str (repeat 200 "pad line 0123456789\n")) "FINAL_MARKER\n"))
-                   (spit (str uf) (pr-str [{:usage/event :tool :created/at "2026-12-08T01:00:00Z"}]))
-                   (with-redefs [config/home (constantly (str tmp))]
-                     (let [s1 (wd/status)
-                           r1 (wd/goal-rows)]
-                       (spit (str uf) (pr-str [{:usage/event :tool :created/at "2026-12-08T01:00:00Z"}
-                                               {:usage/event :tool :created/at "2026-12-08T02:00:00Z"}]))
-                       (let [s2 (wd/status)]
-                         (and (= 1 (:events s1))
-                              (= 1 (:goal-count s1))
-                              (= "FINAL_MARKER" (:last (first r1)))
-                              (= 2 (:events s2))))))
-                   (finally (fs/delete-tree tmp)))))
    (run-probe :persistent-nrepl-session-preserves-vars-and-taps
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v1109-nrepl-"}))
                      sid "chaos-rdd"]
@@ -824,24 +801,21 @@
                       (not (contains? names "launch_goal"))
                       (= :error (:status res))
                       (true? (:retired? res)))))
-   (run-probe :plan-boot-recovery-and-web-doctor-plan-wiring
+   (run-probe :plan-boot-recovery-and-doctor-plan-wiring
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-pboot-"}))
                      collect (requiring-resolve 'bb-agent.telegram-lifecycle/collect-resumable-plan-turns)
-                     plan-rows (requiring-resolve 'bb-agent.web-data/plan-rows)
                      check-health (requiring-resolve 'bb-agent.doctor/check-plan-health)]
                  (try
                    (with-redefs [config/home (constantly tmp)]
                      (plan/init-plan! "telegram--10055-9" "Boot Plan" ["Step 1"])
                      (plan/init-plan! "telegram-11" "Dup Plan" ["Step 1"])
                      (let [items (collect #{"telegram-11"})
-                           rows (plan-rows)
                            h-ok (check-health)]
                        (spit (str (fs/path tmp "state" "plans" "corrupt.edn")) "{:bad")
                        (let [h-bad (check-health)]
                          (and (= 1 (count items))
                               (= -10055 (:chat-id (first items)))
                               (= 9 (:thread-id (first items)))
-                              (= 2 (count rows))
                               (true? (:ok? h-ok))
                               (false? (:ok? h-bad))))))
                    (finally (fs/delete-tree tmp)))))

@@ -80,14 +80,13 @@
    "src/bb_agent/plan.clj"
    "src/bb_agent/taste.clj"
    "src/bb_agent/userbot.clj"
-   "src/bb_agent/prefetch.clj"
-   "web/js/agent-canvas.js"])
+   "src/bb_agent/prefetch.clj"])
 
 (defn certify!
   "Compute weighted Rich Hickey Release Certification v2 scorecard."
   ([] (certify! {}))
-  ([{:keys [run-lint? run-roster? run-web-graph?]
-     :or {run-lint? true run-roster? true run-web-graph? true}}]
+  ([{:keys [run-lint? run-roster?]
+     :or {run-lint? true run-roster? true}}]
    (let [deps-res (check-zero-new-deps "bb.edn")
          loc-res (check-loc-ceiling core-new-modules)
          slop-res (assoc (anti-slop/scan-paths core-new-modules) :check :anti-slop)
@@ -102,12 +101,9 @@
          roster-res (if run-roster?
                       (run-shell-check :test-roster "bb" "test-roster")
                       {:check :test-roster :ok? true :skipped? true})
-         web-res (if run-web-graph?
-                   (run-shell-check :web-graph "bb" "scripts/check_web_graph.bb")
-                   {:check :web-graph :ok? true :skipped? true})
-         checks [deps-res loc-res slop-res chaos-res lint-res roster-res web-res]
+         checks [deps-res loc-res slop-res chaos-res lint-res roster-res]
          weights {:zero-new-deps 15 :loc-ceiling 15 :anti-slop 15
-                  :chaos-probes 25 :lint 10 :test-roster 10 :web-graph 10}
+                  :chaos-probes 35 :lint 10 :test-roster 10}
          score (reduce + 0 (for [c checks :when (:ok? c)] (get weights (:check c) 0)))
          grade (cond
                  (>= score 97) "A+"

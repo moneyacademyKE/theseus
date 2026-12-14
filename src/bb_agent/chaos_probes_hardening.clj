@@ -17,10 +17,6 @@
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [bb-agent.tool.process :as tproc]
-            [bb-agent.web :as web]
-            [bb-agent.web-artifacts :as artifacts]
-            [bb-agent.web-auth :as auth]
-            [bb-agent.web-data :as wdata]
             [cheshire.core :as json]
             [clojure.string :as str]
             [org.httpkit.server :as hk]))
@@ -142,16 +138,6 @@
                          (let [r (btool/read-page {:url u})]
                            (and (= :error (:status r)) (false? (:executed? r)))))
                        ["https://2130706433/" "https://0x7f000001/" "https://[::ffff:7f00:1]/" "https://localhost./"]))
-   (run-probe :web-deck-emits-http-csp-frame-ancestors-and-nosniff
-              #(let [res (web/app {:request-method :get :uri "/"})
-                     h (:headers res)
-                     csp (str (get h "Content-Security-Policy"))]
-                 (and (= 200 (:status res))
-                      (= "nosniff" (get h "X-Content-Type-Options"))
-                      (= "DENY" (get h "X-Frame-Options"))
-                      (= "no-referrer" (get h "Referrer-Policy"))
-                      (str/includes? csp "frame-ancestors 'none'")
-                      (str/includes? csp "object-src 'none'"))))
    (run-probe :secret-firewall-redacts-google-telegram-and-db-url-creds
               #(let [g (str "AI" "za" (apply str (repeat 35 "c")))
                      t (str "123456789" ":" "AA" (apply str (repeat 33 "d")))
@@ -229,42 +215,6 @@
                          :stderr "\u001b]0;title\u001b\\err"}
                         {:hooks/enabled? false})]
                  (and (= "OK" (:stdout r)) (= "err" (:stderr r)))))
-   (run-probe :web-deck-rejects-cross-origin-and-cross-site-mutations
-              #(let [r1 (web/app {:request-method :post :uri "/api/login"
-                                  :headers {"host" "127.0.0.1:8787" "origin" "https://evil.example"}
-                                  :body "{}"})
-                     r2 (web/app {:request-method :post :uri "/api/login"
-                                  :headers {"host" "127.0.0.1:8787" "sec-fetch-site" "cross-site"}
-                                  :body "{}"})]
-                 (and (= 403 (:status r1)) (= 403 (:status r2)))))
-   (run-probe :web-auth-fifo-session-cap-and-429-retry-after
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v169-auth-"})
-                     saved @auth/sessions]
-                 (try
-                   (with-redefs [config/home (constantly (str tmp))
-                                 auth/default-iterations 100
-                                 auth/max-active-sessions 2]
-                     (auth/reset-sessions!)
-                     (auth/reset-login-failures!)
-                     (auth/set-password! "c169")
-                     (let [t1 (:token (auth/login! "c169"))
-                           _ (Thread/sleep 2)
-                           t2 (:token (auth/login! "c169"))
-                           _ (Thread/sleep 2)
-                           t3 (:token (auth/login! "c169"))]
-                       (dotimes [_ 5]
-                         (web/app {:request-method :post :uri "/api/login" :body "{\"password\":\"bad\"}"}))
-                       (let [r429 (web/app {:request-method :post :uri "/api/login" :body "{\"password\":\"bad\"}"})]
-                         (and (= 2 (count @auth/sessions))
-                              (false? (auth/session-live? t1))
-                              (true? (auth/session-live? t2))
-                              (true? (auth/session-live? t3))
-                              (= 429 (:status r429))
-                              (pos? (long (or (parse-long (get-in r429 [:headers "Retry-After"])) 0)))))))
-                   (finally
-                     (reset! auth/sessions saved)
-                     (auth/reset-login-failures!)
-                     (fs/delete-tree tmp)))))
    (run-probe :read-file-honors-offset-and-limit-pagination
               #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v169-read-"})
                      f (fs/path tmp "a.txt")]
@@ -283,43 +233,12 @@
                                                        :tool/args {:path (str f) :old_text "(def a 1)" :new_text "(def a 1)"}})]
                      (and (= :error (:status r)) (true? (:no-op? r))))
                    (finally (fs/delete-tree tmp)))))
-   (run-probe :web-deck-enforces-sse-connection-cap-with-503
-              #(let [sse-atom @#'web/sse-clients
-                     saved @sse-atom]
-                 (try
-                   (reset! sse-atom {:c1 {:token "t1"} :c2 {:token "t2"}})
-                   (with-redefs [auth/session-live? (constantly true)
-                                 web/max-sse-clients 2]
-                     (let [r (web/app {:request-method :get :uri "/api/events"
-                                       :headers {"authorization" "Bearer live"}})]
-                       (and (= 503 (:status r)) (= "5" (get-in r [:headers "Retry-After"])))))
-                   (finally (reset! sse-atom saved)))))
    (run-probe :shell-lexer-blocks-root-chmod-chown-and-crontab-persistence
               #(and (= :destructive-perms (:reason (sl/catastrophic-command? "sudo chmod -R 777 /")))
                     (= :destructive-perms (:reason (sl/catastrophic-command? "chown -R root ~")))
                     (= :cron-persistence (:reason (sl/catastrophic-command? "echo '* * * * * x' | crontab -")))
                     (= :cron-persistence (:reason (sl/catastrophic-command? "crontab -r")))
                     (false? (:catastrophic? (sl/catastrophic-command? "crontab -l")))))
-   (run-probe :web-artifact-serves-sandboxed-csp-and-security-headers
-              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v171-art-"})
-                     f (fs/path tmp "x.svg")
-                     saved @artifacts/registry]
-                 (try
-                   (spit (str f) "<svg/>")
-                   (with-redefs [config/home (constantly (str tmp))
-                                 auth/session-live? (constantly true)]
-                     (let [art (artifacts/register! (str f) "j171" "c")
-                           r (web/app {:request-method :get
-                                       :uri (str "/api/artifact/" (:artifact/id art))
-                                       :headers {"authorization" "Bearer live"}})
-                           h (:headers r)]
-                       (and (= 200 (:status r))
-                            (= "default-src 'none'; sandbox" (get h "Content-Security-Policy"))
-                            (= "DENY" (get h "X-Frame-Options"))
-                            (= "no-referrer" (get h "Referrer-Policy")))))
-                   (finally
-                     (reset! artifacts/registry saved)
-                     (fs/delete-tree tmp)))))
    (run-probe :shell-lexer-allows-staged-restore-dryrun-clean-and-herestrings
               #(and (false? (:catastrophic? (sl/catastrophic-command? "git restore --staged .")))
                     (false? (:catastrophic? (sl/catastrophic-command? "git clean -fdn")))
@@ -410,54 +329,6 @@
                           (= 2 (count (:context/before m)))
                           (= 2 (count (:context/after m)))))
                    (finally (fs/delete-tree tmp)))))
-   (run-probe :web-sse-replays-missed-state-on-last-event-id-and-caps-history
-              #(let [clients-atom @#'web/sse-clients
-                     history-atom @#'web/sse-history
-                     seq-atom @#'web/sse-seq
-                     orig-c @clients-atom
-                     orig-h @history-atom
-                     orig-s @seq-atom]
-                 (try
-                   (reset! clients-atom {:c1 {:token "t" :fp-sent nil}})
-                   (reset! history-atom [])
-                   (reset! seq-atom 0)
-                   (with-redefs [auth/session-live? (constantly true)
-                                 web/sse-write! (constantly true)]
-                     (dotimes [i 18]
-                       (#'web/push-snapshot! {:status {:now i} :turns [i]}))
-                     (and (= 18 @seq-atom)
-                          (= 16 (count @history-atom))
-                          (= 18 (:id (#'web/replay-entry-for 12)))
-                          (nil? (#'web/replay-entry-for 18))
-                          (= 12 (#'web/parse-last-event-id {:headers {"Last-Event-ID" "12"}}))))
-                   (finally
-                     (reset! clients-atom orig-c)
-                     (reset! history-atom orig-h)
-                     (reset! seq-atom orig-s)))))
-   (run-probe :web-sse-shutdown-broadcasts-drain-and-evicts-dead-channels
-              #(let [clients-atom @#'web/sse-clients
-                     orig-c @clients-atom
-                     frames (atom [])]
-                 (try
-                   (reset! clients-atom {:ok-ch {:token "t" :fp-sent nil}
-                                         :bad-ch {:token "t" :fp-sent nil}})
-                   (with-redefs [auth/session-live? (constantly true)
-                                 web/sse-write! (fn [ch chunk]
-                                                  (if (= ch :bad-ch)
-                                                    false
-                                                    (do (swap! frames conj chunk) true)))
-                                 web/sse-close! (constantly nil)]
-                     (#'web/push-snapshot! {:status {:now 99} :turns [:probe]})
-                     (let [evicted? (and (contains? @clients-atom :ok-ch)
-                                         (not (contains? @clients-atom :bad-ch)))
-                           _ (reset! frames [])
-                           drained (#'web/close-all-sse-clients! "restarting")]
-                       (and evicted?
-                            (= 1 drained)
-                            (empty? @clients-atom)
-                            (some (fn [f] (str/includes? f "event: server_shutdown")) @frames))))
-                   (finally
-                     (reset! clients-atom orig-c)))))
    (run-probe :shell-env-strips-linker-and-startup-hijack-vars
               #(let [clean (tproc/sanitized-shell-env
                             {"PATH" "/usr/bin"
@@ -480,23 +351,4 @@
                         (true? (tpath/protected-write-path? (fs/path tmp ".claude" "settings.json")))
                         (false? (tpath/protected-write-path? (fs/path tmp "src" "mcp_client.clj")))
                         (false? (tpath/protected-write-path? (fs/path tmp "settings.json"))))
-                   (finally (fs/delete-tree tmp)))))
-   (run-probe :web-data-edn-cache-invalidates-on-append-and-isolates-homes
-              #(let [h1 (fs/create-temp-dir {:prefix "theseus-chaos-v177-h1-"})
-                     h2 (fs/create-temp-dir {:prefix "theseus-chaos-v177-h2-"})]
-                 (try
-                   (fs/create-dirs (fs/path h1 "state")) (fs/create-dirs (fs/path h2 "state"))
-                   (let [u1 (fs/path h1 "state" "usage.edn")]
-                     (spit (str u1) (pr-str [{:usage/event :tool :tool/name "read_file" :ok true}]))
-                     (let [c1 (with-redefs [config/home (constantly (str h1))] (count (wdata/tool-rows)))
-                           _ (spit (str u1) (pr-str [{:usage/event :tool :tool/name "read_file" :ok true}
-                                                     {:usage/event :tool :tool/name "edit_file" :ok true}]))
-                           c2 (with-redefs [config/home (constantly (str h1))] (count (wdata/tool-rows)))
-                           c3 (with-redefs [config/home (constantly (str h2))] (count (wdata/tool-rows)))]
-                       (and (= 1 c1) (= 2 c2) (= 0 c3))))
-                   (finally (fs/delete-tree h1) (fs/delete-tree h2)))))
-   (run-probe :web-data-processhandle-liveness-and-checkout-identity-freshness
-              #(let [my-pid (str (.pid (java.lang.ProcessHandle/current)))
-                     id (wdata/checkout-identity ".")]
-                 (and (true? (#'wdata/pid-alive my-pid)) (false? (#'wdata/pid-alive "99999999"))
-                      (false? (#'wdata/pid-alive "invalid")) (some? (:root id)) (some? (:git id)))))])
+                   (finally (fs/delete-tree tmp)))))])

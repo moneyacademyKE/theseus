@@ -4,7 +4,6 @@
             [bb-agent.error-classifier :as ec]
             [bb-agent.provider :as p]
             [bb-agent.tool :as tool]
-            [bb-agent.web-turn :as wt]
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
@@ -105,23 +104,6 @@
                "ECONNRESET" "Socket closed" "Unexpected end of file from server"]]
       (is (= :infra (:kind (ec/classify s))) s)
       (is (true? (ec/retryable? (ec/classify s))) s))))
-
-(deftest fix-14-and-15-web-turn-cancel-and-prune-protection
-  (testing "prune-jobs! never evicts :running or :queued jobs even when oldest"
-    (let [saved @wt/jobs]
-      (try
-        (reset! wt/jobs
-                (into {"job-old-running" {:job/id "job-old-running" :status :running :submitted-at 1}}
-                      (for [i (range 2 75)]
-                        [(str "job-" i) {:job/id (str "job-" i) :status :done :submitted-at i}])))
-        (#'wt/prune-jobs!)
-        (is (contains? @wt/jobs "job-old-running") "active running job must survive pruning")
-        (finally
-          (reset! wt/jobs saved)))))
-  (testing "web_turn passes :turn/cancelled? predicate to core/run-turn!"
-    (let [src (slurp "src/bb_agent/web_turn.clj")]
-      (is (or (str/includes? src ":turn/cancelled?")
-              (str/includes? src ":turn/cancel?"))))))
 
 (deftest fix-16-emergency-trim-single-giant-message
   (testing "emergency-trim-history truncates an oversized single user message when no old turns exist"

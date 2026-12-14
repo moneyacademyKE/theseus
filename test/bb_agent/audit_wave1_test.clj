@@ -15,7 +15,6 @@
             [bb-agent.tool.path :as tool-path]
             [bb-agent.tool.process :as tool-proc]
             [bb-agent.usage :as usage]
-            [bb-agent.web-auth :as web-auth]
             [bb-agent.workflow :as workflow]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -89,22 +88,6 @@
       (is (= :ok (:status res)))
       (is (not= "main" @seen-sid))
       (is (str/starts-with? (str @seen-sid) "workflow-wf-")))))
-
-(deftest web-auth-rejects-raw-sha256-hash-as-bearer-token-test
-  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-wauth-"}))]
-    (try
-      (with-redefs [config/home (constantly tmp)]
-        (web-auth/reset-sessions!)
-        (let [minted (web-auth/mint-role-session! :owner)
-              tok (if (map? minted) (:token minted) minted)
-              stored-hash (first (keys (web-auth/load-sessions!)))]
-          (is (str/starts-with? (str stored-hash) "sha256:"))
-          (is (true? (web-auth/session-live? tok)))
-          (is (false? (web-auth/session-live? stored-hash))
-              "leaked on-disk sha256: hash must NEVER authenticate as a Bearer token")))
-      (finally
-        (web-auth/reset-sessions!)
-        (fs/delete-tree tmp)))))
 
 (deftest wave2-security-hardening-test
   (testing "case-insensitive protected write paths blocked on macOS/Windows"

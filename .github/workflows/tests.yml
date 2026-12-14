@@ -6,7 +6,6 @@ on:
     paths:
       - 'src/**'
       - 'test/**'
-      - 'web/**'
       - 'README.md'
       - 'skills/**'
       - '.clj-kondo/**'
@@ -17,7 +16,6 @@ on:
     paths:
       - 'src/**'
       - 'test/**'
-      - 'web/**'
       - 'README.md'
       - 'skills/**'
       - '.clj-kondo/**'

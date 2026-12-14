@@ -7,17 +7,14 @@
             [bb-agent.doctor :as doctor]
             [bb-agent.log-cap :as log-cap]
             [bb-agent.pending-turns :as pending]
-            [bb-agent.session :as session]
             [bb-agent.session-lane :as lanes]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-flow :as flow]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.telegram-lifecycle :as lifecycle]
             [bb-agent.telegram-presence :as presence]
-            [bb-agent.web-lane :as web-lane]
-            [bb-agent.web-turn :as web]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is]]))
 
 (def ^:private tg-route
   {:session/id "telegram--100200-topic-42" :channel :telegram
@@ -135,49 +132,3 @@
         (is (= [(:session/id row)] (pending/stale-entries)) "ordinary zombie check recognizes the dead PID")
         (autonomy/boot-self-heal!)
         (is (= row (pending/get-entry (:session/id row))))))))
-
-(defn- web-job [id sid status]
-  {:job/id id :session/id sid :status status :text "original web request"
-   :edit true :attachment-ids [] :submitted-at 1000})
-
-(deftest web-restart-matches-job-and-does-not-rerun-edit
-  (fs/with-temp-dir [home {}]
-    (let [sid "web:restart"
-          id "job-1"
-          calls (atom [])
-          lane-keys (atom [])
-          edits (atom [])
-          checkpoint (atom nil)]
-      (with-redefs [config/home (constantly (str home))
-                    config/load-config (constantly {})
-                    lanes/submit! (fn [_ lane-key f] (swap! lane-keys conj lane-key) (f))
-                    session/drop-last-turn! #(swap! edits conj %)
-                    core/run-turn! (fn [_ text]
-                                     (reset! checkpoint (pending/get-entry sid))
-                                     (swap! calls conj text)
-                                     {:assistant/final "continued"})]
-        (try
-          (let [row (assoc (pending/record-start! {:session/id sid :channel :web :job-id id
-                                                  :prompt "original web request"})
-                           :owner/pid 2147483647)]
-            (web-lane/persist! {id (web-job id sid :running)} {})
-            (seed-journal! home [row])
-            (is (= [id] (:resumed (web/recover-lane! {:auto-resume? true}))))
-            (is (= [(session/safe-session-id sid)] @lane-keys))
-            (is (str/includes? (or (first @calls) "") "Original request:\noriginal web request"))
-            (is (= "original web request" (:prompt @checkpoint)))
-            (is (= 1 (:resume-count @checkpoint)))
-            (is (= (:started/at-ms row) (:started/at-ms @checkpoint)))
-            (is (empty? @edits))
-            (testing "crash before a resumed queue item starts still requires the matching checkpoint"
-              (web-lane/persist! {id (assoc (web-job id sid :queued) :resumed-from-restart true)} {})
-              (seed-journal! home [(assoc row :job-id "job-99")])
-              (is (empty? (:resumed (web/recover-lane! {:auto-resume? true}))))
-              (is (= :interrupted (:status (web/job-view id))))
-              (is (= 1 (count @calls))))
-            (testing "a running row with only a legacy envelope cannot fall back to fresh input"
-              (web-lane/persist! {id (web-job id sid :running)} {})
-              (seed-journal! home [(assoc row :prompt legacy-empty-envelope :owner/pid nil)])
-              (is (empty? (:resumed (web/recover-lane! {:auto-resume? true}))))
-              (is (= 1 (count @calls)))))
-          (finally (web/reset-lane!)))))))

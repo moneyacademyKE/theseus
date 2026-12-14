@@ -7,33 +7,12 @@
             [bb-agent.config :as config]
             [bb-agent.outbox :as outbox]
             [bb-agent.self-heal :as heal]
-            [bb-agent.web-lane :as lane]
-            [bb-agent.web-turn :as turn]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- with-tmp [prefix f]
   (let [d (str (fs/create-temp-dir {:prefix prefix}))]
     (try (f d)
          (finally (fs/delete-tree (fs/path d))))))
-
-(deftest web-turn-terminal-persists-before-publishing-status-test
-  (testing "when lane/persist! runs inside terminal!, @turn/jobs has NOT yet transitioned to :done (WAL ordering)"
-    (with-tmp "theseus-v1116-wal-"
-      (fn [home]
-        (turn/reset-lane!)
-        (let [observed-at-persist (atom nil)]
-          (with-redefs [config/home (constantly home)
-                        lane/persist! (fn [jobs-snap _uploads]
-                                        (reset! observed-at-persist
-                                                {:in-atom (get-in @turn/jobs ["job-wal" :status])
-                                                 :in-snap (get-in jobs-snap ["job-wal" :status])}))]
-            (swap! turn/jobs assoc "job-wal" {:job/id "job-wal" :status :running})
-            (@#'turn/terminal! "job-wal" :status :done :final "ok")
-            (is (= :running (:in-atom @observed-at-persist))
-                "disk write must happen BEFORE :done is published to @turn/jobs")
-            (is (= :done (:in-snap @observed-at-persist))
-                "persisted snapshot must carry the terminal :done status")
-            (is (= :done (get-in @turn/jobs ["job-wal" :status])))))))))
 
 (deftest outbox-enqueue-idempotency-key-dedup-test
   (testing "repeated enqueue! with the same :idempotency-key returns the existing id without duplicating files"

@@ -14,7 +14,6 @@
             [bb-agent.store :as store]
             [bb-agent.tool :as tool]
             [bb-agent.usage :as usage]
-            [bb-agent.web-data :as web-data]
             [cheshire.core :as json]
             [clojure.test :refer [deftest is testing]]
             [pod.babashka.go-sqlite3 :as sqlite]))
@@ -114,20 +113,6 @@
         (is (= {} (schedule/last-run-times)))
         (schedule/save-schedules! [{:schedule/id "s1" :schedule/prompt "hi"}])
         (is (= 1 (count (schedule/load-schedules)))))
-      (finally
-        (fs/delete-tree home)))))
-
-(deftest fix-10-web-data-usage-series-handles-short-or-nil-timestamps
-  (let [home (fs/create-temp-dir {:prefix "theseus-webdata-rob-"})]
-    (try
-      (fs/create-dirs (fs/path home "state"))
-      (spit (str (fs/path home "state" "usage.edn"))
-            (pr-str [{:usage/event :turn :created/at nil :tokens/total 5}
-                     {:usage/event :turn :created/at "bad" :tokens/total 7}
-                     {:usage/event :turn :created/at "2026-11-24T00:00:00Z" :tokens/total 12}]))
-      (with-redefs [config/home (constantly (str home))]
-        (let [series (web-data/usage-series 7)]
-          (is (= 7 (count series)))))
       (finally
         (fs/delete-tree home)))))
 

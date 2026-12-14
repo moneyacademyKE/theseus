@@ -43,7 +43,6 @@
             [bb-agent.telegram-flow :as flow]
             [bb-agent.telegram-group-context :as gctx]
             [bb-agent.telegram-group :as group]
-            [bb-agent.telegram-miniapp :as miniapp]
             [bb-agent.telegram-guard :as guard]
             [bb-agent.telegram-media :as media]
             [bb-agent.telegram-notes :as notes]
@@ -443,10 +442,7 @@
                             {:thread-id thread-id}))})]
       (orchestrator/handle-command! text (or notify-opts {})))
     :doctor (doctor/format-runtime-health (doctor/runtime-health))
-    :deck (let [url (miniapp/deck-url (config/load-config))]
-            (if url
-              (str "🎛 Deck: " url "\nTap the button below to open it inside Telegram.")
-              "No public deck URL configured — set :miniapp {:deck-url \"https://...\"} in config.edn. (Telegram requires HTTPS for Mini Apps.)"))
+    :deck "Web Deck is retired (ADR 0150). Use Telegram or the CLI directly."
       :what-changed (what-changed/current)
     :anti-slop (let [arg (str/trim (str/replace (str (or text "")) #"^/antislop(?:@\S+)?\s*" ""))
                      targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
@@ -955,12 +951,10 @@
               (let [reply-text (handle-chat-command
                                 cmd session-id text chat-id thread-id
                                 {:operator? is-op?})
-                  markup (when (= :deck cmd) (miniapp/deck-button (config/load-config)))
                   sent (delivery/send-message!
                         telegram-cfg chat-id reply-text
-                        (cond-> {:thread-id thread-id
-                                 :reply-to-message-id (:message_id message)}
-                          markup (assoc :reply-markup markup)))]
+                        {:thread-id thread-id
+                         :reply-to-message-id (:message_id message)})]
               ;; B2: command replies (goals/goal/usage/autonomy…) rode a
               ;; different send path and never reached the replies ledger,
               ;; so "did Eileen answer?" was unauditable for exactly the

@@ -125,9 +125,10 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0147 — Parallel Telegram-GIF Delight & Autonomous Hybrid CodeMode / Escalation (`v1.138.0`)](adr/0147-v1-138-0-parallel-gif-delight-and-autonomous-modes.md)
 - [ADR 0148 — 1-Tap Highest-Utility Next Action Button & Sticker Removal (`v1.139.0`)](adr/0148-v1-139-0-highest-utility-next-action-and-remove-stickers.md)
 - [ADR 0149 — Autonomous Pure CodeMode Promotion & Streak-2 Shell Batching (`v1.140.0`)](adr/0149-v1-140-0-auto-pure-codemode-and-streak2-nudger.md)
+- [ADR 0150 — Retire and Delete Web Deck (`v1.144.0`)](adr/0150-v1-144-0-retire-and-delete-webdeck.md)
 
 ## Active Subsystems & Audits
-- [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
+- [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
 - [Web Deck State-Machine Audit (2026-11-22)](audits/webdeck-state-machines-2026-11-22.md) — full 24-machine inventory and 15 UX/DX/AX decisions.
 - [Multi-Writer & Datalog DB Gap Analysis (2026-11-22)](audits/multiwriter-db-gap-analysis-2026-11-22.md) — 5-way DB comparison, empirical DataScript SCI receipt, and zero-daemon native Datalog path.
 - [Security vs. Robustness Gap Analysis (2026-11-24)](audits/security-vs-robustness-gap-analysis-2026-11-24.md) — 6 security-vs-robustness collisions and 5 calibrated fixes.

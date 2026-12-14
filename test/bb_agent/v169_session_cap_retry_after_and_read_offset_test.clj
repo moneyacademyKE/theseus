@@ -3,51 +3,8 @@
    1. Web Deck FIFO active-session cap (max-active-sessions) & RFC 7231 Retry-After on 429 login.
    2. Cross-harness read_file :offset / :limit pagination support."
   (:require [babashka.fs :as fs]
-            [bb-agent.config :as config]
             [bb-agent.tool :as tool]
-            [bb-agent.web :as web]
-            [bb-agent.web-auth :as auth]
             [clojure.test :refer [deftest is testing]]))
-
-(deftest web-auth-fifo-session-cap-and-429-retry-after-test
-  (let [tmp (fs/create-temp-dir {:prefix "theseus-v169-auth-"})
-        saved-sessions @auth/sessions]
-    (try
-      (with-redefs [config/home (constantly (str tmp))
-                    auth/default-iterations 100
-                    auth/max-active-sessions 3]
-        (auth/reset-sessions!)
-        (auth/reset-login-failures!)
-        (auth/set-password! "v169-secret")
-        (testing "minting more than max-active-sessions evicts oldest sessions FIFO"
-          (let [tokens (mapv (fn [_]
-                               (Thread/sleep 2)
-                               (:token (auth/login! "v169-secret")))
-                             (range 5))]
-            (is (= 3 (count @auth/sessions)))
-            (is (false? (auth/session-live? (nth tokens 0))) "oldest session evicted")
-            (is (false? (auth/session-live? (nth tokens 1))) "second-oldest session evicted")
-            (is (true? (auth/session-live? (nth tokens 2))))
-            (is (true? (auth/session-live? (nth tokens 3))))
-            (is (true? (auth/session-live? (nth tokens 4))))))
-
-        (testing "429 locked login emits RFC 7231 Retry-After header"
-          (auth/reset-login-failures!)
-          (dotimes [_ 5]
-            (web/app {:request-method :post
-                      :uri "/api/login"
-                      :body "{\"password\":\"wrong\"}"}))
-          (let [locked (web/app {:request-method :post
-                                 :uri "/api/login"
-                                 :body "{\"password\":\"wrong\"}"})
-                ra (get-in locked [:headers "Retry-After"])]
-            (is (= 429 (:status locked)))
-            (is (string? ra))
-            (is (pos? (long (or (parse-long ra) 0)))))))
-      (finally
-        (reset! auth/sessions saved-sessions)
-        (auth/reset-login-failures!)
-        (fs/delete-tree tmp)))))
 
 (deftest read-file-honors-offset-and-limit-pagination-test
   (let [tmp (fs/create-temp-dir {:prefix "theseus-v169-read-"})

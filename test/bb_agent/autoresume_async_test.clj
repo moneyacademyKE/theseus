@@ -11,7 +11,6 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.telegram-presence :as presence]
-            [bb-agent.web-turn :as web-turn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -142,42 +141,6 @@
     (is (= 1 @attempts) "backoff prevents hammering unreachable Telegram during turn")
     (is (< elapsed 400) (str "teardown must stay fast, took " elapsed "ms"))))
 
-;; ── 5. Web Deck smart boot auto-resume ───────────────────────────────────
-
-(deftest web-recover-lane-auto-resumes-queued-jobs-when-enabled
-  (let [home (temp-home)
-        resumed (promise)]
-    (with-redefs [config/home (constantly home)
-                  config/load-config (constantly {:provider :fake :model "fake/test"})
-                  core/run-turn! (fn [_cfg prompt]
-                                   (deliver resumed prompt)
-                                   {:assistant/final (str "resumed: " prompt)})]
-      (web-turn/reset-lane!)
-      (fs/create-dirs (fs/path home "state"))
-      (spit (str (fs/path home "state" "web-lane.edn"))
-            (pr-str {:jobs {"job-1" {:job/id "job-1"
-                                     :session/id "web-s1"
-                                     :status :queued
-                                     :text "finish the report"
-                                     :attachment-ids []
-                                     :edit false
-                                     :submitted-at 1000}}
-                     :uploads {}}))
-      (try
-        (let [report (web-turn/recover-lane! {:auto-resume? true})]
-          (is (= ["job-1"] (vec (:resumed report))))
-          (is (= "finish the report" (deref resumed 3000 :timeout)))
-          ;; Wait for the background worker (including its finally pending-turns/complete!)
-          ;; to finish inside with-redefs so it never races the next test or leaks to live state.
-          (loop [tries 60]
-            (when (and (pos? tries)
-                       (or (not= :done (:status (web-turn/job-view "job-1")))
-                           (some? (pending-turns/get-entry "web-s1"))))
-              (Thread/sleep 25)
-              (recur (dec tries)))))
-        (finally
-          (web-turn/reset-lane!))))))
-
 ;; ── 6. Polish: update-id dedupe, stale GC, outbox circuit-breaker, web running resume ──
 
 (deftest pending-turns-persists-update-ids-and-prunes-stale
@@ -223,45 +186,3 @@
     (is (= 1 @calls) "circuit-breaker stops hammering dead API for remaining 3 messages")
     (is (= 1 (:deferred r)))
     (is (true? (:circuit-broken? r)))))
-
-(deftest web-recover-lane-auto-resumes-running-job-with-breadcrumb-event
-  (let [home (temp-home)
-        resumed-prompt (promise)]
-    (with-redefs [config/home (constantly home)
-                  config/load-config (constantly {:provider :fake :model "fake/test"})
-                  core/run-turn! (fn [_cfg prompt]
-                                   (deliver resumed-prompt prompt)
-                                   {:assistant/final "continued cleanly"})]
-      (web-turn/reset-lane!)
-      (pending-turns/record-start!
-       {:session/id "web-s2"
-        :channel :web
-        :job-id "job-2"
-        :prompt "refactor auth module"})
-      (pending-turns/record-tool! "web-s2" {:tool "read_file" :context "auth.clj" :ok? true})
-      (fs/create-dirs (fs/path home "state"))
-      (spit (str (fs/path home "state" "web-lane.edn"))
-            (pr-str {:jobs {"job-2" {:job/id "job-2"
-                                     :session/id "web-s2"
-                                     :status :running
-                                     :text "refactor auth module"
-                                     :attachment-ids []
-                                     :edit false
-                                     :submitted-at 1000}}
-                     :uploads {}}))
-      (try
-        (let [report (web-turn/recover-lane! {:auto-resume? true})
-              prompt (deref resumed-prompt 3000 :timeout)
-              view (web-turn/job-view "job-2")]
-          (is (= ["job-2"] (vec (:resumed report))))
-          (is (str/includes? (str prompt) "refactor auth module"))
-          (is (str/includes? (str prompt) "auth.clj"))
-          (is (some #(= "auto-resume" (:kind %)) (:events view)))
-          (loop [tries 60]
-            (when (and (pos? tries)
-                       (or (not= :done (:status (web-turn/job-view "job-2")))
-                           (some? (pending-turns/get-entry "web-s2"))))
-              (Thread/sleep 25)
-              (recur (dec tries)))))
-        (finally
-          (web-turn/reset-lane!))))))
