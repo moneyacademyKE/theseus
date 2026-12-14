@@ -63,7 +63,7 @@
      context-budget {:doc "Inspect 7-slot context budget, prompt-cache stability & rot score. Usage: bb context-budget"
                      :requires ([bb-agent.context-budget :as cb])
                      :task (apply cb/-main *command-line-args*)}
-     eval {:doc "Run offline deterministic trajectory replay & eval harness smoke suite. Usage: bb eval"
+     eval {:doc "Run offline evals. Usage: bb eval | bb eval correction <fixture.edn> <before.traj.edn> <after.traj.edn>"
            :requires ([bb-agent.eval-harness :as eh])
            :task (apply eh/-main *command-line-args*)}
      review {:doc "Show async multi-lens review queue summary. Usage: bb review"

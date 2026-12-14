@@ -10,6 +10,7 @@
             [bb-agent.config :as config]
             [bb-agent.policy :as policy]
             [clojure.edn :as edn]
+            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (defn- sanitize-id [s]
@@ -259,10 +260,90 @@
                              (when (seq failures) (str " — " (str/join "; " failures)))))
                       cases))))
 
-(defn -main [& _]
+(defn- correction-name? [x]
+  (and (string? x) (re-matches #"[a-zA-Z][a-zA-Z0-9_-]{0,79}" x)))
+
+(defn- validate-correction! [{:keys [id assertions] :as fixture}]
+  (when-not (and (map? fixture)
+                 (= #{:id :assertions} (set (keys fixture)))
+                 (correction-name? id)
+                 (map? assertions)
+                 (seq assertions)
+                 (every? #{:required-tools :forbidden-tools} (keys assertions))
+                 (every? #(and (vector? %) (<= 1 (count %) 100) (every? correction-name? %))
+                         (vals assertions))
+                 (not-any? (set (:forbidden-tools assertions)) (:required-tools assertions)))
+    (throw (ex-info "Expected a correction ID and non-overlapping :required-tools or :forbidden-tools vectors of tool names."
+                    {:type :eval/invalid-correction})))
+  fixture)
+
+(defn- tool-only-trajectory! [label {:keys [steps] :as trace}]
+  (when-not (and (map? trace) (vector? steps) (every? #(correction-name? (:tool %)) steps))
+    (throw (ex-info (str "Expected a :steps vector with tool names in the " label " trajectory.")
+                    {:type :eval/invalid-correction})))
+  {:steps (mapv #(select-keys % [:tool]) steps)})
+
+(defn compare-correction
+  "Evaluate an explicitly authored tool-use correction against two selected traces.
+   No chat intake, tool re-execution, persistence, or automatic promotion."
+  [fixture before after]
+  (let [{:keys [id assertions]} (validate-correction! fixture)
+        evaluate (fn [label trace]
+                   (run-eval-suite "correction" [{:id id :assertions assertions
+                                                   :trajectory (tool-only-trajectory! label trace)}]))
+        baseline (evaluate "baseline" before)
+        candidate (evaluate "candidate" after)]
+    {:status (cond
+               (zero? (:passed candidate)) :candidate-failed
+               (pos? (:passed baseline)) :baseline-passed
+               :else :ready-for-review)
+     :baseline baseline
+     :candidate candidate
+     :comparison (compare-runs baseline candidate)}))
+
+(defn- read-correction-input [label path max-bytes]
+  (try
+    (when-not (and (fs/regular-file? path) (<= (fs/size path) max-bytes))
+      (throw (ex-info "Not a regular file within the size limit" {})))
+    (with-open [reader (java.io.PushbackReader. (io/reader path))]
+      (let [eof (Object.)
+            opts {:eof eof}
+            value (edn/read opts reader)]
+        (when (or (identical? value eof) (not (identical? eof (edn/read opts reader))))
+          (throw (ex-info "Expected exactly one EDN value" {})))
+        value))
+    (catch Exception _
+      (throw (ex-info (str "Cannot read the " label ": expected one EDN value in a regular file (at most "
+                           max-bytes " bytes).")
+                      {:type :eval/invalid-correction})))))
+
+(defn compare-correction-files [fixture before after]
+  (compare-correction (read-correction-input "correction fixture" fixture (* 16 1024))
+                      (read-correction-input "baseline trajectory" before (* 8 1024 1024))
+                      (read-correction-input "candidate trajectory" after (* 8 1024 1024))))
+
+(defn- smoke! []
   (let [smoke [{:id "smoke-clean"
                 :assertions {:max-steps 2 :max-tokens 200 :anti-slop-clean? true}
                 :trajectory {:id "smoke-clean" :total-tokens 45
-                             :steps [{:tool "read_file" :args {} :output "clean" :duration-ms 5}]}}]
-        res (run-eval-suite "builtin-smoke" smoke {:save? false})]
-    (println (format-eval-report res))))
+                             :steps [{:tool "read_file" :args {} :output "clean" :duration-ms 5}]}}]]
+    (println (format-eval-report (run-eval-suite "builtin-smoke" smoke)))))
+
+(defn -main [& args]
+  (cond
+    (empty? args) (smoke!)
+    (and (= 4 (count args)) (= "correction" (first args)))
+    (try
+      (let [{:keys [status baseline candidate]} (apply compare-correction-files (rest args))]
+        (println "Baseline:" (format-eval-report baseline))
+        (println "Candidate:" (format-eval-report candidate))
+        (println "Correction:" (name status))
+        (when-not (= :ready-for-review status) (System/exit 1)))
+      (catch clojure.lang.ExceptionInfo e
+        (if (= :eval/invalid-correction (:type (ex-data e)))
+          (do (binding [*out* *err*] (println (ex-message e)))
+              (System/exit 2))
+          (throw e))))
+    :else (do (binding [*out* *err*]
+                (println "Usage: bb eval [correction <fixture.edn> <before.traj.edn> <after.traj.edn>]"))
+              (System/exit 2))))
