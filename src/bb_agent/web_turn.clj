@@ -196,14 +196,14 @@
                                                               :channel :web :job-id id)))
                 text (if replay? (some-> entry pending-turns/continuation-prompt)
                          (str/trim (str (or (:text job) ""))))
-                atts (keep #(get @uploads %) (:attachment-ids job))]
+                atts (keep #(get @uploads %) (:attachment-ids job))
+                drop-edited-turn! #(when (and (:edit job) (not replay?))
+                                     (session/drop-last-turn! sid))]
             (when entry
               (vreset! owned entry)
               (append-event! id {:type "retry" :kind "auto-resume"
                                  :attempt (:resume-count entry)
                                  :reason "resumed after daemon restart" :at (now-ms)}))
-            (when (and (:edit job) (not replay?) (or (not (str/blank? text)) (seq atts)))
-              (session/drop-last-turn! sid))
             (cond
               (and replay? (nil? text))
               (terminal! id :status :interrupted :error "restart checkpoint no longer available"
@@ -216,6 +216,7 @@
               (and (not replay?) (not= :a2a (:source job))
                    (approval/telegram-approval-reply text))
               (let [decision (approval/telegram-approval-reply text)
+                    _ (drop-edited-turn!)
                     resolved (approval/resolve! sid decision)]
                 (terminal! id :status :done
                            :final (approval/approval-reply-text resolved decision)
@@ -225,6 +226,16 @@
               (let [cfg (config/load-config)
                     cmd (when-not (or replay? (= :a2a (:source job)))
                           (intake/chat-command text))
+                    full-prompt (when-not cmd
+                                  (if replay? text
+                                    (str (or (intake/goal-command->plan-prompt text)
+                                             (intake/skill-command text)
+                                             text)
+                                         (apply str (map #(intake/attachment-context
+                                                           (:telegram cfg) %)
+                                                         atts)))))
+                    ;; A rejected skill (or unreadable attachment) must not erase history.
+                    _ (drop-edited-turn!)
                     final (if cmd
                             (let [reply (intake/handle-chat-command cmd sid text nil nil)]
                               (when-not (= :new cmd)
@@ -235,14 +246,7 @@
                                       :source :command
                                       :created/at (str (java.time.Instant/now))}))
                               (str reply))
-                            (let [full-prompt (if replay? text
-                                                  (str (or (intake/goal-command->plan-prompt text)
-                                                           (intake/skill-command text)
-                                                           text)
-                                                       (apply str (map #(intake/attachment-context
-                                                                         (:telegram cfg) %)
-                                                                       atts))))
-                                  images (pending-turns/surviving-images
+                            (let [images (pending-turns/surviving-images
                                           (if (and replay? (contains? entry :user/images))
                                             (:user/images entry)
                                             (filter #(str/starts-with? (or (:mime-type %) "") "image/") atts)))

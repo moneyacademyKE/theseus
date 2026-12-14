@@ -183,6 +183,16 @@
             (str "[Plan Mode — Goal Runner retired (ADR 0138)] Use the `plan` tool (with verify_cmd / verify_all_cmd) to create a step checklist and execute this end-to-end:\n\n"
                  spec)))))))
 
+(defn plan-action
+  "Classify the arguments to a routed Plan Engine chat command."
+  [text]
+  (case (some-> (second (str/split (str/trim (or text "")) #"\s+" 2))
+                str/lower-case)
+    nil :status
+    "clear" :clear
+    "archive" :archive
+    :unknown))
+
 (defn chat-command
   "Session-level commands answered without an LLM turn. Public: the web
    turn lane (bb-agent.web-turn) routes its compose box through the same
@@ -586,15 +596,14 @@
     :zine
     (:text (delight/build-eileen-zine))
     :plan
-    (let [arg (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) "")))]
-      (cond
-        (= "clear" (str/lower-case arg))
+    (case (plan-action text)
+        :clear
         (if (plan/load-plan session-id)
           (do (plan/clear-plan! session-id)
               "🧹 Plan cleared for this session.")
           "📋 No active plan in this session to clear.")
 
-        (= "archive" (str/lower-case arg))
+        :archive
         (let [archived (take 10 (plan/list-archived-plans))]
           (if (seq archived)
             (str "📦 Archived Plans (latest " (count archived) "):\n"
@@ -606,7 +615,6 @@
                                 archived)))
             "📦 No archived plans yet."))
 
-        :else
         (if-let [p (plan/load-plan session-id)]
           (let [steps (or (:steps p) [])
                 lines (map (fn [{:keys [status title]}]
@@ -627,7 +635,7 @@
                                     (str "• " (or (:title p) "Untitled")
                                          " [" (or (:session/id p) (:session-id p) "?") "]"))
                                   resumable)))
-              "📋 No active plan in this session. Use /plan archive to view completed plans.")))))
+              "📋 No active plan in this session. Use /plan archive to view completed plans."))))
     :models (:reply (model-commands/apply! (config/load-config)
                                            (model-commands/parse text)))
     :new (do (session/reset! session-id)

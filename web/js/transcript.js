@@ -38,6 +38,13 @@ export function getLastUserInput() { return page.lastUserInput; }
 export function getLoadedSession() { return page.session; }
 export function getRenderedTurns() { return page.rows.slice(); }
 
+export function toolHistoryLabel(tool) {
+  const labels = { succeeded: 'Succeeded', blocked: 'Blocked', failed: 'Failed', unknown: 'Unknown outcome' };
+  const outcome = Object.hasOwn(labels, tool.outcome) ? tool.outcome : (tool.ok ? 'succeeded' : 'failed');
+  const reason = tool.reason ? ` — ${tool.reason}` : '';
+  return { outcome, text: `${tool.name}: ${labels[outcome]}${reason}` };
+}
+
 function attachTurnMeta(node, sessionId, turn) {
   const tools = Array.isArray(turn.tools) ? turn.tools : [];
   if (tools.length) {
@@ -50,8 +57,10 @@ function attachTurnMeta(node, sessionId, turn) {
     list.className = 'trajectory-list';
     for (const tl of tools) {
       const chip = document.createElement('span');
-      chip.className = 'traj-chip ' + (tl.ok ? 'ok' : 'err');
-      chip.textContent = tl.name;
+      const { outcome, text } = toolHistoryLabel(tl);
+      chip.className = 'traj-chip ' + (outcome === 'succeeded' ? 'ok' : 'err');
+      chip.dataset.outcome = outcome;
+      chip.textContent = text;
       list.appendChild(chip);
     }
     det.appendChild(list);

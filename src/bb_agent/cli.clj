@@ -137,7 +137,11 @@
       (if (str/blank? name)
         (usage! "Usage: bb skill run <name> [input...]" 2)
         (if-let [selected (first (filter #(= name (:name %)) skills))]
-          (let [prompt (skill/compose-prompt selected (str/join " " input-parts))
+          (let [prompt (try (skill/compose-prompt selected (str/join " " input-parts))
+                            (catch clojure.lang.ExceptionInfo e
+                              (if (skill/not-ready? e)
+                                (usage! (ex-message e) 1)
+                                (throw e))))
                 turn (core/run-turn! (assoc cfg :session/id (str "skill-" name)) prompt)]
             (println (rich/terminal (rich/final-message (:assistant/final turn)))))
           (usage! (str "Unknown skill: " name) 1)))

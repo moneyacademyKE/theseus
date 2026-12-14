@@ -2,7 +2,7 @@
 
 Theseus is a powerful AI agent harness built on Babashka. Inspired by OpenCrabs.
 
-It provides a local, hackable agentic shell with provider calls, configurable tool approvals and fail-closed secret/shell boundaries, goal-driven autonomous work with durable workspaces, session metadata, usage tracking, scheduler/daemon workflows, a Telegram polling adapter with a durable outbox, and a small rich rendering layer.
+It provides a local, hackable agentic shell with provider calls, configurable tool approvals and fail-closed secret/shell boundaries, verified multi-step work with the Plan Engine, session metadata, usage tracking, scheduler/daemon workflows, a Telegram polling adapter with a durable outbox, and a small rich rendering layer.
 
 ## Requirements
 
@@ -48,7 +48,7 @@ The product surface. Doctor's `:telegram-config` check requires a `:telegram` ma
 4. **Verify** — `bb doctor` should show no errors (`:telegram-config` OK, `:provider-config` OK if you set a real provider).
 5. **Run** — `bb telegram poll` (one instance at a time; `state/poller.pid` is the lock). Boot prints `theseus vX.Y.Z booting` plus a per-check health summary; any error is also DMed to `:notify {:chat-id …}` if set.
 
-To use goals in a forum group: add the bot to the group, then `/goal <spec>` in a topic. The group entry in `:telegram {:groups {…}}` controls which ids are honored there.
+To use the bot in a forum group, add it to the group and send a task in a topic. The group entry in `:telegram {:groups {…}}` controls which IDs are honored there. See the [Telegram command reference](#telegram-command-reference) for plan controls.
 
 ## Commands
 
@@ -57,9 +57,9 @@ To use goals in a forum group: add the bot to the group, then `/goal <spec>` in 
 - `bb repl:eval '<expr>'` evaluates Clojure/Babashka via the persistent managed nREPL (`repl_eval` + structural `clj_edit` inside turns).
 - `bb certify` runs the Rich Hickey release-certification scorecard (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`, `web-graph`).
 - `bb benchmark` runs the offline exit-0 benchmark harness (`plain-turn`, `memory-recall`, `tool-denial`, `retry-absorb`).
-- `bb goal <config.edn> [--max-iters N] [--once]` runs a goal workspace directly; `bb goal status|pause|resume|stop <config.edn>` controls it. (The usual entry point is chat: `/goal <spec>` in a topic — see below.)
 - `bb skill list` lists validated `skills/<name>/SKILL.md` workflows.
-- `bb skill run <name> [input...]` runs a skill through the existing agent loop.
+- `bb skill run <name> [input...]` runs a skill through the existing agent loop. A skill can declare `requires-bins: cmd, node` and/or `requires-env: SERVICE_TOKEN` in its `SKILL.md` front matter as comma-separated names. Missing executables on the process `PATH` or blank environment variables stop the run before prompt expansion. This doesn't install anything, verify credentials, or grant permissions. Skills without declarations work as before.
+- `bb eval correction <fixture.edn> <before.traj.edn> <after.traj.edn>` [checks an explicitly selected correction offline](docs/correction-evals.md).
 - `bb skill-economy` renders a claims-vs-reads ledger over goal workspaces and names prune candidates.
 - `bb memory add <text>` stores memory.
 - `bb memory search <query>` searches memory.
@@ -79,9 +79,17 @@ To use goals in a forum group: add the bot to the group, then `/goal <spec>` in 
 - `bb config doctor` validates configuration.
 - `bb ui status` prints local status.
 
-## Telegram goals from chat
+## Telegram command reference
 
-In a forum group, `/goal <spec>` in a topic launches a goal owned by that topic: an ack lands immediately, a progress message edits in place while the author works (consecutive tool runs compress into `tool ×N` lines under Telegram's length limit), and the verdict + declared deliverables arrive in the topic when the run settles. A second `/goal` in a busy topic queues (durable FIFO, `:goal/max-concurrent` cap) instead of being refused. `/goal status [name]` and `/goal cancel` work from chat.
+Send a task as an ordinary message. `/goal <task>` is a compatibility shortcut that sends the task through the normal turn with Plan Engine guidance; it does not launch a detached runner.
+
+| Command | What it does |
+| --- | --- |
+| `/plan` | Shows the active checklist for this session, or lists resumable plans if there isn't one. |
+| `/plan archive` | Lists the ten most recent archived plans. |
+| `/plan clear` | Clears this session's checklist; it does not interrupt a running turn. |
+| `/models` | Shows the configured model defaults and fallback. |
+| `/skills` | Lists available named skills. |
 
 ## State
 
@@ -96,7 +104,6 @@ Durable state lives in `state/` (a hygiene gate in `bb-agent.state-hygiene` pins
 - `state/outbox/` (unsent intents; drained every poll cycle, dead-letters after 5 attempts)
 - `state/telegram-offset.edn`, `state/telegram-seen.edn`, `state/telegram-edits/`, `state/telegram-replies/`
 - `state/poller.pid` (instance lock — a live foreign pid refuses the boot)
-- `state/goal-queue.edn` (durable FIFO, created when goals queue)
 - `state/schedules.edn`, `state/schedule-runs.edn`
 - `state/digest.edn`, `state/memory.edn`, `state/memory.sqlite`, `state/search.db`
 - `state/approvals.edn`, `state/approvals.edn.lock` (companion lock for cross-process approval serialization)
@@ -205,9 +212,7 @@ bb src/bb_agent/web.clj     # serves 127.0.0.1:8787 (THESEUS_WEB_PORT overrides)
 
 **Parity highlights (bk-3eeb).** Generated files ship as download
 links (`web_send_file` tool → authenticated `/api/artifact/<id>` with
-serve-time path revalidation); goals expose their run log, verdict and
-pause/resume/stop/cancel buttons through the same bridge Telegram
-uses; transcripts paginate from the tail (`?page=`, "load older")
+serve-time path revalidation); transcripts paginate from the tail (`?page=`, "load older")
 with untruncated fields; a session that grew on the other channel
 re-renders its open transcript live; the microphone (MediaRecorder)
 and camera (`capture="environment"`) ride the same upload lane as
@@ -226,16 +231,15 @@ the job streams tool-call events into the page (the ⚙️/✅/❌ flow), and
 when a tool call needs approval the job surfaces **approve / approve
 rest / deny** buttons (or a plain `approve`/`deny` message — same
 contract as Telegram, resolved through the same `state/approvals.edn`).
-Chat commands work verbatim: `/new /reset /usage /stats /autonomy
-/model <p/m> /goals /skills`, plus `/<skill-name> <input>`. Attachments
-upload via `PUT /api/attachment` and ride the same pipeline: text
+The cockpit shares the [Telegram command router](#telegram-command-reference) and
+accepts named skills with input. Attachments upload via `PUT /api/attachment` and ride the same pipeline: text
 extraction for documents, the vision chain for images, STT for audio.
 The transcript is the session file itself — a session continued in the
 deck is the same conversation, and `POST /api/turn` results land in the
-history Telegram reads too. `/goal <spec>` launches route their
-progress and deliverables to the chat/topic named by `[:web
-:goal-chat-id]` in config.edn (unset: the deck says so honestly instead
-of going silent).
+history Telegram reads too. In each completed turn, tool labels distinguish a
+blocked call from a failed or successful execution. Blocked calls show a fixed,
+operator-readable reason when one was recorded, without revealing tool arguments,
+outputs, or free-form audit details.
 
 **The read-only API** (`/api/status|turns|tools|rsi|sessions|goals|
 schedules`, plus `/api/session-list`, `/api/transcript?id=`) and the

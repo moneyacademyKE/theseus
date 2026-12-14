@@ -417,6 +417,35 @@
                       :model   (:model m)
                       :cwd     (:cwd m)}))))
 
+(def ^:private blocked-tool-reasons
+  {:approval "Required approval was not granted."
+   :no-approver "This session has no approver for the call."
+   :dormant "The tool is not enabled in this deployment."
+   :taint "A security flag requires explicit approval."
+   :repl-gate "The edit requires REPL verification first."
+   :plan-gate "The turn requires an active plan before further edits."
+   :plan-manifest "The active plan does not allow the call."
+   :skill-gate "The edit requires reviewing a matching skill first."
+   :tool-breaker "The tool failed repeatedly earlier in the turn."
+   :ssrf-guard "Outbound request protections blocked the call."
+   :mode-fence "The active mode does not allow this tool."
+   :shell-safety "Shell safety rules blocked the call."
+   :secret-firewall "Credential protection blocked the call."
+   :policy-deny "The permission policy blocked the call."
+   :hook-block "A lifecycle hook blocked the call."
+   :direction-forbid "A repository rule blocked the call."})
+
+(defn- transcript-tool [{:keys [status] tool-name :tool/name source :denial/source}]
+  ;; Each result belongs to this turn already. Free-form tool arguments, outputs,
+  ;; errors and denial details must never become part of this projection.
+  (let [base {:name (str (or tool-name "tool")) :ok (= :ok status)}]
+    (case status
+      :ok (assoc base :outcome "succeeded")
+      :denied (assoc base :outcome "blocked"
+                     :reason (get blocked-tool-reasons source "No recorded reason available."))
+      :error (assoc base :outcome "failed" :reason "The tool returned an error.")
+      (assoc base :outcome "unknown" :reason "No recorded outcome available."))))
+
 (defn transcript
   "One session's turn history, oldest first, paginated from the TAIL:
   page 1 is the newest `size` turns (the cockpit's landing view), page 2
@@ -441,10 +470,7 @@
                                :final  (:assistant/final t)
                                :source (some-> (:source t) name)
                                :ok     (boolean (:turn/ok t true))
-                               :tools  (mapv (fn [r]
-                                               {:name (str (or (:tool/name r) "tool"))
-                                                :ok   (= :ok (:status r))})
-                                             (or (:tool/results t) []))}
+                               :tools  (mapv transcript-tool (:tool/results t))}
                         (:model t) (assoc :model (:model t))
                         (:fallback/model t) (assoc :fallbackModel (:fallback/model t))
                         (:fallback/served-by t) (assoc :fallbackServedBy (name (:fallback/served-by t)))
