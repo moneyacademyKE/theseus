@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.122.0 - 2026-12-14
+
+### Added — Pillar 1 RDD Macroexpansion Introspection & Structural `read_form` (ADR `0133`)
+
+- **Live `macroexpand-1` & `macroexpand` Inspection (`bb-agent.repl-ops`, `bb-agent.tools`):** Added `:macroexpand-1` and `:macroexpand` kinds to `repl_eval {:action "inspect"}`. Validates `:target` via `edamame`, auto-requires namespace-qualified macro heads in 1 shot, pretty-prints via `clojure.pprint/pprint`, and clips cleanly at 2,000 chars.
+- **Read-Only Structural `read_form` & Rich `(comment ...)` Indexing (`bb-agent.clj-edit`, `bb-agent.autonomy-wiring`, `bb-agent.tools`):** Added `:read-form` op (`clj_edit {:op "read_form" :symbol "..."}`) returning the verbatim form slice + `{:kind :name :row :end-row}` in 1 round-trip (`6.598 ms/call` on a 673-LOC file, `1,898` vs `31,520` chars = **`94.0%` token reduction**). Named `(comment ...)` blocks as `"comment"` in `index-forms` so rich comment blocks are directly addressable, and exempted `read_form` from write checkpoints/guards in `autonomy-wiring/mutating-write-call?`.
+- **202-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 200 to **202/202 probes** (`:rdd-inspect-macroexpand-expands-live-and-cold-macros`, `:clj-edit-read-form-reads-defn-and-rich-comment-readonly`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster` (`303/303`, `never-run: 0`, `ghost: 0`), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`202/202` probes passed), `bb test:bb-agent` (`1062` tests / `6163` assertions, `0` failures, `0` errors), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `e2e.*` (`56` tests / `482` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.121.0 - 2026-12-13
 
 ### Added & Fixed — Pillar 4 Long-Horizon Compaction Anti-Amnesia, Handoff Packets & 200-Probe Milestone (ADR `0132`)
