@@ -109,7 +109,11 @@
                                          :title text
                                          :status :pending}))
                          vec)
-        record {:session/id (safe-session-id session-id)
+        ;; :session/id is an IDENTITY: stored verbatim, never the filesystem
+        ;; encoding. plan-file already encodes on its own. Storing the encoded
+        ;; form here would hand every reader back a rewritten id — the same
+        ;; defect shape as putting one on the wire.
+        record {:session/id (or (not-empty (str session-id)) "default")
                 :title (str/trim (str (or title "Session Plan")))
                 :status :active
                 :created-at (System/currentTimeMillis)

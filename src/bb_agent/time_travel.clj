@@ -12,15 +12,16 @@
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
             [bb-agent.platform :as platform]
+            [bb-agent.session :as session]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
            (java.security MessageDigest)))
 
 (def ^:private max-diff-chars 8000)
 
-(defn- safe-sid [sid]
-  (let [s (str/replace (str (or sid "default")) #"[^A-Za-z0-9_.-]" "_")]
-    (if (str/blank? s) "default" s)))
+;; Encoding lives in one place. A second copy here drifted from session.clj's
+;; (this one collapsed blank ids to "default", session.clj's did not).
+(def ^:private safe-sid session/safe-session-id)
 
 (defn- timeline-path [sid]
   (str (fs/path (config/home) "state" "timelines" (str (safe-sid sid) ".edn"))))

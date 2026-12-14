@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.session :as session]
             [bb-agent.shell-lexer :as shell-lexer]
             [clojure.string :as str]))
 
@@ -80,9 +81,12 @@
 (defn resolve! [session-id decision]
   (atomic-mutate-state!
    (fn [state]
+     ;; Compare across the encoding boundary: a record written before the
+     ;; identity/encoding split may hold the filesystem-safe form, while the
+     ;; caller now passes the raw id. same-session? is the one total comparison.
      (when-let [pending (->> (:pending state)
                              vals
-                             (filter #(= session-id (:session/id %)))
+                             (filter #(session/same-session? session-id (:session/id %)))
                              (sort-by :created/at)
                              first)]
        (let [id (:approval/id pending)
@@ -102,7 +106,7 @@
   (atomic-mutate-state!
    (fn [state]
      (let [pending (get-in state [:pending target-id])]
-       (when (and pending (= session-id (:session/id pending)))
+       (when (and pending (session/same-session? session-id (:session/id pending)))
          (let [state* (-> state
                           (assoc-in [:decisions target-id] decision)
                           (update :pending dissoc target-id)

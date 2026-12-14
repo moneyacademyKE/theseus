@@ -8,9 +8,29 @@
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
-(defn safe-session-id [session-id]
-  (-> (or session-id "default")
-      (str/replace #"[^A-Za-z0-9._-]" "_")))
+(defn safe-session-id
+  "Filesystem ENCODING of a session id. Lossy by design, and applied only where
+  a value becomes a path.
+
+  Never use the result as an identity. \"a2a:contract\" encodes to
+  \"a2a_contract\", which cannot be decoded back — so storing it in a record or
+  echoing it to a client silently rewrites the caller's own identifier. Identity
+  travels verbatim; paths get encoded here. A blank id becomes \"default\" so a
+  path can never collapse to state/sessions/.edn."
+  [session-id]
+  (let [s (str/replace (str (or session-id "")) #"[^A-Za-z0-9._-]" "_")]
+    (if (str/blank? s) "default" s)))
+
+(defn same-session?
+  "Total identity comparison across the encoding boundary: two ids name the same
+  session when their filesystem encodings agree.
+
+  This is the one place an encoded form may meet a raw one — a pending record
+  written before the identity/encoding split, meeting a raw id today — so no
+  migration is needed and no comparison fails silently. Use it for comparisons
+  only; store and send the raw id."
+  [a b]
+  (= (safe-session-id a) (safe-session-id b)))
 
 (defn session-file [session-id]
   (fs/path (config/home) "state" "sessions"

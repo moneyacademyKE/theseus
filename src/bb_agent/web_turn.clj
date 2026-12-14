@@ -370,8 +370,20 @@
   :edit bool}. An :edit job drops the session's newest turn before the
   re-run (Telegram edit semantics: one replacement, no duplicate).
   Returns the queued job map. Throws on unknown attachment ids — the
-  route turns that into a 400."
-  [{:keys [session text attachments edit source]}]
+  route turns that into a 400.
+
+  Two identifier facts are kept apart, deliberately:
+
+  `:session/id` is the session this turn belongs to, VERBATIM. It is the
+  identity every consumer compares against, so it must survive unchanged —
+  encoding happens only where a value becomes a path (session/session-file
+  and friends already encode internally) plus the in-memory lane key here.
+
+  `:context/id`, when the caller supplies one, is the protocol's own handle
+  for the conversation (A2A's contextId) and is echoed back byte for byte.
+  Deriving the echo from `:session/id` instead would rewrite the caller's
+  value — the same defect as putting a filesystem-encoded id on the wire."
+  [{:keys [session context-id text attachments edit source]}]
   (let [ids (mapv str (or attachments []))
         _ (when-let [missing (seq (remove #(contains? @uploads %) ids))]
             (throw (ex-info (str "unknown attachment ids: " (pr-str (vec missing)))
@@ -382,7 +394,9 @@
             ;; loss, never acceptable at the queue seam.
             (throw (ex-info "edit requires text or attachments"
                             {:web/turn? true :status 400})))
-        sid (session/safe-session-id (or (not-empty (str session)) "web"))
+        sid (or (not-empty (str session)) "web")
+        cid (not-empty (str context-id))
+        lane-key (session/safe-session-id sid)
         id (str "job-" (swap! job-seq inc))
         job (cond-> {:job/id id
                      :session/id sid
@@ -392,21 +406,26 @@
                      :edit (boolean edit)
                      :events []
                      :submitted-at (now-ms)}
+              cid (assoc :context/id cid)
               source (assoc :source source))]
     (swap! jobs assoc id job)
     (persist-lane!)
-    (session-lane/submit! web-lanes sid #(run-job! id))
+    (session-lane/submit! web-lanes lane-key #(run-job! id))
     (prune-jobs!)
     job))
 
 (defn job-view
   "The JSON-facing projection of one job: status, live flow events, a
   pending approval, the final reply, the error, registered artifacts.
-  Bounded by construction."
+  Bounded by construction.
+
+  `:context/id` is echoed exactly as the caller supplied it. `:session/id`
+  is the internal session name, verbatim (not a filesystem-encoded form), so
+  a client that reads it back and resubmits addresses the same session."
   [id]
   (when-let [j (get @jobs (str id))]
-    (-> (select-keys j [:job/id :session/id :status :events :approval :final
-                        :error :cancel-requested
+    (-> (select-keys j [:job/id :session/id :context/id :status :events
+                        :approval :final :error :cancel-requested
                         :submitted-at :started-at :finished-at])
         (assoc :artifacts (artifacts/artifacts-for id)))))
 
@@ -510,16 +529,21 @@
   plus a blocked lane is the deadlock this kills: 'approve' typed into
   the composer answers the waiting turn instead of queuing behind it.
   Returns {:resolved true :reply s} or nil when the text is not an
-  approval reply for a pending request of that session."
+  approval reply, or when no pending request of that session matched.
+
+  The session id is taken VERBATIM: pending records store whatever the
+  caller supplied, and approval/resolve! compares through
+  session/same-session?, so encoding here would only make the identity
+  ambiguous. The result is whatever resolve! actually returned — a nil
+  there means nothing was answered, and this must not report success
+  for it."
   [session text]
   (when-let [decision (approval/telegram-approval-reply (str text))]
-    (let [sid (session/safe-session-id (or (not-empty (str session)) "web"))]
-      (when (->> (vals (:pending (approval/load-state)))
-                 (some #(= sid (:session/id %))))
-        (let [resolved (approval/resolve! sid decision)]
-          {:resolved true
-           :decision (name decision)
-           :reply (approval/approval-reply-text resolved decision)})))))
+    (let [sid (or (not-empty (str session)) "web")]
+      (when-let [resolved (approval/resolve! sid decision)]
+        {:resolved true
+         :decision (name decision)
+         :reply (approval/approval-reply-text resolved decision)}))))
 
 (defn decide!
   "Resolve a pending approval by id — the web buttons. The decision
