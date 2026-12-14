@@ -29,21 +29,18 @@
     (let [html (flow/render-flow @f)]
       (is (str/includes? html "Scientific Debugger")))))
 
-(deftest mid-turn-steering-queue-and-keyboard
-  (let [kb (delight/steering-keyboard "sess-1")]
-    (is (= 1 (count (:inline_keyboard kb))))
-    (is (= 1 (count (first (:inline_keyboard kb)))))
-    (delight/push-steer! "sess-1" "Switch to Code Mode immediately.")
-    (is (= "Switch to Code Mode immediately." (delight/drain-steer! "sess-1")))
-    (is (nil? (delight/drain-steer! "sess-1")))))
+(deftest mid-turn-steering-queue-and-no-buttons
+  (is (nil? (delight/steering-keyboard "sess-1")) "no inline buttons on Flow Card")
+  (delight/push-steer! "sess-1" "Switch to Code Mode immediately.")
+  (is (= "Switch to Code Mode immediately." (delight/drain-steer! "sess-1")))
+  (is (nil? (delight/drain-steer! "sess-1"))))
 
-(deftest next-move-chips-adapt-to-turn-outcome
+(deftest next-move-chips-and-no-reply-buttons
   (let [edit-turn {:tool/results [{:tool/name "edit_file" :status :ok}]
                    :assistant/final "Fixed the bug."}
-        chips (delight/next-move-chips edit-turn)
-        kb (delight/next-move-keyboard edit-turn)]
+        chips (delight/next-move-chips edit-turn)]
     (is (>= (count chips) 2))
-    (is (some #(str/includes? (:callback_data %) "chip:") (first (:inline_keyboard kb))))
+    (is (nil? (delight/next-move-keyboard edit-turn)) "no inline buttons on replies")
     (is (string? (delight/chip-prompt "run_tests")))))
 
 (deftest reaction-choreography-deduplicates-identical-phases

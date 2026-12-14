@@ -21,19 +21,16 @@
       (finally
         (fs/delete-tree dir)))))
 
-(deftest delight-runs-in-parallel-and-uses-telegram-gifs-without-mode-buttons
+(deftest delight-runs-in-parallel-and-uses-telegram-gifs-without-buttons
   (let [caller-tid (.getId (Thread/currentThread))
         worker-tid (promise)
         _ (delight/run-parallel! #(deliver worker-tid (.getId (Thread/currentThread))))
         wt (deref worker-tid 2000 :timeout)
-        kb (delight/steering-keyboard "s-1")
-        btns (first (:inline_keyboard kb))
         chips (delight/next-move-chips {:tool/results [] :assistant/final "hi"})]
     (is (number? wt))
     (is (not= caller-tid wt) "delight must execute on dedicated parallel thread")
-    (is (= 1 (count btns)) "1-tap highest-utility Next Action button on Flow Card")
-    (is (= "chip:auto_next" (:callback_data (first btns))))
-    (is (string? (delight/chip-prompt "auto_next" "s-1")))
+    (is (nil? (delight/steering-keyboard "s-1")) "no inline buttons on Flow Card")
+    (is (nil? (delight/next-move-keyboard {:tool/results [] :assistant/final "hi"})) "no inline buttons on replies")
     (is (not (some #(= "gen_visual" (:action %)) chips))
         "delight chips must use native Telegram GIFs, not image_gen")
     (is (map? (get delight/default-mood-gifs :shipped)))))

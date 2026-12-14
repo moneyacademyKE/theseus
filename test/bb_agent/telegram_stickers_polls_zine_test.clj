@@ -73,11 +73,11 @@
          (is (= ["Minimal dark"] (:chosen ans)))
          (is (some #(str/includes? (str (:rule %)) "Minimal dark") rules)))))))
 
-(deftest eileen-zine-combines-wins-and-curiosity-keyboard
+(deftest eileen-zine-combines-wins-and-ready-beads-without-buttons
   (let [zine (delight/build-eileen-zine
               {:wins {[:scientific-debugger :codemode] {:wins 5 :avg-tool-calls 3.0}}
                :ready-beads [{:id "bd-42" :title "Wire live sticker pack"}]})]
     (is (str/includes? (:text zine) "Eileen Zine"))
     (is (str/includes? (:text zine) "scientific-debugger"))
     (is (str/includes? (:text zine) "bd-42"))
-    (is (seq (get-in zine [:reply-markup :inline_keyboard])))))
+    (is (nil? (:reply-markup zine)) "no inline buttons on /zine")))

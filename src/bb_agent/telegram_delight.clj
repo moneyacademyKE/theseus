@@ -151,13 +151,10 @@
        :prompt "Inspect git status, open PRs/beads, and recent test/heal state, then immediately execute the single highest-utility next engineering action with full verification receipts."})))
 
 (defn steering-keyboard
-  "1-tap Highest-Utility Next Action button attached to the Flow Card so you
-   never have to type the next move (ADR 0148). Hybrid CodeMode and Escalation
-   run autonomously in core/run-turn!."
-  [session-id]
-  (let [{:keys [label]} (highest-utility-next-action session-id)]
-    {:inline_keyboard
-     [[{:text label :callback_data "chip:auto_next"}]]}))
+  "Inline buttons removed from Telegram Flow Cards per owner directive;
+   Hybrid/CodeMode & Escalation run autonomously."
+  [_session-id]
+  nil)
 
 ;; ── 3. Next-Move Completion Chips (Telegram-native GIFs only) ───────────────
 
@@ -205,14 +202,9 @@
         (not has-ready-bead?) (conj {:label "🧪 Run tests" :action "run_tests"})))))
 
 (defn next-move-keyboard
-  "Build Telegram inline_keyboard markup for 1-tap Next-Move Completion Chips."
-  [turn]
-  (let [chips (next-move-chips turn)]
-    (when (seq chips)
-      {:inline_keyboard
-       [(mapv (fn [{:keys [label action]}]
-                {:text label :callback_data (str "chip:" action)})
-              (take 3 chips))]})))
+  "Inline buttons removed from Telegram replies per owner directive."
+  [_turn]
+  nil)
 
 ;; ── 4. Live Reaction Choreography ───────────────────────────────────────────
 
@@ -324,12 +316,7 @@
                  (conj (str "🎯 Ready Bead `" (:id top-bead) "`: *" (:title top-bead) "*"))
                  (and (nil? top-win) (nil? top-bead))
                  (conj "Quiet deck — all caught up. Drop a spicy problem and let's roll."))]
-     {:text (str/join "\n" lines)
-      :reply-markup {:inline_keyboard
-                     [(cond-> []
-                        top-bead (conj {:text "⚡ Run top Bead" :callback_data "chip:next_bead"})
-                        true (conj {:text "🎞️ Mood GIF" :callback_data "chip:send_gif"})
-                        true (conj {:text "⏭️ Snooze 24h" :callback_data "steer:snooze:curiosity"}))]}})))
+     {:text (str/join "\n" lines)})))
 
 (defn build-curiosity-teaser
   "Build a 2-line Eileen teaser from ready Beads tasks when idle, or nil."
@@ -346,9 +333,9 @@
           now (System/currentTimeMillis)
           last-at (long (or (:last-sent-at st) 0))]
       (when (> (- now last-at) 86400000)
-        (when-let [{:keys [text reply-markup]} (build-curiosity-teaser repo-root)]
+        (when-let [{:keys [text]} (build-curiosity-teaser repo-root)]
           (aio/write-private-file! (curiosity-state-path) (pr-str {:last-sent-at now}))
-          (delivery/send-message! telegram-cfg chat-id text {:reply-markup reply-markup}))))))
+          (delivery/send-message! telegram-cfg chat-id text {}))))))
 
 (defn run-media-tool
   "Tool entrypoint for `telegram_media`: sends a native Telegram GIF (`gif`) or

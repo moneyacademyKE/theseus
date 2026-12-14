@@ -1101,7 +1101,7 @@
                  (and (str/includes? beat "Scientific Debugger")
                       (= "go fast" st1)
                       (nil? st2)
-                      (seq (:inline_keyboard kb))
+                      (nil? kb)
                       (= 2 @seen))))
    (run-probe :telegram-gif-and-image-gen-offline-contract
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-img-"}))
@@ -1170,21 +1170,17 @@
                             (str/includes? (:text z) "Eileen Zine")
                             (str/includes? (:text z) "hammock-architect"))))
                    (finally (fs/delete-tree tmp)))))
-   (run-probe :parallel-gif-delight-and-highest-utility-next-action-button
+   (run-probe :parallel-gif-delight-and-no-flow-buttons
               #(let [run-par! (requiring-resolve 'bb-agent.telegram-delight/run-parallel!)
                      kb-fn (requiring-resolve 'bb-agent.telegram-delight/steering-keyboard)
-                     prompt-fn (requiring-resolve 'bb-agent.telegram-delight/chip-prompt)
                      gifs @(requiring-resolve 'bb-agent.telegram-delight/default-mood-gifs)
                      p (promise)
                      main-id (.getId (Thread/currentThread))
                      _ (run-par! (fn [] (deliver p (.getId (Thread/currentThread)))))
-                     wid (deref p 2000 :timeout)
-                     btns (first (:inline_keyboard (kb-fn "s-par")))]
+                     wid (deref p 2000 :timeout)]
                  (and (number? wid)
                       (not= main-id wid)
-                      (= 1 (count btns))
-                      (= "chip:auto_next" (:callback_data (first btns)))
-                      (string? (prompt-fn "auto_next" "s-par"))
+                      (nil? (kb-fn "s-par"))
                       (= :gif (get-in gifs [:shipped :kind])))))
    (run-probe :autonomous-hybrid-codemode-and-escalation-in-core
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-auto-"}))

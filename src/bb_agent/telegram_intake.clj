@@ -861,14 +861,11 @@
                  (try (pending-turns/complete! session-id {:channel :telegram})
                       (catch Exception _ nil))))]
     (flow/settle! turn-flow telegram-cfg chat-id true)
-    (let [chips-kb (when-not (false? (:next-move-chips telegram-cfg))
-                     (delight/next-move-keyboard turn))
-          delivered (upload/deliver-turn-reply!
+    (let [delivered (upload/deliver-turn-reply!
                      telegram-cfg chat-id
                      (:assistant/final turn)
-                     (cond-> {:thread-id thread-id
-                              :reply-to-message-id reply-to-id}
-                       chips-kb (assoc :reply-markup chips-kb)))]
+                     {:thread-id thread-id
+                      :reply-to-message-id reply-to-id})]
       (when (= 1 (count delivered))
         (state/record-reply! chat-id reply-to-id
                              (:message-id (first delivered))))
@@ -958,10 +955,7 @@
               (let [reply-text (handle-chat-command
                                 cmd session-id text chat-id thread-id
                                 {:operator? is-op?})
-                  markup (case cmd
-                           :deck (miniapp/deck-button (config/load-config))
-                           :zine (:reply-markup (delight/build-eileen-zine))
-                           nil)
+                  markup (when (= :deck cmd) (miniapp/deck-button (config/load-config)))
                   sent (delivery/send-message!
                         telegram-cfg chat-id reply-text
                         (cond-> {:thread-id thread-id

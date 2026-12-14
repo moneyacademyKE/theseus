@@ -190,21 +190,16 @@
         state @flow]
     (when (>= now (long (or (:backoff-until state) 0)))
       (try
-        (let [html (render-flow state)
-              kb (when (and (not (:settled state)) (:session-id state))
-                   (delight/steering-keyboard (:session-id state)))]
+        (let [html (render-flow state)]
           (if-let [mid (:msg-id state)]
             (do
-              (delivery/edit-message-text! telegram-cfg chat-id mid html
-                                           (cond-> {:parse-mode "HTML"}
-                                             kb (assoc :reply-markup kb)))
+              (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
               (presence/typing! telegram-cfg chat-id {:thread-id thread-id})
               (swap! flow assoc :consecutive-errors 0 :backoff-until 0))
             (when (or (seq (:entries state)) (not (str/blank? (str (:stream-preview state)))))
               (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
-                                                                 (cond-> {:thread-id thread-id
-                                                                          :parse-mode "HTML"}
-                                                                   kb (assoc :reply-markup kb)))]
+                                                                 {:thread-id thread-id
+                                                                  :parse-mode "HTML"})]
                 (swap! flow (fn [s]
                               (cond-> (assoc s :consecutive-errors 0 :backoff-until 0)
                                 message-id (assoc :msg-id message-id))))
