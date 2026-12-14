@@ -56,7 +56,11 @@
     "policy-profiles.edn" "policy-profiles.edn.lock"
     "policy-audit.edn" "policy-audit.edn.lock"
     "skill-outcomes.edn" "skill-outcomes.edn.lock"
-    "session-modes.edn" "pending-turns.edn" "orchestrator"})
+    "session-modes.edn" "pending-turns.edn" "orchestrator"
+    ;; Durable runtime stores added for RDD journal, knowledge usage, reports,
+    ;; background shell jobs, and pre-write safety snapshots.
+    "knowledge-usage.ednl" "repl-journal.edn" "repl-journal.edn.lock"
+    "reports" "shell-jobs" "brain-snapshots" "code-snapshots"})
 
 (defn violations
   "Top-level entries under state-dir that are not allowlisted durable

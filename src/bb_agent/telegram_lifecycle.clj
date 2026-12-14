@@ -439,13 +439,14 @@
             (recur (inc cycles) 0)))))))
 
 (defn telegram-session-lane
-  "Parse a Telegram session id (`telegram-<chat-id>` or
-   `telegram-<chat-id>-<thread-id>`, supporting negative supergroup IDs) into
-   `[chat-id thread-id]`, or nil for non-Telegram sessions."
+  "Parse a Telegram session id (`telegram-<chat-id>`,
+   `telegram-<chat-id>-topic-<thread-id>`, or `telegram-<chat-id>-<thread-id>`,
+   supporting negative supergroup IDs) into `[chat-id thread-id]`, or nil for
+   non-Telegram sessions."
   [session-id]
   (when (and (string? session-id) (str/starts-with? session-id "telegram-"))
     (let [rest-str (subs session-id (count "telegram-"))]
-      (when-let [[_ chat-str thread-str] (re-matches #"^(-?\d+)(?:-(\d+))?$" rest-str)]
+      (when-let [[_ chat-str thread-str] (re-matches #"^(-?\d+)(?:-(?:topic-)?(\d+))?$" rest-str)]
         [(parse-long chat-str) (when thread-str (parse-long thread-str))]))))
 
 (defn collect-resumable-plan-turns

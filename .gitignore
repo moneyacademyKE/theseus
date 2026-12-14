@@ -19,3 +19,4 @@ scratch/
 Mnesia.*/
 ## beads task store: tasks.edn is tracked (ADR 0029), runtime lock is not
 .beads/*.lock
+.trash/

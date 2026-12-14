@@ -80,6 +80,8 @@
   (testing "telegram-session-lane parses DM and forum topic session IDs"
     (is (= [12345 nil] (lifecycle/telegram-session-lane "telegram-12345")))
     (is (= [-100999 42] (lifecycle/telegram-session-lane "telegram--100999-42")))
+    (is (= [-1004253270604 161]
+           (lifecycle/telegram-session-lane "telegram--1004253270604-topic-161")))
     (is (nil? (lifecycle/telegram-session-lane "web-session-1"))))
 
   (with-temp-home
