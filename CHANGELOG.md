@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.142.0 - 2026-12-14
+
+### Changed — Remove Telegram Inline Buttons from Flow Cards, Replies, `/zine` & Curiosity Pings
+
+- **Clean Telegram Messages (`bb-agent.telegram-delight`, `bb-agent.telegram-flow`, `bb-agent.telegram-intake`):** Removed inline keyboard buttons from Flow Cards, completed turn replies, `/zine`, and curiosity pings (leaving security approval buttons intact). Narrative beats, archetype badges, live streaming previews, reaction choreography, parallel native GIFs, and autonomous CodeMode/Escalation remain active.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `autonomous-modes-parallel-delight-test` + `telegram-delight-test` + `telegram-stickers-polls-zine-test` (`14` tests / `49` assertions, `0` failures, `0` errors), **230/230 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.141.0 - 2026-12-14
 
 ### Merged & Fixed — PR #51 (Docs Drift, Correction Evals, Skill Readiness & Tool History), PR #49 (24h Equity Board Horizon) & `rsi-learn` Theme-Dedup Fix
