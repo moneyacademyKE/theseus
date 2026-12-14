@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.125.0 - 2026-12-14
+
+### Added — Goal-Runner Parity in Normal Prompts: Live Telegram Plan Card, Completion Gate, Per-Step Rollback & Stall Escalation (ADR `0136`)
+
+- **Live In-Place Telegram Plan Card & Auto-Archive (`bb-agent.plan`, `bb-agent.telegram-flow`):** Added `plan/render-plan-card-html` (`📋`/`✅ Title`, `☑️`/`⏳`/`⬜` steps, `Plan completed and archived.`), auto-archiving (`:status :completed`) when the last step completes, and `:plan/update` handling in `telegram-flow/flow-emit` that sends/edits one dedicated in-place Telegram checklist card per turn.
+- **Mechanical Plan Completion Gate (`bb-agent.plan`, `bb-agent.core`):** Added `plan/incomplete-steps` + `plan/completion-gate-nudge` wired into `core/run-turn!` so an agent with an active plan cannot finalize prematurely while steps remain `:pending` or `:in-progress` (single-shot bounded nudge; opt-out via `:plan/completion-gate? false` or `plan clear`).
+- **Per-Step Shadow Checkpoint & Auto-Rollback (`bb-agent.plan`, `bb-agent.tools`):** `plan start` records a `time-travel` shadow-git checkpoint (`:checkpoint-id`) in git workspaces; `plan complete` with failing `verify_cmd` and `rollback_on_fail: true` (or `:plan/auto-rollback? true`) automatically restores the workspace via `time-travel/restore-step!`.
+- **Stall-Triggered Escalation Signal (`bb-agent.plan`):** Tracks per-step `:fail-count`; at `>= 2` verification failures on the same step, emits `{:status :plan/escalate ...}` and returns `:escalate-recommended? true` + escalation hint.
+- **208-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 206 to **208/208 probes** (`:plan-card-auto-archives-and-renders-telegram-html-in-place`, `:plan-step-verify-fail-auto-rollbacks-and-signals-escalation`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop` (`PASS 0/100`), `bb chaos` (`208/208` probes passed), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `plan-goal-parity-test` + `telegram-flow-test` + `core-test` + 4 `e2e.*` (`89` tests / `599` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.124.0 - 2026-12-14
 
 ### Added — Zero-Friction Inline Model Endpoint Auto-Switch Anywhere (ADR `0135`)
