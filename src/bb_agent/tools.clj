@@ -456,17 +456,43 @@
   #{"read_file" "write_file" "edit_file" "clj_edit" "repl_eval"
     "search" "list_files" "shell" "git_status" "git_diff" "git_log"})
 
+(def core-hybrid-tools
+  "Compact 6-tool set advertised alongside `discover_tools` in `:tools/mode :hybrid` (ADR 0140)."
+  #{"read_file" "write_file" "edit_file" "shell" "plan" "run_workflow"})
+
+(def core-codemode-tools
+  "Minimal 2-tool set advertised alongside `discover_tools` in `:tools/mode :codemode` (ADR 0140)."
+  #{"plan" "run_workflow"})
+
+(defn codemode-prompt-block
+  "Compact Code Mode SDK cheat-sheet injected into the system prompt when
+   `:tools/mode` is `:codemode` or `:hybrid`, or nil in `:classic` mode."
+  [cfg]
+  (when (#{:codemode :hybrid} (:tools/mode cfg))
+    (str "## CODE MODE TOOLCALLS (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
+         "Use `run_workflow` to batch multi-step reads, searches, loops, and parallel fan-outs in ONE round using the auto-generated `t/*` Clojure SDK:\n"
+         "- `(t/list)` / `(t/search \"git\")` / `(t/help \"read_file\")` — inspect any tool schema on demand.\n"
+         "- `(t/read-file {:path \"bb.edn\"})`, `(t/search {:pattern \"foo\"})`, `(t/tg-userbot {:action \"whoami\"})` — snake_case -> kebab-case.\n"
+         "- `(t/ok! (t/read-file {:path \"bb.edn\"}))` or `(call-tool! \"read_file\" {:path \"bb.edn\"})` — unwrap `:output`/`:data` or fail fast.\n"
+         "- `(parallel files #(t/ok! (t/read-file {:path %})))` — bounded concurrent fan-out; filter/summarize before returning so intermediate data never bloats context.")))
+
 (defn deferred-definitions
   "Tools deferred behind `discover_tools`: opted-in optional tools (under
-   `:tools/defer-optional`) plus all non-core tools when `:tools/lazy? true`."
+   `:tools/defer-optional`), non-core tools under `:tools/lazy? true`, or
+   non-mode tools under `:tools/mode :codemode`/`:hybrid`."
   [cfg]
   (let [enabled (enabled-set cfg)
-        lazy? (boolean (:tools/lazy? cfg))]
+        lazy? (boolean (:tools/lazy? cfg))
+        mode (:tools/mode cfg)
+        allowed-set (case mode
+                      :codemode core-codemode-tools
+                      :hybrid core-hybrid-tools
+                      (when lazy? core-lazy-tools))]
     (filterv (fn [d]
                (let [n (get-in d [:function :name])]
                  (if (optional-tools n)
                    (contains? enabled n)
-                   (and lazy? (not (contains? core-lazy-tools n))))))
+                   (boolean (and allowed-set (not (contains? allowed-set n)))))))
              definitions)))
 
 (defn search-deferred-tools
@@ -488,12 +514,17 @@
 
 (defn active-definitions
   "The tool list a turn advertises: `definitions` with dormant optional tools
-   removed. When `:tools/defer-optional` or `:tools/lazy?` is true, deferred
-   tools stay hidden behind `discover_tools` until unlocked in `:tools/discovered`."
+   removed. Supports `:tools/mode` (`:classic` default, `:hybrid`, `:codemode`),
+   `:tools/lazy?`, and `:tools/defer-optional`."
   [cfg]
   (let [enabled (enabled-set cfg)
         defer-opt? (boolean (:tools/defer-optional cfg))
         lazy? (boolean (:tools/lazy? cfg))
+        mode (:tools/mode cfg)
+        mode-set (case mode
+                   :codemode core-codemode-tools
+                   :hybrid core-hybrid-tools
+                   nil)
         discovered (discovered-set cfg)
         base (into []
                    (remove (fn [d]
@@ -501,7 +532,12 @@
                                (cond
                                  (optional-tools n)
                                  (or (not (contains? enabled n))
-                                     (and (or defer-opt? lazy?) (not (contains? discovered n))))
+                                     (and (or defer-opt? lazy? mode-set)
+                                          (not (contains? discovered n))))
+
+                                 mode-set
+                                 (and (not (contains? mode-set n))
+                                      (not (contains? discovered n)))
 
                                  lazy?
                                  (and (not (contains? core-lazy-tools n))
@@ -510,7 +546,8 @@
                                  :else false))))
                    definitions)]
     (vec (sort-by #(get-in % [:function :name])
-                  (if (and (or defer-opt? lazy?) (seq (deferred-definitions cfg)))
+                  (if (and (or defer-opt? lazy? mode-set)
+                           (seq (deferred-definitions cfg)))
                     (conj base discover-tools-definition)
                     base)))))
 

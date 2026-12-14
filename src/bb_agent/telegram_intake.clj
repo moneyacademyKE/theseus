@@ -195,6 +195,11 @@
     :plan
 
     (and text (let [t (str/trim text)]
+                (or (= "/codemode" t)
+                    (str/starts-with? t "/codemode "))))
+    :codemode
+
+    (and text (let [t (str/trim text)]
                 (or (= "/orchestrate" t)
                     (str/starts-with? t "/orchestrate "))))
     :orchestrate
@@ -383,7 +388,7 @@
    /outbox, /new, /remember, /forget) require `:operator? true`. `:beads`
    enforces `:operator?` internally for mutating subcommands."
   #{:doctor :deck :what-changed :anti-slop :modes :checkpoints :diff
-    :budget :stats :usage :plan :goal-retired :skills :autonomy :help :beads})
+    :budget :stats :usage :plan :goal-retired :codemode :skills :autonomy :help :beads})
 
 (defn handle-chat-command
   "Answer a chat command without an LLM turn. Public: shared verbatim
@@ -527,6 +532,21 @@
             "🛑 Nothing running right now.")
     :goal-retired
     "🎯 Goal runner is retired (ADR 0138). Normal prompts now have full Plan Engine v2 parity (live checklist, verification, auto-rollback, escalation & auto-resume). Use /plan [archive|clear] to inspect plans, or /goal <task> as a shortcut for a planned turn."
+    :codemode
+    (let [cfg (config/load-config)
+          arg (str/lower-case (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) ""))))
+          new-mode (case arg
+                     ("on" "codemode" "pure") :codemode
+                     "hybrid" :hybrid
+                     ("off" "classic") :classic
+                     nil)]
+      (when new-mode
+        (config/write-config! (assoc cfg :tools/mode new-mode)))
+      (let [active-mode (or new-mode (:tools/mode cfg) :classic)
+            defs ((requiring-resolve 'bb-agent.tools/active-definitions) (assoc cfg :tools/mode active-mode))
+            approx-tok (quot (count (pr-str defs)) 4)]
+        (str "⚡ Tool mode: `" (name active-mode) "` (" (count defs) " advertised tool(s), ~" approx-tok " schema tok/round).\n"
+             "Usage: `/codemode on` (3 tools: run_workflow + discover_tools + plan), `/codemode hybrid` (7 core tools), `/codemode off` (classic 32 tools).")))
     :plan
     (let [arg (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) "")))]
       (cond

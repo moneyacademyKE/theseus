@@ -20,6 +20,7 @@
   (:require [bb-agent.aci :as aci]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
+            [bb-agent.tools :as tools]
             [cheshire.core :as json]
             [clojure.edn :as edn]
             [clojure.set :as cset]
@@ -115,6 +116,75 @@
 (defn- cleanup-child-sessions! [sids]
   (doseq [sid sids]
     (try (session/reset! sid) (catch Exception _ nil))))
+
+(defn- tool-ok!
+  "Unwrap a tool result map on `:status :ok` (preferring :output, then :data,
+   then :result), or throw structured ex-info on :error / :denied."
+  [res]
+  (if (= :ok (:status res))
+    (cond
+      (contains? res :output) (:output res)
+      (contains? res :data) (:data res)
+      (contains? res :result) (:result res)
+      :else res)
+    (throw (ex-info (str (or (:error/message res)
+                             (:reason res)
+                             (str "Tool failed: " (:tool/name res) " (" (:status res) ")")))
+                    (select-keys (or res {}) [:tool/name :status :error/message :denied? :reason])))))
+
+(defn- tool-fn-sym [tool-name]
+  (symbol (str/replace (str tool-name) "_" "-")))
+
+(defn- build-tools-ns
+  "Auto-generate the `t` SCI namespace directly from `tools/definitions` so
+   Code Mode scripts call `(t/read-file {:path ...})`, `(t/list)`, `(t/search ...)`,
+   `(t/help \"read_file\")`, and `(t/ok! ...)` with zero SDK drift (ADR 0140)."
+  [call-tool-fn]
+  (let [entries (->> tools/definitions
+                     (keep (fn [d]
+                             (let [f (:function d)
+                                   nm (:name f)]
+                               (when (and nm (not= "run_workflow" nm))
+                                 {:name nm
+                                  :fn (str "t/" (tool-fn-sym nm))
+                                  :sym (tool-fn-sym nm)
+                                  :description (or (:description f) "")
+                                  :parameters (:parameters f)}))))
+                     vec)
+        by-name (into {} (map (juxt :name identity) entries))
+        by-kebab (into {} (map (fn [e] [(name (:sym e)) e]) entries))
+        list-fn (fn []
+                  (mapv (fn [{:keys [name fn description]}]
+                          {:name name
+                           :fn fn
+                           :summary (first (str/split-lines description))})
+                        entries))
+        search-fn (fn [q]
+                    (let [needle (str/lower-case (str/trim (str (or q ""))))]
+                      (if (str/blank? needle)
+                        (list-fn)
+                        (filterv (fn [{:keys [name fn summary]}]
+                                   (let [hay (str/lower-case (str name " " fn " " summary))]
+                                     (str/includes? hay needle)))
+                                 (list-fn)))))
+        help-fn (fn [nm]
+                  (let [k (str/trim (str (or nm "")))
+                        e (or (get by-name k)
+                              (get by-kebab k)
+                              (get by-name (str/replace k "-" "_")))]
+                    (when e
+                      (select-keys e [:name :fn :description :parameters]))))
+        tool-fns (into {}
+                       (map (fn [{:keys [name sym]}]
+                              [sym (fn
+                                     ([] (call-tool-fn name {}))
+                                     ([args] (call-tool-fn name args)))])
+                            entries))]
+    (merge tool-fns
+           {'list list-fn
+            'search search-fn
+            'help help-fn
+            'ok! tool-ok!})))
 
 (defn run-workflow!
   "Execute a sandboxed Babashka/SCI workflow script with Code Mode + multi-agent
@@ -247,13 +317,17 @@
                                              'difference cset/difference}
                                'clojure.edn {'read-string edn/read-string}
                                'cheshire.core {'parse-string json/parse-string
-                                               'generate-string json/generate-string}}
+                                               'generate-string json/generate-string}
+                               't (build-tools-ns call-tool-fn)}
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
                   :bindings {'args (or args {})
                              'log log-fn
                              'phase phase-fn
                              'call-tool call-tool-fn
+                             'call-tool! (fn
+                                           ([tname] (tool-ok! (call-tool-fn tname {})))
+                                           ([tname targs] (tool-ok! (call-tool-fn tname targs))))
                              'agent agent-fn
                              'make-agent make-agent-fn
                              'trajectory trajectory-fn

@@ -23,6 +23,7 @@
    ["usage" "Show token usage"]
    ["autonomy" "Show RSI autonomy tier status"]
    ["plan" "Inspect or manage plans: /plan · /plan archive · /plan clear"]
+   ["codemode" "Toggle Code Mode toolcalls: /codemode [on|hybrid|off]"]
    ["model" "Show or switch the LLM model"]
    ["models" "Configure default and fallback models"]
    ["skills" "List all commands and skills"]

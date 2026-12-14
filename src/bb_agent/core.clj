@@ -624,7 +624,9 @@
                                  (tools/active-definitions round-cfg)
                                  active-tools)
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
+                   cm-block (tools/codemode-prompt-block round-cfg)
                    request-messages (cond-> messages
+                                      cm-block (conj {:role :system :content cm-block})
                                       pressure-nudge (conj {:role :system :content pressure-nudge}))
                    request (cond-> {:provider active-provider
                                     :model active-model

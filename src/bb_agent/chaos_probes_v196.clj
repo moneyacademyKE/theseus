@@ -875,4 +875,34 @@
                        (and (true? (:lock-busy? nested))
                             (= :error (:status bad-res))
                             (str/includes? (str/lower-case (str (:error/message bad-res))) "json"))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :codemode-t-sdk-auto-generated-and-ok-bang-fail-fast
+              #(let [run-wf (requiring-resolve 'bb-agent.workflow/run-workflow!)
+                     stub (fn [nm a]
+                            (if (= "shell" nm)
+                              {:status :error :error/message "denied-cmd"}
+                              {:status :ok :output (str nm ":" (:path a))}))
+                     ok-r (run-wf {:script "(let [h (t/help \"read_file\")
+                                                  v (t/ok! (t/read-file {:path \"x\"}))]
+                                              {:h (:name h) :v v :n (count (t/list))})"}
+                                  {:workflow/call-tool stub})
+                     err-r (run-wf {:script "(t/ok! (t/shell {:command \"rm\"}))"}
+                                   {:workflow/call-tool stub})]
+                 (and (= :ok (:status ok-r))
+                      (= "read_file" (get-in ok-r [:result :h]))
+                      (= "read_file:x" (get-in ok-r [:result :v]))
+                      (>= (get-in ok-r [:result :n]) 25)
+                      (= :error (:status err-r))
+                      (str/includes? (str (:error/message err-r)) "denied-cmd"))))
+   (run-probe :codemode-schema-compression-and-slash-toggle
+              #(let [active-defs (requiring-resolve 'bb-agent.tools/active-definitions)
+                     cm-block (requiring-resolve 'bb-agent.tools/codemode-prompt-block)
+                     classic-n (count (pr-str (active-defs {})))
+                     hybrid-n (count (pr-str (active-defs {:tools/mode :hybrid})))
+                     cm-defs (active-defs {:tools/mode :codemode})
+                     cm-n (count (pr-str cm-defs))]
+                 (and (= 3 (count cm-defs))
+                      (< cm-n (* 0.15 classic-n))
+                      (< hybrid-n (* 0.30 classic-n))
+                      (string? (cm-block {:tools/mode :codemode}))
+                      (nil? (cm-block {})))))])
