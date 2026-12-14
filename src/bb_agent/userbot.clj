@@ -20,7 +20,7 @@
   #{"whoami" "dialogs" "topics" "history" "search" "download"})
 
 (def ^:private mutate-actions
-  #{"upload" "send" "topic_split" "create_channel" "invite_link" "promote_admin" "login"})
+  #{"upload" "upload-video" "send" "topic_split" "create_channel" "invite_link" "promote_admin" "login"})
 
 (def ^:private destructive-actions
   #{"delete_channel" "delete_messages"})
@@ -173,7 +173,8 @@
           (f)
           busy)))))
 
-(defn- build-argv [bin session-path {:keys [action chat query msg_id file_path out_path caption text limit topic_id]}]
+(defn- build-argv [bin session-path {:keys [action chat query msg_id file_path out_path caption text limit topic_id
+                                       width height duration]}]
   ;; Separate subcommands ensure older sidecars reject topic writes rather than
   ;; interpreting them as chat-wide writes to General.
   (let [base [bin "--session" session-path (if topic_id (str action "-to-topic") action)]
@@ -187,9 +188,29 @@
       "download" (conj destination (str msg_id) (str out_path))
       "upload" (cond-> (conj destination (str file_path))
                  (not (str/blank? (str caption))) (conj (str caption)))
+      "upload-video" (conj destination (str file_path) (str width) (str height)
+                           (str (double duration)) (str caption))
       "send" (conj destination (str text))
       "login" base
       base)))
+
+(defn- video-args-valid? [{:keys [chat topic_id file_path width height duration]}]
+  (and (integer? chat) (neg? chat)
+       (integer? topic_id) (<= 2 topic_id Integer/MAX_VALUE)
+       (string? file_path) (str/ends-with? file_path ".mp4")
+       (pos-int? width) (<= width 4096)
+       (pos-int? height) (<= height 4096)
+       (number? duration) (< 0 (double duration) 86400)))
+
+(defn- run-sidecar! [argv extra-env action]
+  (let [opts {:out :string :err :string :extra-env extra-env}]
+    (if (= "upload-video" action)
+      (let [p (apply proc/process (assoc opts :in :close :shutdown proc/destroy-tree) argv)]
+        (try
+          (deref p 900000 {:exit 124 :out "" :err "Video upload timed out"})
+          (finally
+            (when (.isAlive (:proc p)) (proc/destroy-tree p)))))
+      (apply proc/shell (assoc opts :continue true) argv))))
 
 (defn run-userbot-tool
   "Execute a Telegram MTProto userbot action behind 3-tier safety gating,
@@ -221,12 +242,16 @@
        :error/message (str "Destructive userbot action `" action "` requires operator approval AND confirm_destructive=true.")}
 
       (and (contains? norm-args :topic_id)
-           (not (and (#{"upload" "send"} action)
+           (not (and (#{"upload" "upload-video" "send"} action)
                      (integer? topic-id)
                      (<= 2 topic-id Integer/MAX_VALUE))))
       {:status :error
        :tool/name "tg_userbot"
-       :error/message "topic_id must be an integer from 2 to 2147483647 and is only supported for upload or send."}
+       :error/message "topic_id must be an integer from 2 to 2147483647 and is only supported for upload, upload-video, or send."}
+
+      (and (= "upload-video" action) (not (video-args-valid? norm-args)))
+      {:status :error :tool/name "tg_userbot"
+       :error/message "upload-video requires a numeric group ID, forum topic ID, MP4 path, and positive dimensions and duration."}
 
       (= "import_session" action)
       (let [src (or (:source norm-args)
@@ -246,11 +271,7 @@
               locked (with-session-lock
                        session-path
                        (fn []
-                         (let [res (apply proc/shell {:out :string
-                                                      :err :string
-                                                      :continue true
-                                                      :extra-env extra-env}
-                                          argv)
+                         (let [res (run-sidecar! argv extra-env action)
                                out (str/trim (str (:out res)))]
                            (try
                              (let [parsed (json/parse-string out true)]

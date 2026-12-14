@@ -167,6 +167,8 @@
                                [bb-agent.stress-test]
                                [bb-agent.session-test]
                                [bb-agent.telegram-lifecycle-test]
+                               [bb-agent.social-video-test]
+                               [bb-agent.telegram-social-video-test]
                                [bb-agent.goal.author-progress-test]
                                [bb-agent.brief-test]
                                [bb-agent.delivery-target-test]
@@ -385,6 +387,8 @@
                                              'bb-agent.stress-test
                                              'bb-agent.session-test
                                              'bb-agent.telegram-lifecycle-test
+                                             'bb-agent.social-video-test
+                                             'bb-agent.telegram-social-video-test
                                              'bb-agent.boot-health-test
                                              'bb-agent.goal.author-progress-test
                                              'bb-agent.brief-test

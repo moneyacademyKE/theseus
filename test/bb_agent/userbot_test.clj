@@ -129,6 +129,9 @@
            upload {"action" "upload" "chat" "-1001234567890" "topic_id" 705
                    "file_path" "video with spaces.mp4" "caption" "1080p60"}
            send {:action "send" :chat "-1001234567890" :topic_id 705 :text "hi"}
+           video {:action "upload-video" :chat -1001234567890 :topic_id 705
+                  :file_path "video with spaces.mp4" :width 1920 :height 1080
+                  :duration 6.75 :caption "1080p60"}
            captured #(vec (str/split-lines (slurp receipt)))]
        (spit bin (str "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$2.argv\"\n"
                       "printf '%s\\n' '{\"ok\":true,\"message_id\":42}'\n"))
@@ -143,6 +146,17 @@
          (is (= :ok (:status (ub/run-userbot-tool (dissoc send :topic_id) cfg))))
          (is (= ["--session" session "send" "-1001234567890" "hi"] (captured))))
 
+       (testing "streaming video is destination-pinned and requires approval and valid media metadata"
+         (is (= :ok (:status (ub/run-userbot-tool video cfg))))
+         (is (= ["--session" session "upload-video-to-topic" "-1001234567890" "705"
+                 "video with spaces.mp4" "1920" "1080" "6.75" "1080p60"] (captured)))
+         (spit receipt "")
+         (is (true? (:approval-required? (ub/run-userbot-tool video (dissoc cfg :userbot/operator-approved?)))))
+         (doseq [bad [(dissoc video :topic_id) (assoc video :chat "@other_group")
+                      (assoc video :width 0) (assoc video :duration ##NaN)]]
+           (is (= :error (:status (ub/run-userbot-tool bad cfg)))))
+         (is (= "" (slurp receipt))))
+
        (testing "invalid or unsupported topic inputs never reach a sidecar"
          (spit receipt "")
          (doseq [bad [nil 0 1 -705 "705" 2147483648]]
@@ -156,5 +170,5 @@
          (spit bin (str "#!/bin/sh\ncase \"$3\" in\n"
                         "  upload|send) echo '{\"ok\":true,\"message_id\":99}' ;;\n"
                         "  *) echo '{\"ok\":false,\"error\":\"unknown subcommand\"}'; exit 1 ;;\nesac\n"))
-         (doseq [args [send upload]]
+         (doseq [args [send upload video]]
            (is (= "unknown subcommand" (:error/message (ub/run-userbot-tool args cfg))))))))))

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use grammers_client::media::Attribute;
 use grammers_client::message::{InputMessage, Message};
 use grammers_client::{tl, Client, SignInError};
 use grammers_mtsender::SenderPool;
@@ -332,7 +333,7 @@ async fn run_cmd(client: &Client, creds: &Creds, session_path: &Path, args: &[St
             let size = std::fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
             Ok(format!("{{\"ok\":true,\"path\":{},\"bytes\":{}}}", jstr(out_path), size))
         }
-        "upload" | "upload-to-topic" | "send" | "send-to-topic" => {
+        "upload" | "upload-to-topic" | "send" | "send-to-topic" | "upload-video-to-topic" => {
             let who = args.get(1).ok_or_else(|| anyhow::anyhow!("chat required"))?;
             let (topic_id, payload_index) = if cmd.ends_with("-to-topic") {
                 let topic_id: i32 = args
@@ -351,14 +352,34 @@ async fn run_cmd(client: &Client, creds: &Creds, session_path: &Path, args: &[St
             let payload = args.get(payload_index).ok_or_else(|| {
                 anyhow::anyhow!(if uploading { "file_path required" } else { "text required" })
             })?;
+            let video = if cmd == "upload-video-to-topic" {
+                let field = |i: usize| args.get(payload_index + i)
+                    .ok_or_else(|| anyhow::anyhow!("video width, height and duration required"));
+                let w: i32 = field(1)?.parse()?;
+                let h: i32 = field(2)?.parse()?;
+                let seconds: f64 = field(3)?.parse()?;
+                anyhow::ensure!((1..=4096).contains(&w) && (1..=4096).contains(&h), "invalid video dimensions");
+                anyhow::ensure!(seconds > 0.0 && seconds < 86400.0, "invalid video duration");
+                anyhow::ensure!(payload.ends_with(".mp4"), "streaming upload requires an MP4");
+                Some(Attribute::Video { round_message: false, supports_streaming: true,
+                    duration: Duration::from_secs_f64(seconds), w, h })
+            } else {
+                None
+            };
             let peer = resolve_peer(client, who).await?;
             if let Some(id) = topic_id {
                 require_open_topic(client, peer, id).await?;
             }
             let message = if uploading {
-                let caption = args.get(payload_index + 1).map(String::as_str).unwrap_or("");
+                let caption_offset = if video.is_some() { 4 } else { 1 };
+                let caption = args.get(payload_index + caption_offset).map(String::as_str).unwrap_or("");
                 let uploaded = client.upload_file(payload).await?;
-                InputMessage::new().text(caption).document(uploaded)
+                let captioned = InputMessage::new().text(caption);
+                if let Some(attribute) = video {
+                    captioned.mime_type("video/mp4").document(uploaded).attribute(attribute)
+                } else {
+                    captioned.document(uploaded)
+                }
             } else {
                 InputMessage::from(payload.as_str())
             };

@@ -30,6 +30,7 @@
             [bb-agent.telegram-group :as group]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.telegram-media :as media]
+            [bb-agent.telegram-social-video :as social-video]
             [bb-agent.telegram-state :as state]
             [bb-agent.version :as version]
             [cheshire.core :as json]
@@ -174,15 +175,20 @@
      (let [in-flight @in-flight-updates
            fresh (remove #(or (contains? @seen (:update_id %))
                               (contains? in-flight (:update_id %)))
-                         updates)]
+                         updates)
+           [_ social-updates] (social-video/partition-updates! cfg fresh)
+           social-ids (into #{} (map :update_id) social-updates)
+           kind (fn [u] (if (contains? social-ids (:update_id u))
+                          :social-video (media/update-kind u)))]
+       ;; A social-video update already has a durable job and must never also
+       ;; enter the model lane. Kick even on an empty poll to recover queued work.
+       (social-video/kick! cfg)
        ;; Dispatch in update order: reactions and edits land as notes for the
        ;; NEXT turn, not one that already ran. Consecutive message runs still
        ;; batch as albums. Message batches run on per-(chat, topic) FIFO lanes
        ;; so distinct chats/topics run in parallel without head-of-line blocking.
-       (doseq [chunk (partition-by #(let [k (media/update-kind %)]
-                                      (if (= :message k) :messages k))
-                                   fresh)]
-         (if (= :message (media/update-kind (first chunk)))
+       (doseq [chunk (partition-by kind fresh)]
+         (if (= :message (kind (first chunk)))
            (doseq [batch (media/batches chunk)]
              ;; Record every observed group message so future turns have
              ;; conversational context — independent of whether we respond.
@@ -261,7 +267,8 @@
                                 (swap! in-flight-updates disj uid)))))]
                    (swap! pending conj p)))
                (do
-                 (case (media/update-kind u)
+                 (case (kind u)
+                   :social-video nil
                    :reaction (intake/handle-reaction! @live-cfg (:message_reaction u))
                    :my_chat_member
                    (let [res (auto-reg/handle-my-chat-member! @live-cfg (:my_chat_member u))]
