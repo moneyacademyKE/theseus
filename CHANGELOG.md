@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v1.126.0 - 2026-12-14
+
+### Added — Complete Goal-Runner Parity & Plan Engine v2: Auto-Resume, Auto-Escalation, DAG, `verify_all_cmd`, Step Timing, `skip`/`add_step` & Archive CLI (ADR `0137`)
+
+- **Post-Restart Auto-Resume (`bb-agent.plan`):** Added `plan/resumable-plans`, `plan/record-resume!`, and `plan/resume-prompt` bounded by `:max-resumes` (default `3`), so unfinished plans survive restarts and resume cleanly without manual re-prompting.
+- **Automatic Model Escalation (`bb-agent.core`, `bb-agent.plan`):** Wired `:escalate-recommended?` in `core/run-turn!` to automatically flip `@infered-tier` to `"strong"`, switch to `:plan/escalation-model` when configured, and stamp `:plan/escalated? true` after repeated step verification failures (`:fail-count >= 2`).
+- **Step DAG Dependencies (`bb-agent.plan`, `bb-agent.tools`):** Steps accept `:depends-on` (`depends_on` in tool input), mechanically enforced on `plan start` and `plan complete` so out-of-order execution is rejected until upstream dependencies are `:done` or `:skipped`.
+- **Whole-Plan `verify_all_cmd` Acceptance Gate (`bb-agent.plan`, `bb-agent.tools`):** Completing the final step runs `verify_all_cmd` (when configured) before archiving (`:status :completed`); failure keeps the plan active and surfaces stdout/stderr.
+- **Per-Step Wall-Clock Timing (`bb-agent.plan`):** Tracks `:duration-ms` per completed step and renders elapsed times (`fmt-ms`, gated at `>= 100 ms`) inline on the live Telegram Plan Card.
+- **Adaptive `skip` & `add_step` (`bb-agent.plan`, `bb-agent.tools`):** `plan skip` marks obsolete steps `:skipped` (`⏭️`, non-blocking for Completion Gate and archive) with optional `:reason`; `plan add_step` appends new steps mid-flight without wiping completed progress.
+- **Automatic Plan Archive & CLI (`bb-agent.plan`, `bb.edn`):** Completed plans archive automatically into `state/plans/archive/` (pruned to last 50); added `bb plan [active|archive|show <session-id>]` for instant CLI inspection. Registered `src/bb_agent/plan.clj` (`497 LOC`) in `certification/core-new-modules`.
+- **210-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 208 to **210/210 probes** (`:plan-engine-v2-dag-verify-all-skip-add-step-and-archive`, `:plan-engine-v2-resumable-plans-bound-and-resume-prompt`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb anti-slop src/bb_agent/plan.clj` (`PASS 0/100`), `bb chaos` (`210/210` probes passed), `bb test:fast` (`exit 0`, `114/558` goal tests + `29/29` Node web tests), `plan-engine-v2-test` + `plan-goal-parity-test` + `core-test` + 4 `e2e.*` (`84` tests / `592` assertions, `0` failures, `0` errors), and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.125.0 - 2026-12-14
 
 ### Added — Goal-Runner Parity in Normal Prompts: Live Telegram Plan Card, Completion Gate, Per-Step Rollback & Stall Escalation (ADR `0136`)
