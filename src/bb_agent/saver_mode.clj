@@ -63,7 +63,7 @@
   (if-not active?
     cfg
     (let [prov (:provider cfg)
-          rounds (long (or (:max-tool-rounds cfg) 8))
+          rounds (long (or (:max-tool-rounds cfg) 24))
           scaled-rounds (max 2 (long (Math/floor (* rounds step-ratio))))
           hist (:history-budget-chars cfg)
           scaled-hist (when hist (max 400 (long (Math/floor (* (long hist) history-ratio)))))

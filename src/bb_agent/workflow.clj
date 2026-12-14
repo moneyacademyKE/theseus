@@ -29,7 +29,7 @@
 
 (def ^:private default-timeout-ms 120000)
 (def ^:private max-timeout-ms 600000)
-(def ^:private default-max-tool-calls 64)
+(def ^:private default-max-tool-calls 192)
 (def ^:private default-max-agents 12)
 (def ^:private default-max-concurrency 4)
 (def ^:private max-concurrency-cap 8)
@@ -64,7 +64,7 @@
                                  :stream/enabled? false
                                  :turn/cancelled? cancelled?-fn
                                  :workflow/depth (inc (long (or (:workflow/depth cfg) 0)))
-                                 :max-tool-rounds (min 16 (max 1 (long (or max-rounds 8)))))
+                                 :max-tool-rounds (min 48 (max 1 (long (or max-rounds 24)))))
                     model (assoc :model model))
         full-prompt (if (and (string? role) (not (str/blank? role)))
                       (str "[Role: " role "]\n" prompt)

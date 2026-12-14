@@ -18,7 +18,7 @@
                :read-only? true
                :tier :reasoning
                :reasoning-effort :high
-               :max-rounds 10
+               :max-rounds 30
                :next-mode :code
                :allowed-tools #{"read_file" "search" "list_files" "git_status" "git_diff" "git_log" "repo_map" "query_graph" "plan"}
                :overlay "Mode: Architect — Hammock-Driven Development & Design in Practice: state problem, glossary, non-goals, and trade-off matrix before editing."}
@@ -26,7 +26,7 @@
           :read-only? false
           :tier :balanced
           :reasoning-effort :medium
-          :max-rounds 24
+          :max-rounds 72
           :next-mode :review
           :allowed-tools nil
           :overlay "Mode: Code — REPL-driven Red/Green TDD: probe/test live via repl_eval (aim small, miss small), edit Clojure structurally via clj_edit, and verify full gates bare."}
@@ -34,7 +34,7 @@
            :read-only? false
            :tier :reasoning
            :reasoning-effort :high
-           :max-rounds 16
+           :max-rounds 48
            :next-mode :review
            :allowed-tools nil
            :overlay "Mode: Debug — Scientific Method: state steps/expected/actual, bisect hypothesis space one variable at a time via repl_eval (inspect/taps/last-error), and prove the fix as the final experiment."}
@@ -42,7 +42,7 @@
             :read-only? true
             :tier :reasoning
             :reasoning-effort :high
-            :max-rounds 8
+            :max-rounds 24
             :next-mode :code
             :allowed-tools #{"read_file" "search" "list_files" "git_status" "git_diff" "git_log" "repo_map" "query_graph"}
             :overlay "Mode: Review — audit diffs for simplicity, Spec-ulation (accretive vs breaking changes), security, anti-slop, and edge cases; never mutate."}
@@ -50,7 +50,7 @@
               :read-only? true
               :tier :balanced
               :reasoning-effort :medium
-              :max-rounds 10
+              :max-rounds 30
               :next-mode :architect
               :allowed-tools #{"read_file" "search" "list_files" "git_diff" "git_log" "web_search" "browser_read" "repo_map" "query_graph"}
               :overlay "Mode: Research — gather cited primary facts across repo and web without mutating files."}
@@ -58,7 +58,7 @@
          :read-only? true
          :tier :fast
          :reasoning-effort :low
-         :max-rounds 4
+         :max-rounds 12
          :next-mode :code
          :allowed-tools #{"read_file" "search" "list_files" "repo_map" "query_graph"}
          :overlay "Mode: Ask — answer concisely from verified context in plain language."}
@@ -66,7 +66,7 @@
          :read-only? false
          :tier :balanced
          :reasoning-effort :medium
-         :max-rounds 12
+         :max-rounds 36
          :next-mode :review
          :allowed-tools nil
          :overlay "Mode: Ops — inspect live health, queues, beads, orchestrator runs, and daemons safely."}})

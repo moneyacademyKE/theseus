@@ -208,8 +208,8 @@ Do NOT run the goal. Write files only.")
         ceiling (quot (* (long idle) 3) (* 4 (long steps) (long attempts)))]
     (-> (cond-> (-> base
                     (assoc :session/id (str "goal-author-" name) :cwd ws)
-                    (assoc :max-tool-rounds (max (or (:max-tool-rounds base) 8)
-                                                 (or (:goal/max-authoring-rounds base) 48)))
+                    (assoc :max-tool-rounds (max (or (:max-tool-rounds base) 24)
+                                                 (or (:goal/max-authoring-rounds base) 144)))
                     (assoc :approval/ask (constantly :approved))
                     (update :retry merge {:max-attempts attempts}))
           (:goal/author-model base) (assoc :model (:goal/author-model base))

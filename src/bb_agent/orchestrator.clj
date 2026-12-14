@@ -199,7 +199,7 @@
                                :session/shared? true
                                :stream/enabled? false
                                :turn/cancelled? #(cancel-requested? run-id)
-                               :max-tool-rounds 24)
+                               :max-tool-rounds 72)
                         (str "[Orchestrator Role: " (or role (name phase)) "]\n" prompt))
         final (str (:assistant/final turn))]
     {:ok? (boolean (:turn/ok turn true))
@@ -561,29 +561,29 @@
         "  (phase \"gap-analysis\")\n"
         "  (def gap (agent (str \"Perform a Rich Hickey Gap Analysis vs OpenCrabs for: \" goal\n"
         "                       \". Save tables to docs/ and return P0 recommendations.\")\n"
-        "                  {:role \"architect\" :max-rounds 8}))\n"
+        "                  {:role \"architect\" :max-rounds 24}))\n"
         "  (phase \"implement\")\n"
         "  (def impl (agent (str \"Implement P0 recommendations with Red/Green TDD (Babashka, zero new deps):\\n\" gap)\n"
-        "                   {:role \"implementer\" :max-rounds 12}))\n"
+        "                   {:role \"implementer\" :max-rounds 36}))\n"
         "  (phase \"dogfood-stress\")\n"
         "  (def stress\n"
         "    (pipeline (range 1 " (inc (long max-stress-rounds)) ")\n"
         "      (fn [round]\n"
         "        (let [scout (agent (str \"Adversarial stress round \" round \" for: \" goal\n"
         "                                \". Probe live logs, races, timeouts. End with FINDINGS: N.\")\n"
-        "                           {:role \"stress-scout\" :max-rounds 8})]\n"
+        "                           {:role \"stress-scout\" :max-rounds 24})]\n"
         "          (agent (str \"Fix all concrete findings with Red/Green TDD:\\n\" scout)\n"
-        "                 {:role \"stress-fixer\" :max-rounds 10})))))\n"
+        "                 {:role \"stress-fixer\" :max-rounds 30})))))\n"
         "  (phase \"polish\")\n"
         "  (def polish (agent (str \"Second-pass fresh-eyes polish on git diff & adjacent seams for: \" goal)\n"
-        "                     {:role \"polisher\" :max-rounds 8}))\n"
+        "                     {:role \"polisher\" :max-rounds 24}))\n"
         "  (phase \"cleanup\")\n"
         "  (def cleanup (agent \"Clean up repo: absorb-after-verify parallel work (Rule 2), update ADR, verify bb lint & clean git status.\"\n"
-        "                      {:role \"cleaner\" :max-rounds 8}))\n"
+        "                      {:role \"cleaner\" :max-rounds 24}))\n"
         (when release?
           (str "  (phase \"release\")\n"
                "  (def rel (agent \"Cut release per AGENTS.md Rule 12: bump version.clj + CHANGELOG.md, push, tag, gh release, rebuild binary, kickstart daemons.\"\n"
-               "                  {:role \"releaser\" :max-rounds 10}))\n"))
+               "                  {:role \"releaser\" :max-rounds 30}))\n"))
         "  {:goal goal :gap gap :impl impl :stress stress :polish polish :cleanup cleanup"
         (when release? " :release rel") "})\n")))
 

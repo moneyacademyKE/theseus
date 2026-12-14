@@ -30,7 +30,7 @@
             [bb-agent.usage :as usage]
             [clojure.string :as str]))
 
-(def ^:private default-max-tool-rounds 8)
+(def ^:private default-max-tool-rounds 24)
 
 (def ^:private default-nudge-final-rounds
   "Extension window when the budget runs out: one converge-NOW message

@@ -224,7 +224,7 @@
                                 true (assoc :session/id (str "subagent-" id)
                                             :cwd child-cwd
                                             :subagent/depth (inc depth)
-                                            :max-tool-rounds (min 12 (max 1 (long (or max_rounds 8)))))
+                                            :max-tool-rounds (min 36 (max 1 (long (or max_rounds 24)))))
                                 read-only? (assoc :mode :plan)
                                 (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
                                 parent-exp (assoc :security/exposure parent-exp))
