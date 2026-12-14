@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.135.0 - 2026-12-14
+
+### Added — Whimsy-First Chat & Mechanical `.md` Offload Backstop (ADR `0144`)
+
+- **Register Separation (`brain/00-soul.md`):** Separated voice by surface — Eileen in chat (≤ 8 lines / ~800 chars, dryly human even on refusals & bad news) and seriousness in uploaded `.md` attachments.
+- **Mechanical `.md` Offload Backstop (`bb-agent.telegram-delivery`, `bb-agent.telegram-upload`, `bb-agent.telegram-intake`):** `delivery/plan-md-offload` checks outbound LLM turn replies against `:md-offload-chars` (default `1800`; opt-out via `:md-offload? false`). Long replies are automatically written to `<home>/state/reply-docs/reply-<ts>.md`, uploaded via `upload/send-file!` (preserving preflight secret scanning + bounded retry ladder), and accompanied in chat by only the punchy compass excerpt (≤ 650 chars at a clean paragraph/code-fence boundary + attachment pointer). Falls back cleanly to full HTML if document upload fails so no reply is ever lost.
+- **224-Probe Chaos Suite (`bb-agent.chaos-probes-v196`, `test/bb_agent/chaos_certification_test.clj`):** Expanded deterministic chaos suite from 223 to **224/224 probes** (`:telegram-whimsy-md-offload-backstop-and-fallback`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `telegram-md-offload-test` (`3` tests / `15` assertions, `0` failures, `0` errors), **224/224 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.134.0 - 2026-12-14
 
 ### Added — Mechanized 7 High-Utility Archived Rules into Code (ADR `0143`)
