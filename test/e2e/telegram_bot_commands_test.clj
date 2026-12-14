@@ -22,14 +22,14 @@
         "skills follow, with converted names")))
 
 (deftest build-commands-dedupes-and-protects-native
-  (let [cmds (bot-commands/build-commands [{:name "goal" :description "A skill trying to shadow native /goal"}
+  (let [cmds (bot-commands/build-commands [{:name "plan" :description "A skill trying to shadow native /plan"}
                                            {:name "foo-bar" :description "hyphen"}
                                            {:name "foo_bar" :description "underscore twin"}])
         by-name (group-by :command cmds)]
-    (is (= 1 (count (get by-name "goal")))
+    (is (= 1 (count (get by-name "plan")))
         "a skill cannot shadow or duplicate a native command")
-    (is (= "Supervised goal build: /goal <what to build> · cancel · status <name> · resume <name>"
-           (:description (first (get by-name "goal"))))
+    (is (= "Inspect or manage plans: /plan · /plan archive · /plan clear"
+           (:description (first (get by-name "plan"))))
         "the native entry keeps its own description")
     (is (= 1 (count (get by-name "foo_bar")))
         "hyphenated and underscored twins collapse to one menu entry")
