@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.139.0 - 2026-12-14
+
+### Changed — 1-Tap Highest-Utility Next Action Button & Sticker Removal (ADR `0148`)
+
+- **1-Tap Highest-Utility Next Action (`bb-agent.telegram-delight`, `bb-agent.telegram-intake`):** Replaced the Flow Card's `[🛑 Stop]` button with a dynamic 1-tap `chip:auto_next` button (`highest-utility-next-action`) that resolves the highest-leverage next move automatically (unfinished plan step → top ready Bead → repo/PR/heal highest-utility action), eliminating typing.
+- **Sticker Subsystem Removed (`bb-agent.telegram-delight`, `bb-agent.tools`):** Deleted `src/bb_agent/telegram_stickers.clj`, removed local sticker files, deleted the Telegram sticker set `eileen_theseus_by_eileenslybot`, and simplified `telegram_media` + `maybe-celebrate!` to pure Telegram-native GIFs (`sendAnimation`).
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `autonomous-modes-parallel-delight-test` + `telegram-delight-test` + `telegram-stickers-polls-zine-test` (`13` tests / `48` assertions, `0` failures, `0` errors), **230/230 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.138.0 - 2026-12-14
 
 ### Added — Parallel Telegram-GIF Delight & Autonomous Hybrid CodeMode / Escalation (ADR `0147`)
