@@ -16,16 +16,20 @@
    cheap, index-notated, reversible. A :code recommendation waits for
    the owner. No pushes, no PRs, no source edits from a cron lane."
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.platform :as platform]
             [babashka.http-client :as http]
             [cheshire.core :as json]
             [clojure.edn :as edn]
+            [clojure.set :as cset]
             [clojure.string :as str]))
 
 (def ^:private user-agent "theseus-rsi-learn/1.0")
 (def ^:private max-readme-chars 4000)
 (def ^:private default-limit 6)
+
+(declare recent-zero-attempt? record-attempt!)
 
 (def default-queries
   "Topic queries, ANDed with the freshness window by fetch!. Two topics
@@ -583,7 +587,7 @@
    the seen-ledger write so a probe can't starve tomorrow's scout of its own
    finds; it still writes a digest, which is why the no-clobber rule matters for
    probes too. Returns :preserved naming the file it refused to overwrite."
-  [{:keys [now limit dry-run? search-fn readme-fn]
+  [{:keys [now limit dry-run? force? search-fn readme-fn]
     :or {limit default-limit
          search-fn search
          ;; readme-result, not fetch-readme: the digest row must be able to say
@@ -595,8 +599,12 @@
   (let [now (or now (java.time.Instant/now))
         since (iso-day (.minus now (* 7 24 3600) java.time.temporal.ChronoUnit/SECONDS))
         seen (load-seen-rows)
-        found (->> (for [q (queries (config/load-config))]
-                     (search-fn {:query q :since since :limit 10}))
+        found (->> (for [q (queries (config/load-config))
+                         :when (or force? (not (recent-zero-attempt? q {})))]
+                     (let [hits (search-fn {:query q :since since :limit 10})]
+                       (when (and (empty? hits) (not dry-run?))
+                         (record-attempt! {:target q :kind :query :outcome :zero :detail (str "since=" since)}))
+                       hits))
                    (apply concat)
                    ;; Within one pass the id is the better key too: two queries
                    ;; can return the same repo under two spellings.
@@ -764,19 +772,38 @@
                             (re-seq #"(?m)^## (.+)$" ledger-text)))
                   #{})
           known-ids (ledger-ids ledger-text)
-          ;; Three outcomes in one pass, and the middle one is attributable:
-          ;; :name is the pre-existing gate, :id is the rename gate, :fresh is
-          ;; real work. group-by over a map keeps each group's order, so the
-          ;; appended text is still in digest order.
+          existing-blocks (if ledger-text (block-headings ledger-text) {})
+          theme-threshold 0.45
+          stopwords #{"this" "that" "with" "from" "into" "have" "will" "when" "then"
+                      "they" "them" "their" "there" "about" "which" "where" "while"
+                      "only" "also" "more" "less" "each" "both" "some" "such" "over"
+                      "under" "after" "before" "should" "could" "would" "knowledge" "code"
+                      "theme" "source" "repo" "github" "https"}
+          tokens-of (fn [s]
+                      (->> (re-seq #"[a-z][a-z0-9_-]{3,}" (str/lower-case (str s)))
+                           (remove stopwords)
+                           set))
+          jaccard (fn [a b]
+                    (let [u (count (cset/union a b))]
+                      (if (zero? u) 0.0 (/ (double (count (cset/intersection a b))) (double u)))))
+          existing-token-sets (mapv (fn [[_ body]] (tokens-of body)) existing-blocks)
+          theme-dup? (fn [body]
+                       (let [bt (tokens-of body)]
+                         (and (>= (count bt) 4)
+                              (boolean (some #(>= (jaccard bt %) theme-threshold)
+                                             existing-token-sets)))))
+          ;; Four outcomes in one pass: :name, :id, :theme, :fresh.
           split (group-by
                  (fn [[heading body]]
                    (cond
                      (contains? known (str/lower-case (str heading))) :name
                      (contains? known-ids (block-id body)) :id
+                     (theme-dup? body) :theme
                      :else :fresh))
                  blocks)
           fresh (get split :fresh [])
-          by-id (count (get split :id []))]
+          by-id (count (get split :id []))
+          by-theme (count (get split :theme []))]
       (when (seq fresh)
         (fs/create-dirs (fs/parent improvements))
         (spit (str improvements)
@@ -803,4 +830,48 @@
         ;; only when it fired, so the pre-existing return shape stays
         ;; byte-identical for a normal analysis (no-regression-promotion:
         ;; additive, never rewritten)
-        (pos? by-id) (assoc :skipped-by-id by-id)))))
+        (pos? by-id) (assoc :skipped-by-id by-id)
+        (pos? by-theme) (assoc :skipped-by-theme by-theme)))))
+
+;; ── Attempt Ledger: record the zero, or pay for it twice (ADR 0143) ──────────
+
+(def ^:private default-attempt-ttl-hours 24)
+(def ^:private max-attempt-entries 500)
+
+(defn attempt-ledger-path []
+  (fs/path (config/home) "state" "rsi" "attempt-ledger.edn"))
+
+(defn load-attempt-ledger []
+  (let [d (aio/read-edn-safe (attempt-ledger-path) [])]
+    (if (vector? d) d [])))
+
+(defn record-attempt!
+  "Append a structured attempt record (especially `:outcome :zero`) to
+   `state/rsi/attempt-ledger.edn` so zero-output targets are not paid for twice."
+  [{:keys [target kind outcome detail]}]
+  (let [entry {:target (str target)
+               :kind (or kind :query)
+               :outcome (or outcome :zero)
+               :detail (str (or detail ""))
+               :at (System/currentTimeMillis)}]
+    (aio/update-edn! (attempt-ledger-path) []
+                     (fn [xs]
+                       (vec (take-last max-attempt-entries (conj (vec (or xs [])) entry)))))
+    entry))
+
+(defn recent-zero-attempt?
+  "True when `target` recorded `:outcome :zero` within the last `ttl-hours` (default 24)."
+  ([target] (recent-zero-attempt? target {}))
+  ([target {:keys [now-ms ttl-hours] :or {ttl-hours default-attempt-ttl-hours}}]
+   (let [now (long (or now-ms (System/currentTimeMillis)))
+         ttl-ms (* (long (max 0 ttl-hours)) 3600000)
+         t-s (str target)]
+     (if (zero? ttl-ms)
+       false
+       (boolean
+        (some (fn [{:keys [target outcome at]}]
+                (and (= target t-s)
+                     (= outcome :zero)
+                     (number? at)
+                     (< (- now (long at)) ttl-ms)))
+              (load-attempt-ledger)))))))

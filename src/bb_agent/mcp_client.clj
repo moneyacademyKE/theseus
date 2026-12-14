@@ -14,6 +14,7 @@
 (def default-timeout-ms 10000)
 (def max-body-chars 2000000)
 (def default-max-result-chars 50000)
+(def default-max-mcp-tools 6)
 
 (def ^:private no-redirect-client
   (delay (http/client {:follow-redirects :never})))
@@ -211,10 +212,27 @@
           (seq @signals) (assoc :security/signals (vec (sort @signals))))))))
 
 (defn list-tools
+  "List MCP server tools, sanitizing descriptions and enforcing the
+   Code-Mode-only MCP policy (ADR 0143): servers exposing more than
+   `:max-tools` (default 6) are refused unless `:allow-per-operation? true`."
   ([client] (list-tools client nil))
   ([client cursor]
-   (sanitize-tools-list
-    (request client "tools/list" (cond-> {} cursor (assoc :cursor cursor))))))
+   (let [resp (sanitize-tools-list
+               (request client "tools/list" (cond-> {} cursor (assoc :cursor cursor))))
+         tools (get-in resp [:result :tools])
+         cap (long (or (:max-tools client) default-max-mcp-tools))]
+     (if (and (:ok? resp)
+              (sequential? tools)
+              (not (:allow-per-operation? client))
+              (> (count tools) cap))
+       {:ok? false
+        :mcp/policy-refused? true
+        :tool-count (count tools)
+        :max-tools cap
+        :error (str "MCP Code-Mode policy refused server exposing " (count tools)
+                    " tools (max " cap "). Use a Code-Mode MCP server (search + execute / code) "
+                    "or opt in explicitly with :allow-per-operation? true.")}
+       resp))))
 
 (defn- bound-tool-result
   "Sanitize invisible Unicode smuggling and cap oversized text blocks inside an

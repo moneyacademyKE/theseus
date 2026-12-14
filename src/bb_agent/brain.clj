@@ -57,11 +57,22 @@
     (or (some #(when (re-find #"Owns:" %) (str/trim %)) lines)
         (some #(when (seq (str/trim %)) (str/trim %)) lines))))
 
+(defn quarantined-page?
+  "True when a knowledge page has been marked `status: quarantined` or carries
+   a `revoked-by:` header (ADR 0143 source-revocation)."
+  [path]
+  (try
+    (let [head (let [txt (slurp (str path))]
+                 (subs txt 0 (min 600 (count txt))))]
+      (boolean (re-find #"(?mi)^(?:status:\s*quarantined|revoked-by:)" head)))
+    (catch Exception _ false)))
+
 (defn knowledge-index
   "One line per brain/knowledge/*.md: `name — scope`. The index rides in
   the system message; full content loads on demand (cat the file) when
-  its scope matches the current task. Empty when the dir is missing or
-  holds no markdown — top-level brain files stay always-loaded identity."
+  its scope matches the current task. Excludes quarantined/revoked pages.
+  Empty when the dir is missing or holds no markdown — top-level brain
+  files stay always-loaded identity."
   ([]
    (knowledge-index (str (brain-dir))))
   ([dir]
@@ -69,9 +80,61 @@
      (if-not (fs/exists? (str kd))
        []
        (->> (sort-by fs/file-name (fs/glob (str kd) "*.md"))
+            (remove quarantined-page?)
             (keep (fn [f]
                     (when-let [scope (scope-line f)]
                       (str (fs/file-name f) " — " scope)))))))))
+
+(defn recall-lessons
+  "Lesson recall budget (ADR 0143): retrieve matching non-quarantined knowledge
+   pages from `<dir>/knowledge/*.md`, strictly capped by `:max-pages` (default 2)
+   and `:max-chars` (default 4000). Returns `{:pages [...] :total-chars n :capped? bool}`."
+  ([query] (recall-lessons (str (brain-dir)) query {}))
+  ([dir query] (recall-lessons dir query {}))
+  ([dir query {:keys [max-pages max-chars] :or {max-pages 2 max-chars 4000}}]
+   (let [kd (fs/path dir "knowledge")
+         cap-pages (max 1 (long max-pages))
+         cap-chars (max 64 (long max-chars))
+         q-tokens (->> (re-seq #"[a-z0-9_-]{3,}" (str/lower-case (str (or query ""))))
+                       set)]
+     (if-not (fs/exists? (str kd))
+       {:pages [] :total-chars 0 :capped? false}
+       (let [candidates (->> (sort-by fs/file-name (fs/glob (str kd) "*.md"))
+                             (remove quarantined-page?)
+                             (map (fn [f]
+                                    (let [nm (fs/file-name f)
+                                          txt (slurp (str f))
+                                          hay (str/lower-case (str nm " " txt))
+                                          score (if (empty? q-tokens)
+                                                  1
+                                                  (count (filter #(str/includes? hay %) q-tokens)))]
+                                      {:name nm :path (str f) :text txt :score score})))
+                             (filter #(pos? (:score %)))
+                             (sort-by (juxt (comp - :score) :name))
+                             vec)]
+         (loop [rem candidates
+                acc []
+                used 0
+                capped? false]
+           (if (empty? rem)
+             {:pages acc :total-chars used :capped? capped?}
+             (let [{:keys [name path text score]} (first rem)]
+               (cond
+                 (>= (count acc) cap-pages)
+                 {:pages acc :total-chars used :capped? true}
+
+                 (<= (- cap-chars used) 0)
+                 {:pages acc :total-chars used :capped? true}
+
+                 :else
+                 (let [avail (- cap-chars used)
+                       trimmed? (> (count text) avail)
+                       snippet (if trimmed? (subs text 0 avail) text)]
+                   (recur (rest rem)
+                          (conj acc {:name name :path path :score score
+                                     :content snippet :truncated? trimmed?})
+                          (+ used (count snippet))
+                          (or capped? trimmed?))))))))))))
 
 (def ^:private brain-context-cache
   "Bounded per-directory fingerprint cache for `load-brain-context` (ADR 0116).

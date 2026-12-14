@@ -220,6 +220,7 @@
                                [bb-agent.repl-test]
                                [bb-agent.archetypes-test]
                                [bb-agent.archetype-live-wiring-test]
+                               [bb-agent.mechanized-rules-test]
                                [bb-agent.rdd-journal-test]
                                [bb-agent.component-wiring-test]
                                [bb-agent.audit-wave1-test]
@@ -441,6 +442,7 @@
                                              'bb-agent.repl-test
                                              'bb-agent.archetypes-test
                                              'bb-agent.archetype-live-wiring-test
+                                             'bb-agent.mechanized-rules-test
                                              'bb-agent.rdd-journal-test
                                              'bb-agent.component-wiring-test
                                              'bb-agent.audit-wave1-test

@@ -13,6 +13,7 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.plan-manifest :as pm]
             [bb-agent.platform :as platform]
             [bb-agent.session :as session]
             [bb-agent.time-travel :as time-travel]
@@ -109,10 +110,13 @@
     (when (and (= :active (:status p)) (seq (:steps p)))
       (str "## PLAN STATE (harness)\n"
            "Title: " (:title p) "\n"
+           (when (seq (:may-touch p))
+             (str "May-touch: " (str/join ", " (:may-touch p)) "\n"))
            (str/join "\n"
-                     (map (fn [{:keys [index title status depends-on]}]
+                     (map (fn [{:keys [index title status depends-on fail-history]}]
                             (str "[" (name (or status :pending)) "] " index ". " title
-                                 (when (seq depends-on) (str " (after " (str/join "," depends-on) ")"))))
+                                 (when (seq depends-on) (str " (after " (str/join "," depends-on) ")"))
+                                 (pm/format-fail-history fail-history)))
                           (:steps p)))))))
 
 (defn plan-gate-blocked?
@@ -133,23 +137,18 @@
   (let [title (str/trim (str (if (map? raw) (or (:title raw) (get raw "title") "") raw)))
         deps (when (map? raw)
                (->> (or (:depends-on raw) (:depends_on raw) (get raw "depends_on") [])
-                    (keep #(when (integer? %) (long %)))
-                    distinct
-                    vec))]
+                    (keep #(when (integer? %) (long %))) distinct vec))]
     (when-not (str/blank? title)
-      (cond-> {:index (inc idx)
-               :title title
-               :status :pending}
+      (cond-> {:index (inc idx) :title title :status :pending}
         (seq deps) (assoc :depends-on deps)))))
 
 (defn init-plan!
   ([session-id title steps] (init-plan! session-id title steps {}))
-  ([session-id title steps {:keys [verify-all-cmd max-resumes]
+  ([session-id title steps {:keys [verify-all-cmd max-resumes may-touch]
                             :or {max-resumes default-max-resumes}}]
-   (let [clean-steps (->> steps
-                          (keep-indexed normalize-step)
-                          (map-indexed (fn [i st] (assoc st :index (inc i))))
-                          vec)
+   (let [clean-steps (->> steps (keep-indexed normalize-step)
+                          (map-indexed (fn [i st] (assoc st :index (inc i)))) vec)
+         clean-globs (->> (or may-touch []) (map #(str/trim (str %))) (remove str/blank?) distinct vec)
          record (cond-> {:session/id (safe-session-id session-id)
                          :title (str/trim (str (or title "Session Plan")))
                          :status :active
@@ -158,9 +157,13 @@
                          :max-resumes (max 1 (long (or max-resumes default-max-resumes)))
                          :steps clean-steps}
                   (and (string? verify-all-cmd) (not (str/blank? verify-all-cmd)))
-                  (assoc :verify-all-cmd verify-all-cmd))]
+                  (assoc :verify-all-cmd verify-all-cmd)
+                  (seq clean-globs) (assoc :may-touch clean-globs))]
      (aio/write-private-file! (plan-file session-id) (pr-str record))
      record)))
+
+(defn may-touch-check [session-id target-path workspace]
+  (pm/check-may-touch (load-plan session-id) target-path workspace))
 
 (defn- update-step! [session-id step-idx f]
   (let [f-path (plan-file session-id)]
@@ -297,23 +300,20 @@
                 (do (mark-step-done! session-id step-idx verify-cmd note)
                     (assoc (finalize-if-complete! session-id cwd) :verify v))
                 (let [fail-count (inc (long (or (:fail-count target-step) 0)))
-                      updated-p (update-step! session-id step-idx #(assoc % :fail-count fail-count))
+                      fail-history (pm/append-fail-history (:fail-history target-step) fail-count verify-cmd v)
+                      updated-p (update-step! session-id step-idx #(assoc % :fail-count fail-count :fail-history fail-history))
                       cp-id (:checkpoint-id target-step)
                       rb (when (and rollback-on-fail? cp-id (string? cwd) (fs/directory? cwd))
                            (try (time-travel/restore-step! session-id cwd cp-id)
                                 (catch Exception e
-                                  (binding [*out* *err*]
-                                    (println "[plan] auto-rollback failed:" (.getMessage e)))
+                                  (binding [*out* *err*] (println "[plan] auto-rollback failed:" (.getMessage e)))
                                   {:ok? false})))
                       escalate? (>= fail-count 2)]
-                  (cond-> {:error (str "Verification failed (exit " (:exit v) "): "
-                                       (str/trim (str (:stderr v) " " (:stdout v))))
-                           :plan updated-p
-                           :verify v
-                           :fail-count fail-count}
+                  (cond-> {:error (str "Verification failed (exit " (:exit v) "): " (str/trim (str (:stderr v) " " (:stdout v))))
+                           :plan updated-p :verify v :fail-count fail-count :fail-history fail-history}
                     (:ok? rb) (assoc :rolled-back? true :checkpoint-id cp-id)
                     escalate? (assoc :escalate-recommended? true
-                                     :hint "Step failed verification 2+ times — escalate model tier or reframe approach.")))))
+                                     :hint "Step failed verification 2+ times — review :fail-history and escalate or reframe approach.")))))
             (do (mark-step-done! session-id step-idx nil note)
                 (finalize-if-complete! session-id cwd)))))
       {:error (str "Unknown plan step: " step-idx)})

@@ -339,19 +339,23 @@
                      {:prompt prompt
                       :prev-prompts prev-prompts
                       :tool-results (:tool/results completed)})]
-        (usage/append-event! (usage/event {:session-id id
-                                           :provider (or (:provider turn) (:provider cfg))
-                                           :model (or (:fallback/model turn) (:model cfg))
-                                           :prompt prompt
-                                           :final final-content
-                                           :usage usage
-                                           :fallback-tried (not-empty (:fallback/tried turn))
-                                           :fallback-served (:fallback/served-by turn)
-                                           :fallback-model (:fallback/model turn)
-                                           :self-healed (:turn/self-healed? completed)
-                                           :self-heal-attempts (:turn/self-heal-attempts completed)
-                                           :ok (:turn/ok completed true)
-                                           :signals signals}))))
+        (usage/append-event!
+         (cond-> (usage/event {:session-id id
+                               :provider (or (:provider turn) (:provider cfg))
+                               :model (or (:fallback/model turn) (:model cfg))
+                               :prompt prompt
+                               :final final-content
+                               :usage usage
+                               :fallback-tried (not-empty (:fallback/tried turn))
+                               :fallback-served (:fallback/served-by turn)
+                               :fallback-model (:fallback/model turn)
+                               :self-healed (:turn/self-healed? completed)
+                               :self-heal-attempts (:turn/self-heal-attempts completed)
+                               :ok (:turn/ok completed true)
+                               :signals signals})
+           (:turn/archetype completed) (assoc :turn/archetype (:turn/archetype completed))
+           true (assoc :tools/mode (or (:tools/mode cfg) :classic)
+                       :tool/calls (count (:tool/results completed)))))))
     (aw/on-turn-finished! cfg prompt completed)
     completed))
 

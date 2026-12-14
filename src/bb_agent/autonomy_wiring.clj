@@ -20,6 +20,7 @@
             [bb-agent.hooks :as hooks]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
+            [bb-agent.plan :as plan]
             [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
             [bb-agent.rules :as rules]
@@ -159,22 +160,24 @@
                                (merge args upd (when (and (:command upd) (:cmd args)) {:cmd (:command upd)}))
                                args)
                 req* (assoc request :tool/args updated-args)
-                dir-bad (when (and (mutating-write-call? tname updated-args)
-                                   cwd (fs/directory? cwd)
-                                   (not (false? (:rules/enforce? cfg)))
-                                   (or (:path updated-args) (:file updated-args)))
-                          (let [fp (str (or (:path updated-args) (:file updated-args)))
-                                body (str (or (:content updated-args) (:new_text updated-args) (:form updated-args) ""))
-                                chk (rules/check-direction-compliance cwd fp body)]
+                target-fp (or (:path updated-args) (:file updated-args))
+                manifest-chk (when (and (mutating-write-call? tname updated-args) sid target-fp)
+                               (plan/may-touch-check sid target-fp cwd))
+                dir-bad (when (and (mutating-write-call? tname updated-args) cwd (fs/directory? cwd)
+                                   (not (false? (:rules/enforce? cfg))) target-fp)
+                          (let [body (str (or (:content updated-args) (:new_text updated-args) (:form updated-args) ""))
+                                chk (rules/check-direction-compliance cwd (str target-fp) body)]
                             (when-not (:compliant? chk) chk)))]
-            (if dir-bad
+            (cond
+              (and manifest-chk (false? (:allowed? manifest-chk)))
+              {:blocked? true :source :plan-manifest :request req* :reason (:reason manifest-chk)}
+              dir-bad
               {:blocked? true :source :direction-forbid :request req*
                :reason (str "Rule `" (get-in dir-bad [:violations 0 :rule-id]) "` forbids `"
                             (get-in dir-bad [:violations 0 :pattern]) "` in " (:file dir-bad))}
-              (do
-                (when (mutating-write-call? tname updated-args)
-                  (maybe-auto-checkpoint! req* cfg))
-                {:blocked? false :request req*}))))))))
+              :else
+              (do (when (mutating-write-call? tname updated-args) (maybe-auto-checkpoint! req* cfg))
+                  {:blocked? false :request req*}))))))))
 
 ;; ── Post-Tool Compression, Anti-Slop Advisory & Hooks ────────────────────────
 

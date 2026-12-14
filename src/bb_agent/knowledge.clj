@@ -6,6 +6,7 @@
    except record-win!, stamp-review! and snapshot! — and the human
    promotion gate stays outside this ns by design."
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.coordinates :as coordinates]
             [bb-agent.brain :as brain]
@@ -1079,6 +1080,54 @@
   [paths]
   (first (remove #(fs/regular-file? (fs/path (str %))) paths)))
 
+(defn- revocations-path []
+  (fs/path (config/home) "state" "knowledge-revocations.edn"))
+
+(defn- stamp-quarantine-header [text source reason]
+  (let [stamp (str "status: quarantined\nrevoked-by: " source
+                   (when-not (str/blank? (str reason))
+                     (str "\nrevoked-reason: " reason)))]
+    (cond
+      (re-find #"(?mi)^status:\s*quarantined" text) text
+      (str/starts-with? text "---\n") (str "---\n" stamp "\n" (subs text 4))
+      :else (str "---\n" stamp "\n---\n" text))))
+
+(defn revoke-source!
+  "Source revocation (ADR 0143): find all knowledge pages in `dir` citing
+   `source-pattern`, tombstone the revocation in `state/knowledge-revocations.edn`,
+   and stamp `status: quarantined` + `revoked-by:` on each matched page so
+   `brain/knowledge-index` and `brain/recall-lessons` immediately exclude them.
+   Reversible: pages stay on disk as tombstones."
+  ([source-pattern]
+   (revoke-source! (str (fs/path (config/home) "brain" "knowledge")) source-pattern {}))
+  ([dir source-pattern]
+   (revoke-source! dir source-pattern {}))
+  ([dir source-pattern {:keys [reason dry-run?]}]
+   (let [needle (str/lower-case (str/trim (str (or source-pattern ""))))
+         matched (if (or (str/blank? needle) (not (fs/exists? (str dir))))
+                   []
+                   (->> (sort-by fs/file-name (fs/glob (str dir) "*.md"))
+                        (filter (fn [f]
+                                  (str/includes? (str/lower-case (slurp (str f))) needle)))
+                        vec))
+         quarantined (mapv str matched)]
+     (when-not dry-run?
+       (doseq [f matched]
+         (let [txt (slurp (str f))
+               updated (stamp-quarantine-header txt source-pattern reason)]
+           (when (not= txt updated)
+             (spit (str f) updated))))
+       (aio/update-edn! (revocations-path) []
+                        (fn [xs]
+                          (conj (vec (or xs []))
+                                {:source (str source-pattern)
+                                 :reason (str (or reason ""))
+                                 :quarantined quarantined
+                                 :at (System/currentTimeMillis)}))))
+     {:source (str source-pattern)
+      :dry-run? (boolean dry-run?)
+      :quarantined quarantined})))
+
 (defn -main
   "Usage: bb knowledge prune [dir] [ledger...] | bb knowledge curator [dir]
           | bb knowledge guards [dir] [--index dir]... | bb knowledge routing
@@ -1215,9 +1264,21 @@
         (do (println (format-pollution (pollution-scan)))
             0))
 
+      "revoke"
+      (let [dry? (boolean (some #{"--dry-run"} rest-args))
+            source (first (remove #(str/starts-with? % "--") rest-args))]
+        (if (str/blank? source)
+          (do (println "usage: bb knowledge revoke <source-pattern> [--dry-run]") 2)
+          (let [res (revoke-source! default-dir source {:dry-run? dry?})]
+            (println (str "revoke " source ": " (count (:quarantined res)) " page(s) "
+                          (if dry? "would be quarantined" "quarantined")))
+            (doseq [p (:quarantined res)] (println "  " p))
+            0)))
+
       (do (println (str "usage: bb knowledge prune [dir] [ledger...] | bb knowledge curator [dir]"
                         " | bb knowledge guards [dir] [--index dir]..."
                         " | bb knowledge provenance <source> | bb knowledge pollution"
+                        " | bb knowledge revoke <source> [--dry-run]"
                         " | bb knowledge routing | bb knowledge tiers [home]"
                         " | bb knowledge appends [home]"))
           2))))

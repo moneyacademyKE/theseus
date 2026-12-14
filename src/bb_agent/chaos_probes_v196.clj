@@ -987,4 +987,75 @@
                        (and (= :scientific-debugger (:turn/archetype t1))
                             has-dir?
                             (nil? (:turn/archetype t2)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :mechanized-plan-fail-history-may-touch-and-mcp-code-mode-gate
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-m1-"}))
+                     ws (str (fs/path tmp "ws"))
+                     mcp-list (requiring-resolve 'bb-agent.mcp-client/list-tools)
+                     json-gen (requiring-resolve 'cheshire.core/generate-string)
+                     json-parse (requiring-resolve 'cheshire.core/parse-string)]
+                 (try
+                   (fs/create-dirs (fs/path ws "src"))
+                   (fs/create-dirs (fs/path ws "ops"))
+                   (with-redefs [config/home (fn [] tmp)]
+                     (plan/init-plan! "ch-m1" "Scoped" ["S1"] {:may-touch ["src/**"]})
+                     (let [f1 (plan/complete-step! "ch-m1" 1 {:verify-cmd "echo 'boom-1' >&2; exit 1" :cwd ws})
+                           blk (plan/plan-state-block "ch-m1")
+                           ok-path (plan/may-touch-check "ch-m1" (str (fs/path ws "src/a.clj")) ws)
+                           bad-path (plan/may-touch-check "ch-m1" (str (fs/path ws "ops/x.sh")) ws)
+                           bloated (mcp-list {:url "http://127.0.0.1:9999/mcp"
+                                              :initialized? true
+                                              :next-id (atom 0)
+                                              :transport (fn [_ req]
+                                                           (let [id (:id (json-parse (:body req) true))]
+                                                             {:status 200
+                                                              :headers {"content-type" "application/json"}
+                                                              :body (json-gen
+                                                                     {:jsonrpc "2.0" :id id
+                                                                      :result {:tools (mapv (fn [i] {:name (str "t" i)})
+                                                                                            (range 10))}})}))})]
+                       (and (= 1 (count (:fail-history f1)))
+                            (str/includes? blk "boom-1")
+                            (true? (:allowed? ok-path))
+                            (false? (:allowed? bad-path))
+                            (true? (:mcp/policy-refused? bloated)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :mechanized-rsi-attempt-ledger-theme-dedup-and-win-ledger
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-m2-"}))
+                     rec-att! (requiring-resolve 'bb-agent.rsi-learn/record-attempt!)
+                     recent-z? (requiring-resolve 'bb-agent.rsi-learn/recent-zero-attempt?)
+                     propose! (requiring-resolve 'bb-agent.rsi-learn/propose!)]
+                 (try
+                   (with-redefs [config/home (fn [] tmp)]
+                     (rec-att! {:target "q-zero" :kind :query :outcome :zero})
+                     (let [imp (fs/path tmp "brain" "improvements.md")
+                           rec (fs/path tmp "r.md")
+                           _ (fs/create-dirs (fs/parent imp))
+                           _ (spit (str imp) "## a/one\n- id: 1\n- act: knowledge\n- theme: convergence profile absorption distills session logs into compact behavioral lessons\n")
+                           _ (spit (str rec) "## b/two\n- id: 2\n- act: knowledge\n- theme: convergence profile absorption distills session logs into compact behavioral lessons\n")
+                           pr-res (propose! (str rec))
+                           dig (rsi/digest [{:usage/event :turn :provider :anthropic :ok true
+                                             :turn/archetype :repl-scientist :tools/mode :codemode
+                                             :tool/calls 2 :ms 900}])]
+                       (and (true? (recent-z? "q-zero" {}))
+                            (= 0 (:added pr-res))
+                            (= 1 (:skipped-by-theme pr-res))
+                            (= 1 (get-in dig [:wins [:repl-scientist :codemode] :wins])))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :mechanized-lesson-recall-budget-and-source-revocation
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-m3-"}))
+                     kdir (fs/path tmp "brain" "knowledge")
+                     revoke! (requiring-resolve 'bb-agent.knowledge/revoke-source!)]
+                 (try
+                   (fs/create-dirs kdir)
+                   (spit (str (fs/path kdir "keep.md")) "---\nOwns: cache\n---\nGood cache rule.\n")
+                   (spit (str (fs/path kdir "drop.md")) "---\nOwns: cache\n---\nSource: evil/repo\nBad cache rule.\n")
+                   (with-redefs [config/home (fn [] tmp)]
+                     (let [r1 (brain/recall-lessons (str (fs/path tmp "brain")) "cache" {:max-pages 1 :max-chars 200})
+                           rev (revoke! (str kdir) "evil/repo" {:reason "bad"})
+                           idx (brain/knowledge-index (str (fs/path tmp "brain")))]
+                       (and (= 1 (count (:pages r1)))
+                            (<= (:total-chars r1) 200)
+                            (= 1 (count (:quarantined rev)))
+                            (not (some (fn [s] (str/includes? s "drop.md")) idx)))))
                    (finally (fs/delete-tree tmp)))))])

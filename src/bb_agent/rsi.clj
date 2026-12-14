@@ -113,6 +113,25 @@
                   :denied (count (filter #(= :denied (:tool/status %)) xs))}]))
        (into {})))
 
+(defn wins-aggregate
+  "Verified win-ledger aggregate (ADR 0143): groups successful `:turn` events
+   by `[:turn/archetype :tools/mode]` and computes count, average tool calls,
+   and average latency so RSI measures what wins, not only what fails."
+  [events]
+  (->> events
+       (filter #(and (= :turn (:usage/event %)) (true? (:ok %))))
+       (group-by (fn [e]
+                   [(or (:turn/archetype e) :plain)
+                    (or (:tools/mode e) :classic)]))
+       (map (fn [[k xs]]
+              (let [n (count xs)
+                    tc-vals (keep :tool/calls xs)
+                    ms-vals (keep :ms xs)]
+                [k (cond-> {:wins n}
+                     (seq tc-vals) (assoc :avg-tool-calls (/ (double (reduce + 0 tc-vals)) (double (count tc-vals))))
+                     (seq ms-vals) (assoc :avg-ms (/ (double (reduce + 0 ms-vals)) (double (count ms-vals)))))])))
+       (into {})))
+
 (defn digest
   "Per-provider aggregate over the usage ledger. :fallback-hits counts
    verified rescues only (see verified-rescue?). :unverified-fallback-tags
@@ -137,6 +156,7 @@
      {:events (count turns)
       :self-heals (count (filter :turn/self-healed? turns))
       :tools (tools-aggregate events)
+      :wins (wins-aggregate events)
       :knowledge-usage (try (ku/aggregate) (catch Exception _ {}))
       :failure-clusters (try (receipts/failure-clusters {:limit 10})
                              (catch Exception e
@@ -153,7 +173,7 @@
 (defn write-digest!
   "Write the digest as readable markdown; returns the path."
   ([] (write-digest! (digest)))
-  ([{:keys [events self-heals providers tools failure-clusters unverified-fallback-tags]}]
+  ([{:keys [events self-heals providers tools wins failure-clusters unverified-fallback-tags]}]
   (let [unverified (or unverified-fallback-tags 0)
         heals (or self-heals 0)
         path (fs/path (digest-dir) "digest.md")]
@@ -188,6 +208,18 @@
                                 (map (fn [{:keys [tool count] fkey :failure/key}]
                                        (format "| %s | %s | %s |" fkey tool count))
                                      failure-clusters))
+                      "\n"))
+               (when (seq wins)
+                 (str "\n## Verified Wins\n\n"
+                      "| archetype | tools-mode | wins | avg-tools | avg-ms |\n"
+                      "|---|---|---|---|---|\n"
+                      (str/join "\n"
+                                (map (fn [[[arch mode] {:keys [wins avg-tool-calls avg-ms]}]]
+                                       (format "| %s | %s | %s | %s | %s |"
+                                               (name arch) (name mode) wins
+                                               (if avg-tool-calls (format "%.1f" avg-tool-calls) "-")
+                                               (if avg-ms (format "%.0f" avg-ms) "-")))
+                                     (sort-by (comp :wins val) > wins)))
                       "\n"))))
     path)))
 
