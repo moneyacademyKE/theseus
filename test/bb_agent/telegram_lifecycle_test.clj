@@ -1,8 +1,14 @@
 (ns bb-agent.telegram-lifecycle-test
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.digest :as digest]
+            [bb-agent.goal.outcomes :as outcomes]
             [bb-agent.platform :as platform]
             [bb-agent.telegram-lifecycle :as lifecycle]
+            [bb-agent.telegram-media :as media]
+            [bb-agent.telegram-social-video :as social]
+            [bb-agent.telegram-state :as state]
             [clojure.string :as str]
             [clojure.test :refer [deftest is use-fixtures]])
   (:import (java.nio.file Files)))
@@ -14,6 +20,32 @@
       (f))))
 
 (use-fixtures :each tmp-home-fixture)
+
+(deftest a-matching-media-update-is-acknowledged-without-starting-a-model-turn
+  (let [u {:update_id 500 :message {:chat {:id -100123 :type "supergroup"}
+                                   :message_id 99 :message_thread_id 705 :is_topic_message true
+                                   :from {:id 33 :is_bot false} :date 1234567891
+                                   :text "https://youtu.be/ThrQd_CHGAg"}}
+        cfg {:telegram {:allowed-user-ids [33]}}
+        kicks (atom 0)]
+    (aio/write-private-file! (social/route-path)
+                             (pr-str {:chat-id -100123 :topic-id 705 :user-id 33 :since 1234567890}))
+    (with-redefs-fn {#'config/load-config (constantly cfg)
+                    #'config/validate-telegram (constantly [])
+                    #'lifecycle/get-bot (constantly {})
+                    #'lifecycle/get-updates (constantly {:updates [u]})
+                    #'social/kick! (fn [_] (swap! kicks inc))
+                    #'lifecycle/drain-outbox! (constantly nil)
+                    #'outcomes/drain-outcomes! (constantly nil)
+                    #'digest/maybe-digest! (constantly nil)
+                    #'media/batches
+                    (fn [& _] (throw (AssertionError. "Matching updates must not enter the model lane")))}
+      (fn []
+        (is (= 1 (:updates (lifecycle/poll-once!))))
+        (is (contains? (state/load-seen) 500))
+        (is (= 0 (:updates (lifecycle/poll-once!))))
+        (is (= 2 @kicks))
+        (is (= [:queued] (mapv :status (social/jobs))))))))
 
 (deftest fresh-home-acquires-the-lock
   (is (true? (lifecycle/acquire-instance-lock!)))
