@@ -6,6 +6,7 @@
    bb-agent.telegram-lifecycle and calls the four public entry points."
   (:require [bb-agent.anti-slop :as anti-slop]
             [bb-agent.approval :as approval]
+            [bb-agent.archetypes :as archetypes]
             [bb-agent.autonomy :as autonomy]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as blackboard]
@@ -198,6 +199,11 @@
                 (or (= "/codemode" t)
                     (str/starts-with? t "/codemode "))))
     :codemode
+
+    (and text (let [t (str/trim text)]
+                (or (= "/archetype" t)
+                    (str/starts-with? t "/archetype "))))
+    :archetype
 
     (and text (let [t (str/trim text)]
                 (or (= "/orchestrate" t)
@@ -547,6 +553,29 @@
             approx-tok (quot (count (pr-str defs)) 4)]
         (str "⚡ Tool mode: `" (name active-mode) "` (" (count defs) " advertised tool(s), ~" approx-tok " schema tok/round).\n"
              "Usage: `/codemode on` (3 tools: run_workflow + discover_tools + plan), `/codemode hybrid` (7 core tools), `/codemode off` (classic 32 tools).")))
+    :archetype
+    (let [cfg (config/load-config)
+          arg (str/lower-case (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) ""))))]
+      (cond
+        (or (str/blank? arg) (= "list" arg))
+        (let [cur (or (:archetype/mode cfg) :auto)]
+          (str "🎭 Archetype mode: `" (if (keyword? cur) (name cur) (str cur)) "`\n"
+               (str/join "\n" (archetypes/summary-lines))
+               "\nUsage: `/archetype auto` (default), `/archetype off`, `/archetype <name>`."))
+
+        (= "auto" arg)
+        (do (config/write-config! (assoc cfg :archetype/mode :auto))
+            "🎭 Archetype mode set to `auto` — engineering prompts auto-route to talk-grounded archetypes; casual chat stays plain Eileen.")
+
+        (contains? #{"off" "none" "disabled"} arg)
+        (do (config/write-config! (assoc cfg :archetype/mode :off))
+            "🎭 Archetype mode set to `off` — no archetype directives injected.")
+
+        :else
+        (if-let [spec (archetypes/resolve-archetype arg)]
+          (do (config/write-config! (assoc cfg :archetype/mode (:id spec)))
+              (str "🎭 Archetype pinned to `" (name (:id spec)) "` (" (:label spec) "). Send `/archetype auto` to resume auto-routing."))
+          (str "❓ Unknown archetype `" arg "`. Send `/archetype list` to see available archetypes."))))
     :plan
     (let [arg (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) "")))]
       (cond

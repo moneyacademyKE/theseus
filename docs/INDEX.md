@@ -117,6 +117,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0139 — Embedded Single-Binary Telegram Userbot (`grammers` Sidecar + `bb-agent.userbot`, `v1.128.0`)](adr/0139-v1-128-0-embedded-telegram-userbot-grammers-sidecar.md)
 - [ADR 0140 — Native Babashka Code Mode v2: Auto-Generated `t/*` SCI SDK, Schema Compression & `/codemode` (`v1.131.0`)](adr/0140-v1-131-0-native-babashka-codemode-v2.md)
 - [ADR 0141 — Compound ACI Tools, Turn-0 Deterministic Prefetcher & Streak-to-CodeMode Nudger (`v1.132.0`)](adr/0141-v1-132-0-compound-aci-turn0-prefetch-and-streak-nudger.md)
+- [ADR 0142 — Live Archetype Auto-Routing Across Normal Turns, Code Mode & `/archetype` (`v1.133.0`)](adr/0142-v1-133-0-live-archetype-routing-and-command.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.

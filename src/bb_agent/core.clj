@@ -1,5 +1,6 @@
 (ns bb-agent.core
-  (:require [bb-agent.autonomy-wiring :as aw]
+  (:require [bb-agent.archetypes :as archetypes]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.brain :as brain]
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.compression :as compression]
@@ -528,6 +529,8 @@
         doom-tracker (atom (doom-loop/new-tracker))
         repeat-tracker (tool-repeat/create-tracker)
         infered-tier (atom (:infered/tier cfg))
+        turn-archetype (archetypes/resolve-for-turn cfg prompt)
+        arch-directive (when turn-archetype (archetypes/format-directive turn-archetype))
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx
@@ -539,16 +542,24 @@
                    (str "🛑 " (:reason cg-eval))
                    nil)
       (do
+        (when turn-archetype
+          (safe-emit cfg {:status :archetype/active
+                          :archetype (:id turn-archetype)
+                          :label (:label turn-archetype)
+                          :source (:source turn-archetype)}))
         (when (= :warn (:status cg-eval))
           (safe-emit cfg {:status :cost-guard/warn :reason (:reason cg-eval)}))
         (ti/with-stall-watchdog
          cfg heartbeat
          (fn []
            (loop [messages (cond-> init-messages
+                             arch-directive
+                             (conj {:role :system :content arch-directive})
                              (= :warn (:status cg-eval))
                              (conj {:role :system :content (str "[System: " (:reason cg-eval) "]")}))
-              turn {:tool/requests []
-                    :tool/results []}
+              turn (cond-> {:tool/requests []
+                            :tool/results []}
+                     turn-archetype (assoc :turn/archetype (:id turn-archetype)))
               rounds-left max-rounds
               seen-calls {}
               read-cache {}

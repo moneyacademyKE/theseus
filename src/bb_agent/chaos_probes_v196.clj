@@ -956,4 +956,35 @@
                           (str/includes? blk "(ns ok)")
                           (string? h)
                           (str/includes? h "commands")))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :archetype-infer-routes-engineering-and-spares-casual-chat
+              #(let [infer (requiring-resolve 'bb-agent.archetypes/infer-archetype)
+                     rft (requiring-resolve 'bb-agent.archetypes/resolve-for-turn)]
+                 (and (= :security-auditor (:id (infer "audit SSRF and prompt injection")))
+                      (= :scientific-debugger (:id (infer "debug flaky race condition")))
+                      (= :hammock-architect (:id (infer "architecture gap analysis")))
+                      (nil? (infer "good morning, how are you?"))
+                      (nil? (rft {:archetype/mode :off} "debug flaky race condition"))
+                      (= :hammock-architect (:id (rft {:archetype/mode :hammock-architect} "hello"))))))
+   (run-probe :archetype-core-turn-injects-directive-and-respects-off-mode
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-arch-"}))
+                     run-turn! (requiring-resolve 'bb-agent.core/run-turn!)
+                     seen (atom nil)]
+                 (try
+                   (with-redefs [config/home (fn [] tmp)
+                                 provider/complete
+                                 (fn [_prov req]
+                                   (reset! seen (:messages req))
+                                   {:content "ok" :usage {:input 5 :output 3}})]
+                     (let [t1 (run-turn! {:provider :fake :model "m" :cwd tmp :react-ack false}
+                                         "debug this flaky stacktrace")
+                           has-dir? (boolean (some (fn [m]
+                                                     (and (= :system (:role m))
+                                                          (str/includes? (str (:content m)) "Archetype:")))
+                                                   @seen))
+                           t2 (run-turn! {:provider :fake :model "m" :cwd tmp :react-ack false :archetype/mode :off}
+                                         "debug this flaky stacktrace")]
+                       (and (= :scientific-debugger (:turn/archetype t1))
+                            has-dir?
+                            (nil? (:turn/archetype t2)))))
                    (finally (fs/delete-tree tmp)))))])

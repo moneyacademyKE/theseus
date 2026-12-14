@@ -185,3 +185,53 @@
                          (if read-only? "[RO]" "[RW]")
                          (or label (name k))
                          (or lineage "custom")))))))
+
+(def ^:private infer-rules
+  "Ordered zero-LLM-call intent patterns mapping engineering prompts to
+   talk-grounded archetypes (ADR 0142). Casual chat returns nil so plain
+   Eileen stays untouched."
+  [[:security-auditor
+    #"(?i)\b(security|audit|ssrf|xss|csrf|sqli|injection|prompt injection|secret|credential|authz|authn|cve|vulnerab\w*|exploit|privilege|sandbox|trust boundar\w*)\b"]
+   [:scientific-debugger
+    #"(?i)\b(debug|flaky|race condition|stacktrace|stack trace|exception|crash|panic|segfault|deadlock|bisect|repro|reproduce|failing test|regression)\b"]
+   [:spec-auditor
+    #"(?i)\b(review pr|pull request|code review|\bdiff\b|edge cases?|contract|breaking change|schema|spec audit|invariants?)\b"]
+   [:hammock-architect
+    #"(?i)\b(architect\w*|gap analysis|design doc|\badr\b|trade-?offs?|system design|\brfc\b|complect\w*|roadmap)\b"]
+   [:dependency-steward
+    #"(?i)\b(release|changelog|semver|bump version|dependenc\w*|deps\.edn|bb\.edn|cargo\.lock|upgrade dep\w*)\b"]
+   [:dataflow-optimizer
+    #"(?i)\b(profile|latency|throughput|benchmark|optimi[sz]e\w*|bottleneck|allocation|memory leak|transducer|parallelis[em]|slow query)\b"]
+   [:repl-scientist
+    #"(?i)\b(nrepl|repl|babashka|clojure|cljs|macro|\bsci\b|clj_edit|repl_eval)\b"]])
+
+(defn infer-archetype
+  "Deterministically infer an archetype from a prompt with zero LLM calls.
+   Returns resolved archetype map (with `:id`) or nil for ordinary chat."
+  [prompt]
+  (when (and (string? prompt) (not (str/blank? prompt)))
+    (some (fn [[arch-id pat]]
+            (when (re-find pat prompt)
+              (resolve-archetype arch-id)))
+          infer-rules)))
+
+(defn resolve-for-turn
+  "Resolve the active archetype for a turn from `cfg` (`:archetype/mode`,
+   default `:auto`) and `prompt`.
+   - `:off` / \"off\" -> nil
+   - `:auto` / \"auto\" / nil -> (infer-archetype prompt) with `:source :auto`
+   - explicit archetype keyword/string -> (resolve-archetype mode) with `:source :pinned`"
+  [cfg prompt]
+  (let [mode (or (:archetype/mode cfg) :auto)
+        mode-s (if (keyword? mode) (name mode) (str/lower-case (str/trim (str mode))))]
+    (cond
+      (contains? #{"off" "none" "disabled"} mode-s)
+      nil
+
+      (contains? #{"auto" ""} mode-s)
+      (when-let [spec (infer-archetype prompt)]
+        (assoc spec :source :auto))
+
+      :else
+      (when-let [spec (resolve-archetype mode)]
+        (assoc spec :source :pinned)))))

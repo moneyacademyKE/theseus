@@ -18,6 +18,7 @@
   effect must cross `call-tool` (enforcing secrets, taint, and approval gates).
   Temporary child workflow sessions are cleaned up automatically on exit."
   (:require [bb-agent.aci :as aci]
+            [bb-agent.archetypes :as archetypes]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
             [bb-agent.tools :as tools]
@@ -56,9 +57,10 @@
 (defn- new-child-sid [cfg]
   (str (or (:session/id cfg) "workflow") "-wf-" (subs (str (java.util.UUID/randomUUID)) 0 8)))
 
-(defn- default-run-agent [cfg cancelled?-fn prompt {:keys [role model max-rounds session-id]}]
-  (let [run-turn! (requiring-resolve 'bb-agent.core/run-turn!)
-        sid (or session-id (new-child-sid cfg))
+(defn- default-run-agent [run-turn! cfg cancelled?-fn prompt {:keys [role model max-rounds session-id]}]
+  (let [sid (or session-id (new-child-sid cfg))
+        arch-spec (when (and (some? role) (not (str/blank? (str role))))
+                    (archetypes/resolve-archetype role))
         child-cfg (cond-> (assoc cfg
                                  :session/id sid
                                  :session/shared? true
@@ -66,10 +68,12 @@
                                  :turn/cancelled? cancelled?-fn
                                  :workflow/depth (inc (long (or (:workflow/depth cfg) 0)))
                                  :max-tool-rounds (min 48 (max 1 (long (or max-rounds 24)))))
-                    model (assoc :model model))
-        full-prompt (if (and (string? role) (not (str/blank? role)))
-                      (str "[Role: " role "]\n" prompt)
-                      (str prompt))
+                    model (assoc :model model)
+                    arch-spec (assoc :archetype/mode (:id arch-spec)))
+        full-prompt (cond
+                      arch-spec (str prompt)
+                      (and (string? role) (not (str/blank? role))) (str "[Role: " role "]\n" prompt)
+                      :else (str prompt))
         turn (run-turn! child-cfg full-prompt)]
     (or (:assistant/final turn) "")))
 
@@ -236,8 +240,10 @@
                                                       ;; Non-blocking approval inside workflows: pre-approved/auto-safe
                                                       ;; tools run; anything needing interactive human prompt denies cleanly.
                                                       (dissoc :approval/ask)))))
+            default-run-turn! (when-not (:workflow/run-agent cfg)
+                                (requiring-resolve 'bb-agent.core/run-turn!))
             run-agent-impl (or (:workflow/run-agent cfg)
-                               #(default-run-agent cfg cancelled?-fn %1 %2))
+                               #(default-run-agent default-run-turn! cfg cancelled?-fn %1 %2))
             invoke-agent! (fn [prompt opts]
                             (check-cancel!)
                             (when (> (swap! agent-count inc) max-agents)
