@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+## v1.143.0 - 2026-12-14
+
+### Merged — PR #53: Beads Parity Conformance & Hardened Telegram Outbox / Document Delivery (`f2f7ec0`)
+
 - Telegram notices reuse their original outbox record after a failed send; a permanent rejection is not retried. This does not guarantee exactly-once delivery if Telegram accepted a send but the response was lost.
 - Long Markdown replies quote the exact Telegram document, so the full report can still be opened from its summary after a Theseus restart. A blocked file cannot fall back to inline text.
 - Added `beads show` conformance coverage across the CLI, Telegram command, and agent tool.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), all 5 PR #53 test suites (`30` tests / `209` assertions, `0` failures, `0` errors), **230/230 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
 
 ## v1.142.0 - 2026-12-14
 
