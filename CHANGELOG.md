@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.144.0 - 2026-12-14
+
+### Removed — Retire and Delete Web Deck (ADR `0150`, `-23,043` LOC)
+
+- **Deleted Web Deck & Mini App (`69` files removed):** Removed `web/`, `test/web/`, `scripts/check_web_graph.bb`, `src/bb_agent/{web,web_a2a,web_auth,web_beads,web_data,web_extras,web_lane,web_routes,web_search,web_turn,telegram_miniapp}.clj`, and 14 Web Deck / Mini App test files. Unloaded `com.theseus.web` launchd service and deleted `~/Library/LaunchAgents/com.theseus.web.plist*`.
+- **Preserved Minimal Non-Web-Deck Utilities:** Kept `bb-agent.web-http` trimmed to bounded body/JSON helpers (used by `bb-agent.notify-listen`) and `bb-agent.web-artifacts` (used by `bb-agent.tool.web`). `/deck` in Telegram now replies that Web Deck is retired (ADR `0150`).
+- **Certification & Test Hygiene:** Removed `:web-graph` from `bb-agent.certification` (redistributing weight to `:chaos-probes` `25 -> 35`), removed 10 Web Deck chaos probes (`230 -> 220`), stripped Web Deck-only tests from 21 mixed test suites, and cleaned `bb.edn` + `.github/workflows/tests.yml`.
+- **Verified receipts:** `bb lint` (`0` errors, `0` warnings), `bb test-roster . --fail-on-ghost` (`312/312`, `0` ghost), 21 touched/cleaned test suites (`84` tests / `486` assertions, `0` failures, `0` errors), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.143.0 - 2026-12-14
 
 ### Merged — PR #53: Beads Parity Conformance & Hardened Telegram Outbox / Document Delivery (`f2f7ec0`)
