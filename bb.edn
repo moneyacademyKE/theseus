@@ -279,6 +279,7 @@
                              [bb-agent.goal-retirement-wiring-test]
                              [bb-agent.userbot-test]
                              [bb-agent.codemode-v2-test]
+                             [bb-agent.compound-aci-prefetch-test]
                                [bb-agent.telegram-cockpit-test]
                                [bb-agent.telegram-vision-intake-test]
                                [bb-agent.vision-resume-test]
@@ -498,6 +499,7 @@
                                            'bb-agent.goal-retirement-wiring-test
                                            'bb-agent.userbot-test
                                            'bb-agent.codemode-v2-test
+                                           'bb-agent.compound-aci-prefetch-test
                                              'bb-agent.telegram-cockpit-test
                                              'bb-agent.telegram-vision-intake-test
                                              'bb-agent.vision-resume-test

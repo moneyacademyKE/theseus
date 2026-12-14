@@ -116,6 +116,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0138 — Retire Legacy Goal Runner & Unify Plan Engine v2 Wiring (`v1.127.0`)](adr/0138-v1-127-0-retire-goal-runner-and-unify-plan-engine-wiring.md)
 - [ADR 0139 — Embedded Single-Binary Telegram Userbot (`grammers` Sidecar + `bb-agent.userbot`, `v1.128.0`)](adr/0139-v1-128-0-embedded-telegram-userbot-grammers-sidecar.md)
 - [ADR 0140 — Native Babashka Code Mode v2: Auto-Generated `t/*` SCI SDK, Schema Compression & `/codemode` (`v1.131.0`)](adr/0140-v1-131-0-native-babashka-codemode-v2.md)
+- [ADR 0141 — Compound ACI Tools, Turn-0 Deterministic Prefetcher & Streak-to-CodeMode Nudger (`v1.132.0`)](adr/0141-v1-132-0-compound-aci-turn0-prefetch-and-streak-nudger.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck](webdeck.md) — architecture, explicit state machines, AX contract (`window.__THESEUS_DECK__`, `data-*`), vendoring policy, and tests.
@@ -128,6 +129,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ShellBench Benchmark Audit (2026-12-04)](audits/shellbench-benchmark-2026-12-04.md) — long-horizon ShellBench evaluation and hillclimb findings.
 - [Telegram Userbot Gap Analysis & Solutions (2026-12-14)](audits/theseus-telegram-userbot-gap-analysis-2026-12-14.md) — Bot API 9.x vs. OpenCrabs `grammers` spike vs. Hybrid `grammers 0.12` JSON sidecar architecture.
 - [Code Mode Toolcalls Gap Analysis (2026-12-14)](audits/theseus-codemode-toolcalls-gap-analysis-2026-12-14.md) — 32-tool schema bloat (~6,881 tok/turn) vs. Cloudflare/Anthropic Code Mode vs. Theseus auto-generated `t/*` SCI SDK & `/codemode` modes.
+- [Tool-Call Reduction & Harness Effectiveness Gap Analysis (2026-12-14)](audits/theseus-toolcall-reduction-effectiveness-gap-analysis-2026-12-14.md) — empirical audit of 15,850 live tool calls + 7 compound ACI & prefetching interventions.
 - [RSI Knowledge Repair Risks](rsi-knowledge-repair-risks.md) — guardrails and failure modes for automated knowledge-corpus curation.
 - [Hot-Code Reload](hot-reload.md) — opt-in launchd development supervisor (`THESEUS_HOT_RELOAD=1`).
 - [Goal Runner × OpenCode Dogfood Ladder](opencode-dogfood.md) — dogfood contract pinned by `test/bb_agent/goal/phase9_opencode_dogfood_test.clj`.

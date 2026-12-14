@@ -9,14 +9,15 @@
   [{:type "function"
     :function
     {:name "read_file"
-     :description "Read a text file from disk (full file or optional 1-based inclusive line range; pass hashlines=true for content-addressable <line>:<4-hex>| anchors)."
+     :description "Read a text file (or batch up to 12 files via `paths`) from disk with optional 1-based inclusive line ranges and hashlines=true."
      :parameters
      {:type "object"
-      :properties {"path" {:type "string" :description "File path to read"}
+      :properties {"path" {:type "string" :description "Single file path to read"}
+                   "paths" {:type "array" :description "Batch read up to 12 files in one call: array of paths or {path, start_line?, end_line?, hashlines?} objects"}
                    "start_line" {:type "integer" :description "Optional 1-based starting line (inclusive)"}
                    "end_line" {:type "integer" :description "Optional 1-based ending line (inclusive)"}
                    "hashlines" {:type "boolean" :description "Annotate lines with <line>:<4-hex>| anchors for drift-safe editing"}}
-      :required ["path"]}}}
+      :required []}}}
    {:type "function"
     :function
     {:name "write_file"
@@ -42,19 +43,22 @@
                    "replace_all" {:type "boolean" :description "Replace all exact occurrences (default false)"}
                    "start_line" {:type "integer" :description "1-based start line (inclusive, for line-range mode)"}
                    "end_line" {:type "integer" :description "1-based end line (inclusive, for line-range mode)"}
-                   "edits" {:type "array" :description "Optional non-empty list of edit objects ({old_text, new_text, replace_all?} or {start_line, end_line, new_text}) applied atomically in one write"}}
+                   "edits" {:type "array" :description "Optional non-empty list of edit objects ({old_text, new_text, replace_all?} or {start_line, end_line, new_text}) applied atomically in one write"}
+                   "verify_cmd" {:type "string" :description "Optional verification shell command run inline right after writing (saves a follow-up shell round-trip)"}}
       :required ["path"]}}}
    {:type "function"
     :function
     {:name "shell"
-     :description "Run a shell command and return stdout/stderr (subject to approval policy). Never slice files with sed -n/head/tail (use read_file or clj_edit read_form). Prefer repl_eval for iterative Clojure work and bb_eval for one-shot scripts. For anything expected to run longer than ~30s, pass background=true and poll with job_output {id, wait_ms: 5000}."
+     :description "Run a shell command (or batch up to 12 sequential commands via `commands`) and return stdout/stderr + failure footprints. Never slice files with sed -n/head/tail (use read_file or clj_edit read_form). For >30s work, pass background=true and poll with job_output {id, wait_ms: 5000}."
      :parameters
      {:type "object"
-      :properties {"cmd" {:type "string" :description "The shell command to run"}
+      :properties {"cmd" {:type "string" :description "Single shell command to run"}
+                   "commands" {:type "array" :description "Batch up to 12 sequential shell commands in one round-trip"}
+                   "fail_fast" {:type "boolean" :description "Stop batch on first non-zero exit (default true)"}
                    "cwd" {:type "string" :description "Working directory (optional)"}
                    "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional)"}
                    "background" {:type "boolean" :description "Run detached and return a job id (default false). Poll with job_output, stop with job_kill."}}
-      :required ["cmd"]}}}
+      :required []}}}
    {:type "function"
     :function
     {:name "bb_eval"

@@ -1,14 +1,18 @@
 (ns bb-agent.tool-efficiency
-  "Lightweight, zero-I/O live tool-efficiency advisor (v1.123.0, ADR 0134).
+  "Lightweight, zero-I/O live tool-efficiency advisor (v1.123.0 ADR 0134,
+   expanded v1.132.0 ADR 0141).
 
-   Eliminates the three dominant tool-call burn patterns measured in live
-   production sessions without hard-blocking legitimate one-off commands:
+   Eliminates the dominant tool-call burn patterns measured across 15,850 live
+   production tool calls without hard-blocking legitimate commands:
    1. Consecutive stateless `bb_eval` streaks (>= 3) -> steer to sticky `repl_eval`.
-   2. `shell` file micro-slicing (`sed -n`, `head -n`, `tail -n`) -> steer to `read_file` / `clj_edit read_form`.
-   3. Zero-wait `job_output` polling while `:running` -> steer to `wait_ms`.")
+   2. Consecutive `shell` streaks (>= 3) -> steer to `shell {:commands [...]}` or `run_workflow` (`t/*`).
+   3. Consecutive `read_file` streaks (>= 3) -> steer to `read_file {:paths [...]}` or `run_workflow` `(parallel ...)`.
+   4. `shell` file micro-slicing (`sed -n`, `head -n`, `tail -n`) -> steer to `read_file` / `clj_edit read_form`.
+   5. Zero-wait `job_output` polling while `:running` -> steer to `wait_ms`.")
 
 (def ^:private max-tracked-sessions 256)
-(def ^:private bb-eval-streak-threshold 3)
+(def ^:private streak-threshold 3)
+(def ^:private tracked-streak-tools #{"bb_eval" "shell" "read_file"})
 
 (defonce ^:private session-streaks (atom {}))
 
@@ -28,15 +32,18 @@
      (or (re-find #"(?:^|[;&|]\s*)sed\s+-n\b" s)
          (re-find #"(?:^|[;&|]\s*)(?:head|tail)\s+-n\s+\d+\s+[^\s|;&>]+" s)))))
 
-(defn- bump-bb-eval-streak! [sid]
+(defn- bump-tool-streak! [sid tname]
   (let [k (str (or sid "default"))
         next-map (swap! session-streaks
                         (fn [m]
                           (let [m* (if (>= (count m) max-tracked-sessions)
                                      (dissoc m (first (keys m)))
-                                     m)]
-                            (update m* k (fnil inc 0)))))]
-    (long (get next-map k 1))))
+                                     m)
+                                prev (get m* k)]
+                            (assoc m* k (if (= tname (:tool prev))
+                                          {:tool tname :count (inc (long (:count prev 0)))}
+                                          {:tool tname :count 1})))))]
+    (long (get-in next-map [k :count] 1))))
 
 (defn record-and-advise!
   "Update per-session streak state for `tool-name` and return a concise 1-line
@@ -44,22 +51,31 @@
   [session-id tool-name args result]
   (let [sid (str (or session-id "default"))
         tname (str (or tool-name ""))]
-    (cond
-      (= "bb_eval" tname)
-      (let [streak (bump-bb-eval-streak! sid)]
-        (when (>= streak bb-eval-streak-threshold)
-          (str "Efficiency tip: " streak " consecutive stateless bb_eval calls (cold process each time). "
-               "Switch to repl_eval (sticky nREPL session) to keep namespaces/vars loaded and batch checks.")))
+    (if (contains? tracked-streak-tools tname)
+      (let [streak (bump-tool-streak! sid tname)]
+        (cond
+          (and (= "shell" tname)
+               (shell-file-slicing? (or (:cmd args) (:command args))))
+          "Efficiency tip: avoid slicing files with shell sed/head/tail — use read_file (with offset/limit or paths) or clj_edit {op: \"read_form\"}."
 
-      :else
+          (>= streak streak-threshold)
+          (case tname
+            "bb_eval"
+            (str "Efficiency tip: " streak " consecutive stateless bb_eval calls (cold process each time). "
+                 "Switch to repl_eval (sticky nREPL session) to keep namespaces/vars loaded and batch checks.")
+            "shell"
+            (str "Efficiency tip: " streak " consecutive shell calls. "
+                 "Batch checks with shell {:commands [...]} or use run_workflow (`t/*` Code Mode) to save round-trips.")
+            "read_file"
+            (str "Efficiency tip: " streak " consecutive read_file calls. "
+                 "Batch reads with read_file {:paths [...]} or run_workflow `(parallel files #(t/ok! (t/read-file {:path %})))`.")
+            nil)
+
+          :else nil))
       (do
         (when (contains? @session-streaks sid)
           (swap! session-streaks dissoc sid))
         (cond
-          (and (= "shell" tname)
-               (shell-file-slicing? (or (:cmd args) (:command args))))
-          "Efficiency tip: avoid slicing files with shell sed/head/tail — use read_file (with offset/limit) or clj_edit {op: \"read_form\"} for Clojure forms."
-
           (and (= "job_output" tname)
                (= :running (:status result))
                (not (pos? (long (or (:wait_ms args) (get args "wait_ms") 0)))))

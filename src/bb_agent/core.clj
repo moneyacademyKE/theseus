@@ -12,6 +12,7 @@
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
             [bb-agent.plan :as plan]
+            [bb-agent.prefetch :as prefetch]
             [bb-agent.provider :as provider]
             [bb-agent.queued-fold :as queued-fold]
             [bb-agent.redact :as redact]
@@ -625,8 +626,12 @@
                                  active-tools)
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
                    cm-block (tools/codemode-prompt-block round-cfg)
+                   pf-block (when (and (zero? (count (:tool/results turn)))
+                                       (not= false (:prefetch/enabled? round-cfg)))
+                              (prefetch/prefetch-block prompt (:cwd round-cfg)))
                    request-messages (cond-> messages
                                       cm-block (conj {:role :system :content cm-block})
+                                      pf-block (conj {:role :system :content pf-block})
                                       pressure-nudge (conj {:role :system :content pressure-nudge}))
                    request (cond-> {:provider active-provider
                                     :model active-model

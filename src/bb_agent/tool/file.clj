@@ -176,8 +176,27 @@
                     " (default cap: " default-max-read-lines " lines / " default-max-read-chars
                     " chars). Pass start_line=" (inc end-line) " and end_line to continue reading.")}))))
 
-(defn- read-file! [{:keys [path start_line end_line offset limit hashlines] :as args}]
-  (let [sid (:session/id args)
+(declare read-file!)
+
+(defn- read-files-batch! [{:keys [paths] :as args}]
+  (let [items (vec (take 12 paths))
+        sid (:session/id args)
+        results (mapv (fn [item]
+                        (let [m (if (string? item) {:path item} item)
+                              r (read-file! (assoc m :session/id sid))]
+                          (if (= :ok (:status r))
+                            (select-keys r [:path :content :bytes :start-line :end-line :total-lines :truncated?])
+                            {:path (:path m) :status :error :error/message (:error/message r)})))
+                      items)]
+    (common/ok-result "read_file"
+                      {:batch? true
+                       :count (count results)
+                       :files results})))
+
+(defn- read-file! [{:keys [path paths start_line end_line offset limit hashlines] :as args}]
+  (if (seq paths)
+    (read-files-batch! args)
+    (let [sid (:session/id args)
         target (path/checked-read-path "read_file" path)
         raw-s (if (some? start_line) start_line offset)
         s-line (parse-opt-long raw-s)
@@ -277,7 +296,7 @@
                                                     :total-lines total-lines
                                                     :pagination/hint hint)
                                   hashlines (assoc :hashlines? true)
-                                  conflicts (assoc :conflict/blocks conflicts))))))))))
+                                  conflicts (assoc :conflict/blocks conflicts)))))))))) )
 
 (def ^:private max-search-cache-entries 2048)
 (def ^:private max-search-cache-chars 24000000)
@@ -732,20 +751,26 @@
                     (when-let [sid (:session/id args)]
                       (when (was-fully-read? sid target)
                         (mark-fully-read! sid target updated)))
-                    (merge (common/ok-result "edit_file"
-                                             (merge (cond-> {:path (str target)
-                                                             :bytes bytes
-                                                             :mode (:mode tx)
-                                                             :replacements (:replacements tx)
-                                                             :changed? (not= original updated)}
-                                                      (:edits-applied tx) (assoc :edits-applied (:edits-applied tx)))
-                                                    (when (repl/clojure-file? target)
-                                                      (repl-ops/try-reload-file-ns!
-                                                       target
-                                                       (or (:cwd args) (System/getProperty "user.dir"))
-                                                       (:session/id args)))))
-                           (when-let [snap (:snapshot guard)]
-                             {:snapshot snap}))))))))))))
+                    (let [verify-cmd (or (:verify_cmd args) (get args "verify_cmd"))
+                          verify-res (when (and (string? verify-cmd) (not (str/blank? verify-cmd)))
+                                       (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)
+                                             vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))]
+                                         (run-v! verify-cmd vcwd 30000)))]
+                      (merge (common/ok-result "edit_file"
+                                               (merge (cond-> {:path (str target)
+                                                               :bytes bytes
+                                                               :mode (:mode tx)
+                                                               :replacements (:replacements tx)
+                                                               :changed? (not= original updated)}
+                                                        (:edits-applied tx) (assoc :edits-applied (:edits-applied tx))
+                                                        verify-res (assoc :verify verify-res))
+                                                      (when (repl/clojure-file? target)
+                                                        (repl-ops/try-reload-file-ns!
+                                                         target
+                                                         (or (:cwd args) (System/getProperty "user.dir"))
+                                                         (:session/id args)))))
+                             (when-let [snap (:snapshot guard)]
+                               {:snapshot snap})))))))))))))
 
 ;; ---------- search (literal + regex + glob) ----------
 

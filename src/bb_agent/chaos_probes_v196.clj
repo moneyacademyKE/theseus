@@ -905,4 +905,55 @@
                       (< cm-n (* 0.15 classic-n))
                       (< hybrid-n (* 0.30 classic-n))
                       (string? (cm-block {:tools/mode :codemode}))
-                      (nil? (cm-block {})))))])
+                      (nil? (cm-block {})))))
+   (run-probe :compound-aci-batch-read-shell-edit-verify-and-footprint
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-caci-"}))
+                     handle (requiring-resolve 'bb-agent.tool/handle-tool-request)
+                     f1 (str (fs/path tmp "a.txt"))
+                     f2 (str (fs/path tmp "b.txt"))]
+                 (try
+                   (spit f1 "alpha\nbeta\n")
+                   (spit f2 "one\ntwo\n")
+                   (let [br (handle {:tool/name "read_file"
+                                     :tool/args {:paths [{:path f1 :start_line 1 :end_line 1}
+                                                         {:path f2 :start_line 2 :end_line 2}]}
+                                     :approval/policy :auto-all} {})
+                         bs (handle {:tool/name "shell"
+                                     :tool/args {:commands ["echo hi" "echo bye"] :cwd tmp}
+                                     :approval/policy :auto-all} {:cwd tmp})
+                         ed (handle {:tool/name "edit_file"
+                                     :tool/args {:path f1 :old_text "beta" :new_text "gamma"
+                                                 :verify_cmd "grep -q gamma a.txt"}
+                                     :approval/policy :auto-all} {:cwd tmp})
+                         fp (handle {:tool/name "shell"
+                                     :tool/args {:cmd "echo 'FAIL in (x) (a.clj:9)'; exit 1" :cwd tmp}
+                                     :approval/policy :auto-all} {:cwd tmp})]
+                     (and (= :ok (:status br))
+                          (= 2 (count (:files br)))
+                          (= :ok (:status bs))
+                          (= 2 (count (:results bs)))
+                          (true? (get-in ed [:verify :ok?]))
+                          (= :error (:status fp))
+                          (boolean (seq (:failure/footprint fp)))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :turn-0-prefetch-secret-filter-and-streak-nudger
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-pf-"}))
+                     pf-paths (requiring-resolve 'bb-agent.prefetch/extract-prompt-paths)
+                     pf-block (requiring-resolve 'bb-agent.prefetch/prefetch-block)
+                     advise! (requiring-resolve 'bb-agent.tool-efficiency/record-and-advise!)
+                     reset-s! (requiring-resolve 'bb-agent.tool-efficiency/reset-session!)]
+                 (try
+                   (spit (str (fs/path tmp "ok.clj")) "(ns ok)\n")
+                   (spit (str (fs/path tmp ".env")) "SECRET=1\n")
+                   (reset-s! "chaos-pf-1")
+                   (advise! "chaos-pf-1" "shell" {:cmd "echo 1"} {:status :ok})
+                   (advise! "chaos-pf-1" "shell" {:cmd "echo 2"} {:status :ok})
+                   (let [h (advise! "chaos-pf-1" "shell" {:cmd "echo 3"} {:status :ok})
+                         ps (pf-paths "check ok.clj and .env" tmp)
+                         blk (pf-block "check ok.clj" tmp)]
+                     (and (= ["ok.clj"] ps)
+                          (string? blk)
+                          (str/includes? blk "(ns ok)")
+                          (string? h)
+                          (str/includes? h "commands")))
+                   (finally (fs/delete-tree tmp)))))])

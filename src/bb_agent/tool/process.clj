@@ -323,37 +323,111 @@
                            :status (if killed? :killed :not-running)})))
     (common/error-result "job_kill" "job_kill requires a valid :id" {:executed? false})))
 
-(defn- run-shell! [{:keys [cmd cwd timeout-ms background]}]
+(defn extract-failure-footprint
+  "Extract up to 12 high-signal failure lines (FAIL/ERROR/expected/actual/Exception/file:line)
+   from shell stdout/stderr so the model pinpoints the root cause without follow-up slicing (ADR 0141)."
+  [stdout stderr]
+  (let [combined (str (or stderr "") "\n" (or stdout ""))
+        lines (str/split-lines combined)
+        pat #"(?i)(?:FAIL in|ERROR in|expected:|actual:|Exception|Error:|Syntax error|AssertionError|:\d+:\d+:|:\d+\)|exit code [1-9])"]
+    (->> lines
+         (map str/trim)
+         (remove str/blank?)
+         (filter #(re-find pat %))
+         distinct
+         (take 12)
+         vec)))
+
+(defn run-verify-cmd!
+  "Safe inline verification runner used by compound `edit_file` `:verify_cmd` (ADR 0141)."
+  [cmd cwd timeout-ms]
   (if (never-auto-shell-command? cmd)
-    (common/error-result "shell"
-                         "Denied unsafe shell command"
-                         {:cmd cmd
-                          :executed? false})
-    (let [cwd* (checked-cwd "shell" cwd)]
+    {:ok? false :exit/code -1 :error "Denied unsafe verify_cmd"}
+    (let [cwd* (checked-cwd "edit_file" cwd)]
       (if (= :error (:status cwd*))
-        cwd*
-        (if background
-          (start-background-job! cmd cwd*)
-          (let [r (run-bounded-process! (platform/shell-argv cmd)
-                                        {:dir cwd* :timeout-ms timeout-ms})
-                body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
-                            :cwd (str cwd*))]
-            (cond
-              (:timed-out? r)
+        {:ok? false :exit/code -1 :error (:error/message cwd*)}
+        (let [r (run-bounded-process! (platform/shell-argv cmd)
+                                      {:dir cwd* :timeout-ms (or timeout-ms 30000)})
+              ok? (and (not (:timed-out? r)) (zero? (long (or (:exit/code r) 1))))
+              fp (when-not ok? (extract-failure-footprint (:stdout r) (:stderr r)))]
+          (cond-> {:ok? ok?
+                   :exit/code (:exit/code r)
+                   :stdout (str (or (:stdout r) ""))
+                   :stderr (str (or (:stderr r) ""))}
+            (:timed-out? r) (assoc :timed-out? true)
+            (seq fp) (assoc :failure/footprint fp)))))))
+
+(declare run-shell!)
+
+(defn- run-shell-batch! [{:keys [commands cwd timeout-ms fail_fast]
+                          :or {fail_fast true}}]
+  (let [cmds (vec (take 12 (remove #(str/blank? (str (or % ""))) commands)))]
+    (if (empty? cmds)
+      (common/error-result "shell" "commands array must contain at least one command" {:executed? false})
+      (loop [idx 0
+             acc []]
+        (if (>= idx (count cmds))
+          (let [all-ok? (every? #(= :ok (:status %)) acc)]
+            (if all-ok?
+              (common/ok-result "shell" {:batch? true :count (count acc) :results acc})
+              (common/error-result "shell" "One or more batch shell commands failed"
+                                   {:batch? true :count (count acc) :results acc})))
+          (let [c (nth cmds idx)
+                r (run-shell! {:cmd c :cwd cwd :timeout-ms timeout-ms})
+                row (cond-> {:cmd c
+                             :status (:status r)
+                             :exit/code (:exit/code r)
+                             :stdout (str (or (:stdout r) ""))
+                             :stderr (str (or (:stderr r) ""))}
+                      (:failure/footprint r) (assoc :failure/footprint (:failure/footprint r))
+                      (:error/message r) (assoc :error/message (:error/message r)))
+                acc* (conj acc row)]
+            (if (and fail_fast (not= :ok (:status r)))
               (common/error-result "shell"
-                                   (str "Timed out shell command after "
-                                        (:timeout-ms r) "ms — do NOT retry the same "
-                                        "foreground command or sleep-poll it. Long work "
-                                        "belongs in the background: call shell with "
-                                        "{:background true} (returns a job id immediately), "
-                                        "then read it with job_output and stop it with job_kill.")
-                                   (assoc body :timed-out? true))
+                                   (str "Batch shell failed at command #" (inc idx) ": " c)
+                                   (cond-> {:batch? true
+                                            :failed-at idx
+                                            :count (count acc*)
+                                            :results acc*}
+                                     (:failure/footprint r) (assoc :failure/footprint (:failure/footprint r))))
+              (recur (inc idx) acc*))))))))
 
-              (zero? (:exit/code r))
-              (common/ok-result "shell" body)
+(defn- run-shell! [{:keys [cmd commands cwd timeout-ms background] :as args}]
+  (if (seq commands)
+    (run-shell-batch! args)
+    (if (never-auto-shell-command? cmd)
+      (common/error-result "shell"
+                           "Denied unsafe shell command"
+                           {:cmd cmd
+                            :executed? false})
+      (let [cwd* (checked-cwd "shell" cwd)]
+        (if (= :error (:status cwd*))
+          cwd*
+          (if background
+            (start-background-job! cmd cwd*)
+            (let [r (run-bounded-process! (platform/shell-argv cmd)
+                                          {:dir cwd* :timeout-ms timeout-ms})
+                  body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
+                              :cwd (str cwd*))]
+              (cond
+                (:timed-out? r)
+                (common/error-result "shell"
+                                     (str "Timed out shell command after "
+                                          (:timeout-ms r) "ms — do NOT retry the same "
+                                          "foreground command or sleep-poll it. Long work "
+                                          "belongs in the background: call shell with "
+                                          "{:background true} (returns a job id immediately), "
+                                          "then read it with job_output and stop it with job_kill.")
+                                     (assoc body :timed-out? true))
 
-              :else
-              (common/error-result "shell" "Shell command failed" body))))))))
+                (zero? (:exit/code r))
+                (common/ok-result "shell" body)
+
+                :else
+                (let [fp (extract-failure-footprint (:stdout r) (:stderr r))]
+                  (common/error-result "shell" "Shell command failed"
+                                       (cond-> body
+                                         (seq fp) (assoc :failure/footprint fp))))))))))))
 
 (def ^:private safe-git-prefix
   "Read-only Git invocation prefix neutralizing GitSpawn repo-local hooks
