@@ -30,24 +30,22 @@
          '[bb-agent.config :as config]
          '[bb-agent.telegram-delivery :as delivery]
          '[bb-agent.equity-rotation-score :as score]
-         '[bb-agent.brief :as brief])
+         '[bb-agent.atomic-io :as aio])
 
 ;; ---------------------------------------------------------------- constants
 
 (def api "https://fapi.binance.com")
 
-(def chat-id "-1004253270604")
-(def thread-id "8")
-
-(def report-dir "/Users/moe/theseus/state/reports")
-(def snapshot-file "/Users/moe/theseus/state/reports/.equity-perp-snapshot.edn")
+(def schedule-id "equity-rotation-4h")
+(def report-dir (str (fs/path (config/home) "state" "reports")))
+(def snapshot-file (str (fs/path report-dir ".equity-perp-snapshot.edn")))
 
 ;; The self-scoring loop (moe, 2026-12-14): a board that is never marked to
 ;; market is a horoscope. The ledger is what was PUBLISHED, not what was
 ;; computed — a dry run must never enter it, or the next board would score a
 ;; prediction nobody ever saw.
-(def ledger-file "/Users/moe/theseus/state/reports/.equity-rotation-board.edn")
-(def weights-file "/Users/moe/theseus/state/reports/.equity-rotation-weights.edn")
+(def ledger-file (str (fs/path report-dir ".equity-rotation-board.edn")))
+(def weights-file (str (fs/path report-dir ".equity-rotation-weights.edn")))
 
 (defn load-weights
   "Learned weights, or the empty map when nothing has been learned yet. A
@@ -56,40 +54,18 @@
   (try (let [w (edn/read-string (slurp weights-file))] (if (map? w) w {}))
        (catch Exception _ {})))
 
-(defn save-weights! [w]
-  (fs/create-dirs report-dir)
-  (spit weights-file (pr-str w)))
+(defn board-of [now-str as-of-ms short-rank long-rank quotes]
+  (let [calls (fn [ranked]
+                (mapv (fn [{:keys [row components score]}]
+                        (let [sym (:sym row)]
+                          (merge {:sym sym :score score :components components}
+                                 (score/entry-quote as-of-ms (get quotes sym)))))
+                      (take 2 ranked)))]
+    {:at now-str :as-of-ms as-of-ms :due-ms (+ as-of-ms score/horizon-ms)
+     :shorts (calls short-rank) :longs (calls long-rank)}))
 
-(defn read-ledger [] (score/previous ledger-file))
-
-(defn audit-paragraphs
-  "The scored prior board, the one-line autopsy, and the weight move — printed
-  above the new prediction so the reader can see the loop closing, not just the
-  latest opinion. Empty on the first run, which is honest: nothing to score."
-  [{:keys [scored autopsy adapt]}]
-  (when scored
-    [(str "Last board, marked. " autopsy)
-     (str "What changed in how this board ranks: " (:basis adapt)
-          (when (seq (:nudges adapt))
-            (str " — one component demoted, floored at " score/weight-floor
-                 ", because a condition that loses money should not keep its full vote"))
-          ".")]))
-
-(defn board-of
-  "The published calls, in the shape the scorer reads back: symbol, entry basis,
-  and the components that fired, so a later run can attribute the outcome to a
-  stated condition instead of to vibes."
-  [now-str short-calls long-calls]
-  {:at now-str
-   :shorts (mapv (fn [{:keys [row components score]}]
-                   {:sym (:sym row) :entry (:last row) :score score :components components})
-                 short-calls)
-   :longs (mapv (fn [{:keys [row components score]}]
-                  {:sym (:sym row) :entry (:last row) :score score :components components})
-                long-calls)})
-
-(def repo-dir "/Users/moe/theseus/theseus")
-(def bb-bin "/Users/moe/.local/bin/bb")
+(def repo-dir (str (-> *file* fs/absolutize fs/parent fs/parent)))
+(def bb-bin (str (or (fs/which "bb") (fs/path (System/getProperty "user.home") ".local" "bin" "bb"))))
 
 ;; Names worth paying the detail-tier price for: the standing read's cast plus
 ;; the liquid AI/semis complex. The screen tier still covers all 213.
@@ -135,19 +111,22 @@
 
 (defn dbl [x] (when (some? x) (Double/parseDouble (str x))))
 
-(defn marks-for
-  "Fresh marks for the previous board's names, on the SAME basis the board
-  published — last trade price, not mark price. Mixing the two would put a
-  basis error in every scored call and call it a prediction error."
-  [syms]
-  (->> syms
-       (pmap-bounded (fn [s]
-                       (try (let [p (gj (str api "/fapi/v1/ticker/price?symbol=" s))]
-                              (when-let [px (:price p)] [s (dbl px)]))
-                            (catch Exception _ nil))))
-       (remove nil?)
-       (into {})))
+(defn price-at [sym cutoff]
+  (let [start (- cutoff score/max-exit-age-ms score/minute-ms)]
+    (try
+      (score/cutoff-price cutoff
+                          (gj (str api "/fapi/v1/klines?symbol=" sym "&interval=1m"
+                                   "&startTime=" start "&endTime=" (dec cutoff) "&limit=7")))
+      (catch Exception _ nil))))
 
+(defn entry-quotes [syms]
+  (when (seq syms)
+    (try
+      (let [wanted (set syms)]
+        (into {} (comp (filter #(contains? wanted (:symbol %)))
+                       (map (juxt :symbol identity)))
+              (gj (str api "/fapi/v2/ticker/price"))))
+      (catch Exception _ nil))))
 
 (defn klines [sym interval limit]
   (when-let [rows (gj (str api "/fapi/v1/klines?symbol=" sym
@@ -315,11 +294,10 @@
 ;; ------------------------------------------------------------------- ranking
 
 (defn component
-  "Each ranking input is a named boolean with a stated direction, so the report
-  can print *why* a name scored. A score nobody can audit is an opinion wearing
-  a decimal point."
+  "Preserve nil (unobserved) separately from false (observed, did not fire).
+  Neither boosts the rank, but only false can be a learning control."
   [label ok? weight]
-  {:label label :ok? (boolean ok?) :weight weight})
+  {:label label :ok? ok? :weight weight})
 
 (defn short-components [r]
   (let [{:keys [pct-14d pct-7d vah last oi-10d-chg taker acct-ratio]} r]
@@ -680,7 +658,8 @@
            "dies the moment open interest turns back up on the extended names without price "
            "giving ground. The long side is a bet that the unwind is mature: it dies if open "
            "interest keeps bleeding while price keeps sliding, because that is distribution, not "
-           "exhaustion. Both are falsifiable by the next board, which is the only reason to "
+           "exhaustion. The next board checks those conditions; paper results wait for the fixed 24-hour exit. "
+           "We continue to "
            "publish one every four hours.")
       (str "Every score is a weighted count of stated conditions — it ranks structure, not "
            "expected return, and it knows nothing about earnings, news, or the cash open. Public "
@@ -698,21 +677,28 @@
       (recur more (conj acc (str/trim cur)) p)
       :else (recur more acc (if (str/blank? cur) p (str cur "\n\n" p))))))
 
-(defn send-chat!
-  "Deliver the prose read into the topic. Chunked, threaded, and durable: a
-   transient Telegram failure enqueues to the outbox instead of vanishing."
-  [text]
-  (let [cfg (config/load-config)
-        tg (:telegram cfg)
-        chunks (chunk-paras text 3800)]
-    (mapv (fn [c] (delivery/send-or-enqueue! tg chat-id c {:thread-id thread-id}))
-          chunks)))
+(defn scheduled-target []
+  (let [rows (aio/read-edn-safe (fs/path (config/home) "state" "schedules.edn") [])
+        jobs (when (sequential? rows) (filter #(= schedule-id (:schedule/id %)) rows))]
+    (when-not (= 1 (count jobs))
+      (throw (ex-info "Expected exactly one configured equity-board schedule" {:job-count (count jobs)})))
+    (let [{:keys [chat-id thread-id]} (:schedule/deliver-to (first jobs))
+          chat (parse-long (str chat-id))
+          topic (parse-long (str thread-id))]
+      (when-not (and chat (neg? chat) topic (<= 2 topic Integer/MAX_VALUE))
+        (throw (ex-info "Equity-board schedule must name a non-General Telegram topic" {})))
+      {:chat-id (str chat) :thread-id (str topic)})))
 
-(defn -main [& args]
-  (let [dry? (some #{"--dry"} args)
-        send? (some #{"--send"} args)
-        doc? (some #{"--doc"} args)
-        cash (cash-market)
+(defn send-chat!
+  "Return confirmed Telegram receipts. Do not enqueue chunks that could later
+  appear in the topic without a matching prediction in the ledger."
+  [{:keys [chat-id thread-id]} text]
+  (let [tg (:telegram (config/load-config))]
+    (mapv #(delivery/send-message! tg chat-id % {:thread-id thread-id})
+          (chunk-paras text 3800))))
+
+(defn run-board! [{:keys [dry? publish? doc? target]}]
+  (let [cash (cash-market)
         syms (equity-symbols)
         _ (println (str "universe: " (count syms) " equity perps; cash market "
                         (if (:open? cash) "OPEN" "CLOSED")))
@@ -729,85 +715,84 @@
                     (remove nil?)
                     vec)
         _ (println (str "detail: " (count detail)))
-        screen-by (into {} (map (fn [r] [(:sym r) r])) screened)
+        screen-by (into {} (map (juxt :sym identity)) screened)
         detail (mapv #(merge (get screen-by (:sym %)) %) detail)
         rankable (filter #(and (:pct-14d %) (:last %)) detail)
-        ;; The self-scoring loop, in order: price the last published board, name
-        ;; the blindspot in one line, adapt the weights, and only then rank.
-        ;; Weights are learned from outcomes, never chosen to make the board look
-        ;; good — that is the difference between a loop and a horoscope.
-        prev-board (read-ledger)
-        weights (load-weights)
-        marks (when prev-board
-                (marks-for (distinct (map :sym (concat (:shorts prev-board)
-                                                       (:longs prev-board))))))
-        scored (when prev-board (score/score-board {:board prev-board :marks marks}))
-        autopsy (score/autopsy scored)
-        adapt (score/adapt-weights weights scored)
-        ;; The adapted weights are what rank the NEW board. That is the
-        ;; adaptation: a demoted component stops propelling names up the list.
-        w (if (map? (:weights adapt)) (:weights adapt) weights)
-        audit (audit-paragraphs {:scored scored :autopsy autopsy :adapt adapt})
-        short-rank (->> rankable
-                        (map (fn [r] (let [c (short-components r)]
-                                       {:row r :components c :score (score/score-of c w)})))
-                        (sort-by (comp - :score))
-                        (take 8))
-        long-rank (->> rankable
-                       (map (fn [r] (let [c (long-components r)]
-                                      {:row r :components c :score (score/score-of c w)})))
-                       (sort-by (comp - :score))
-                       (take 8))
+        ledger (score/read-ledger ledger-file)
+        prev-board (peek ledger)
+        prior-weights (or (:weights prev-board) (load-weights))
+        {:keys [reviews weights audit]}
+        (score/review-cycle ledger prior-weights (System/currentTimeMillis)
+                            #(score/settle-board % price-at))
+        rank (fn [components-of]
+               (->> rankable
+                    (map (fn [r] (let [c (components-of r)]
+                                   {:row r :components c :score (score/score-of c weights)})))
+                    (sort-by (comp - :score))
+                    (take 8)
+                    vec))
+        short-rank (rank short-components)
+        long-rank (rank long-components)
+        calls (concat (take 2 short-rank) (take 2 long-rank))
+        quotes (entry-quotes (mapv #(get-in % [:row :sym]) calls))
+        as-of-ms (System/currentTimeMillis)
+        now (java.time.ZonedDateTime/ofInstant (java.time.Instant/ofEpochMilli as-of-ms)
+                                               (java.time.ZoneId/of "Africa/Nairobi"))
+        now-str (.format now (java.time.format.DateTimeFormatter/ofPattern "EEE d MMM yyyy HH:mm 'EAT'"))
+        forecast (board-of now-str as-of-ms short-rank long-rank quotes)
+        missing (->> (concat (:shorts forecast) (:longs forecast))
+                     (remove :entry) (map :sym) distinct seq)
+        audit (cond-> audit
+                missing (conj (str "No fresh paper entry for " (str/join ", " missing) ".")))
         corr-pool (->> detail (filter :closes) (sort-by (comp - :qv-24h)) (take 11) vec)
         p7 (sort (keep :pct-7d screened))
         basket-agg {:median-7d (when (seq p7)
                                  (format "%+.2f%%" (double (nth p7 (quot (count p7) 2)))))
                     :advancers (count (filter #(pos? (or (:pct-7d %) 0)) screened))
                     :decliners (count (filter #(neg? (or (:pct-7d %) 0)) screened))}
-        now-str (.format (java.time.ZonedDateTime/now (java.time.ZoneId/of "Africa/Nairobi"))
-                         (java.time.format.DateTimeFormatter/ofPattern "EEE d MMM yyyy HH:mm 'EAT'"))
-        prev (read-snapshot)
-        delta (when prev {:prev-at (:at prev)
-                          :movers (movers detail prev)})
+        prev (or (:snapshot prev-board)
+                 (when-let [legacy (read-snapshot)]
+                   (when (and (:at prev-board) (= (:at prev-board) (:at legacy))) legacy)))
+        delta (when prev {:prev-at (:at prev) :movers (movers detail prev)})
         board {:now now-str :cash cash :screened screened :detail detail
                :short-rank short-rank :long-rank long-rank
                :corr corr-pool :basket-agg basket-agg :delta delta :audit audit}
         md (render board)
         prose (chat-read board)
-        stamp (.format (java.time.ZonedDateTime/now (java.time.ZoneId/of "Africa/Nairobi"))
-                       (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd-HHmm"))
-        out (str report-dir "/equity-perp-rotation-" stamp ".md")
+        stamp (.format now (java.time.format.DateTimeFormatter/ofPattern "yyyy-MM-dd-HHmm"))
+        out (str report-dir "/equity-perp-rotation-" stamp (when-not publish? "-preview") ".md")
         chunks (chunk-paras prose 3800)]
     (fs/create-dirs report-dir)
     (spit out md)
-    ;; The delta baseline moves only on a real publish. A dry run that
-    ;; rewrote it would make the next published board compare itself
-    ;; against a board nobody ever saw, and say 'since the last board'
-    ;; about a message that never existed.
-    (when-not dry?
-      (spit snapshot-file (pr-str (snapshot-of detail now-str))))
     (println (str "wrote " out " (" (count md) " chars)"))
     (println (str "read: " (count prose) " chars in " (count chunks) " message(s)"))
     (cond
-      dry?
-      (println (str "\n----- chat read -----\n" prose))
-
-      (not send?)
-      (println "no --send: file written, nothing delivered")
-
+      dry? (println (str "\n----- chat read -----\n" prose))
+      (not publish?) (println "no --send: file written, nothing delivered")
       :else
-      (do
-        (send-chat! prose)
-        (println (str "sent " (count chunks) " message(s) to " chat-id " topic " thread-id))
-        (score/record! ledger-file (board-of now-str (take 2 short-rank) (take 2 long-rank)))
-        (save-weights! w)
-        (println (str "recorded board for scoring at the next run; weights " (pr-str w)))
+      (let [{:keys [chat-id thread-id]} target
+            receipts (send-chat! target prose)
+            committed (score/record-published!
+                       ledger-file
+                       (assoc forecast :reviews reviews :weights weights
+                              :snapshot (snapshot-of detail now-str))
+                       receipts)]
+        (println (str "sent board to " chat-id " topic " thread-id "; receipts " (:message-ids committed)))
         (when doc?
           (let [res (p/shell {:dir repo-dir :continue true :out :string :err :string}
-                             bb-bin "scripts/send_document.bb"
-                             chat-id thread-id out
+                             bb-bin "scripts/send_document.bb" chat-id thread-id out
                              (str "Board data behind the read — " now-str ". Public book, no recommendation."))]
-            (println "doc exit" (:exit res) (str/trim (str (:out res) (:err res))))))))
-    (System/exit 0)))
+            (println "doc exit" (:exit res) (str/trim (str (:out res) (:err res))))))))))
 
-(apply -main *command-line-args*)
+(defn -main [& args]
+  (let [dry? (boolean (some #{"--dry"} args))
+        publish? (and (not dry?) (some #{"--send"} args))
+        target (when publish? (scheduled-target))
+        run #(run-board! {:dry? dry? :publish? publish? :doc? (some #{"--doc"} args)
+                          :target target})]
+    (if publish?
+      (aio/with-file-lock (str ledger-file ".lock") run)
+      (run))))
+
+(when (= *file* (System/getProperty "babashka.file"))
+  (apply -main *command-line-args*))

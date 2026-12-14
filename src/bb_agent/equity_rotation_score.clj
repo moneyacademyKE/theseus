@@ -1,20 +1,7 @@
 (ns bb-agent.equity-rotation-score
-  "Marking the board to market.
-
-  A four-hourly prediction nobody scores is a horoscope with better typography.
-  This namespace is the accounting: price the previous board's published calls
-  against current marks, derive a one-line autopsy from stored facts, and move
-  at most one weight — bounded, floored, and only when the sample earns it.
-
-  Two rules keep it honest:
-
-  - Absence is data. A component that fired in every call has no contrast, so
-    it cannot be blamed for the outcome; neither can one that fired once. When
-    nothing discriminates, the autopsy says the side was the error instead of
-    inventing a culprit.
-  - The prior board is never edited. The ledger is append-only and the autopsy
-    cites the board it scored by timestamp, so a call cannot be retro-fitted
-    into looking better than it was."
+  "Paper accounting for published boards. The 4h publishing clock and 24h
+  outcome clock are independent. Original calls and reviews live in the same
+  ledger, and only complete, comparable reviews can train the next board."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [babashka.fs :as fs]))
@@ -42,17 +29,42 @@
   0.10)
 
 (def ledger-cap 500)
+(def minute-ms 60000)
+(def horizon-ms (* 24 60 minute-ms))
+(def max-exit-age-ms (* 5 minute-ms))
 
 ;; ------------------------------------------------------------------- pricing
 
+(defn- valid-price? [x]
+  (and (number? x) (Double/isFinite (double x)) (pos? x)))
+
+(defn entry-quote
+  "Validate the timestamped Binance last trade against the board snapshot."
+  [as-of-ms {:keys [price time]}]
+  (let [px (parse-double (str price))]
+    (when (and (integer? time) (<= (- as-of-ms max-exit-age-ms) time as-of-ms)
+               (valid-price? px))
+      {:entry px :entry-ms time})))
+
 (defn call-pnl
-  "Percent earned by the call if held to the mark. Shorts invert.
-  Returns nil — never zero — when there is nothing to price, because a missing
-  mark reported as 0.0% is a lie that averages cleanly."
+  "Gross, unlevered directional percent change. A missing/invalid price is not zero."
   [{:keys [side entry]} mark]
-  (when (and (some? mark) (some? entry) (not (zero? (double entry))))
+  (when (and (#{:short :long} side) (valid-price? entry) (valid-price? mark))
     (let [move (* 100.0 (/ (- (double mark) (double entry)) (double entry)))]
       (if (= :short side) (- move) move))))
+
+(defn cutoff-price
+  "Latest actual trade close from a completed Binance 1m bar strictly before
+  the cutoff. Do not use an empty bar's carried close or backfill with stale tape."
+  [cutoff bars]
+  (some (fn [bar]
+          (let [p (parse-double (str (nth bar 4 nil)))] (when (valid-price? p) p)))
+        (->> bars
+             (filter (fn [bar]
+                       (let [end (nth bar 6 nil) trades (nth bar 8 nil)]
+                         (and (integer? end) (integer? trades) (pos? trades)
+                              (<= (- cutoff max-exit-age-ms) end (dec cutoff))))))
+             (sort-by #(nth % 6) >))))
 
 ;; ------------------------------------------------------------------- scoring
 
@@ -64,10 +76,7 @@
           (map #(assoc % :side :long) (:longs board))))
 
 (defn score-board
-  "Price every call on the previous board against current marks.
-  Returns nil when there is no board or nothing priceable — the first run has
-  no history, and inventing one would be the exact dishonesty this loop exists
-  to prevent."
+  "Price a board against supplied exit prices. Nil when no call can be priced."
   [{:keys [board marks]}]
   (when board
     (let [calls (side-calls board)
@@ -76,10 +85,7 @@
                                 (when-let [p (call-pnl c m)]
                                   (assoc c :mark m :pnl p))))
                             calls))
-          missing (->> calls
-                       (remove #(contains? marks (:sym %)))
-                       (map :sym)
-                       vec)]
+          missing (mapv :sym (remove #(call-pnl % (get marks (:sym %))) calls))]
       (when (seq priced)
         {:at (:at board)
          :rows priced
@@ -95,32 +101,25 @@
 
 ;; ----------------------------------------------------------------- blindspot
 
-(defn- fired-components [row]
-  (->> (:components row) (filter :ok?) (map :label)))
-
 (defn blindspot
-  "Which stated condition keeps appearing in losing calls, and by how much those
-  calls underperformed the calls without it. Needs contrast: a component that
-  fired in every call cannot be blamed, because there is nothing to compare it
-  against — and a condition that fired once is not a pattern."
-  [scored]
-  (when (and scored (>= (:n scored) min-sample))
-    (let [rows (:rows scored)
-          stats (for [l (distinct (mapcat fired-components rows))
-                      :let [with (filter #(some #{l} (fired-components %)) rows)
-                            without (remove #(some #{l} (fired-components %)) rows)
-                            fw (mean (map :pnl with))
-                            aw (mean (map :pnl without))]
-                      :when (and (>= (count with) min-fired)
-                                 (seq without)
-                                 (< (double fw) (double aw)))]
-                  {:label l
-                   :n-fired (count with)
-                   :fired-mean fw
-                   :absent-mean aw})]
-      (first (sort-by (fn [{:keys [fired-mean absent-mean]}]
-                        (- (double absent-mean) (double fired-mean)))
-                      stats)))))
+  "Compare a losing trigger with explicitly false instances of that trigger on
+  the same side. Unavailable inputs and the other side are not controls."
+  [{:keys [n rows missing]}]
+  (when (and (>= (or n 0) min-sample) (empty? missing))
+    (let [groups (group-by (juxt :side :label)
+                           (for [{:keys [side pnl components]} rows
+                                 {:keys [ok?] :as c} components
+                                 :when (boolean? ok?)]
+                             (assoc c :side side :pnl pnl)))
+          stats (for [[[side label] observations] groups
+                      :let [{fired true absent false} (group-by :ok? observations)]
+                      :when (and (>= (count fired) min-fired)
+                                 (>= (count absent) min-fired))
+                      :let [fw (mean (map :pnl fired)) aw (mean (map :pnl absent))]
+                      :when (< fw (min aw 0.0))]
+                  {:side side :label label :nominal (:weight (first fired) 1.0)
+                   :n-fired (count fired) :fired-mean fw :absent-mean aw})]
+      (first (sort-by (juxt #(- (:fired-mean %) (:absent-mean %)) :label :side) stats)))))
 
 ;; ------------------------------------------------------------------- autopsy
 
@@ -137,8 +136,7 @@
                       rows)))
 
 (defn- losing-side
-  "A side whose every call lost. Naming a component in that case would be false
-  precision — the error was the direction, not the ingredients."
+  "A side whose every priced call lost. Descriptive, not a causal diagnosis."
   [rows]
   (first (for [s [:short :long]
                :let [ps (map :pnl (filter #(= s (:side %)) rows))]
@@ -146,8 +144,7 @@
            {:side s :n (count ps) :mean (mean ps)})))
 
 (defn autopsy
-  "One line. What was called, what it paid, and — only if the sample earns it —
-  the component or the side actually responsible."
+  "One line of paper results. Partial boards have no whole-board verdict."
   [scored]
   (when scored
     (let [rows (:rows scored)
@@ -156,36 +153,24 @@
           sides (cond-> []
                   (seq shorts) (conj (str "shorts " (names shorts)))
                   (seq longs) (conj (str "longs " (names longs))))
-          base (str "Prior board (" (:at scored) ") marked: " (str/join "; " sides)
-                    " — net " (pct1 (:net scored)) " across " (:n scored)
-                    " call" (when (not= 1 (:n scored)) "s"))
-          bs (blindspot scored)
+          base (str (when (:24h? scored) "24h ") "Autopsy (" (:at scored) "): "
+                    (str/join "; " sides))
           ls (losing-side rows)]
-      (cond
-        (< (:n scored) min-sample)
-        ;; Below the floor no single component can be blamed, but the
-        ;; MAGNITUDE is still a fact and often the real finding: if the
-        ;; calls moved less than the board's own ranking resolution, the
-        ;; horizon is the blindspot, not the weights.
-        (str base ". Too few calls to blame a component — but the size "
-             "of the move is a finding: mean absolute " (mag (:mean-abs scored))
-             ", largest " (mag (:max-abs scored)) ". At a four-hour horizon "
-             "that is inside the noise, so the honest reading is that the "
-             "horizon is the weak part, not the weights.")
-
-        bs
-        (str base ". Blindspot: '" (:label bs) "' fired in " (:n-fired bs)
-             " calls averaging " (pct1 (:fired-mean bs)) " against "
-             (pct1 (:absent-mean bs)) " when absent — that component is not the "
-             "edge it was scored as.")
-
-        ls
-        (str base ". Every " (name (:side ls)) " call lost (mean "
-             (pct1 (:mean ls)) ") — the direction was the error, not the "
-             "ingredients.")
-
-        :else
-        (str base ". No component discriminated winners from losers.")))))
+      (if (seq (:missing scored))
+        (str base " (gross); no board verdict — no usable price for "
+             (str/join ", " (:missing scored)) ".")
+        (str base " — equal-weight gross paper " (pct1 (:net scored))
+             " before fees, spread and funding."
+             (when ls (str " Every " (name (:side ls)) " call lost (mean "
+                           (pct1 (:mean ls)) ")."))
+             (when-not (:24h? scored)
+               (cond
+                 (< (:n scored) min-sample)
+                 (str " Too few calls to blame a component (mean absolute "
+                      (mag (:mean-abs scored)) ").")
+                 :else
+                 (when-let [bs (blindspot scored)]
+                   (str " '" (:label bs) "' underperformed its same-side comparison.")))))))))
 
 ;; ---------------------------------------------------------------- adaptation
 
@@ -203,7 +188,7 @@
                      min-sample "-call floor")
                 "held — no component discriminated winners from losers")}
       (let [label (:label bs)
-            from (double (get weights label 1.0))
+            from (double (get weights label (:nominal bs)))
             to (max weight-floor (- from (* from max-step)))]
         (if (>= (- from to) 1e-9)
           {:weights (assoc weights label to)
@@ -211,10 +196,9 @@
                      :fired-mean (:fired-mean bs)
                      :absent-mean (:absent-mean bs)
                      :n-fired (:n-fired bs)}]
-           :basis (str "'" label "' fired in " (:n-fired bs) " calls averaging "
-                       (pct1 (:fired-mean bs)) " vs " (pct1 (:absent-mean bs))
-                       " when absent; weight " (format "%.2f" from) " -> "
-                       (format "%.2f" to))}
+           :basis (str "'" label "' averaged " (pct1 (:fired-mean bs)) " vs "
+                       (pct1 (:absent-mean bs)) " in same-side calls without it; weight "
+                       (format "%.2f" from) " → " (format "%.2f" to))}
           {:weights weights
            :nudges []
            :basis (str "'" label "' is already at the " weight-floor " floor")})))))
@@ -231,6 +215,66 @@
       (* 100.0 (/ (reduce + 0.0 (map (fn [[c w]] (if (:ok? c) w 0.0)) ws))
                   total)))))
 
+;; ------------------------------------------------------------------- review
+
+(defn due-boards
+  "Only forecasts published on the 24h policy; present before maturity and
+  already-settled predictions cannot be judged again."
+  [ledger now-ms]
+  (let [settled (into #{} (map :as-of-ms) (mapcat :reviews ledger))]
+    (->> ledger
+         (filter #(and (integer? (:as-of-ms %)) (seq (side-calls %))
+                       (<= (+ (:as-of-ms %) horizon-ms) now-ms)
+                       (not (contains? settled (:as-of-ms %)))))
+         (sort-by :as-of-ms)
+         vec)))
+
+(defn settle-board
+  "Call the historical price function at the original cutoff, not this run's
+  time. Even an unpriceable board gets a review, never a synthetic return."
+  [{:keys [as-of-ms at weights] :as board} price-at]
+  (let [due (+ as-of-ms horizon-ms)
+        syms (distinct (map :sym (side-calls board)))
+        marks (into {} (map (fn [sym] [sym (price-at sym due)])) syms)]
+    {:as-of-ms as-of-ms :at at :due-ms due :weights weights
+     :scored (some-> (score-board {:board board :marks marks}) (assoc :24h? true))}))
+
+(defn learning-sample
+  "Pool complete, nonoverlapping 24h windows under the current weights. Once
+  weights move, no observation from the old policy can push them down again."
+  [reviews weights]
+  (let [eligible (filter #(and (= weights (:weights %)) (:scored %)
+                               (empty? (get-in % [:scored :missing]))) reviews)
+        boards (reduce (fn [acc review]
+                         (if (or (empty? acc) (<= (:due-ms (peek acc)) (:as-of-ms review)))
+                           (conj acc review) acc))
+                       [] (sort-by :as-of-ms eligible))
+        rows (vec (mapcat #(get-in % [:scored :rows]) boards))]
+    {:n (count rows) :rows rows :board-count (count boards)}))
+
+(defn- review-line [{:keys [at scored]}]
+  (or (autopsy scored) (str "24h Autopsy (" at "): no usable exit prices; no verdict.")))
+
+(defn review-cycle
+  "Produces the audit and proposed weights, without writing anything. The
+  caller records them with the next board only on confirmed publication."
+  [ledger weights now-ms settle]
+  (let [prior (mapcat :reviews ledger)
+        reviews (mapv settle (due-boards ledger now-ms))
+        sample (learning-sample (concat prior reviews) weights)
+        new-sample? (> (:board-count sample) (:board-count (learning-sample prior weights)))
+        adapt (cond
+                (< (:board-count sample) 2)
+                {:weights weights :basis "held — need two nonoverlapping, fully priced 24h boards under these weights"}
+                (not new-sample?)
+                {:weights weights :basis "held — no new comparable outcome"}
+                :else (adapt-weights weights sample))]
+    {:reviews reviews :weights (:weights adapt)
+     :audit (conj (if (seq reviews)
+                    (mapv review-line reviews)
+                    ["24h Autopsy: no new board has reached its exit time yet."])
+                  (str "Next board's weights: " (:basis adapt) "."))}))
+
 ;; -------------------------------------------------------------------- ledger
 
 (defn read-ledger
@@ -240,20 +284,23 @@
   (if (and (fs/exists? path) (pos? (fs/size path)))
     (try
       (let [v (edn/read-string (slurp (fs/file path)))]
-        (if (vector? v) v []))
+        (cond (vector? v) v (and (map? v) (:at v)) [v] :else []))
       (catch Exception _ []))
     []))
 
 (defn previous
-  "The last board actually published — the one this run must score.
-  Tolerates both shapes the file has legitimately held: a vector of boards
-  (what record! writes) and a single bare board (what a hand-seed writes).
-  peek on a map returns an entry, which would silently score nothing."
+  "The last board recorded as published, including the legacy map form."
   [path]
-  (let [led (read-ledger path)]
-    (cond (vector? led) (peek led)
-          (map? led) led
-          :else nil)))
+  (peek (read-ledger path)))
+
+(defn write-edn! [path data]
+  (let [dir (fs/parent (fs/absolutize path))]
+    (fs/create-dirs dir)
+    (let [tmp (fs/create-temp-file {:dir dir :prefix ".equity-rotation-"})]
+      (try
+        (spit (str tmp) (pr-str data))
+        (fs/move tmp path {:replace-existing true :atomic-move true})
+        (finally (fs/delete-if-exists tmp))))))
 
 (defn record!
   "Append a board, trimmed to the newest `cap` entries: an unbounded ledger
@@ -262,6 +309,16 @@
   ([path board cap]
    (let [led (conj (vec (read-ledger path)) board)
          led (if (> (count led) cap) (vec (take-last cap led)) led)]
-     (fs/create-dirs (fs/parent path))
-     (spit (fs/file path) (pr-str led))
+     (write-edn! path led)
      board)))
+
+(defn record-published!
+  "Record the board, review set, weights and comparison snapshot together.
+  A queued or partial send cannot advance any of them."
+  [path board receipts]
+  (let [ids (mapv :message-id receipts)]
+    (when-not (and (seq ids) (every? pos-int? ids) (apply distinct? ids)
+                   (not-any? :queued? receipts))
+      (throw (ex-info "Board has no complete Telegram delivery receipt"
+                      {:confirmed-message-ids (filterv pos-int? ids)})))
+    (record! path (assoc board :message-ids ids))))
