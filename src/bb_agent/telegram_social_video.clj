@@ -19,20 +19,37 @@
 
 (defn- route [] (aio/read-edn-safe (route-path) nil))
 
-(defn- authorized-route? [cfg {:keys [chat-id topic-id user-id since]}]
+(defn- route-user-ids [{:keys [user-id user-ids] :as rule}]
+  (let [ids (if (contains? rule :user-ids) user-ids [user-id])]
+    (when (and (or (vector? ids) (set? ids)) (seq ids) (every? pos-int? ids))
+      (set ids))))
+
+(defn- route-user? [cfg rule user-id]
+  (and (contains? (route-user-ids rule) user-id) (guard/operator? cfg user-id)))
+
+(defn- authorized-route? [cfg {:keys [chat-id topic-id publisher-id since] :as rule}]
   (and (integer? chat-id) (neg? chat-id)
        (integer? topic-id) (<= 2 topic-id Integer/MAX_VALUE)
-       (pos-int? user-id) (pos-int? since)
-       (guard/operator? cfg user-id)))
+       (pos-int? since) (or (nil? publisher-id) (pos-int? publisher-id))
+       (some #(guard/operator? cfg %) (route-user-ids rule))))
 
-(defn jobs-for [cfg {:keys [chat-id topic-id user-id since] :as rule} {:keys [message]}]
-  (let [{:keys [from date message_id text caption entities caption_entities sender_chat]} message]
-    (when (and (authorized-route? cfg rule)
-               (= chat-id (get-in message [:chat :id]))
-               (= "supergroup" (get-in message [:chat :type]))
-               (= topic-id (group/topic-id message))
-               (= user-id (:id from)) (not (:is_bot from)) (nil? sender_chat)
-               (pos-int? message_id) (integer? date) (>= date since))
+(defn- pinned-message? [{:keys [chat-id topic-id since]}
+                        {:keys [chat date message_id from sender_chat] :as message}]
+  (and (= chat-id (:id chat)) (= "supergroup" (:type chat))
+       (= topic-id (group/topic-id message))
+       (not (:is_bot from)) (nil? sender_chat)
+       (pos-int? message_id) (integer? date) (>= date since)))
+
+(defn- publisher-video? [{:keys [publisher-id] :as rule} message]
+  (and (some? publisher-id) (= publisher-id (get-in message [:from :id]))
+       (pinned-message? rule message)
+       (or (:video message) (= "video/mp4" (get-in message [:document :mime_type])))))
+
+(defn jobs-for [cfg {:keys [chat-id topic-id] :as rule} {:keys [message]}]
+  (let [{:keys [from message_id text caption entities caption_entities]} message
+        user-id (:id from)]
+    (when (and (authorized-route? cfg rule) (pinned-message? rule message)
+               (route-user? cfg rule user-id) (not (publisher-video? rule message)))
       (let [hidden-links (keep #(when (= "text_link" (:type %)) (:url %))
                                (concat entities caption_entities))]
         (mapv (fn [url] {:chat-id chat-id :topic-id topic-id :message-id message_id
@@ -64,17 +81,19 @@
 (defn- job-key [{:keys [chat-id message-id url]}] [chat-id message-id url])
 
 (defn partition-updates!
-  "Persist new work BEFORE acknowledging any matching Telegram update. Return
-   [ordinary-updates handled-updates]. A redelivery is handled but not requeued."
+  "Persist new work BEFORE acknowledging a request. Return [ordinary-updates
+   handled-updates]. Redeliveries and publisher videos are handled without queuing."
   [cfg updates]
   (let [rule (route)]
     (if-not (authorized-route? cfg rule)
       [updates []]
       (let [[ordinary handled queued]
             (reduce (fn [[ordinary handled queued] u]
-                      (if-let [requests (seq (jobs-for cfg rule u))]
-                        [ordinary (conj handled u) (into queued requests)]
-                        [(conj ordinary u) handled queued]))
+                      (if (publisher-video? rule (:message u))
+                        [ordinary (conj handled u) queued]
+                        (if-let [requests (seq (jobs-for cfg rule u))]
+                          [ordinary (conj handled u) (into queued requests)]
+                          [(conj ordinary u) handled queued])))
                     [[] [] []] updates)]
         (when (seq queued)
           (change-ledger!
@@ -143,9 +162,10 @@
           (do (Thread/sleep 3000) (recur (inc attempt)))
           result)))))
 
-(defn- matching-route? [rule job]
-  (= (select-keys rule [:chat-id :topic-id :user-id :since])
-     (select-keys job [:chat-id :topic-id :user-id :since])))
+(defn- matching-route? [cfg rule job]
+  (and (route-user? cfg rule (:user-id job))
+       (= (select-keys rule [:chat-id :topic-id :since])
+          (select-keys job [:chat-id :topic-id :since]))))
 
 (defn- process-job! [cfg job]
   (let [started-send? (volatile! false)]
@@ -155,7 +175,7 @@
        (fn [media]
          (let [rule (route)
                live-cfg (config/load-config)]
-           (if (and (authorized-route? live-cfg rule) (matching-route? rule job))
+           (if (and (authorized-route? live-cfg rule) (matching-route? live-cfg rule job))
              (do
                (finish! job :sending {})
                (vreset! started-send? true)
@@ -180,7 +200,7 @@
           (when (authorized-route? cfg rule)
             (when-let [job (->> (jobs)
                                 (filter #(and (#{:sending :queued} (:status %))
-                                              (matching-route? rule %)))
+                                              (matching-route? cfg rule %)))
                                 (sort-by (juxt :message-id :url)) first)]
               (if (= :sending (:status job))
                 (fail! cfg job :unconfirmed :upload-unconfirmed)

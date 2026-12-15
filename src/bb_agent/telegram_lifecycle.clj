@@ -185,8 +185,8 @@
            social-ids (into #{} (map :update_id) social-updates)
            kind (fn [u] (if (contains? social-ids (:update_id u))
                           :social-video (media/update-kind u)))]
-       ;; A social-video update already has a durable job and must never also
-       ;; enter the model lane. Kick even on an empty poll to recover queued work.
+       ;; Social-video requests are already durable; publisher echoes have no job.
+       ;; Neither enters the model lane. Kick even on an empty poll to recover queued work.
        (social-video/kick! cfg)
        ;; Dispatch in update order: reactions and edits land as notes for the
        ;; NEXT turn, not one that already ran. Consecutive message runs still

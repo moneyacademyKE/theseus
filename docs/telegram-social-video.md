@@ -2,7 +2,7 @@
 
 ## What happens in the topic
 
-Paste a public YouTube (including Shorts), Instagram reel or post, X/Twitter, or TikTok video link. The opted-in Telegram topic accepts new posts from the configured operator without an @mention or command. The userbot posts each recognized video as an inline, streamable MP4 in that topic. It uses the best available rendition up to 1080p, preserving orientation, frame rate, and source audio. It does not upscale low-resolution downloads. Private, deleted, live, photo-only, or otherwise unavailable posts get a short failure reply where Telegram permits it.
+Paste a public YouTube (including Shorts), Instagram reel or post, X/Twitter, or TikTok video link. The opted-in Telegram topic accepts new posts from explicitly configured operators without an @mention or command. The userbot posts each recognized video as an inline, streamable MP4 in that topic. It uses the best available rendition up to 1080p, preserving orientation, frame rate, and source audio. It does not upscale low-resolution downloads. Private, deleted, live, photo-only, or otherwise unavailable posts get a short failure reply where Telegram permits it.
 
 ## Local use and activation
 
@@ -19,11 +19,12 @@ The route is opt-in; write `$THESEUS_HOME/state/social-video/route.edn` locally 
 ```clojure
 {:chat-id -1001234567890
  :topic-id 42
- :user-id 123456789
+ :user-ids [123456789 987654321]
+ :publisher-id 987654321 ; optional: Telegram user ID of the uploading userbot
  :since 1797225600} ; replace with current Unix epoch seconds, not milliseconds
 ```
 
-Use the exact numeric forum group, non-General topic, and already-authorized operator IDs. The poller reads this file each cycle. Rename it to `route.disabled.edn` to stop accepting work; restoring the same file also restores queued work. To cancel old queued work when re-enabling, use a new `:since`. The route does not scan history, process edits, or answer other senders. Switching off the route cannot recall a Telegram upload already in progress.
+Use the exact numeric forum group, non-General topic, and already-authorized operator IDs. An existing single `:user-id` still works if `:user-ids` is absent. Keep `:since` unchanged when adding an operator so existing jobs and their deduplication records remain valid. Removing an ID from the route or from the global operator list prevents that sender’s queued work from being uploaded while the ID is absent. Video attachments from `:publisher-id` in the topic (including MP4 documents) are ignored so they don’t start another turn or download. Plain links from that account still work if the account is an opted-in operator. The poller reads this file each cycle. Rename it to `route.disabled.edn` to stop accepting work; restoring the same file also restores queued work. To cancel old queued work when re-enabling, use a new `:since`. The route does not scan history, process edits, or answer other senders. Switching off the route cannot recall a Telegram upload already in progress.
 
 ## Failure and duplicate handling
 

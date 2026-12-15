@@ -14,6 +14,11 @@
    :message_id 799 :date 1234567891 :from {:id 33 :is_bot false}
    :text "download https://youtu.be/ThrQd_CHGAg and https://www.youtube.com/watch?v=ThrQd_CHGAg"})
 (def ^:private update-1 {:update_id 500 :message message})
+(def ^:private two-users (-> route (dissoc :user-id) (assoc :user-ids [33 77] :publisher-id 77)))
+(def ^:private second-link "https://vm.tiktok.com/ZSXdLNQ2k/")
+(def ^:private update-2
+  {:update_id 503 :message (-> message (assoc :message_id 800 :text second-link)
+                              (assoc-in [:from :id] 77))})
 
 (defn- in-temp-home [f]
   (let [home (fs/create-temp-dir {:prefix "social-route-test-"})]
@@ -46,6 +51,53 @@
     (is (empty? (selected {:channel_post message})))
     (is (empty? (social/jobs-for {} route update-1)))
     (is (empty? (social/jobs-for cfg (dissoc route :since) update-1)))))
+
+(deftest intake-checks-the-topic-allowlist-and-live-operator-status-separately
+  (is (= [33 77] (mapv #(-> (social/jobs-for cfg two-users %) first :user-id)
+                        [update-1 update-2])))
+  (is (= second-link (:url (first (social/jobs-for cfg two-users update-2)))))
+  (let [revoked {:telegram {:allowed-user-ids [33 88]}}]
+    (is (seq (social/jobs-for revoked two-users update-1)))
+    (is (empty? (social/jobs-for revoked two-users update-2)))
+    (is (empty? (social/jobs-for revoked two-users (assoc-in update-2 [:message :from :id] 88)))))
+  (is (empty? (social/jobs-for cfg (assoc route :user-ids []) update-1))))
+
+(deftest publisher-video-echoes-are-acknowledged-without-dispatch-or-queueing
+  (in-temp-home
+   (fn []
+     (aio/write-private-file! (social/route-path) (pr-str two-users))
+     (let [msg (-> (:message update-2) (dissoc :text)
+                   (assoc :message_id 801 :caption second-link))
+           native {:update_id 504 :message (assoc msg :video {:file_id "native"})}
+           document {:update_id 505 :message (assoc msg :message_id 802
+                                                   :document {:mime_type "video/mp4"})}]
+       (is (empty? (social/jobs-for cfg two-users native)))
+       (is (= [[] [native document update-2]]
+              (social/partition-updates! cfg [native document update-2])))
+       (is (= [800] (mapv :message-id (social/jobs))))))))
+
+(deftest migration-preserves-queued-work-and-revocation-is-checked-again-before-upload
+  (in-temp-home
+   (fn []
+     (let [state (atom cfg)
+           revoke {:telegram {:allowed-user-ids [33]}}
+           sends (atom [])]
+       (with-redefs [config/load-config #(deref state)
+                     video/with-video! (fn [url sink]
+                                         (when (= url second-link) (reset! state revoke))
+                                         (sink {:path "/tmp/video.mp4"}))
+                     userbot/run-userbot-tool (fn [args _]
+                                               (swap! sends conj (:chat args))
+                                               {:status :ok :data {:message_id 812 :topic_verified true :topic_id 705}})]
+         (social/partition-updates! cfg [update-1])
+         (aio/write-private-file! (social/route-path) (pr-str two-users))
+         (social/partition-updates! cfg [update-1 update-2])
+         (is (= :sent (:status (social/drain-one! cfg))))
+         (is (nil? (social/drain-one! revoke)))
+         (is (= :cancelled (:status (social/drain-one! cfg))))
+         (social/partition-updates! cfg [update-1 update-2])
+         (is (nil? (social/drain-one! cfg)))
+         (is (= [-100123] @sends)))))))
 
 (deftest dispatch-is-durable-before-consumption-and-redeliveries-are-no-ops
   (in-temp-home
