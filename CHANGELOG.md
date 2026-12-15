@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.148.0 - 2026-12-15
+
+### Fixed — Eliminate Telegram Reply Truncation & Auto-Offload (ADR `0153`)
+
+- **Full Inline Replies by Default (`bb-agent.telegram-delivery`, `bb-agent.telegram-upload`):** Flipped default `:md-offload?` from `true` → **`false`** so Telegram turn replies are NEVER chopped into 650-char excerpts or auto-offloaded at 1,800 chars; full replies deliver inline via `delivery/send-html!` (automatically split across 4096-char HTML-safe messages). Explicit `{:md-offload? true}` remains opt-in.
+- **Untruncated Slash Commands (`bb-agent.beads`, `bb-agent.telegram-intake`):** Removed `3900`-char hard truncation from `/beads` and split long command replies cleanly across `tr/split-message` chunks.
+- **Brain Rules Scrubbed:** Removed `≤ 8 lines (~800 chars)` and `> 1,800 chars` auto-offload rules from `00-soul.md`, `20-owner.md`, `telegram-delivery.md`, and `task-plane.md`.
+- **Verified receipts:** Red/Green TDD (`telegram-md-offload-test` + `beads-test`: `13` tests / `110` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.147.0 - 2026-12-15
 
 ### Added — Unconditional `[Owner veto active]` System Stamp on Operator Turns
