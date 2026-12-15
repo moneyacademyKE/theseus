@@ -245,6 +245,15 @@
          recursive?
          (boolean (some root-or-home-target? targets)))))
 
+(defn- dangerous-launchctl-submit?
+  "True when `launchctl submit` is invoked. On macOS, `launchctl submit` creates
+   an implicit KeepAlive=true job that respawns forever (e.g., turning a delayed
+   `sleep 60; launchctl kickstart -k` into an infinite 60s assassination loop)."
+  [tokens]
+  (let [texts (unwrap-cmd-texts tokens)]
+    (and (= "launchctl" (first texts))
+         (= "submit" (second texts)))))
+
 (defn- dangerous-crontab?
   "True when crontab wipes (-r) or installs from stdin (-) or a file path."
   [tokens]
@@ -559,6 +568,9 @@
           (or (some dangerous-crontab? commands)
               (some dangerous-pipe-to-crontab? pipelines))
           {:catastrophic? true :synced? true :reason :cron-persistence}
+
+          (some dangerous-launchctl-submit? commands)
+          {:catastrophic? true :synced? true :reason :launchctl-submit-loop}
 
           (some dangerous-dd? commands)
           {:catastrophic? true :synced? true :reason :disk-dd}
