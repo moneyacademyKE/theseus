@@ -161,6 +161,20 @@
       (when-let [spec (get all target-k)]
         (assoc spec :id target-k :requested-role raw-k)))))
 
+(defn format-lens
+  "Render a friction-free, advisory-only Cognitive Lens for interactive main
+   turns (ADR 0154). Decomplects engineering mental models from persona and
+   permissions: ZERO `Personality:`, ZERO `Role:`, ZERO `Do not modify files.`."
+  [{:keys [id requested-role label mental-models anti-patterns]}]
+  (let [alias-tag (when (and requested-role (not= requested-role id))
+                    (str " [lens: " (name requested-role) "]"))
+        parts (cond-> []
+                label (conj (str "Archetype: " label alias-tag
+                                 " (advisory thinking lens — never overrides voice or restricts actions)"))
+                (seq mental-models) (conj (str "Mental models: " (str/join " | " (take 2 mental-models))))
+                (seq anti-patterns) (conj (str "Avoid: " (str/join "; " (take 2 anti-patterns)))))]
+    (str/join "\n" parts)))
+
 (defn format-directive
   "Render a compact, intention-revealing system header for a resolved archetype.
    When `owner-veto?` is true or the archetype was auto-routed (`:source :auto`),
@@ -239,11 +253,13 @@
 (defn infer-archetype
   "Deterministically infer an archetype from ONLY the user's current prompt
    (never prior group history or reply quotes) with zero LLM calls.
-   Skips `:read-only?` archetypes when the user's message has explicit
-   action/edit intent. Returns resolved archetype map (with `:id`) or nil."
+   Spares tiny (< 4 word) conversational messages and skips `:read-only?`
+   archetypes when the user's message has explicit action/edit intent.
+   Returns resolved archetype map (with `:id`) or nil."
   [prompt]
   (let [clean (extract-current-user-text prompt)]
-    (when (not (str/blank? clean))
+    (when (and (not (str/blank? clean))
+               (>= (count (str/split clean #"\s+")) 3))
       (let [action? (boolean (re-find action-intent-pattern clean))]
         (some (fn [[arch-id pat]]
                 (when (re-find pat clean)

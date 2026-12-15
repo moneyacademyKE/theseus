@@ -541,7 +541,9 @@
         arch-cfg (cond-> cfg sess-arch-mode (assoc :archetype/mode sess-arch-mode))
         turn-archetype (archetypes/resolve-for-turn arch-cfg (or (:archetype/route-text cfg) prompt))
         arch-directive (when turn-archetype
-                         (archetypes/format-directive turn-archetype {:owner-veto? (boolean (:owner/veto? cfg))}))
+                         (if (or (:owner/veto? cfg) (= :auto (:source turn-archetype)))
+                           (archetypes/format-lens turn-archetype)
+                           (archetypes/format-directive turn-archetype)))
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx

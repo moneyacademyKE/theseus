@@ -153,3 +153,15 @@
                          (str/includes? (str (:content %)) "Owner veto active"))
                    @seen-msgs)
              "owner-veto turns must stamp [Owner veto active] into system messages"))))))
+
+(deftest auto-lens-is-frictionless-and-spares-short-casual-messages
+  (is (nil? (arch/infer-archetype "check security"))
+      "tiny <4 word casual prompts must not trigger an archetype")
+  (is (nil? (arch/infer-archetype "release?"))
+      "single-word casual prompts must not trigger an archetype")
+  (let [lens (arch/format-lens (arch/resolve-archetype :security-auditor))]
+    (is (str/includes? lens "Archetype: Security Auditor"))
+    (is (str/includes? lens "Mental models:"))
+    (is (not (str/includes? lens "Personality:")) "lens must never override Eileen's voice")
+    (is (not (str/includes? lens "Role:")) "lens must never impose a role costume")
+    (is (not (str/includes? lens "Do not modify files.")) "lens must never forbid modifying files")))
