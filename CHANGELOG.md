@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.152.0 - 2026-12-15
+
+### Fixed — Block `launchctl submit` Zombie Loops & Social Video Intake for Both Operators
+
+- **Shell Safety Floor (`bb-agent.shell-lexer`, `0badbde`):** Blocked `launchctl submit` (`:launchctl-submit-loop`) so agents can never spawn implicit-`KeepAlive` macOS zombie jobs (like the 60s `kickstart -k` loop that restarted `com.theseus.telegram` 149 times).
+- **Social Video Intake (`f7fa447`):** Fixed social video intake authorization for both configured topic operators (`@designpoa` and `@undomestcated`).
+- **Verified receipts:** `v171-perms-cron-floor-and-artifact-csp-test` (`30` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.151.0 - 2026-12-15
 
 ### Changed — Decomplected Frictionless Archetype Lenses (ADR `0154`)
