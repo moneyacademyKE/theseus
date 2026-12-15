@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.149.0 - 2026-12-15
+
+### Added — Full Rich HTML Rendering Across Telegram Replies, Commands & Notices
+
+- **Rich Markdown → Telegram HTML (`bb-agent.telegram-rich/to-html`):** Added native Telegram HTML rendering for headings (`<b>`), blockquotes (`<blockquote>`), strikethrough (`<s>`), and aligned GFM Markdown tables (`<pre>`), and protected fenced code blocks, tables, and inline code with placeholders so `*`/`~`/`#` inside code are never mangled into `<i>`/`<s>` tags.
+- **Rich Text Across All Command & Notice Lanes (`bb-agent.telegram-intake`, `bb-agent.telegram-lifecycle`, `bb-agent.telegram-delight`):** Routed slash-command replies (`/plan`, `/beads`, `/models`, `/archetype`, `/skills`, `/codemode`, `/zine`), `what-changed` release announcements, and curiosity pings through `delivery/send-html!` + `tr/to-html` (with automatic 4096-char HTML-safe chunking and plain-text fallback).
+- **Verified receipts:** Red/Green TDD (`e2e.telegram-rich-test` + `telegram-delight-test` + `telegram-docs-test`: `15` tests / `47` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.148.0 - 2026-12-15
 
 ### Fixed — Eliminate Telegram Reply Truncation & Auto-Offload (ADR `0153`)
