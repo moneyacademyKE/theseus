@@ -81,7 +81,11 @@ Every rule below is indexed to a real incident; the full ledger lives in
 
 ## Tests and CI
 
-16. **Red/green.** A failing test for the right reason before any implementation.
+16. **RDD-first, regression-ratchet at commit (owner directive, 2026-12-15).**
+    Explore and verify shapes live via `repl_eval` first (no ceremonial
+    red-test-first for exploration/features); promote the winning probe into a
+    `deftest` before committing, and absence-gate bug-fix guards so you prove
+    the test catches the unfixed defect.
 17. **Numbers are measured.** Test/assertion counts in CHANGELOGs and reports
     are summed from actual output (assertions are field 5 of each
     `Ran N tests containing M assertions` line), never arithmetic on remembered
