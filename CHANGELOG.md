@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.147.0 - 2026-12-15
+
+### Added — Unconditional `[Owner veto active]` System Stamp on Operator Turns
+
+- **Operator Veto Stamp (`bb-agent.core`):** `core/run-turn!` now stamps a concise `[Owner veto active]` system message on every `:owner/veto? true` turn (even when no archetype is active), closing the second half of the Telegram group friction class where brain privacy rules blocked configured operators (`@designpoa` and `@undomestcated`) from uploading their own brain/repo files in private operator groups.
+- **Verified receipts:** Red/Green TDD (`archetype-live-wiring-test`: `7` tests / `34` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.146.0 - 2026-12-15
 
 ### Fixed — Owner Full Veto, Current-Message Archetype Routing & Session-Scoped `/archetype` (ADR `0152`)
