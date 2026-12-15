@@ -23,6 +23,7 @@
             [bb-agent.plan :as plan]
             [bb-agent.session :as session]
             [bb-agent.session-lane :as session-lane]
+            [bb-agent.telegram-rich :as tr]
             [bb-agent.stop-intent :as stop-intent]
             [bb-agent.telegram-approval-ui :as approval-ui]
             [bb-agent.telegram-auto-register :as auto-reg]
@@ -321,7 +322,7 @@
        (try (what-changed/maybe-announce!
              telegram-cfg
              (fn [chat-id text]
-               (delivery/send-message! telegram-cfg chat-id text)))
+               (delivery/send-html! telegram-cfg chat-id (tr/to-html (str (or text ""))) {})))
             (catch Exception e
               (binding [*out* *err*] (println (str "[telegram] maybe-announce error: " (.getMessage e)))))))
      {:updates @processed :conflict? conflict?})))

@@ -974,13 +974,10 @@
               (let [reply-text (handle-chat-command
                                 cmd session-id text chat-id thread-id
                                 {:operator? is-op?})
-                  chunks (tr/split-message (str (or reply-text "")))
-                  sent-all (mapv (fn [idx chunk]
-                                   (delivery/send-message!
-                                    telegram-cfg chat-id chunk
-                                    {:thread-id thread-id
-                                     :reply-to-message-id (when (zero? idx) (:message_id message))}))
-                                 (range) chunks)
+                  sent-all (delivery/send-html!
+                            telegram-cfg chat-id (tr/to-html (str (or reply-text "")))
+                            {:thread-id thread-id
+                             :reply-to-message-id (:message_id message)})
                   sent (first sent-all)]
               ;; B2: command replies (goals/goal/usage/autonomy…) rode a
               ;; different send path and never reached the replies ledger,

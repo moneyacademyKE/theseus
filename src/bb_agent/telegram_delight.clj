@@ -15,6 +15,7 @@
             [bb-agent.rsi :as rsi]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-presence :as presence]
+            [bb-agent.telegram-rich :as tr]
             [cheshire.core :as json]
             [clojure.java.io :as io]
             [clojure.string :as str])
@@ -335,7 +336,7 @@
       (when (> (- now last-at) 86400000)
         (when-let [{:keys [text]} (build-curiosity-teaser repo-root)]
           (aio/write-private-file! (curiosity-state-path) (pr-str {:last-sent-at now}))
-          (delivery/send-message! telegram-cfg chat-id text {}))))))
+          (delivery/send-html! telegram-cfg chat-id (tr/to-html (str (or text ""))) {}))))))
 
 (defn run-media-tool
   "Tool entrypoint for `telegram_media`: sends a native Telegram GIF (`gif`) or

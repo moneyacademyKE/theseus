@@ -15,17 +15,87 @@
 
 ;; ---------- markdown -> telegram html ----------
 
-(defn- code-blocks
-  "Fence ```lang\\ncode``` to <pre>. The newline after the opening fence
-   is fence syntax, not content; trailing newlines inside the body are
-   stripped so Telegram doesn't render a dangling blank line."
-  [s]
-  (str/replace s #"(?s)```[^\n]*\n?(.*?)```"
-               (fn [[_ body]]
-                 (str "<pre>" (str/trim-newline body) "</pre>"))))
+(defn- split-table-row [line]
+  (let [t (str/trim line)
+        t (cond-> t
+            (str/starts-with? t "|") (subs 1)
+            (str/ends-with? t "|") (subs 0 (dec (count t))))]
+    (mapv str/trim (str/split t #"\|" -1))))
 
-(defn- inline-code [s]
-  (str/replace s #"`([^`\n]+)`" "<code>$1</code>"))
+(defn- table-sep-row? [line]
+  (boolean (re-matches #"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$" line)))
+
+(defn- table-row? [line]
+  (and (str/includes? line "|")
+       (not (str/blank? line))))
+
+(defn- format-gfm-table [lines]
+  (let [header (split-table-row (first lines))
+        body (mapv split-table-row (drop 2 lines))
+        all-rows (into [header] body)
+        ncols (apply max (map count all-rows))
+        padded (mapv #(vec (take ncols (concat % (repeat "")))) all-rows)
+        widths (mapv (fn [c] (apply max 1 (map #(count (nth % c)) padded))) (range ncols))
+        fmt-row (fn [row]
+                  (str/join " | "
+                            (map-indexed (fn [i cell]
+                                           (let [w (nth widths i)
+                                                 pad (- w (count cell))]
+                                             (str cell (apply str (repeat (max 0 pad) " ")))))
+                                         row)))
+        sep (str/join "-+-" (map #(apply str (repeat % "-")) widths))]
+    (str "<pre>"
+         (str/join "\n" (concat [(fmt-row (first padded)) sep]
+                                (map fmt-row (rest padded))))
+         "</pre>")))
+
+(defn- stash-placeholder! [stash html]
+  (let [idx (count @stash)]
+    (swap! stash conj html)
+    (str "\u0000TGHTML" idx "\u0000")))
+
+(defn- protect-code-and-tables [s stash]
+  (let [s1 (str/replace s #"(?s)```[^\n]*\n?(.*?)```"
+                        (fn [[_ body]]
+                          (stash-placeholder! stash (str "<pre>" (str/trim-newline body) "</pre>"))))
+        lines (str/split-lines s1)
+        s2 (loop [rem lines out []]
+             (if-not (seq rem)
+               (str/join "\n" out)
+               (if (and (>= (count rem) 2)
+                        (table-row? (first rem))
+                        (table-sep-row? (second rem)))
+                 (let [body (take-while table-row? (drop 2 rem))
+                       tbl-lines (into [(first rem) (second rem)] body)
+                       rest-lines (drop (+ 2 (count body)) rem)]
+                   (recur rest-lines
+                          (conj out (stash-placeholder! stash (format-gfm-table tbl-lines)))))
+                 (recur (rest rem) (conj out (first rem))))))
+        s3 (str/replace s2 #"`([^`\n]+)`"
+                        (fn [[_ body]]
+                          (stash-placeholder! stash (str "<code>" body "</code>"))))]
+    s3))
+
+(defn- restore-placeholders [s stash]
+  (reduce-kv (fn [acc idx html]
+               (str/replace acc (str "\u0000TGHTML" idx "\u0000") html))
+             s
+             @stash))
+
+(defn- headings [s]
+  (str/replace s #"(?m)^#{1,6}\s+(.+?)\s*#*\s*$" "<b>$1</b>"))
+
+(defn- blockquotes [s]
+  (let [lines (str/split-lines s)]
+    (loop [rem lines out []]
+      (if-not (seq rem)
+        (str/join "\n" out)
+        (if (re-find #"^&gt;\s?" (first rem))
+          (let [q-lines (take-while #(re-find #"^&gt;\s?" %) rem)
+                body (str/join "\n" (map #(str/replace % #"^&gt;\s?" "") q-lines))]
+            (recur (drop (count q-lines) rem)
+                   (conj out (str "<blockquote>" body "</blockquote>"))))
+          (recur (rest rem) (conj out (first rem))))))))
 
 (defn- bold [s]
   (str/replace s #"\*\*(.+?)\*\*" "<b>$1</b>"))
@@ -33,22 +103,30 @@
 (defn- italic [s]
   (str/replace s #"\*([^*\n]+)\*" "<i>$1</i>"))
 
+(defn- strikethrough [s]
+  (str/replace s #"~~(.+?)~~" "<s>$1</s>"))
+
 (defn- links [s]
   (str/replace s #"\[([^\]\n]+)\]\(([^)\s]+)\)" "<a href=\"$2\">$1</a>"))
 
 (defn to-html
-  "Escape HTML-special chars, then convert markdown-ish markup:
-   ```code blocks``` to <pre>, `inline code` to <code>,
-   **bold** to <b>, *italic* to <i>, and [text](url) to <a href>.
-   Returns a Telegram-parse-mode-HTML string. Pure."
+  "Escape HTML-special chars, then convert Markdown to Telegram HTML:
+   fenced code blocks (`<pre>`), GFM tables (aligned `<pre>`), inline code
+   (`<code>`), headings (`<b>`), blockquotes (`<blockquote>`), **bold** (`<b>`),
+   *italic* (`<i>`), ~~strike~~ (`<s>`), and [text](url) (`<a href>`).
+   Code and table blocks are protected from inline formatting. Pure."
   [s]
   (when (some? s)
-    (-> (escape-html* (str s))
-        code-blocks
-        inline-code
-        bold
-        italic
-        links)))
+    (let [stash (atom [])]
+      (-> (escape-html* (str s))
+          (protect-code-and-tables stash)
+          headings
+          blockquotes
+          bold
+          italic
+          strikethrough
+          links
+          (restore-placeholders stash)))))
 
 ;; ---------- message splitting ----------
 

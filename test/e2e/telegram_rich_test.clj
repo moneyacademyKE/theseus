@@ -44,3 +44,20 @@
         "no chunk may end on a lone high surrogate")
     (is (= line (apply str chunks))
         "chunks still concatenate back to the original")))
+
+(deftest to-html-renders-headings-blockquotes-strikethrough-and-tables
+  (is (= "<b>Summary</b>" (rich/to-html "## Summary")))
+  (is (= "<s>old</s>" (rich/to-html "~~old~~")))
+  (is (= "<blockquote>line one\nline two</blockquote>"
+         (rich/to-html "> line one\n> line two")))
+  (let [tbl (rich/to-html "| Model | Cost |\n|---|---|\n| Sol | $0.75 |\n| Luna | $0.003 |")]
+    (is (.startsWith ^String tbl "<pre>"))
+    (is (.endsWith ^String tbl "</pre>"))
+    (is (.contains ^String tbl "Model"))
+    (is (.contains ^String tbl "$0.003")))
+  (is (= "<pre>a * b * c</pre>"
+         (rich/to-html "```\na * b * c\n```"))
+      "asterisks inside code blocks must not be mangled into <i> tags")
+  (is (= "<code>a * b * c</code>"
+         (rich/to-html "`a * b * c`"))
+      "asterisks inside inline code must not be mangled into <i> tags"))
