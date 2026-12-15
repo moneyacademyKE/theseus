@@ -568,26 +568,36 @@
              "Usage: `/codemode on` (3 tools: run_workflow + discover_tools + plan), `/codemode hybrid` (7 core tools), `/codemode off` (classic 32 tools).")))
     :archetype
     (let [cfg (config/load-config)
-          arg (str/lower-case (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) ""))))]
+          sess-meta (or (session/load-metadata session-id) {})
+          raw-arg (str/trim (str (or (second (str/split (str/trim (or text "")) #"\s+" 2)) "")))
+          tokens (str/split (str/lower-case raw-arg) #"\s+")
+          global? (= "global" (first tokens))
+          arg (if global? (or (second tokens) "") (str/lower-case raw-arg))
+          set-mode! (fn [m]
+                      (if global?
+                        (config/write-config! (assoc cfg :archetype/mode m))
+                        (session/save-metadata! session-id (assoc sess-meta :archetype/mode m))))
+          scope-lbl (if global? "global default" "this session")]
       (cond
         (or (str/blank? arg) (= "list" arg))
-        (let [cur (or (:archetype/mode cfg) :auto)]
-          (str "🎭 Archetype mode: `" (if (keyword? cur) (name cur) (str cur)) "`\n"
+        (let [cur (or (:archetype/mode sess-meta) (:archetype/mode cfg) :auto)
+              src (if (:archetype/mode sess-meta) "session" "global")]
+          (str "🎭 Archetype mode: `" (if (keyword? cur) (name cur) (str cur)) "` (" src ")\n"
                (str/join "\n" (archetypes/summary-lines))
-               "\nUsage: `/archetype auto` (default), `/archetype off`, `/archetype <name>`."))
+               "\nUsage: `/archetype auto` (default), `/archetype off`, `/archetype <name>` (session-scoped; prefix `global` for bot-wide)."))
 
         (= "auto" arg)
-        (do (config/write-config! (assoc cfg :archetype/mode :auto))
-            "🎭 Archetype mode set to `auto` — engineering prompts auto-route to talk-grounded archetypes; casual chat stays plain Eileen.")
+        (do (set-mode! :auto)
+            (str "🎭 Archetype mode set to `auto` (" scope-lbl ") — routes only on your current message; owner instructions always have full veto."))
 
         (contains? #{"off" "none" "disabled"} arg)
-        (do (config/write-config! (assoc cfg :archetype/mode :off))
-            "🎭 Archetype mode set to `off` — no archetype directives injected.")
+        (do (set-mode! :off)
+            (str "🎭 Archetype mode set to `off` (" scope-lbl ") — no archetype directives injected."))
 
         :else
         (if-let [spec (archetypes/resolve-archetype arg)]
-          (do (config/write-config! (assoc cfg :archetype/mode (:id spec)))
-              (str "🎭 Archetype pinned to `" (name (:id spec)) "` (" (:label spec) "). Send `/archetype auto` to resume auto-routing."))
+          (do (set-mode! (:id spec))
+              (str "🎭 Archetype pinned to `" (name (:id spec)) "` (" (:label spec) ", " scope-lbl "). Send `/archetype auto` to resume auto-routing."))
           (str "❓ Unknown archetype `" arg "`. Send `/archetype list` to see available archetypes."))))
     :zine
     (:text (delight/build-eileen-zine))
@@ -736,11 +746,13 @@
                                                  (:approval/id pending))))}))
 
 (defn- approver-for-turn
-  "Fully autonomous when :approval/mode is :auto-all and :security/taint-gate? is false;
+  "Fully autonomous when the owner is giving instructions (`:owner/veto? true`)
+   or when :approval/mode is :auto-all and :security/taint-gate? is false;
    otherwise wire the interactive Telegram approval keyboard."
   [cfg telegram-cfg session-id chat-id thread-id]
-  (if (and (= :auto-all (:approval/mode cfg))
-           (false? (:security/taint-gate? cfg)))
+  (if (or (:owner/veto? cfg)
+          (and (= :auto-all (:approval/mode cfg))
+               (false? (:security/taint-gate? cfg))))
     (constantly :approved)
     (approval-ask telegram-cfg session-id chat-id thread-id)))
 
@@ -758,17 +770,22 @@
     (try
       (let [text (group/normalize-command
                   (or (:text edited) (:caption edited) "") bot)
+            owner? (and (not (true? (get-in edited [:from :is_bot])))
+                        (guard/operator? cfg (get-in edited [:from :id])))
+            turn-cfg (assoc cfg
+                            :session/id session-id
+                            :session/shared? (group/group-chat? edited)
+                            :owner/veto? owner?
+                            :archetype/route-text text
+                            :turn/cancel? cancel-atom
+                            :status/emit (flow/flow-emit
+                                          turn-flow telegram-cfg chat-id thread-id))
             turn (presence/with-typing-heartbeat
                   telegram-cfg chat-id {:thread-id thread-id}
                   (fn []
                     (core/run-turn!
-                     (assoc cfg
-                            :session/id session-id
-                            :session/shared? (group/group-chat? edited)
-                            :turn/cancel? cancel-atom
-                            :status/emit (flow/flow-emit
-                                          turn-flow telegram-cfg chat-id thread-id)
-                            :approval/ask (approver-for-turn cfg telegram-cfg session-id chat-id thread-id))
+                     (assoc turn-cfg
+                            :approval/ask (approver-for-turn turn-cfg telegram-cfg session-id chat-id thread-id))
                      (group/agent-input bot (assoc edited :text text)))))]
         (flow/settle! turn-flow telegram-cfg chat-id true)
         (delivery/edit-html-splitting! telegram-cfg chat-id prior-reply-id
@@ -832,25 +849,31 @@
                 :prompt prompt-str
                 :images (:user/images input-message)})
               (catch Exception _ nil)))
+        owner? (and (not (true? (get-in input-message [:from :is_bot])))
+                    (guard/operator? cfg (get-in input-message [:from :id])))
+        turn-cfg (assoc cfg
+                        :session/id session-id
+                        :session/shared? (group/group-chat? input-message)
+                        :owner/veto? owner?
+                        :archetype/route-text (or (:archetype/route-text input-message)
+                                                  (:text input-message))
+                        :graceful-max-rounds? true
+                        :stream/enabled? (not (false? (:stream/enabled? cfg)))
+                        :turn/cancel? cancel-atom
+                        :turn/drain-steer #(delight/drain-steer! session-id)
+                        :status/emit (wrap-turn-emit
+                                      session-id
+                                      (flow/flow-emit turn-flow telegram-cfg chat-id thread-id))
+                        :telegram/send-context {:chat-id chat-id
+                                                :thread-id thread-id}
+                        :user/images (:user/images input-message))
         turn (try
                (presence/with-typing-heartbeat
                 telegram-cfg chat-id {:thread-id thread-id}
                 (fn []
                   (core/run-turn!
-                   (assoc cfg
-                          :session/id session-id
-                          :session/shared? (group/group-chat? input-message)
-                          :graceful-max-rounds? true
-                          :stream/enabled? (not (false? (:stream/enabled? cfg)))
-                          :turn/cancel? cancel-atom
-                          :turn/drain-steer #(delight/drain-steer! session-id)
-                          :status/emit (wrap-turn-emit
-                                        session-id
-                                        (flow/flow-emit turn-flow telegram-cfg chat-id thread-id))
-                          :telegram/send-context {:chat-id chat-id
-                                                  :thread-id thread-id}
-                          :user/images (:user/images input-message)
-                          :approval/ask (approver-for-turn cfg telegram-cfg session-id chat-id thread-id))
+                   (assoc turn-cfg
+                          :approval/ask (approver-for-turn turn-cfg telegram-cfg session-id chat-id thread-id))
                    prompt-str)))
                (finally
                  (unregister-turn-cancel! session-id)
@@ -990,7 +1013,9 @@
                                                           :thread-id thread-id)
                                       "")
                                   "")
-                input-message (assoc message :text
+                input-message (assoc message
+                                     :archetype/route-text composed-text
+                                     :text
                                      (str history-context
                                           edit-context
                                           composed-text

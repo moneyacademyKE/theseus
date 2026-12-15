@@ -536,8 +536,12 @@
         tool-error-streak (atom 0)
         auto-hybrid-fired? (atom false)
         auto-escalated? (atom false)
-        turn-archetype (archetypes/resolve-for-turn cfg prompt)
-        arch-directive (when turn-archetype (archetypes/format-directive turn-archetype))
+        sess-arch-mode (when (and (nil? (:archetype/mode cfg)) id)
+                         (:archetype/mode (session/load-metadata id)))
+        arch-cfg (cond-> cfg sess-arch-mode (assoc :archetype/mode sess-arch-mode))
+        turn-archetype (archetypes/resolve-for-turn arch-cfg (or (:archetype/route-text cfg) prompt))
+        arch-directive (when turn-archetype
+                         (archetypes/format-directive turn-archetype {:owner-veto? (boolean (:owner/veto? cfg))}))
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx

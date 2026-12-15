@@ -104,7 +104,9 @@
                                           (= "a2a_task" tname))]
                        (security/check-url-ssrf u {:allow-localhost? allow-local?}))))]
     (cond
-      (and (not= :code mode) (not (modes/tool-allowed? mode tname)))
+      (and (not (:owner/veto? cfg))
+           (not= :code mode)
+           (not (modes/tool-allowed? mode tname)))
       {:blocked? true :source :mode-fence :request request
        :reason (str "Mode `" (name mode) "` does not permit tool `" tname "`. Switch to `:code` or read-only tools.")}
 

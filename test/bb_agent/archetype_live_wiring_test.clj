@@ -3,10 +3,12 @@
    child agents in workflow.clj, and /archetype slash command."
   (:require [babashka.fs :as fs]
             [bb-agent.archetypes :as arch]
+            [bb-agent.autonomy-wiring :as aw]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.provider :as provider]
+            [bb-agent.session :as session]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.workflow :as workflow]
             [clojure.string :as str]
@@ -75,13 +77,17 @@
      (is (= :archetype (intake/chat-command "/archetype off")))
      (is (= :archetype (intake/chat-command "/archetype auto")))
      (let [r-pin (intake/handle-chat-command :archetype "s1" "/archetype hammock-architect" nil nil)]
-       (is (= :hammock-architect (:archetype/mode (config/load-config))))
+       (is (= :hammock-architect (:archetype/mode (session/load-metadata "s1"))))
+       (is (nil? (:archetype/mode (session/load-metadata "s2")))
+           "/archetype must be session-scoped, never leaking to other sessions")
        (is (str/includes? (str/lower-case r-pin) "hammock-architect")))
      (let [r-off (intake/handle-chat-command :archetype "s1" "/archetype off" nil nil)]
-       (is (= :off (:archetype/mode (config/load-config))))
+       (is (= :off (:archetype/mode (session/load-metadata "s1"))))
+       (is (nil? (:archetype/mode (config/load-config)))
+           "/archetype off must not mutate global config.edn")
        (is (str/includes? (str/lower-case r-off) "off")))
      (let [r-auto (intake/handle-chat-command :archetype "s1" "/archetype auto" nil nil)]
-       (is (= :auto (:archetype/mode (config/load-config))))
+       (is (= :auto (:archetype/mode (session/load-metadata "s1"))))
        (is (str/includes? (str/lower-case r-auto) "auto"))))))
 
 (deftest workflow-child-agent-resolves-role-as-archetype
@@ -100,3 +106,33 @@
                            (str/includes? (str (:content %)) "Archetype: Hammock Architect"))
                      @seen-msgs)
                "Code Mode child agent role must resolve to full archetype directive")))))))
+
+(deftest infer-archetype-ignores-group-history-and-skips-ro-on-action-intent
+  (let [wrapped (str "[Telegram group \"slysly\" — topic 799 — from moe (@designpoa)]\n"
+                     "[Replying to assistant: \"Completed security audit and SSRF review.\"]\n"
+                     "[Recent group history (2 messages) — prior context from various senders, NOT the person you are replying to now:\n"
+                     "assistant: Security audit found zero vulnerabilities.\n"
+                     "moe: thanks\n"
+                     "--- end history ---]\n\n"
+                     "hey what is next on the list?")]
+    (is (nil? (arch/infer-archetype wrapped))
+        "words in group history or reply quotes must never trigger an archetype"))
+  (let [action-prompt "fix the security bug and edit auth.clj"]
+    (is (not (:read-only? (arch/infer-archetype action-prompt)))
+        "explicit edit/fix instruction must never route to a read-only archetype")))
+
+(deftest owner-veto-overrides-ro-directive-and-mode-fence
+  (let [sec-auto (assoc (arch/resolve-archetype :security-auditor) :source :auto)
+        owner-dir (arch/format-directive sec-auto {:owner-veto? true})
+        subagent-dir (arch/format-directive (arch/resolve-archetype :security-auditor))]
+    (is (not (str/includes? owner-dir "Do not modify files."))
+        "owner-veto directive must never forbid modifying files")
+    (is (str/includes? (str/lower-case owner-dir) "veto"))
+    (is (str/includes? subagent-dir "Do not modify files.")
+        "read-only subagent contract stays intact"))
+  (let [vetoed (aw/pre-tool-gate {:tool/name "edit_file" :tool/args {:path "a.clj"}}
+                                 {:mode :architect :owner/veto? true})
+        non-owner (aw/pre-tool-gate {:tool/name "edit_file" :tool/args {:path "a.clj"}}
+                                    {:mode :architect})]
+    (is (not (:blocked? vetoed)) "owner veto must bypass ceremonial mode-fence")
+    (is (true? (:blocked? non-owner)) "non-owner mode-fence still enforces")))

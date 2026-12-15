@@ -162,17 +162,29 @@
         (assoc spec :id target-k :requested-role raw-k)))))
 
 (defn format-directive
-  "Render a compact, intention-revealing system header for a resolved archetype."
-  [{:keys [id requested-role label lineage personality mental-models anti-patterns directive]}]
-  (let [alias-tag (when (and requested-role (not= requested-role id))
-                    (str " [role: " (name requested-role) "]"))
-        parts (cond-> []
-                label (conj (str "Archetype: " label alias-tag (when lineage (str " (" lineage ")"))))
-                personality (conj (str "Personality: " personality))
-                directive (conj directive)
-                (seq mental-models) (conj (str "Mental models: " (str/join " | " mental-models)))
-                (seq anti-patterns) (conj (str "Avoid: " (str/join "; " anti-patterns))))]
-    (str/join "\n" parts)))
+  "Render a compact, intention-revealing system header for a resolved archetype.
+   When `owner-veto?` is true or the archetype was auto-routed (`:source :auto`),
+   strip blanket `Do not modify files.` prohibitions so an owner's explicit
+   instruction always has full veto (ADR 0152). Explicit read-only subagents
+   keep their exact Spec-ulation contract."
+  ([spec] (format-directive spec nil))
+  ([{:keys [id requested-role source label lineage personality mental-models anti-patterns directive]}
+    {:keys [owner-veto?]}]
+   (let [alias-tag (when (and requested-role (not= requested-role id))
+                     (str " [role: " (name requested-role) "]"))
+         veto? (or owner-veto? (= :auto source))
+         directive* (if (and veto? (string? directive))
+                      (let [stripped (str/trim (str/replace directive #"\s*Do not modify files\." ""))]
+                        (str stripped
+                             " Owner's explicit instruction always has full veto — if the owner asks you to edit, fix, build, or execute, do it directly without asking for /archetype off or ceremonial confirmation."))
+                      directive)
+         parts (cond-> []
+                 label (conj (str "Archetype: " label alias-tag (when lineage (str " (" lineage ")"))))
+                 personality (conj (str "Personality: " personality))
+                 directive* (conj directive*)
+                 (seq mental-models) (conj (str "Mental models: " (str/join " | " mental-models)))
+                 (seq anti-patterns) (conj (str "Avoid: " (str/join "; " anti-patterns))))]
+     (str/join "\n" parts))))
 
 (defn summary-lines
   "Human-readable summary lines for `bb archetypes`."
@@ -205,15 +217,40 @@
    [:repl-scientist
     #"(?i)\b(nrepl|repl|babashka|clojure|cljs|macro|\bsci\b|clj_edit|repl_eval)\b"]])
 
-(defn infer-archetype
-  "Deterministically infer an archetype from a prompt with zero LLM calls.
-   Returns resolved archetype map (with `:id`) or nil for ordinary chat."
+(def ^:private action-intent-pattern
+  "Explicit mutation/execution verbs from the user's current message. When
+   present, auto-routing skips read-only archetypes so an action request never
+   gets trapped in a read-only audit posture (ADR 0152)."
+  #"(?i)\b(fix|edit|write|update|implement|refactor|delete|remove|patch|ship|apply|change|create|add|build|deploy|restart|commit|push|merge|revert|enable|disable|install|wire|clean|prune|do it|proceed|go ahead|make it|set up|run)\b")
+
+(defn extract-current-user-text
+  "Strip injected group history blocks, Telegram group headers, and reply
+   quotes so auto-routing inspects ONLY what the user just asked (ADR 0152)."
   [prompt]
-  (when (and (string? prompt) (not (str/blank? prompt)))
-    (some (fn [[arch-id pat]]
-            (when (re-find pat prompt)
-              (resolve-archetype arch-id)))
-          infer-rules)))
+  (if-not (string? prompt)
+    ""
+    (-> prompt
+        (str/replace #"(?s)\[Recent group history[^\]]*--- end history ---\]\s*" "")
+        (str/replace #"(?m)^\[Telegram group \"[^\n]*\]\s*\n?" "")
+        (str/replace #"(?m)^\[Replying to [^\n]*\]\s*\n?" "")
+        (str/replace #"(?m)^\[Earlier edit[^\n]*\]\s*\n?" "")
+        str/trim)))
+
+(defn infer-archetype
+  "Deterministically infer an archetype from ONLY the user's current prompt
+   (never prior group history or reply quotes) with zero LLM calls.
+   Skips `:read-only?` archetypes when the user's message has explicit
+   action/edit intent. Returns resolved archetype map (with `:id`) or nil."
+  [prompt]
+  (let [clean (extract-current-user-text prompt)]
+    (when (not (str/blank? clean))
+      (let [action? (boolean (re-find action-intent-pattern clean))]
+        (some (fn [[arch-id pat]]
+                (when (re-find pat clean)
+                  (let [spec (resolve-archetype arch-id)]
+                    (when (and spec (or (not action?) (not (:read-only? spec))))
+                      spec))))
+              infer-rules)))))
 
 (defn resolve-for-turn
   "Resolve the active archetype for a turn from `cfg` (`:archetype/mode`,
