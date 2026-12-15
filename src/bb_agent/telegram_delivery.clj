@@ -346,14 +346,14 @@
     (str/trim candidate)))
 
 (defn plan-md-offload
-  "Keep short replies inline; offload long Markdown
-   replies (> `:md-offload-chars`, default 1800) into an attached `.md` file
-   with only the compass excerpt in chat. Opt out via `:md-offload? false`."
+  "Deliver replies inline by default (never truncating or chopping into excerpts,
+   ADR 0153). Only offloads long Markdown (> `:md-offload-chars`, default 1800)
+   to an attached `.md` file when explicitly opted in via `{:md-offload? true}`."
   ([text] (plan-md-offload text {}))
-  ([text {:keys [md-offload? md-offload-chars] :or {md-offload? true}}]
+  ([text {:keys [md-offload? md-offload-chars] :or {md-offload? false}}]
    (let [raw (str (or text ""))
          threshold (max 400 (long (or md-offload-chars default-md-offload-chars)))]
-     (if (and (not (false? md-offload?))
+     (if (and (true? md-offload?)
               (> (count raw) threshold))
        (let [filename (str "reply-" (random-uuid) ".md")
              compass (str (compass-excerpt raw)

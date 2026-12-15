@@ -1041,18 +1041,23 @@
                  (try
                    (let [short-p (delivery/plan-md-offload "Short witty reply." {})
                          long-txt (str "Crisp verdict.\n\n" (apply str (repeat 2000 "m")))
-                         long-p (delivery/plan-md-offload long-txt {})]
+                         default-long-p (delivery/plan-md-offload long-txt {})
+                         opt-in-long-p (delivery/plan-md-offload long-txt {:md-offload? true})]
                      (with-redefs [config/home (fn [] tmp)
                                    tg-upload/send-file!
                                    (fn [_ _ path kind _] (reset! uploaded {:path path :kind kind}) {:attempts 1 :message-id 1})
                                    delivery/send-html!
                                    (fn [_ _ html _] (reset! sent html) [{:attempts 1 :message-id 2}])]
                        (tg-upload/deliver-turn-reply! {:token "t"} 1 long-txt {:thread-id 2})
-                       (and (false? (:offload? short-p))
-                            (true? (:offload? long-p))
-                            (= :document (:kind @uploaded))
-                            (str/includes? (str @sent) "Crisp verdict")
-                            (< (count (str @sent)) 1000))))
+                       (let [inline-full? (and (nil? @uploaded) (> (count (str @sent)) 2000))]
+                         (tg-upload/deliver-turn-reply! {:token "t"} 1 long-txt {:thread-id 2 :md-offload? true})
+                         (and (false? (:offload? short-p))
+                              (false? (:offload? default-long-p))
+                              inline-full?
+                              (true? (:offload? opt-in-long-p))
+                              (= :document (:kind @uploaded))
+                              (str/includes? (str @sent) "Crisp verdict")
+                              (< (count (str @sent)) 1000)))))
                    (finally (fs/delete-tree tmp)))))
    (run-probe :telegram-delight-narrative-beats-steering-chips-and-reactions
               #(let [beat-fn (requiring-resolve 'bb-agent.telegram-delight/narrative-beat)

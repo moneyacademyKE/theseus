@@ -371,18 +371,6 @@
 ;; namespace, which is why the resolve below is late (a top-level require would
 ;; be a cycle).
 
-(def ^:private max-reply-chars
-  "Telegram caps a message at 4096 characters; 3900 leaves room for the note."
-  3900)
-
-(defn- truncate-reply [s]
-  (let [s (str/trim (str s))
-        n (count s)]
-    (if (<= n max-reply-chars)
-      s
-      (str (subs s 0 max-reply-chars)
-           "\n… truncated (" n " chars). `bb beads` prints the whole thing."))))
-
 (defn- run-cli
   "Invoke the CLI in-process and capture its stdout. Returns {:code :text} —
    the same functions and exit codes the shell surface uses."
@@ -412,8 +400,8 @@
    Delegates to bb-agent.beads-cli, so a verb means one thing whether it came
    from a terminal, the agent tool, or a chat window: one parser, one set of
    verbs, one set of exit codes. Mutating verbs need {:operator? true} in opts
-   and refuse otherwise rather than silently no-opping. Replies are truncated to
-   Telegram's message cap."
+   and refuse otherwise rather than silently no-opping. Full output is returned
+   untruncated (Telegram delivery splits cleanly across 4096-char messages)."
   ([text ws] (handle-command! text ws {}))
   ([text ws opts]
    (let [arg (str/trim (str/replace (str (or text "")) #"^/beads(?:@\S+)?\s*" ""))
@@ -426,9 +414,9 @@
 
        :else
        (let [{:keys [code text]} (run-cli (cond-> (vec argv) ws (conj "--repo" (str ws))))
-             rendered (str (decorate cmd text)
-                           (when-not (zero? code) (str "\n(exit " code ")")))]
-         (truncate-reply (if (str/blank? rendered) "✅ done" rendered)))))))
+             rendered (str/trim (str (decorate cmd text)
+                                     (when-not (zero? code) (str "\n(exit " code ")"))))]
+         (if (str/blank? rendered) "✅ done" rendered))))))
 
 (defn -main [& args]
   ;; Dispatch lives in bb-agent.beads-cli (argv parsing + rendering); this

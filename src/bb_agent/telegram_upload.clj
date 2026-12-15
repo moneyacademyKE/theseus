@@ -80,17 +80,15 @@
                         runtime))))
 
 (defn deliver-turn-reply!
-  "Deliver an LLM turn's Markdown reply to Telegram with the ADR 0144 mechanical
-   `.md` offload backstop: short replies go inline via `delivery/send-html!`;
-   long replies (> `:md-offload-chars`, default 1800) write the full Markdown to
-   `<home>/state/reply-docs/<filename>` and upload it as a document. The summary
-   replies directly to that document so Telegram keeps the reference. Fall back
-   to inline HTML if the upload fails, except when outbound preflight refuses it."
+  "Deliver an LLM turn's Markdown reply to Telegram inline and untruncated via
+   `delivery/send-html!` (automatically split across clean 4096-char HTML-safe
+   messages, ADR 0153). Only offloads to an attached `.md` document when
+   explicitly opted in via `:md-offload? true`."
   ([telegram-cfg chat-id markdown] (deliver-turn-reply! telegram-cfg chat-id markdown {}))
   ([telegram-cfg chat-id markdown {:keys [thread-id reply-to-message-id reply-markup] :as opts}]
    (let [offload-opts {:md-offload? (if (contains? telegram-cfg :md-offload?)
-                                      (:md-offload? telegram-cfg)
-                                      (:md-offload? opts true))
+                                      (true? (:md-offload? telegram-cfg))
+                                      (true? (:md-offload? opts)))
                        :md-offload-chars (or (:md-offload-chars telegram-cfg)
                                              (:md-offload-chars opts))}
          plan (delivery/plan-md-offload markdown offload-opts)

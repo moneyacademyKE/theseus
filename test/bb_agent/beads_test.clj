@@ -227,8 +227,8 @@
       (testing "an actor-less caller (web/acp 5-arity) fails closed"
         (is (str/includes? (intake/handle-chat-command :beads "s1" "/beads add Nope" nil nil)
                            "operators only")))
-      (testing "an oversized reply is truncated under Telegram's cap"
+      (testing "an oversized reply is NOT truncated (Telegram delivery splits cleanly)"
         (let [b (beads/add-bead! ws {:title "Long" :description (apply str (repeat 5000 "x"))})
               out (intake/handle-chat-command :beads "s1" (str "/beads show " (:id b)) nil nil)]
-          (is (<= (count out) 4096))
-          (is (str/includes? out "truncated")))))))
+          (is (> (count out) 5000))
+          (is (not (str/includes? out "truncated"))))))))

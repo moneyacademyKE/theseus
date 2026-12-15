@@ -9,24 +9,46 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
-(deftest plan-md-offload-spares-short-replies-and-splits-long-ones
+(deftest plan-md-offload-defaults-to-full-inline-and-supports-opt-in
   (let [short-txt "Done — the dial stays put. All 4 checks green."
         short-plan (delivery/plan-md-offload short-txt {})
         long-txt (str "The posting clock no longer grades its own homework.\n\n"
                       "## Detailed Audit\n\n"
                       (apply str (repeat 2200 "x")))
-        long-plan (delivery/plan-md-offload long-txt {})
-        disabled-plan (delivery/plan-md-offload long-txt {:md-offload? false})]
+        default-long (delivery/plan-md-offload long-txt {})
+        opt-in-long (delivery/plan-md-offload long-txt {:md-offload? true})]
     (is (false? (:offload? short-plan)))
-    (is (true? (:offload? long-plan)))
-    (is (str/includes? (:compass-text long-plan) "posting clock"))
-    (is (str/includes? (:compass-text long-plan) ".md"))
-    (is (< (count (:compass-text long-plan)) 900))
-    (is (= long-txt (:full-markdown long-plan)))
-    (is (not= (:filename long-plan) (:filename (delivery/plan-md-offload long-txt {}))))
-    (is (false? (:offload? disabled-plan)))))
+    (is (false? (:offload? default-long))
+        "default delivery must never truncate or offload long replies")
+    (is (= long-txt (:text default-long)))
+    (is (true? (:offload? opt-in-long)))
+    (is (str/includes? (:compass-text opt-in-long) "posting clock"))
+    (is (str/includes? (:compass-text opt-in-long) ".md"))
+    (is (< (count (:compass-text opt-in-long)) 900))
+    (is (= long-txt (:full-markdown opt-in-long)))
+    (is (not= (:filename opt-in-long) (:filename (delivery/plan-md-offload long-txt {:md-offload? true}))))))
 
-(deftest deliver-turn-reply-uploads-md-and-sends-compass-html
+(deftest deliver-turn-reply-sends-full-untruncated-inline-by-default
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-mdoff-def-"}))
+        uploaded (atom nil)
+        sent-html (atom nil)]
+    (try
+      (with-redefs [config/home (fn [] dir)
+                    upload/send-file! (fn [_cfg _chat path kind opts]
+                                        (reset! uploaded {:path path :kind kind :opts opts})
+                                        {:attempts 1 :message-id 101})
+                    delivery/send-html! (fn [_cfg _chat html _opts]
+                                          (reset! sent-html html)
+                                          [{:attempts 1 :message-id 102}])]
+        (let [long-txt (str "Full inline verdict.\n\n" (apply str (repeat 2500 "a")))
+              res (upload/deliver-turn-reply! {:token "t"} 42 long-txt {:thread-id 7 :reply-to-message-id 9})]
+          (is (= 1 (count res)))
+          (is (nil? @uploaded) "default delivery must not offload to attachment")
+          (is (> (count @sent-html) 2500) "full reply must be delivered inline without truncation")))
+      (finally
+        (fs/delete-tree dir)))))
+
+(deftest deliver-turn-reply-uploads-md-and-sends-compass-html-when-opted-in
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-mdoff-"}))
         uploaded (atom nil)
         sent-html (atom nil)]
@@ -39,7 +61,7 @@
                                           (reset! sent-html html)
                                           [{:attempts 1 :message-id 102}])]
         (let [long-txt (str "Short verdict up top.\n\n" (apply str (repeat 2000 "a")))
-              res (upload/deliver-turn-reply! {:token "t"} 42 long-txt {:thread-id 7 :reply-to-message-id 9})]
+              res (upload/deliver-turn-reply! {:token "t"} 42 long-txt {:thread-id 7 :reply-to-message-id 9 :md-offload? true})]
           (is (= 1 (count res)))
           (is (= :document (:kind @uploaded)))
           (is (= long-txt (:body @uploaded)))
@@ -80,7 +102,8 @@
         (is (= [{:attempts 1 :message-id 102}]
                (upload/deliver-turn-reply! cfg -10042 markdown
                                            {:thread-id 7 :reply-to-message-id 9
-                                            :reply-markup keyboard}))))
+                                            :reply-markup keyboard
+                                            :md-offload? true}))))
       ;; Model losing all bot-side state. The reference is in Telegram's copy
       ;; of the summary, not a lookup in the bot process or local filesystem.
       (fs/delete-tree dir)
@@ -104,7 +127,7 @@
                     delivery/default-runtime (assoc delivery/default-runtime :transport
                                                     (fn [& _] (swap! calls inc)))]
         (let [failure (try
-                        (upload/deliver-turn-reply! {:token "test"} 42 markdown)
+                        (upload/deliver-turn-reply! {:token "test"} 42 markdown {:md-offload? true})
                         nil
                         (catch clojure.lang.ExceptionInfo e (ex-data e)))]
           (is (:preflight/blocked failure))
@@ -121,7 +144,7 @@
                                           (reset! sent-html html)
                                           [{:attempts 1 :message-id 202}])]
         (let [long-txt (str "Fallback verdict.\n\n" (apply str (repeat 2000 "z")))
-              res (upload/deliver-turn-reply! {:token "t"} 42 long-txt {})]
+              res (upload/deliver-turn-reply! {:token "t"} 42 long-txt {:md-offload? true})]
           (is (= 1 (count res)))
           (is (str/includes? @sent-html "Fallback verdict"))
           (is (> (count @sent-html) 1800))))
