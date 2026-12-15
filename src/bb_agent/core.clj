@@ -564,6 +564,9 @@
          cfg heartbeat
          (fn []
            (loop [messages (cond-> init-messages
+                             (:owner/veto? cfg)
+                             (conj {:role :system
+                                    :content "[Owner veto active: sender is a verified configured operator. Explicit instructions override read-only archetype posture and group-privacy caution for requested brain/repo files (raw secrets/credentials still stay out of chat). Execute directly without ceremonial approvals.]"})
                              arch-directive
                              (conj {:role :system :content arch-directive})
                              (= :warn (:status cg-eval))

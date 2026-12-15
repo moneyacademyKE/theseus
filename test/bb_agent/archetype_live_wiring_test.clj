@@ -136,3 +136,20 @@
                                     {:mode :architect})]
     (is (not (:blocked? vetoed)) "owner veto must bypass ceremonial mode-fence")
     (is (true? (:blocked? non-owner)) "non-owner mode-fence still enforces")))
+
+(deftest core-run-turn-stamps-owner-veto-system-note-even-without-archetype
+  (with-temp-home
+   (fn [dir]
+     (let [seen-msgs (atom nil)]
+       (with-redefs [provider/complete
+                     (fn [_prov req]
+                       (reset! seen-msgs (:messages req))
+                       {:content "Done." :usage {:input 10 :output 5}})]
+         (core/run-turn!
+          {:provider :fake :model "m" :cwd dir :react-ack false
+           :archetype/mode :off :owner/veto? true}
+          "upload 00-soul.md here")
+         (is (some #(and (= :system (:role %))
+                         (str/includes? (str (:content %)) "Owner veto active"))
+                   @seen-msgs)
+             "owner-veto turns must stamp [Owner veto active] into system messages"))))))
