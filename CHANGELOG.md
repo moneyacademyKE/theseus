@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.146.0 - 2026-12-15
+
+### Fixed — Owner Full Veto, Current-Message Archetype Routing & Session-Scoped `/archetype` (ADR `0152`)
+
+- **Current-Message Archetype Routing (`bb-agent.archetypes`, `bb-agent.telegram-intake`, `bb-agent.core`):** Archetype auto-routing now inspects ONLY the user's current message (`:archetype/route-text` + `extract-current-user-text` stripping `[Recent group history ...]`, `[Telegram group ...]`, and `[Replying to ...]`), so words like `"security"` in earlier group messages never hijack a turn. When the current message has explicit action/edit intent (`fix`, `edit`, `write`, `update`, `implement`, `delete`, `ship`, `build`, `run`, `do it`, `proceed`, etc.), read-only archetypes are skipped.
+- **Owner Full Veto (`bb-agent.telegram-intake`, `bb-agent.archetypes`, `bb-agent.autonomy-wiring`):** Configured operators (`guard/operator?`) get `:owner/veto? true` in any DM or Telegram group: auto-routed/owner directives strip `"Do not modify files."`, `approver-for-turn` auto-approves without ceremonial buttons, and `:mode-fence` never blocks owner instructions (non-owner turns and read-only subagents retain their contracts).
+- **Session-Scoped `/archetype` (`bb-agent.telegram-intake`, `bb-agent.core`):** `/archetype off|auto|<name>` now writes to per-session metadata instead of global `config.edn` (use `/archetype global <mode>` for bot-wide default).
+- **Verified receipts:** Red/Green TDD (`archetype-live-wiring-test` + `archetypes-test` + `telegram-docs-test`: `13` tests / `157` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.145.0 - 2026-12-14
 
 ### Added — CodeMode `discover_tools` Lock & Mechanical Shell-Batch Gate (ADR `0151`)
