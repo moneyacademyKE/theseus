@@ -29,6 +29,20 @@
     (let [html (flow/render-flow @f)]
       (is (str/includes? html "Scientific Debugger")))))
 
+(deftest flow-stream-preview-is-untruncated-rich-html-with-round-breaks
+  (let [f (flow/make-flow {:async? false :session-id "s-stream"})
+        emit (flow/flow-emit f {} 1 nil)
+        long-thought (str "**First round:** " (apply str (repeat 20 "Tracing auto qualification cleanly. ")))]
+    (emit {:status :text/delta :delta long-thought})
+    (emit {:status :tool/call :tool "read_file" :args {:path "a.clj"}})
+    (emit {:status :text/delta :delta "Second round after tool."})
+    (let [html (flow/render-flow @f)]
+      (is (str/includes? html "<b>First round:</b>") "stream preview must render rich HTML")
+      (is (str/includes? html "Second round after tool."))
+      (is (not (str/includes? html "…")) "stream preview must never middle-truncate")
+      (is (str/includes? (:stream-preview @f) "\n\nSecond round")
+          "tool calls must insert a clean paragraph break between rounds"))))
+
 (deftest mid-turn-steering-queue-and-no-buttons
   (is (nil? (delight/steering-keyboard "sess-1")) "no inline buttons on Flow Card")
   (delight/push-steer! "sess-1" "Switch to Code Mode immediately.")

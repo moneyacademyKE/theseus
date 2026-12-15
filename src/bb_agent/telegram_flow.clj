@@ -23,6 +23,7 @@
             [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-presence :as presence]
+            [bb-agent.telegram-rich :as tr]
             [clojure.string :as str]))
 
 (def ^:private context-cap 64)
@@ -126,21 +127,43 @@
       (str secs "s")
       (str (quot secs 60) " min " (mod secs 60) "s"))))
 
+(def ^:private preview-cap 2600)
+
+(defn- fit-preview-paragraphs
+  "Keep live streaming thoughts 100% untruncated (no mid-word slicing, no
+   middle-truncate `…`). Only if accumulated thoughts across many rounds exceed
+   `cap` (Telegram's 4096-char single-message Flow Card limit), drop the oldest
+   whole paragraphs from the front so the newest live thoughts stay complete."
+  [s cap]
+  (let [trimmed (str/trim (str (or s "")))]
+    (if (<= (count trimmed) cap)
+      trimmed
+      (let [paras (remove str/blank? (str/split trimmed #"\r?\n\r?\n"))]
+        (loop [rev (rseq (vec paras)) acc () used 0]
+          (if-let [p (first rev)]
+            (let [cost (+ (count p) (if (empty? acc) 0 2))]
+              (if (or (empty? acc) (<= (+ used cost) cap))
+                (recur (next rev) (conj acc p) (+ used cost))
+                (str/join "\n\n" acc)))
+            (str/join "\n\n" acc)))))))
+
 (defn render-flow
   "Pure: flow state → final Telegram HTML. Renders Narrative Beat + Archetype
-   Badge (and optional live streaming first-thought preview) while active, with
-   the tool trace folded inside `<blockquote expandable>`."
+   Badge (and optional live streaming preview in rich HTML, never middle-truncated)
+   while active, with the tool trace folded inside `<blockquote expandable>`."
   [{:keys [entries started-ms settled archetype archetype-label stream-preview] :as state}]
   (let [line-strs (map line-html entries)
         n (count entries)
         dur (humanize-duration (- (System/currentTimeMillis) (or started-ms 0)))
         beat-hdr (when (and (not settled) (or archetype archetype-label (>= n 2)))
                    (str "<i>" (esc (delight/narrative-beat state)) "</i>\n"))
-        preview-blk (when (and (not settled) (not (str/blank? (str stream-preview))))
-                      (str "\n💬 " (esc (middle-truncate (str/trim (str stream-preview)) 360))))]
+        preview-html (when (and (not settled) (not (str/blank? (str stream-preview))))
+                       (tr/to-html (fit-preview-paragraphs stream-preview preview-cap)))
+        preview-blk (when preview-html
+                      (str "\n💬 " preview-html))]
     (cond
-      (and (zero? n) (not (str/blank? (str stream-preview))))
-      (str (or beat-hdr "") "💬 " (esc (middle-truncate (str/trim (str stream-preview)) 360)))
+      (and (zero? n) preview-html)
+      (str (or beat-hdr "") "💬 " preview-html)
 
       (<= n 1)
       (str (or beat-hdr "") (or (first line-strs) "") (or preview-blk ""))
@@ -154,7 +177,7 @@
             wrapper (+ (count "<blockquote expandable></blockquote>\n")
                        (count (or beat-hdr ""))
                        (count (or preview-blk "")))
-            budget (max 0 (- render-cap wrapper (count footer)))
+            budget (max 120 (- render-cap wrapper (count footer)))
             full (str/join "\n" line-strs)
             body (if (<= (count full) budget)
                    full
@@ -278,14 +301,15 @@
               should-edit? (volatile! false)]
           (swap! flow (fn [s]
                         (let [cur (str (:stream-preview s))
-                              next-p (if (< (count cur) 420)
-                                       (subs (str cur delta) 0 (min 420 (+ (count cur) (count delta))))
-                                       cur)
+                              sep (if (and (:stream-round-break? s) (not (str/blank? cur)))
+                                    "\n\n"
+                                    "")
+                              next-p (fit-preview-paragraphs (str cur sep delta) preview-cap)
                               elapsed (- now (long (or (:last-stream-edit-ms s) 0)))]
                           (if (and (>= elapsed 1200) (not= next-p cur))
                             (do (vreset! should-edit? true)
-                                (assoc s :stream-preview next-p :last-stream-edit-ms now))
-                            (assoc s :stream-preview next-p)))))
+                                (assoc s :stream-preview next-p :stream-round-break? false :last-stream-edit-ms now))
+                            (assoc s :stream-preview next-p :stream-round-break? false)))))
           (when @should-edit?
             (upsert! flow telegram-cfg chat-id thread-id))))
 
@@ -308,8 +332,10 @@
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/call
-      (do (swap! flow update :entries conj
-                 {:name tool :context (tool-context tool args) :status :running})
+      (do (swap! flow (fn [s]
+                        (-> s
+                            (update :entries conj {:name tool :context (tool-context tool args) :status :running})
+                            (assoc :stream-round-break? true))))
           (when-let [rid (:reply-to-id @flow)]
             (when-let [em (delight/phase-emoji tool :running)]
               (delight/run-parallel! #(delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid em))))
