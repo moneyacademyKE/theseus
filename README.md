@@ -79,6 +79,12 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 - `bb config doctor` validates configuration.
 - `bb ui status` prints local status.
 
+### RSI measurements
+
+`bb rsi cycle --dry-run` previews the last two complete EAT days without writing state or proposals. The scheduled cycle saves those aggregate snapshots under `state/rsi/evidence/daily/` and puts the comparison in `state/rsi/digest.md`.
+
+To follow a shipped fix, run `bb rsi track-fix <id> <activation-time-ISO-8601>` using the time it actually started serving traffic, not its commit time. After 24 hours the next cycle compares the 24 hours on either side of that timestamp and saves the result under `state/rsi/evidence/results/`. Missing calls or incomplete evidence are **not measured**. A signature not seen after activation is an observation, not proof the fix caused it.
+
 ## Telegram command reference
 
 Send a task as an ordinary message. `/goal <task>` is a compatibility shortcut that sends the task through the normal turn with Plan Engine guidance; it does not launch a detached runner.

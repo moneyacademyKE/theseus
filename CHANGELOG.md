@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **RSI:** Read corrections, repeated prompts, and brevity requests from the real turn ledger, and measure fallback pressure against turns rather than tool traffic. Daily and explicitly tracked deployment comparisons use equal time windows and full receipt counts; missing observations no longer count as improvement.
+
 ## v1.152.0 - 2026-12-15
 
 ### Fixed — Block `launchctl submit` Zombie Loops & Social Video Intake for Both Operators

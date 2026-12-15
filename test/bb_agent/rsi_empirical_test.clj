@@ -3,10 +3,14 @@
             [bb-agent.action-receipts :as receipts]
             [bb-agent.autonomy-wiring :as wiring]
             [bb-agent.config :as config]
+            [bb-agent.usage :as usage]
+            [cheshire.core :as json]
+            [clojure.edn :as edn]
             [bb-agent.eval-harness :as eh]
             [bb-agent.rsi :as rsi]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [deftest is testing]])
+  (:import [java.time Instant]))
 
 (defn- with-tmp-home [f]
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-rsi-emp-"}))]
@@ -92,5 +96,103 @@
     (is (= ["shell"] (:improved-tools delta)))
     (is (= ["edit_file"] (:regressed-tools delta)))
     (is (true? (:net-improved? delta)))
-    (is (some #(= "edit_file:bbb" %) (get-in delta [:signature-deltas :resolved])))
-    (is (some #(= "edit_file:ccc" %) (get-in delta [:signature-deltas :new])))))
+    (is (false? (get-in delta [:signature-deltas :measured?])))
+    (is (empty? (get-in delta [:signature-deltas :resolved])))))
+
+(deftest real-usage-writer-signals-survive-mixed-tool-traffic
+  (with-tmp-home
+    (fn [_]
+      (dotimes [i 50]
+        (usage/append-event!
+         (usage/event
+          (cond-> {:session-id "rsi-replay" :provider :anthropic :model "primary" :ok true}
+            (< i 20) (assoc :signals {:correction? true :repeated-prompt? true :brevity :shorter}
+                            :fallback-tried [:anthropic] :fallback-served :openai :fallback-model "backup")))))
+      (let [turn-opportunities #(filterv (comp #{:friction-signals :fallback-pressure} :kind)
+                                        (:opportunities (rsi/analyze)))
+            before (turn-opportunities)]
+        (dotimes [_ 150]
+          (usage/tool-event! {:session-id "rsi-replay" :tool "shell" :status :ok :ok true}))
+        (is (= 200 (count (usage/load-events))))
+        (is (= #{:corrections :repeated-prompts :brevity-shorter} (set (keep :signal before))))
+        (is (= 1 (count (filter #(= :fallback-pressure (:kind %)) before))))
+        (is (every? #(str/includes? (:detail %) "20/50 turns") before))
+        (is (= before (turn-opportunities)))))))
+
+(deftest only-observed-like-for-like-tool-rates-are-compared
+  (let [before {:tools {"shell" {:calls 10 :fail 5} "read_file" {:calls 10 :fail 0}}}]
+    (doseq [after [{} {:tools {"shell" {:calls 0 :fail 0}}}
+                   {:tool-sample-complete? false :tools (:tools before)}]]
+      (let [delta (rsi/compare-digests before after)]
+        (is (= ["read_file" "shell"] (:not-measured-tools delta)))
+        (is (nil? (:overall-fail-rate-delta delta)))
+        (is (empty? (:improved-tools delta)))
+        (is (false? (:net-improved? delta)))))
+    (let [after {:tools {"shell" {:calls 2 :fail 1} "read_file" {:calls 80 :fail 0}}}
+          delta (rsi/compare-digests before after)]
+      (is (= 0.0 (:overall-fail-rate-delta delta)))
+      (is (false? (:net-improved? delta))))))
+
+(defn- receipt-at [at fkey]
+  (cond-> {:at (.toEpochMilli (Instant/parse at)) :session/id "evidence-test"
+           :tool "shell" :ok? (nil? fkey)}
+    fkey (assoc :failure/key fkey)))
+
+(deftest daily-cycle-persists-full-bounded-evidence-and-follows-activation
+  (with-tmp-home
+    (fn [tmp]
+      (let [cut "2026-01-02T21:00:00Z"
+            start "2026-01-01T21:00:00Z"
+            end "2026-01-03T21:00:00Z"
+            now (Instant/parse "2026-01-03T22:00:00Z")
+            run #(rsi/cycle! {:now %1 :propose? %2})
+            root (fs/path tmp "state" "rsi" "evidence")
+            daily-file (fs/path root "daily" "2026-01-03.edn")
+            result-file (fs/path root "results" "activation-sample.edn")
+            receipt-file (fs/path tmp "state" "receipts" "2026-01.jsonl")
+            persistent "shell:zz-persistent"
+            gone "shell:gone"
+            never-in-window "shell:outside"
+            distractors (mapv #(str "shell:distraction-" %) (range 10))]
+        (fs/create-dirs (fs/parent receipt-file))
+        (spit (str receipt-file)
+              (str/join "\n" (map json/generate-string
+                                     (concat [(receipt-at start persistent) (receipt-at start gone)
+                                              (receipt-at cut persistent) (receipt-at end never-in-window)]
+                                             (mapcat (fn [k] (repeat 2 (receipt-at cut k))) distractors)))))
+        (doseq [[at status] [["2026-01-01T20:59:59Z" :error] [start :error] [start :error]
+                             [cut :running] [cut :error] [end :error]]]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
+                                :tool/name "shell" :tool/status status :ok (= :ok status)}))
+        (is (not-any? #(= persistent (:failure/key %)) (receipts/failure-clusters)))
+        (is (= {:id "activation-sample" :deployed-at cut} (rsi/track-fix! "activation-sample" cut)))
+        (is (thrown? Exception (rsi/track-fix! "activation-sample" start)))
+        (is (thrown? Exception (rsi/track-fix! "../unsafe" cut)))
+        (is (= :pending (get-in (run (Instant/parse cut) false) [:evidence :fixes 0 :status])))
+        (let [dry (run now false) daily (get-in dry [:evidence :daily])
+              fix (get-in dry [:evidence :fixes 0])
+              sig (get-in daily [:comparison :signature-deltas])]
+          (is (:blocked dry) "proposal minimum does not block evidence")
+          (is (= [start cut end] [(get-in daily [:before :start]) (get-in daily [:before :end])
+                                  (get-in daily [:after :end])]))
+          (is (= [2 2] (mapv #(get-in daily [% :tools "shell" :calls]) [:before :after])))
+          (is (= -0.5 (get-in daily [:comparison :overall-fail-rate-delta])))
+          (is (= [gone] (:resolved sig)))
+          (is (= (set distractors) (set (:new sig))))
+          (is (= 1 (get-in daily [:after :signature-sample :counts persistent :count])))
+          (is (= (:comparison daily) (:comparison fix)))
+          (is (not (fs/exists? daily-file)))
+          (is (not (fs/exists? result-file)))
+          (let [written (run now true)]
+            (is (str/includes? (slurp (:digest-path written)) "Daily comparison:"))
+            (is (= daily (edn/read-string (slurp (str daily-file)))))
+            (is (= fix (edn/read-string (slurp (str result-file))))))
+          (with-redefs [receipts/read-receipt-sample
+                        (constantly {:rows [(receipt-at start persistent)] :complete? true})]
+            (let [signatures (get-in (run now false) [:evidence :daily :comparison :signature-deltas])]
+              (is (= [persistent] (:not-measured signatures)))
+              (is (empty? (:resolved signatures)))))
+          (spit (str receipt-file) "\n{broken\n" :append true)
+          (let [rerun (run now false)]
+            (is (false? (get-in rerun [:evidence :daily :comparison :signature-deltas :measured?])))
+            (is (= fix (get-in rerun [:evidence :fixes 0])) "do not rewrite a finished fix readout")))))))

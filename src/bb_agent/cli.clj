@@ -336,17 +336,29 @@
           (println (:blocked result))
           (println (str "added " (:added result) " proposal(s), skipped " (:skipped result)))))
 
+      "track-fix"
+      (let [[id deployed-at & extra] rest-args]
+        (when (or (nil? deployed-at) (seq extra))
+          (usage! "Usage: bb rsi track-fix <id> <activation-time-ISO-8601>" 2))
+        (try
+          (rsi/track-fix! id deployed-at)
+          (println (str "rsi: tracking " id "; the next daily cycle after 24 hours will report the evidence"))
+          (catch Exception e
+            (usage! (ex-message e) 1))))
+
       "cycle"
       (let [dry-run (boolean (some #{"--dry-run"} rest-args))
-            result (rsi/cycle! {:propose? (not dry-run)})]
+            result (rsi/cycle! {:propose? (not dry-run)})
+            digest-info (when-let [path (:digest-path result)] (str " | digest -> " path))]
+        (doseq [line (:evidence-lines result)] (println line))
         (if (:blocked result)
-          (println (str "rsi cycle: " (:blocked result)
-                        " | digest -> " (:digest-path result)))
+          (println (str "rsi cycle: " (:blocked result) digest-info
+                        (when dry-run " | dry-run — no files written")))
           (do (println (str "rsi cycle: " (:events result) " events"
-                            " | digest -> " (:digest-path result)
+                            digest-info
                             " | " (:opportunities result) " opportunity(ies)"
                             (if dry-run
-                              " | dry-run — no proposals written"
+                              " | dry-run — no files written"
                               (str " | " (:added result) " added, " (:skipped result) " skipped"))))
               (when-let [tools (seq (:tools result))]
                 (println "| tool | calls | ok | fail | denied |")
@@ -424,7 +436,7 @@
 
           (usage! "Usage: bb rsi learn fetch [--dry-run] | bb rsi learn propose <recommendations.md>" 2)))
 
-      (usage! "Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle | bb rsi learn fetch|propose [--dry-run]" 2))))
+      (usage! "Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run] | bb rsi track-fix <id> <activation-time-ISO-8601> | bb rsi learn fetch|propose [--dry-run]" 2))))
 
 
 (defn- handle-datalog-command [args]

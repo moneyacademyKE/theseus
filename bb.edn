@@ -621,7 +621,7 @@
      stress {:doc "Morning macro stress check: HY OAS, VIX/VIX3M, S&P drawdown. Silent unless a tripwire fires. Usage: bb stress [--dry-run]"
              :requires ([bb-agent.stress :as stress])
              :task (apply stress/-main *command-line-args*)}
-     rsi {:doc "RSI commands. Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run]"
+     rsi {:doc "RSI commands. Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run] | bb rsi track-fix <id> <activation-time-ISO-8601>"
           :requires ([bb-agent.cli :as cli])
           :task (apply cli/-main "rsi" *command-line-args*)}
      skill {:doc "Skill commands. Usage: bb skill list | bb skill run <name> [input...]"

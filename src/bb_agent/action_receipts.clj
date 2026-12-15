@@ -90,48 +90,62 @@
     (spit (str p) line :append true)
     p))
 
+(defn- parse-receipt [p line]
+  (try
+    (let [parsed (json/parse-string line true)]
+      (when (map? parsed) parsed))
+    (catch Exception e
+      (binding [*out* *err*]
+        (println (str "[action-receipts] corrupt JSONL line in " p ": " (.getMessage e))))
+      nil)))
+
+(defn read-receipt-sample
+  "Read the receipt ledger once. A corrupt or undated row may belong to any
+   window, so it makes absence of a signature unprovable."
+  []
+  (let [dir (receipts-dir)
+        rows (if (fs/directory? dir)
+               (into [] (for [p (sort-by str (fs/glob dir "*.jsonl"))
+                              line (str/split-lines (slurp (str p)))
+                              :when (not (str/blank? line))]
+                          (parse-receipt p line)))
+               [])]
+    {:rows (filterv some? rows)
+     :complete? (every? #(and (integer? (:at %)) (pos? (:at %))) rows)}))
+
 (defn load-receipts
   "Read parsed JSONL receipt maps from `<home>/state/receipts/*.jsonl`.
    Skips corrupt lines with a warning to `*err*`."
   ([] (load-receipts {}))
   ([{:keys [since-ms]}]
-   (let [dir (receipts-dir)]
-     (if-not (fs/directory? dir)
-       []
-       (->> (fs/glob dir "*.jsonl")
-            (sort-by str)
-            (mapcat (fn [p]
-                      (for [line (str/split-lines (slurp (str p)))
-                            :when (not (str/blank? line))
-                            :let [parsed (try (json/parse-string line true)
-                                              (catch Exception e
-                                                (binding [*out* *err*]
-                                                  (println (str "[action-receipts] corrupt JSONL line in " p ": " (.getMessage e))))
-                                                nil))]
-                            :when (map? parsed)]
-                        parsed)))
-            (filter (fn [m]
-                      (or (nil? since-ms)
-                          (>= (long (or (:at m) 0)) (long since-ms)))))
-            vec)))))
+   (let [rows (:rows (read-receipt-sample))]
+     (if since-ms
+       (filterv #(and (integer? (:at %)) (<= since-ms (:at %))) rows)
+       rows))))
 
-(defn failure-clusters
-  "Cluster persisted failed receipts by PII-free `:failure/key`, sorted by count descending."
-  ([] (failure-clusters {}))
-  ([{:keys [limit since-ms] :or {limit 10}}]
-   (->> (load-receipts {:since-ms since-ms})
+(defn cluster-failures
+  "All PII-free failure signatures in a receipt sample, sorted by count."
+  [rows]
+  (->> rows
         (filter (fn [r] (and (false? (:ok? r)) (string? (:failure/key r)))))
         (group-by :failure/key)
         (map (fn [[fkey xs]]
-               (let [ts (keep :at xs)]
+               (let [ts (keep #(when (integer? (:at %)) (:at %)) xs)]
                  {:failure/key fkey
                   :tool (str (or (:tool (last xs)) "unknown"))
                   :count (count xs)
                   :first-at (when (seq ts) (apply min ts))
                   :last-at (when (seq ts) (apply max ts))})))
-        (sort-by (juxt (comp - :count) :failure/key))
-        (take (max 1 (long limit)))
-        vec)))
+       (sort-by (juxt (comp - :count) :failure/key))
+       vec))
+
+(defn failure-clusters
+  "Top persisted failure signatures. For comparisons use cluster-failures
+   with the entire receipt sample, not this display projection."
+  ([] (failure-clusters {}))
+  ([{:keys [limit since-ms] :or {limit 10}}]
+   (into [] (take (max 1 (long limit)))
+         (cluster-failures (load-receipts {:since-ms since-ms})))))
 
 ;; ---------- PII-free failure-signature normalizer ----------
 

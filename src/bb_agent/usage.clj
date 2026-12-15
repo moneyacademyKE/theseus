@@ -116,7 +116,7 @@
       (aio/write-private-file! (usage-file) (pr-str events))
       events)))
 
-(defn- turn-events
+(defn turn-events
   "Usage events that are LLM turns. The ledger also carries :tool funnel
   events (see tool-event!) — telemetry about the tool surface, not usage.
   Aggregations that speak about providers or tokens filter through this."

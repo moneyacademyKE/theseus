@@ -14,6 +14,7 @@
             [bb-agent.action-receipts :as receipts]
             [bb-agent.config :as config]
             [bb-agent.knowledge-usage :as ku]
+            [bb-agent.rsi-evidence :as evidence]
             [bb-agent.usage :as usage]
             [clojure.string :as str]))
 
@@ -58,9 +59,9 @@
            default-excluded-session-prefixes)))
 
 (defn- probe-session?
-  [session-id]
+  [prefixes session-id]
   (let [s (str session-id)]
-    (boolean (some #(str/starts-with? s %) (excluded-session-prefixes)))))
+    (boolean (some #(str/starts-with? s %) prefixes))))
 
 (defn- tool-events [events]
   (filter #(= :tool (:usage/event %)) events))
@@ -71,7 +72,8 @@
    inherits the same exclusion with no second implementation to drift.
    Event counts stay honest — only the tool table and its signals filter."
   [events]
-  (remove #(probe-session? (:session/id %)) (tool-events events)))
+  (let [prefixes (excluded-session-prefixes)]
+    (remove #(probe-session? prefixes (:session/id %)) (tool-events events))))
 
 (defn provider-signal
   "The per-provider aggregate that RSI is allowed to reason about. One
@@ -119,7 +121,8 @@
    and average latency so RSI measures what wins, not only what fails."
   [events]
   (->> events
-       (filter #(and (= :turn (:usage/event %)) (true? (:ok %))))
+       usage/turn-events
+       (filter #(true? (:ok %)))
        (group-by (fn [e]
                    [(or (:turn/archetype e) :plain)
                     (or (:tools/mode e) :classic)]))
@@ -142,7 +145,7 @@
   ([]
    (digest (usage/load-events)))
   ([events]
-   (let [turns (filter #(= :turn (:usage/event %)) events)
+   (let [turns (usage/turn-events events)
          rescues (filter verified-rescue? turns)
          providers (->> turns
                         (group-by :provider)
@@ -163,7 +166,7 @@
                                (binding [*out* *err*]
                                  (println (str "[rsi] failure-clusters read failed: " (.getMessage e))))
                                []))
-      :unverified-fallback-tags (- (count (filter :fallback/served events))
+      :unverified-fallback-tags (- (count (filter :fallback/served turns))
                                    (count rescues))
       :providers providers})))
 
@@ -173,7 +176,7 @@
 (defn write-digest!
   "Write the digest as readable markdown; returns the path."
   ([] (write-digest! (digest)))
-  ([{:keys [events self-heals providers tools wins failure-clusters unverified-fallback-tags]}]
+  ([{:keys [events self-heals providers tools wins failure-clusters unverified-fallback-tags evidence-lines]}]
   (let [unverified (or unverified-fallback-tags 0)
         heals (or self-heals 0)
         path (fs/path (digest-dir) "digest.md")]
@@ -209,6 +212,9 @@
                                        (format "| %s | %s | %s |" fkey tool count))
                                      failure-clusters))
                       "\n"))
+               (when (seq evidence-lines)
+                 (str "\n## Before / after evidence\n\n"
+                      (str/join "\n" (map #(str "- " %) evidence-lines)) "\n"))
                (when (seq wins)
                  (str "\n## Verified Wins\n\n"
                       "| archetype | tools-mode | wins | avg-tools | avg-ms |\n"
@@ -224,52 +230,9 @@
     path)))
 
 (defn compare-digests
-  "Compute empirical before/after deltas across two RSI digest snapshots:
-   per-tool failure-rate changes and PII-free failure-signature diffs."
+  "Compare measured tool rates and full, covered receipt signatures."
   [before after]
-  (let [b-tools (or (:tools before) {})
-        a-tools (or (:tools after) {})
-        all-tools (sort (distinct (concat (keys b-tools) (keys a-tools))))
-        rate-of (fn [m]
-                  (let [c (long (or (:calls m) 0))
-                        f (long (or (:fail m) 0))]
-                    (if (pos? c) (/ (double f) (double c)) 0.0)))
-        tool-deltas (into {}
-                          (for [t all-tools
-                                :let [br (rate-of (get b-tools t))
-                                      ar (rate-of (get a-tools t))
-                                      d (- ar br)]]
-                            [t {:before-fail-rate br
-                                :after-fail-rate ar
-                                :delta-fail-rate d
-                                :improved? (< d -0.001)
-                                :regressed? (> d 0.001)}]))
-        improved (vec (for [[t m] tool-deltas :when (:improved? m)] t))
-        regressed (vec (for [[t m] tool-deltas :when (:regressed? m)] t))
-        b-total-calls (reduce + 0 (map #(long (or (:calls %) 0)) (vals b-tools)))
-        b-total-fail (reduce + 0 (map #(long (or (:fail %) 0)) (vals b-tools)))
-        a-total-calls (reduce + 0 (map #(long (or (:calls %) 0)) (vals a-tools)))
-        a-total-fail (reduce + 0 (map #(long (or (:fail %) 0)) (vals a-tools)))
-        b-overall (if (pos? b-total-calls) (/ (double b-total-fail) b-total-calls) 0.0)
-        a-overall (if (pos? a-total-calls) (/ (double a-total-fail) a-total-calls) 0.0)
-        b-sigs (into {} (map (juxt :failure/key :count) (:failure-clusters before)))
-        a-sigs (into {} (map (juxt :failure/key :count) (:failure-clusters after)))
-        resolved (vec (sort (remove #(contains? a-sigs %) (keys b-sigs))))
-        new-sigs (vec (sort (remove #(contains? b-sigs %) (keys a-sigs))))
-        worsened (vec (sort (for [[k ac] a-sigs
-                                  :let [bc (get b-sigs k)]
-                                  :when (and bc (> (long ac) (long bc)))]
-                              k)))]
-    {:tool-deltas tool-deltas
-     :improved-tools improved
-     :regressed-tools regressed
-     :before-overall-fail-rate b-overall
-     :after-overall-fail-rate a-overall
-     :overall-fail-rate-delta (- a-overall b-overall)
-     :net-improved? (< (- a-overall b-overall) -0.001)
-     :signature-deltas {:resolved resolved
-                        :new new-sigs
-                        :worsened worsened}}))
+  (evidence/compare-digests before after))
 
 (defn- provider-failure-opportunity [[p s]]
   (when (and (>= (:turns s) min-provider-turns)
@@ -306,9 +269,9 @@
    provider-granular signal produced 'consider promoting
    :openai-compatible' while :openai-compatible was already the primary.
    A recommendation has to name something that can actually move."
-  [events]
-  (let [total (count events)
-        hits (->> events
+  [turns]
+  (let [total (count turns)
+        hits (->> turns
                   (filter verified-rescue?)
                   (map (juxt :fallback/served :fallback/model))
                   frequencies)]
@@ -326,13 +289,12 @@
 (defn- friction-signal-opportunities
   "Aggregate behavioural friction cues logged by turn_signals.clj into
    actionable RSI opportunities when correction/repeat/brevity rates exceed flag-rate."
-  [events]
-  (let [turns (filter #(= :turn (:usage/event %)) events)
-        n (count turns)]
+  [turns]
+  (let [n (count turns)]
     (when (>= n min-provider-turns)
-      (let [corrections (count (filter #(get-in % [:signals :correction?]) turns))
-            repeats (count (filter #(get-in % [:signals :repeated-prompt?]) turns))
-            shorter (count (filter #(= :shorter (get-in % [:signals :brevity])) turns))]
+      (let [corrections (count (filter #(get-in % [:turn/signals :correction?]) turns))
+            repeats (count (filter #(get-in % [:turn/signals :repeated-prompt?]) turns))
+            shorter (count (filter #(= :shorter (get-in % [:turn/signals :brevity])) turns))]
         (cond-> []
           (>= (/ (double corrections) n) flag-rate)
           (conj {:kind :friction-signals
@@ -369,11 +331,12 @@
      (if (< n min-events*)
        {:blocked (format "blocked: need %s more usage events (have %s of %s)"
                          (- min-events* n) n min-events*)}
-       (let [opportunities (->> (map provider-failure-opportunity (:providers summary))
+       (let [turns (usage/turn-events events)
+             opportunities (->> (map provider-failure-opportunity (:providers summary))
                                 (remove nil?)
-                                (concat (fallback-pressure-opportunity events))
+                                (concat (fallback-pressure-opportunity turns))
                                 (concat (keep tool-failure-opportunity (:tools summary)))
-                                (concat (friction-signal-opportunities events))
+                                (concat (friction-signal-opportunities turns))
                                 (vec))]
          {:opportunities opportunities})))))
 
@@ -428,28 +391,34 @@
            {:provider p :fail-rate fail-rate :fallback-rate fallback-rate})
          (sort-by (fn [s] (max (:fail-rate s) (:fallback-rate s))) >))))
 
+(defn track-fix! [id deployed-at]
+  (evidence/track-fix! (digest-dir) id deployed-at (java.time.Instant/now)))
+
 (defn cycle!
-  "One full RSI pass — digest, analyze, propose — data in, ledger out.
-   A quiet cycle is a result, not a failure: when nothing crosses a
-   threshold the summary carries :nearest-signals instead of silence."
-  [{:keys [min-events propose?] :or {propose? true}}]
-  (let [events (usage/load-events)
+  "Digest, analyze, report evidence, and optionally record proposals."
+  [{:keys [min-events propose? now] :or {propose? true}}]
+  (let [now (or now (java.time.Instant/now))
+        events (usage/load-events)
+        prefixes (excluded-session-prefixes)
+        sample (update (receipts/read-receipt-sample) :rows
+                       #(remove (fn [row] (probe-session? prefixes (:session/id row))) %))
+        observed (evidence/collect! (digest-dir)
+                                    {:now now :tool-rows (tool-signal events)
+                                     :receipt-sample sample :aggregate-tools tools-aggregate
+                                     :persist? propose?})
         summary (digest events)
-        digest-path (str (write-digest! summary))
+        evidence-lines (evidence/summary-lines observed)
+        base (cond-> {:evidence observed :evidence-lines evidence-lines}
+               propose? (assoc :digest-path (str (write-digest! (assoc summary :evidence-lines evidence-lines)))))
         analysis (analyze {:min-events min-events :events events})]
-    (if (:blocked analysis)
-      {:digest-path digest-path :blocked (:blocked analysis)}
-      (let [{:keys [added skipped]}
-            (if propose?
-              (propose! {:min-events min-events :events events})
-              {:added 0 :skipped 0})
+    (if-let [blocked (:blocked analysis)]
+      (assoc base :blocked blocked)
+      (let [{:keys [added skipped]} (if propose?
+                                     (propose! {:min-events min-events :events events})
+                                     {:added 0 :skipped 0})
             ops (:opportunities analysis)]
-        (cond-> {:digest-path digest-path
-                 :events (:events summary)
-                 :tools (:tools summary)
-                 :opportunities (count ops)
-                 :added added :skipped skipped}
+        (cond-> (merge base {:events (:events summary) :tools (:tools summary)
+                             :opportunities (count ops) :added added :skipped skipped})
           (pos? (:unverified-fallback-tags summary))
           (assoc :unverified-fallback-tags (:unverified-fallback-tags summary))
-          (zero? (count ops))
-          (assoc :nearest-signals (nearest-signals summary)))))))
+          (empty? ops) (assoc :nearest-signals (nearest-signals summary)))))))

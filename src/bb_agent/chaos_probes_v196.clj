@@ -606,7 +606,8 @@
                             (= "shell" (:tool c1))
                             (= ["shell"] (:improved-tools delta))
                             (true? (:net-improved? delta))
-                            (= [(:failure/key c1)] (get-in delta [:signature-deltas :resolved])))))
+                            (false? (get-in delta [:signature-deltas :measured?]))
+                            (empty? (get-in delta [:signature-deltas :resolved])))))
                    (finally (fs/delete-tree tmp)))))
    (run-probe :compression-extracts-tool-files-and-failed-paths-additively
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-comp-"}))]
