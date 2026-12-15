@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.150.0 - 2026-12-15
+
+### Fixed — Untruncated Rich-HTML Live Stream Previews in Telegram Flow Cards
+
+- **Removed Live Stream Preview Truncation (`bb-agent.telegram-flow`):** Eliminated the 420-char mid-word `subs` cap and 360-char `middle-truncate` (`…`) on live Flow Card `💬` streaming thoughts. Live thoughts now render in rich HTML (`tr/to-html`), insert clean `\n\n` paragraph breaks between tool rounds, and drop only oldest whole paragraphs if accumulated thoughts exceed the 2,600-char Flow Card budget (zero mid-word slicing).
+- **Verified receipts:** `telegram-delight-test` + `telegram-flow-test` (`15` tests / `54` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.149.0 - 2026-12-15
 
 ### Added — Full Rich HTML Rendering Across Telegram Replies, Commands & Notices
