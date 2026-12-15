@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.151.0 - 2026-12-15
+
+### Changed — Decomplected Frictionless Archetype Lenses (ADR `0154`)
+
+- **Silent Cognitive Lens (`bb-agent.archetypes/format-lens`, `bb-agent.core`):** Separated engineering mental models from persona overrides and permission restrictions. On `:auto` and `:owner/veto?` interactive turns, `core/run-turn!` now injects a compact ~55-token advisory lens (top 2 mental models + top 2 anti-patterns; zero `Personality:`, zero `Role:`, zero `"Do not modify files."`), keeping Eileen's voice intact and eliminating archetype friction by construction. Explicit subagent roles retain `format-directive`.
+- **Casual-Chat Floor (`bb-agent.archetypes/infer-archetype`):** Spares tiny `< 3` word casual prompts (`"check security"`, `"release?"`) from auto-routing while preserving engineering prompts.
+- **Verified receipts:** `archetype-live-wiring-test` + `archetypes-test` (`13` tests / `157` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.150.0 - 2026-12-15
 
 ### Fixed — Untruncated Rich-HTML Live Stream Previews in Telegram Flow Cards
