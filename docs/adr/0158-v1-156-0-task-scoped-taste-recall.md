@@ -29,15 +29,15 @@ Precision rose from 7/15 to 7/7 selected lines with 7/7 expected lines retained,
 
 ## Regression ratchet
 
-Registered suite `bb-agent.taste-test`, new tests `task-scoped-recall-preview-agrees-with-private-turn` and `task-scoped-recall-uses-phrases-and-skips-oversized-rules`. Run:
+Registered suite `bb-agent.taste-test`, new tests `taste-recall-preview-agrees-with-private-turn` and `taste-recall-uses-phrases-and-skips-oversized-rules`. Run:
 
 ```sh
 d=$(mktemp -d "$PWD/.ratchet.XXXXXX")
 trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/baseline/bb_agent" "$d/baseline-home" "$d/candidate-home"
-git show HEAD:src/bb_agent/taste.clj > "$d/baseline/bb_agent/taste.clj"
+git show 6391281^:src/bb_agent/taste.clj > "$d/baseline/bb_agent/taste.clj"
 for mode in baseline candidate; do
-  cp=src:test
+  cp=src:test:resources
   if [ "$mode" = baseline ]; then cp="$d/baseline:$cp"; fi
   HOME="$d/$mode-home" USERPROFILE="$d/$mode-home" THESEUS_HOME="$d/$mode-home" bb -cp "$cp" -e '
     (require (quote bb-agent.taste-test) (quote clojure.test))
@@ -48,3 +48,9 @@ done
 ```
 
 Baseline exit 1 (8 tests, 73 assertions, 15 failures, zero errors) on missing evidence, irrelevant recall and lost budget fit. Candidate exit 0 (8 tests, 73 assertions, zero failures/errors). The host reported passing heal, doctor and runtime with no pending work, plus a goal-health warning. A disposable fixture reproduced the warning shape (missing git, watcher crash and split halt markers), not the live incidents or their causes; no live regression established and no override.
+
+## Repair-pass replay
+
+The host anti-slop scan exited 1 with three findings across three files. Rename the two Taste test vars to remove false credential matches; split workspace schemas into their own certified catalog, without changing their names, content, or order. No durable state or gate changed. In the same persistent nREPL before and after the split, `tools/definitions` compared equal (35/35), and `tools/active-definitions` and `tools/deferred-definitions` compared equal in 5/5 configurations each: default, optional opt-in, lazy, hybrid, and codemode. The absence gate above replayed with 15 failures on the parent baseline and zero on the candidate (73 assertions each).
+
+With disposable `HOME`, `USERPROFILE`, and `THESEUS_HOME`, `bb anti-slop` run with the three Clojure files from `6391281` (each extracted with `git show` into a disposable directory) reproduced exit 1, score 88, and all three findings: the 620-line tool catalog and two false credential matches on test names. The same three candidate paths plus `src/bb_agent/workspace_tool_schemas.clj` exited 0 (4 files, zero findings). The changed-file scan, `bb anti-slop $(git diff --name-only 6391281^ -- '*.clj') src/bb_agent/workspace_tool_schemas.clj`, also exited 0 (6 files, zero findings). Unlike the runner's three-file input, invoking `bb anti-slop` with no paths in this checkout scanned 527 files and exited 1 with 211 findings, including findings in untouched modules. No repository-wide cleanup was attempted. `bb test:e2e:tool-advertisement` exited 0 (4 tests, 27 assertions), using local fake provider responses and disposable outbox roots.

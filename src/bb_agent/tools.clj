@@ -3,151 +3,12 @@
   format). One source of truth: the provider sends these verbatim, the
   handlers in bb-agent.tool.* execute them, and policy predicates see the
   same names."
-  (:require [clojure.string]))
+  (:require [clojure.string]
+            [bb-agent.workspace-tool-schemas :as workspace]))
 
 (def definitions
-  [{:type "function"
-    :function
-    {:name "read_file"
-     :description "Read a text file (or batch up to 12 files via `paths`) from disk with optional 1-based inclusive line ranges and hashlines=true."
-     :parameters
-     {:type "object"
-      :properties {"path" {:type "string" :description "Single file path to read"}
-                   "paths" {:type "array" :description "Batch read up to 12 files in one call: array of paths or {path, start_line?, end_line?, hashlines?} objects"}
-                   "start_line" {:type "integer" :description "Optional 1-based starting line (inclusive)"}
-                   "end_line" {:type "integer" :description "Optional 1-based ending line (inclusive)"}
-                   "hashlines" {:type "boolean" :description "Annotate lines with <line>:<4-hex>| anchors for drift-safe editing"}}
-      :required []}}}
-   {:type "function"
-    :function
-    {:name "write_file"
-     :description "Write content to a file on disk (subject to approval policy)."
-     :parameters
-     {:type "object"
-      :properties {"path" {:type "string" :description "File path to write"}
-                   "content" {:type "string" :description "Full file content"}
-                   "append?" {:type "boolean" :description "Append instead of overwrite"}
-                   "create-dirs?" {:type "boolean" :description "Create parent directories"}}
-      :required ["path" "content"]}}}
-   {:type "function"
-    :function
-    {:name "edit_file"
-     :description "Surgically edit an existing file via content-addressable hashline anchors (start_anchor/end_anchor/new_text), exact/fuzzy search-and-replace (old_text/new_text), 1-based inclusive line range (start_line/end_line/new_text), or an atomic multi-edit batch (`edits` array applied sequentially in memory; all-or-nothing on error). Prefer this over write_file when modifying existing files."
-     :parameters
-     {:type "object"
-      :properties {"path" {:type "string" :description "Existing file path to edit"}
-                   "start_anchor" {:type "string" :description "Hashline start anchor `<line>:<4-hex>` from read_file(hashlines=true)"}
-                   "end_anchor" {:type "string" :description "Optional hashline end anchor `<line>:<4-hex>` (defaults to start_anchor)"}
-                   "old_text" {:type "string" :description "Exact text to replace (for search-replace mode)"}
-                   "new_text" {:type "string" :description "Replacement text"}
-                   "replace_all" {:type "boolean" :description "Replace all exact occurrences (default false)"}
-                   "start_line" {:type "integer" :description "1-based start line (inclusive, for line-range mode)"}
-                   "end_line" {:type "integer" :description "1-based end line (inclusive, for line-range mode)"}
-                   "edits" {:type "array" :description "Optional non-empty list of edit objects ({old_text, new_text, replace_all?} or {start_line, end_line, new_text}) applied atomically in one write"}
-                   "verify_cmd" {:type "string" :description "Optional verification shell command run inline right after writing (saves a follow-up shell round-trip)"}}
-      :required ["path"]}}}
-   {:type "function"
-    :function
-    {:name "shell"
-     :description "Run a shell command (or batch up to 12 sequential commands via `commands`) and return stdout/stderr + failure footprints. Never slice files with sed -n/head/tail (use read_file or clj_edit read_form). For >30s work, pass background=true and poll with job_output {id, wait_ms: 5000}."
-     :parameters
-     {:type "object"
-      :properties {"cmd" {:type "string" :description "Single shell command to run"}
-                   "commands" {:type "array" :description "Batch up to 12 sequential shell commands in one round-trip"}
-                   "fail_fast" {:type "boolean" :description "Stop batch on first non-zero exit (default true)"}
-                   "cwd" {:type "string" :description "Working directory (optional)"}
-                   "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional)"}
-                   "background" {:type "boolean" :description "Run detached and return a job id (default false). Poll with job_output, stop with job_kill."}}
-      :required []}}}
-   {:type "function"
-    :function
-    {:name "bb_eval"
-     :description "Run a ONE-SHOT Babashka (Clojure) script in a cold stateless process (no shell quoting). For iterative multi-step Clojure exploration/testing, prefer repl_eval instead so namespaces and vars stay loaded across calls."
-     :parameters
-     {:type "object"
-      :properties {"code" {:type "string" :description "Babashka code to run, exactly as you would write it in a .clj file"}
-                   "cwd" {:type "string" :description "Working directory for the script (optional, defaults to the data home)"}
-                   "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional, default 60000)"}}
-      :required ["code"]}}}
-   {:type "function"
-    :function
-    {:name "search"
-     :description "Search a file or directory for a query string or regex; returns matching lines with line numbers and optional surrounding context lines, or distinct file paths when files_only=true."
-     :parameters
-     {:type "object"
-      :properties {"path" {:type "string" :description "File or directory path to search"}
-                   "query" {:type "string" :description "Text or regex pattern to search for"}
-                   "regex" {:type "boolean" :description "Treat query as a regular expression (default false)"}
-                   "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\")"}
-                   "context_lines" {:type "integer" :description "Optional surrounding lines before/after each match (0-10, default 0)"}
-                   "case_insensitive" {:type "boolean" :description "Match case-insensitively for both literal and regex queries (default false)"}
-                   "files_only" {:type "boolean" :description "Return only distinct matching file paths instead of line matches (default false)"}}
-      :required ["path" "query"]}}}
-   {:type "function"
-    :function
-    {:name "list_files"
-     :description "List files under a directory with automatic .git/vendor pruning, secret filtering, bounded depth (default 3), and optional glob filter. Prefer over shell ls/find."
-     :parameters
-     {:type "object"
-      :properties {"path" {:type "string" :description "Directory path to list (default \".\")"}
-                   "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\", \"src/**/*.js\")"}
-                   "max_depth" {:type "integer" :description "Maximum traversal depth (1-20, default 3)"}
-                   "max_results" {:type "integer" :description "Maximum files to return (1-500, default 100)"}}
-      :required []}}}
-   {:type "function"
-    :function
-    {:name "job_output"
-     :description "Read the current stdout/stderr of a background shell job started with shell {background: true}, plus its status (:running, :done with exit code, or :finished-no-exit-code). Pass wait_ms (e.g. 5000-15000) to wait for completion instead of tight-loop polling."
-     :parameters
-     {:type "object"
-      :properties {"id" {:type "string" :description "Job id returned by shell {background: true}"}
-                   "max_chars" {:type "integer" :description "Tail size in characters per stream (default 8000, max 64000)"}
-                   "wait_ms" {:type "integer" :description "Optional ms to wait (0-30000) for a running job to finish before returning (recommended: 5000)"}}
-      :required ["id"]}}}
-   {:type "function"
-    :function
-    {:name "job_kill"
-     :description "Terminate a background shell job and its whole process tree."
-     :parameters
-     {:type "object"
-      :properties {"id" {:type "string" :description "Job id returned by shell {background: true}"}}
-      :required ["id"]}}}
-   {:type "function"
-    :function
-    {:name "git_status"
-     :description "Return git status (porcelain) for a directory."
-     :parameters
-     {:type "object"
-      :properties {"cwd" {:type "string" :description "Repository directory (optional)"}}
-      :required []}}}
-   {:type "function"
-    :function
-    {:name "git_diff"
-     :description "Inspect read-only git diffs (--no-ext-diff --no-color) with optional staged, stat summary, ref/range, single-path scoping, and bounded output. Available in read-only review/architect modes."
-     :parameters
-     {:type "object"
-      :properties {"cwd" {:type "string" :description "Repository directory (optional)"}
-                   "staged" {:type "boolean" :description "Show staged (--staged) diff instead of working tree (default false)"}
-                   "stat" {:type "boolean" :description "Show compact --stat file summary (default false)"}
-                   "ref" {:type "string" :description "Optional commit ref or range (e.g. HEAD~1 or main..HEAD)"}
-                   "path" {:type "string" :description "Optional file or directory path to scope the diff"}
-                   "max_chars" {:type "integer" :description "Maximum output characters (500-65536, default 16000)"}}
-      :required []}}}
-   {:type "function"
-    :function
-    {:name "git_log"
-     :description "Inspect read-only git commit history (--no-color --no-ext-diff) with bounded count (:limit 1-50, default 10), compact oneline or author/date format, optional --stat, ref/range, single-path scoping, and bounded output. Available in read-only review/architect/research modes."
-     :parameters
-     {:type "object"
-      :properties {"cwd" {:type "string" :description "Repository directory (optional)"}
-                   "limit" {:type "integer" :description "Maximum commits to return (1-50, default 10)"}
-                   "oneline" {:type "boolean" :description "Compact --oneline format (default true); false includes date and author"}
-                   "stat" {:type "boolean" :description "Include --stat per-commit file summary (default false)"}
-                   "ref" {:type "string" :description "Optional commit ref or range (e.g. HEAD~5..HEAD)"}
-                   "path" {:type "string" :description "Optional file or directory path to scope history"}
-                   "max_chars" {:type "integer" :description "Maximum output characters (500-65536, default 16000)"}}
-      :required []}}}
-   {:type "function"
+  (into workspace/definitions
+   [{:type "function"
     :function
     {:name "telegram_send_file"
      :description "Send a local file to the current Telegram chat as a document or photo (Telegram sessions only)."
@@ -451,7 +312,7 @@
                    "dep" {:type "string" :description "Dependency target (action=dep)"}
                    "max_parallel" {:type "integer" :description "Per-wave cap (action=waves)"}}
       :required ["action"]}}}
-   ])
+   ]))
 
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per

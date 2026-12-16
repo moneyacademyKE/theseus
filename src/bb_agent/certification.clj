@@ -52,7 +52,8 @@
      :output (str/trim (str out "\n" err))}))
 
 (def core-new-modules
-  ["src/bb_agent/anti_slop.clj"
+  ["src/bb_agent/workspace_tool_schemas.clj"
+   "src/bb_agent/anti_slop.clj"
    "src/bb_agent/repo_map.clj"
    "src/bb_agent/aci.clj"
    "src/bb_agent/beads.clj"

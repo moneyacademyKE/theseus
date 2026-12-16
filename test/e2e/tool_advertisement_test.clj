@@ -31,6 +31,7 @@
         home (str (fs/create-temp-dir))
         cfg {:provider :openai-compatible
              :model "test-model"
+             :outbox-root (str (fs/path home "outbox"))
              :session/id "adv-test"
              :providers {:openai-compatible
                          {:base-url "http://127.0.0.1:1/v1"
@@ -59,6 +60,7 @@
         home (str (fs/create-temp-dir))
         cfg {:provider :openai-compatible
              :model "test-model"
+             :outbox-root (str (fs/path home "outbox"))
              :session/id "adv-optin-test"
              :tools/enable-optional ["web_search"]
              :providers {:openai-compatible

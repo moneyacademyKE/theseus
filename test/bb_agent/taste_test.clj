@@ -149,7 +149,7 @@
                                 {:turn/ok true :assistant/final "Done." :tool/results []})
       (is (some #(= ["rg"] (:prefer-terms %)) (taste/list-rules {}))))))
 
-(deftest task-scoped-recall-preview-agrees-with-private-turn
+(deftest taste-recall-preview-agrees-with-private-turn
   (with-tmp-home
     (fn [tmp]
       (let [tool (get (wiring/tool-handlers) "taste_profile")
@@ -173,7 +173,7 @@
         (taste/forget! (:id pinned) {:force? true})
         (is (nil? (taste/pack-context "unrelated" {:domain :code})))))))
 
-(deftest task-scoped-recall-uses-phrases-and-skips-oversized-rules
+(deftest taste-recall-uses-phrases-and-skips-oversized-rules
   (with-tmp-home
     (fn [_]
       (let [tool (get (wiring/tool-handlers) "taste_profile")
