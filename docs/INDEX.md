@@ -130,6 +130,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0152 — Owner Full Veto, Current-Message Archetype Routing & Session-Scoped `/archetype` (`v1.146.0`)](adr/0152-v1-146-0-owner-veto-current-message-archetype-routing-and-session-scope.md)
 - [ADR 0153 — Eliminate Telegram Reply Truncation & Auto-Offload (`v1.148.0`)](adr/0153-v1-148-0-disable-telegram-reply-truncation-and-auto-offload.md)
 - [ADR 0154 — Decomplected Frictionless Archetype Lenses (`v1.151.0`)](adr/0154-v1-151-0-decomplected-frictionless-archetype-lenses.md)
+- [ADR 0155 — `run_workflow` String-Escape Auto-Healer & Micro-Workflow Batch Nudger (`v1.153.0`)](adr/0155-v1-153-0-workflow-escape-healer-and-micro-workflow-batch-nudger.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

@@ -14,18 +14,36 @@
 (def ^:private streak-threshold 3)
 (def ^:private shell-streak-threshold 2)
 (def ^:private shell-batch-enforce-threshold 4)
+(def ^:private micro-workflow-threshold 3)
 (def ^:private tracked-streak-tools #{"bb_eval" "shell" "read_file"})
 
 (defonce ^:private session-streaks (atom {}))
 (defonce ^:private single-shell-counts (atom {}))
+(defonce ^:private micro-workflow-streaks (atom {}))
 
 (defn reset-session!
-  "Clear tracked tool-efficiency streaks and single-shell counters for `session-id`."
+  "Clear tracked tool-efficiency streaks and counters for `session-id`."
   [session-id]
   (when session-id
     (let [k (str session-id)]
       (swap! session-streaks dissoc k)
-      (swap! single-shell-counts dissoc k)))
+      (swap! single-shell-counts dissoc k)
+      (swap! micro-workflow-streaks dissoc k)))
+  nil)
+
+(defn- bump-micro-workflow! [sid]
+  (let [k (str (or sid "default"))
+        next-map (swap! micro-workflow-streaks
+                        (fn [m]
+                          (let [m* (if (>= (count m) max-tracked-sessions)
+                                     (dissoc m (first (keys m)))
+                                     m)]
+                            (update m* k (fnil inc 0)))))]
+    (long (get next-map k 1))))
+
+(defn- reset-micro-workflow! [sid]
+  (when sid
+    (swap! micro-workflow-streaks dissoc (str sid)))
   nil)
 
 (defn- bump-single-shell! [sid]
@@ -132,6 +150,19 @@
         (when (contains? @session-streaks sid)
           (swap! session-streaks dissoc sid))
         (cond
+          (and (= "run_workflow" tname)
+               (= :ok (:status result)))
+          (let [inner-calls (+ (long (or (:tool-calls result) 0))
+                               (long (or (:agent-calls result) 0)))]
+            (if (<= inner-calls 1)
+              (let [streak (bump-micro-workflow! sid)]
+                (when (>= streak micro-workflow-threshold)
+                  (str "Efficiency tip: " streak " consecutive 1-call run_workflow scripts. "
+                       "Batch 4–8 related reads, checks, or shell steps inside ONE run_workflow script "
+                       "(using `(let [...])` or `(parallel ...)`) instead of one tool per round.")))
+              (do (reset-micro-workflow! sid)
+                  nil)))
+
           (and (= "job_output" tname)
                (= :running (:status result))
                (not (pos? (long (or (:wait_ms args) (get args "wait_ms") 0)))))

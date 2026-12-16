@@ -13,6 +13,7 @@
             [bb-agent.tool :as tool]
             [bb-agent.tool-efficiency :as eff]
             [bb-agent.tools :as tools]
+            [bb-agent.workflow :as workflow]
             [clojure.test :refer [deftest is]]))
 
 (defn- with-temp-home [f]
@@ -173,3 +174,19 @@
              after-reset (tool/handle-tool-request {:tool/name "shell" :tool/args {:cmd "echo fresh" :cwd dir}} cfg)]
          (is (= :ok (:status batched)))
          (is (= :ok (:status after-reset)) "batching must reset single-shell gate"))))))
+
+(deftest workflow-heals-invalid-string-escapes-and-nudges-micro-workflows
+  (let [raw "(let [cmd \"grep -E '\\(foo\\)|\\{bar\\}' a\\.txt \\$HOME\\/x\\n\" rx #\"\\d+\\.\\d+\"] [(re-find rx \"12.3\") cmd])"
+        res (workflow/run-workflow! {:script raw} {})]
+    (is (= :ok (:status res)) "invalid bash/regex escapes in string literals must auto-heal before SCI eval")
+    (is (= "12.3" (first (:result res))) "regex literals must stay untouched")
+    (is (.contains ^String (second (:result res)) "\\(foo\\)")))
+  (eff/reset-session! "s-mwf")
+  (is (nil? (eff/record-and-advise! "s-mwf" "run_workflow" {} {:status :ok :tool-calls 1 :agent-calls 0})))
+  (is (nil? (eff/record-and-advise! "s-mwf" "run_workflow" {} {:status :ok :tool-calls 1 :agent-calls 0})))
+  (let [hint (eff/record-and-advise! "s-mwf" "run_workflow" {} {:status :ok :tool-calls 1 :agent-calls 0})]
+    (is (string? hint) "3rd consecutive 1-call run_workflow must emit batching hint")
+    (is (.contains ^String hint "Batch")))
+  (is (nil? (eff/record-and-advise! "s-mwf" "run_workflow" {} {:status :ok :tool-calls 4 :agent-calls 0}))
+      "batched run_workflow must reset micro-workflow streak")
+  (is (nil? (eff/record-and-advise! "s-mwf" "run_workflow" {} {:status :ok :tool-calls 1 :agent-calls 0}))))

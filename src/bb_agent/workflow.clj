@@ -190,6 +190,84 @@
             'help help-fn
             'ok! tool-ok!})))
 
+(def ^:private valid-clj-string-escapes
+  #{\\ \" \n \r \t \b \f \u \0 \1 \2 \3 \4 \5 \6 \7})
+
+(defn heal-invalid-string-escapes
+  "Pure single-pass healer for invalid Clojure string escapes (e.g. `\\.` `\\(`
+   `\\{` `\\/` `\\$` inside `\"...\"`) that LLMs frequently emit when embedding
+   shell/regex snippets in `run_workflow` scripts (ADR 0155). Leaves valid
+   Clojure escapes, `#\"...\"` regex literals, comments, and char literals
+   untouched."
+  [script]
+  (let [s (str (or script ""))
+        n (.length s)
+        sb (StringBuilder. n)]
+    (loop [i 0 mode :code]
+      (if (>= i n)
+        (.toString sb)
+        (let [ch (.charAt s i)]
+          (case mode
+            :comment
+            (do (.append sb ch)
+                (recur (inc i) (if (= ch \newline) :code :comment)))
+
+            :regex
+            (cond
+              (and (= ch \\) (< (inc i) n))
+              (do (.append sb ch)
+                  (.append sb (.charAt s (inc i)))
+                  (recur (+ i 2) :regex))
+
+              (= ch \")
+              (do (.append sb ch)
+                  (recur (inc i) :code))
+
+              :else
+              (do (.append sb ch)
+                  (recur (inc i) :regex)))
+
+            :string
+            (cond
+              (and (= ch \\) (< (inc i) n))
+              (let [nxt (.charAt s (inc i))]
+                (if (contains? valid-clj-string-escapes nxt)
+                  (do (.append sb ch) (.append sb nxt))
+                  (do (.append sb \\) (.append sb \\) (.append sb nxt)))
+                (recur (+ i 2) :string))
+
+              (= ch \")
+              (do (.append sb ch)
+                  (recur (inc i) :code))
+
+              :else
+              (do (.append sb ch)
+                  (recur (inc i) :string)))
+
+            ;; :code
+            (cond
+              (= ch \;)
+              (do (.append sb ch)
+                  (recur (inc i) :comment))
+
+              (and (= ch \#) (< (inc i) n) (= (.charAt s (inc i)) \"))
+              (do (.append sb ch)
+                  (.append sb \")
+                  (recur (+ i 2) :regex))
+
+              (= ch \")
+              (do (.append sb ch)
+                  (recur (inc i) :string))
+
+              (and (= ch \\) (< (inc i) n))
+              (do (.append sb ch)
+                  (.append sb (.charAt s (inc i)))
+                  (recur (+ i 2) :code))
+
+              :else
+              (do (.append sb ch)
+                  (recur (inc i) :code)))))))))
+
 (defn run-workflow!
   "Execute a sandboxed Babashka/SCI workflow script with Code Mode + multi-agent
    primitives. Returns {:tool/name \"run_workflow\" :status :ok/:error ...}."
@@ -339,10 +417,11 @@
                              'trajectory trajectory-fn
                              'parallel parallel-fn
                              'pipeline pipeline-fn}})
+            healed-script (heal-invalid-string-escapes (str script))
             fut (future
                   (try
                     {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))]
-                                     (sci/eval-string* ctx (str script)))}
+                                     (sci/eval-string* ctx healed-script))}
                     (catch Throwable t
                       {:ok false :err (or (.getMessage t) (str (class t)))})))
             outcome (deref fut t-ms ::timeout)]
