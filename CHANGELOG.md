@@ -2,10 +2,24 @@
 
 ## Unreleased
 
+## v1.157.0 - 2026-12-16
+
 - **RSI — Read-only activation evidence.** `rsi evidence 2026-01-02T12:00:00Z` through the active CLI in persistent nREPL: base exited 2; candidate returned EDN with 2 hard errors / 3 calls before and 0 / 4 after. The fixture begins January 1 at 12:00Z, includes the activation instant in the after window and excludes January 3 at 12:00Z. With 1 receipt / 2 `read_file` exposures after, pre-fix replay falsely marked `read_file:old` resolved; the candidate reports it not measured and still marks `shell:old` not seen after (2 receipts / 2 calls). The pending path and unchanged fixture files are asserted by `cli-activation-evidence-is-read-only-and-matched`.
 - **Ratchet:** With `HOME`, `USERPROFILE`, `THESEUS_HOME`, and `TMPDIR` set to a disposable directory, run `bb -e '(require (quote bb-agent.rsi-empirical-test) (quote bb-agent.chaos-certification-test)) (let [{:keys [fail error]} (clojure.test/run-tests (quote bb-agent.rsi-empirical-test) (quote bb-agent.chaos-certification-test))] (System/exit (if (zero? (+ fail error)) 0 1)))'`: exit 0, 10 tests / 84 assertions. For the absence gate, load a disposable copy of `rsi_evidence.clj` with only the usage-count equality in `receipt-coverage?` removed, require `bb-agent.rsi-empirical-test`, then run `clojure.test/test-vars` on `cli-activation-evidence-is-read-only-and-matched` with bound report counters and exit 1 on failure. Observed exit 1, two failures (false resolved and missing not-measured), zero errors. No production sends.
 
 - **Repair verification:** `bb anti-slop $(git diff --name-only HEAD^ -- '*.clj')` went from score 26 and four findings to score 0 and zero findings on the same four files (exit 0 both times). The persistent nREPL CLI replay passed all nine assertions before and after the extraction; repeating the absence gate yielded the same two expected failures (exit 1). The focused RSI and chaos suites passed 10 tests / 84 assertions; `bb test:e2e:rsi-learn` passed 50 tests / 156 assertions, both exit 0. See [ADR 0159](docs/adr/0159-v1-157-0-rsi-activation-evidence.md).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1119, :assertions 6594, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.156.0 - 2026-12-16
 
