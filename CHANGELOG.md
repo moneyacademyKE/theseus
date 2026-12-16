@@ -2,10 +2,24 @@
 
 ## Unreleased
 
+## v1.154.0 - 2026-12-16
+
 ### Fixed — Per-command shell batch outcomes
 
 - Structured shell batch results now preserve execution, timeout budget, and timeout status from the single-command handler. This distinguishes a real timeout from an explicit exit 124 without changing command execution.
 - **Release evidence:** `commands=["sleep 5","exit 124","printf ok"]`, `timeout-ms=500`, `fail_fast=false`: the timeout was distinguishable on 1/1 pairs after vs 0/1 before; execution and budget were present on 3/3 rows after vs 0/3 before. Both returned `[124 124 0]`. The isolated baseline overlay failed `batch-shell-preserves-per-command-execution-and-timeout` (exit 1, one assertion failure); the candidate passed (exit 0), and `clojure.test/run-tests` for `bb-agent.compound-aci-prefetch-test` passed (exit 0, 6 tests, 28 assertions). [ADR 0156](docs/adr/0156-v1-154-0-shell-batch-outcomes.md) records the commands, primary-source comparison, and tradeoffs.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 16, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1115, :assertions 6556, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.153.0 - 2026-12-16
 
