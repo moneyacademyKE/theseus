@@ -1,0 +1,423 @@
+(ns bb-agent.tool.file-search
+  (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
+            [bb-agent.tool.common :as common]
+            [bb-agent.tool.path :as path]
+            [clojure.string :as str]))
+
+
+(def ^:private max-search-cache-entries 2048)
+(def ^:private max-search-cache-chars 24000000)
+(defonce ^:private search-text-cache (atom {:entries {} :chars 0 :hits 0 :misses 0}))
+
+(defn clear-search-text-cache!
+  "Reset the bounded `(mtime, size)` searchable-text cache."
+  []
+  (reset! search-text-cache {:entries {} :chars 0 :hits 0 :misses 0})
+  nil)
+
+(defn search-text-cache-stats
+  "Return {:entries :chars :hits :misses} for the bounded searchable-text cache."
+  []
+  (let [{:keys [entries chars hits misses]} @search-text-cache]
+    {:entries (count entries) :chars chars :hits hits :misses misses}))
+
+(defn- search-cache-key [p]
+  (str (.normalize (.toAbsolutePath (fs/path p)))))
+
+(defn evict-search-text-cache!
+  "Evict a single path from the bounded searchable-text cache (ADR 0123)."
+  [p]
+  (let [k (search-cache-key p)]
+    (swap! search-text-cache
+           (fn [{:keys [entries chars] :as st}]
+             (if-let [old (get entries k)]
+               (let [old-len (if (string? (:val old)) (count (:val old)) 0)]
+                 (-> st
+                     (update :entries dissoc k)
+                     (assoc :chars (max 0 (- chars old-len)))))
+               st))))
+  nil)
+
+;; ---------- search (literal + regex + glob) ----------
+
+(def ^:private max-search-line-chars 500)
+
+(def ^:private default-ignored-search-dirs
+  #{"node_modules" "target" "dist" "build" ".next" ".nuxt"
+    ".venv" "venv" "__pycache__" ".clj-kondo" ".cpcache"
+    ".lsp" ".cache" ".gradle" ".terraform" "coverage"})
+
+(defn- match-offset [line query compiled-re]
+  (if compiled-re
+    (let [m (re-matcher compiled-re line)]
+      (if (.find m) (.start m) 0))
+    (let [idx (str/index-of line query)]
+      (if (and idx (not (neg? idx))) idx 0))))
+
+(defn- clip-search-line [line query compiled-re]
+  (let [len (count line)]
+    (if (<= len max-search-line-chars)
+      {:text line :truncated? false}
+      (let [hit (match-offset line query compiled-re)
+            half (quot max-search-line-chars 2)
+            start (max 0 (min (- len max-search-line-chars) (- hit half)))
+            end (min len (+ start max-search-line-chars))
+            omitted (- len (- end start))
+            prefix (if (pos? start) "..." "")
+            snippet (str prefix (subs line start end) " ... [truncated " omitted " chars]")]
+        {:text snippet :truncated? true}))))
+
+(defn- grep-line [query compiled-re line-number line]
+  (let [{:keys [text truncated?]} (clip-search-line line query compiled-re)]
+    (cond-> {:line/number line-number
+             :line/text text
+             :match query}
+      truncated? (assoc :line/truncated? true))))
+
+(defn- git-internal-path? [file]
+  (some #(= ".git" (str %)) (fs/components file)))
+
+(defn- ignored-relative-dir?
+  "True when `file`'s path relative to `base` traverses a noisy build/vendor
+   directory (e.g. node_modules, target, dist, .venv). Explicit searches whose
+   `base` is already inside such a directory remain allowed."
+  [base file]
+  (when (and base (fs/directory? base))
+    (try
+      (let [rel (fs/relativize base file)
+            parent (fs/parent rel)]
+        (when parent
+          (boolean (some #(contains? default-ignored-search-dirs (str %))
+                         (fs/components parent)))))
+      (catch Exception _ false))))
+
+(defn- searchable-file?
+  ([file] (searchable-file? nil file))
+  ([base file]
+   (and (fs/regular-file? file)
+        (not (git-internal-path? file))
+        (not (ignored-relative-dir? base file))
+        (not (path/protected-secret-path? file))
+        (not (path/file-too-large? file common/max-read-bytes))
+        (not (path/binary-file? file)))))
+
+(def ^:private max-search-context-lines 10)
+
+(defn- clip-plain-line [line]
+  (if (<= (count line) max-search-line-chars)
+    line
+    (let [omitted (- (count line) max-search-line-chars)]
+      (str (subs line 0 max-search-line-chars) " ... [truncated " omitted " chars]"))))
+
+(defn- context-slice [lines start-idx end-idx]
+  (mapv (fn [i]
+          {:line/number (inc i)
+           :line/text (clip-plain-line (nth lines i))})
+        (range start-idx end-idx)))
+
+(defn- bytes-binary? [^bytes bs]
+  (let [lim (min 512 (alength bs))]
+    (loop [i 0]
+      (when (< i lim)
+        (if (zero? (aget bs i))
+          true
+          (recur (inc i)))))))
+
+(defn- read-searchable-text
+  "Read `file` via bounded `(mtime, size)` cache (ADR 0121) or single-syscall
+   `Files/readAllBytes`, returning UTF-8 text or nil when binary/unreadable."
+  ([file] (read-searchable-text file nil nil))
+  ([file mtime size]
+   (let [k (search-cache-key file)
+         cached (when (and mtime size)
+                  (let [e (get-in @search-text-cache [:entries k])]
+                    (when (and e (= mtime (:mtime e)) (= size (:size e)))
+                      e)))]
+     (if cached
+       (do
+         (swap! search-text-cache update :hits inc)
+         (when (string? (:val cached)) (:val cached)))
+       (try
+         (let [p (fs/path file)
+               bs (java.nio.file.Files/readAllBytes p)
+               bin? (bytes-binary? bs)
+               txt (when-not bin? (String. bs java.nio.charset.StandardCharsets/UTF_8))
+               st-mtime (or mtime (try (.toMillis (fs/last-modified-time p)) (catch java.io.IOException e
+                                                              (binding [*out* *err*]
+                                                                (println "[search] File metadata unavailable:" (.getMessage e)))
+                                                              nil)))
+               st-size (or size (long (alength bs)))
+               val-entry (if bin? :binary txt)
+               val-len (if (string? txt) (count txt) 0)]
+           (swap! search-text-cache
+                  (fn [{:keys [entries chars] :as st}]
+                    (if (and st-mtime (<= val-len max-search-cache-chars))
+                      (let [old (get entries k)
+                            old-len (if (string? (:val old)) (count (:val old)) 0)
+                            over? (or (>= (count entries) max-search-cache-entries)
+                                      (> (+ (- chars old-len) val-len) max-search-cache-chars))
+                            base-entries (if over? {} entries)
+                            base-chars (if over? 0 (- chars old-len))]
+                        (-> st
+                            (update :misses inc)
+                            (assoc :entries (assoc base-entries k {:mtime st-mtime :size st-size :val val-entry})
+                                   :chars (+ base-chars val-len))))
+                      (update st :misses inc))))
+           txt)
+         (catch Exception e
+           (binding [*out* *err*]
+             (println "[search] skipping unreadable file:" (str file) (.getMessage e)))
+           nil))))))
+
+(defn- search-file [file mtime size query q-lower compiled-re matcher ctx-lines]
+  (if-let [raw (read-searchable-text file mtime size)]
+    (let [skip? (and (nil? compiled-re)
+                     (if q-lower
+                       (not (str/includes? (str/lower-case raw) q-lower))
+                       (not (str/includes? raw query))))]
+      (if skip?
+        []
+        (let [lines (vec (str/split-lines raw))
+              total (count lines)]
+          (->> (range total)
+               (keep (fn [idx]
+                       (let [line (nth lines idx)]
+                         (when (matcher line)
+                           (let [hit (grep-line query compiled-re (inc idx) line)]
+                             (if (pos? ctx-lines)
+                               (assoc hit
+                                      :context/before (context-slice lines (max 0 (- idx ctx-lines)) idx)
+                                      :context/after (context-slice lines (inc idx) (min total (+ idx 1 ctx-lines))))
+                               hit))))))))))
+    []))
+
+(defn- compile-glob-matchers [glob-pat]
+  (let [pat (when (and (string? glob-pat) (not (str/blank? glob-pat)))
+              (str/trim glob-pat))]
+    (when pat
+      (let [fs-def (java.nio.file.FileSystems/getDefault)
+            pats (if (str/includes? pat "/")
+                   [pat]
+                   [pat (str "**/" pat)])]
+        (mapv #(.getPathMatcher fs-def (str "glob:" %)) pats)))))
+
+(defn- visit-file-candidate?
+  "Fast attribute-based candidate check during walk-file-tree (ADR 0109):
+   reuses BasicFileAttributes for non-symlink regular files and falls back to
+   full symlink resolution + protected-secret-path? for symlinks."
+  [file ^java.nio.file.attribute.BasicFileAttributes attrs check-secrets? check-size?]
+  (cond
+    (.isRegularFile attrs)
+    (and (or (not check-size?) (<= (.size attrs) common/max-read-bytes))
+         (or (not check-secrets?) (not (path/protected-secret-path? file))))
+
+    (.isSymbolicLink attrs)
+    (and (fs/regular-file? file)
+         (not (path/protected-secret-path? file))
+         (or (not check-size?) (not (path/file-too-large? file common/max-read-bytes))))
+
+    :else false))
+
+(defn- glob-files
+  "Walk `base` pruning `.git` and `default-ignored-search-dirs` subtrees at
+   pre-visit-dir (never descending into .git/objects or node_modules, ADR 0089),
+   reusing BasicFileAttributes and deferring file reads + NUL checks to lazy
+   scanning (ADR 0109)."
+  [base glob-pat]
+  (let [base-p (fs/path base)
+        matchers (compile-glob-matchers glob-pat)
+        check-secrets? (path/subtree-may-contain-secrets? base-p)
+        found (java.util.ArrayList.)]
+    (fs/walk-file-tree
+     base-p
+     {:pre-visit-dir
+      (fn [dir _attrs]
+        (let [dname (str (fs/file-name dir))]
+          (if (and (not= dir base-p)
+                   (or (= ".git" dname)
+                       (contains? default-ignored-search-dirs dname)))
+            :skip-subtree
+            :continue)))
+      :visit-file
+      (fn [file ^java.nio.file.attribute.BasicFileAttributes attrs]
+        (when (and (visit-file-candidate? file attrs check-secrets? true)
+                   (or (nil? matchers)
+                       (let [rel (fs/relativize base-p file)]
+                         (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))))
+          (.add found (if (.isRegularFile attrs)
+                        {:file file
+                         :mtime (.toMillis (.lastModifiedTime attrs))
+                         :size (.size attrs)}
+                        {:file file :mtime nil :size nil})))
+        :continue)
+      :visit-file-failed (fn [_ _] :continue)})
+    (vec found)))
+
+(defn- file-matches? [file mtime size query q-lower compiled-re matcher]
+  (if-let [raw (read-searchable-text file mtime size)]
+    (cond
+      (nil? compiled-re)
+      (if q-lower
+        (str/includes? (str/lower-case raw) q-lower)
+        (str/includes? raw query))
+
+      :else
+      (boolean (some matcher (str/split-lines raw))))
+    false))
+
+(defn search! [{:keys [path query regex glob context_lines case_insensitive files_only]}]
+  (let [base (path/checked-read-path "search" path)
+        query (or query "")
+        ci? (boolean case_insensitive)
+        fo? (boolean files_only)
+        ctx-raw (common/parse-opt-long context_lines)
+        compiled (when (and regex (not (str/blank? query)))
+                   (try {:re (if ci?
+                               (java.util.regex.Pattern/compile query java.util.regex.Pattern/CASE_INSENSITIVE)
+                               (re-pattern query))}
+                        (catch Exception e {:err (str "Invalid regex: " (.getMessage e))})))]
+    (cond
+      (str/blank? query)
+      (common/error-result "search" "search requires non-empty :query" {})
+
+      (= ::common/invalid ctx-raw)
+      (common/error-result "search" "context_lines must be a non-negative integer" {:context_lines context_lines})
+
+      (:err compiled)
+      (common/error-result "search" (:err compiled) {:query query})
+
+      (= :error (:status base)) base
+
+      (not (fs/exists? base))
+      (common/error-result "search" (str "Search path not found: " path) {:path path})
+
+      (and (not (fs/directory? base)) (path/protected-secret-path? base))
+      (common/error-result "search"
+                           (str "Refused: protected secret path: " path)
+                           {:path path :executed? false})
+
+      :else
+      (let [ctx-lines (long (max 0 (min max-search-context-lines (or ctx-raw 0))))
+            compiled-re (:re compiled)
+            q-lower (when (and ci? (nil? compiled-re)) (str/lower-case query))
+            matcher (cond
+                      compiled-re #(boolean (re-find compiled-re %))
+                      q-lower #(str/includes? (str/lower-case %) q-lower)
+                      :else #(str/includes? % query))
+            files (if (fs/directory? base)
+                    (glob-files base glob)
+                    (if (searchable-file? nil base)
+                      [{:file base :mtime nil :size nil}]
+                      []))
+            cap (common/bounded-count nil common/max-search-results)]
+        (if fo?
+          (let [raw-files (->> files
+                               (filter (fn [{:keys [file mtime size]}]
+                                         (file-matches? file mtime size query q-lower compiled-re matcher)))
+                               (map (comp str :file))
+                               (take (inc cap))
+                               vec)
+                truncated? (> (count raw-files) cap)
+                matched-files (if truncated? (subvec raw-files 0 cap) raw-files)]
+            (common/ok-result "search" (cond-> {:path (str base)
+                                                :query query
+                                                :files matched-files
+                                                :files-only true}
+                                         truncated? (assoc :truncated? true)
+                                         regex (assoc :regex true)
+                                         ci? (assoc :case-insensitive true)
+                                         glob (assoc :glob glob))))
+          (let [raw-matches (->> files
+                                 (mapcat (fn [{:keys [file mtime size]}]
+                                           (map #(assoc % :path (str file))
+                                                (search-file file mtime size query q-lower compiled-re matcher ctx-lines))))
+                                 (take (inc cap))
+                                 vec)
+                truncated? (> (count raw-matches) cap)
+                matches (if truncated? (subvec raw-matches 0 cap) raw-matches)
+                ci-files (when (and (empty? matches) (not ci?) (not regex))
+                           (let [ql (str/lower-case query)
+                                 ci-m #(str/includes? (str/lower-case %) ql)]
+                             (->> files
+                                  (filter (fn [{:keys [file mtime size]}]
+                                            (file-matches? file mtime size query ql nil ci-m)))
+                                  (map (comp str :file))
+                                  (take 3)
+                                  vec)))]
+            (common/ok-result "search" (cond-> {:path (str base)
+                                                :query query
+                                                :matches matches}
+                                         truncated? (assoc :truncated? true)
+                                         regex (assoc :regex true)
+                                         ci? (assoc :case-insensitive true)
+                                         (pos? ctx-lines) (assoc :context-lines ctx-lines)
+                                         glob (assoc :glob glob)
+                                         (seq ci-files)
+                                         (assoc :case-insensitive-files ci-files
+                                                :hint (str "0 exact matches, but case-insensitive matches exist in "
+                                                           (str/join ", " ci-files)
+                                                           " — retry with case_insensitive=true"))))))))))
+
+;; ---------- list_files (depth/glob/ignore-pruned discovery) ----------
+
+(def ^:private default-list-max-depth 3)
+(def ^:private max-list-depth 20)
+(def ^:private default-list-max-results 100)
+(def ^:private max-list-results 500)
+
+(defn list-files! [{:keys [path glob max_depth max_results]}]
+  (let [target-path (if (str/blank? (str (or path ""))) "." path)
+        base (path/checked-read-path "list_files" target-path)
+        depth-raw (common/parse-opt-long max_depth)
+        res-raw (common/parse-opt-long max_results)]
+    (cond
+      (= ::common/invalid depth-raw)
+      (common/error-result "list_files" "max_depth must be a positive integer" {:max_depth max_depth})
+
+      (= ::common/invalid res-raw)
+      (common/error-result "list_files" "max_results must be a positive integer" {:max_results max_results})
+
+      (= :error (:status base)) base
+
+      (not (fs/directory? base))
+      (common/error-result "list_files" (str "Path is not a directory: " target-path) {:path target-path})
+
+      :else
+      (let [depth (long (max 1 (min max-list-depth (or depth-raw default-list-max-depth))))
+            cap (long (max 1 (min max-list-results (or res-raw default-list-max-results))))
+            base-p (fs/path base)
+            matchers (compile-glob-matchers glob)
+            check-secrets? (path/subtree-may-contain-secrets? base-p)
+            found (java.util.ArrayList.)]
+        (fs/walk-file-tree
+         base-p
+         {:max-depth depth
+          :pre-visit-dir
+          (fn [dir _attrs]
+            (let [dname (str (fs/file-name dir))]
+              (if (and (not= dir base-p)
+                       (or (= ".git" dname)
+                           (contains? default-ignored-search-dirs dname)))
+                :skip-subtree
+                :continue)))
+          :visit-file
+          (fn [file attrs]
+            (when (visit-file-candidate? file attrs check-secrets? false)
+              (let [rel (fs/relativize base-p file)]
+                (when (or (nil? matchers)
+                          (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))
+                  (.add found (platform/posix-slashes rel)))))
+            :continue)
+          :visit-file-failed (fn [_ _] :continue)})
+        (let [all-sorted (vec (sort found))
+              total (count all-sorted)
+              truncated? (> total cap)
+              kept (if truncated? (subvec all-sorted 0 cap) all-sorted)]
+          (common/ok-result "list_files"
+                            (cond-> {:path (str base-p)
+                                     :files kept
+                                     :total-seen total
+                                     :max-depth depth}
+                              truncated? (assoc :truncated? true)
+                              glob (assoc :glob glob))))))))

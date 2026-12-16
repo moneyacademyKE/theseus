@@ -1,0 +1,367 @@
+(ns bb-agent.tool.file-edit
+  (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
+            [bb-agent.hashline :as hashline]
+            [bb-agent.knowledge :as knowledge]
+            [bb-agent.path-lock :as path-lock]
+            [bb-agent.repl :as repl]
+            [bb-agent.repl-ops :as repl-ops]
+            [bb-agent.tool.common :as common]
+            [bb-agent.tool.file-io :as fio]
+            [bb-agent.tool.file-search :as search]
+            [bb-agent.tool.path :as path]
+            [clojure.string :as str]))
+
+;; ---------- surgical edit_file ----------
+
+(defn- count-occurrences [haystack needle]
+  (if (empty? needle)
+    0
+    (loop [idx 0 cnt 0]
+      (let [found (.indexOf ^String haystack ^String needle (int idx))]
+        (if (neg? found)
+          cnt
+          (recur (+ found (count needle)) (inc cnt)))))))
+
+(defn- exact-match-lines
+  "Return up to 10 1-based starting line numbers for exact occurrences of needle."
+  [haystack needle]
+  (if (empty? needle)
+    []
+    (loop [idx 0 acc []]
+      (if (>= (count acc) 10)
+        acc
+        (let [found (.indexOf ^String haystack ^String needle (int idx))]
+          (if (neg? found)
+            acc
+            (let [line-no (inc (count (re-seq #"\n" (subs haystack 0 found))))]
+              (recur (+ found (count needle)) (conj acc line-no)))))))))
+
+(defn- line-tokens [s]
+  (set (re-seq #"[A-Za-z0-9_/?!$*+=<>.~:-]{2,}" (str/lower-case (str s)))))
+
+(defn- nearest-line-hint
+  "Find the 1-based line in file-lines with highest token overlap (>= 0.4)
+   against the first non-blank line of needle-lines, or nil if no close line."
+  [file-lines needle-lines]
+  (when-let [anchor (first (remove str/blank? needle-lines))]
+    (let [a-toks (line-tokens anchor)]
+      (when (seq a-toks)
+        (let [best (reduce-kv
+                    (fn [acc idx line]
+                      (let [l-toks (line-tokens line)
+                            shared (count (filter l-toks a-toks))
+                            score (/ (double shared) (double (count a-toks)))]
+                        (if (> score (:score acc))
+                          {:score score :line (inc idx) :text (str/trim line)}
+                          acc)))
+                    {:score 0.0 :line nil :text nil}
+                    file-lines)]
+          (when (>= (:score best) 0.4)
+            (let [snippet (:text best)
+                  line-no (:line best)
+                  lo (max 0 (- line-no 3))
+                  hi (min (count file-lines) (+ line-no 2))
+                  ctx-str (->> (range lo hi)
+                               (map (fn [i]
+                                      (let [ln (nth file-lines i)
+                                            clipped (if (> (count ln) 120)
+                                                      (str (subs ln 0 120) "…")
+                                                      ln)]
+                                        (str (inc i) ": " clipped))))
+                               (str/join "\n"))]
+              {:line line-no
+               :text (if (> (count snippet) 100)
+                       (str (subs snippet 0 100) "...")
+                       snippet)
+               :context ctx-str})))))))
+
+(defn- leading-ws [s]
+  (or (re-find #"^[ \t]*" (str s)) ""))
+
+(defn- reindent-replacement
+  "Adjust `rep-lines` by the leading-whitespace delta between the matched
+   file block (`matched-lines`) and `needle-lines` so fuzzy-line edits never
+   corrupt file indentation."
+  [matched-lines needle-lines rep-lines]
+  (let [m-anchor (first (remove str/blank? matched-lines))
+        n-anchor (first (remove str/blank? needle-lines))]
+    (if (or (nil? m-anchor) (nil? n-anchor))
+      rep-lines
+      (let [m-ws (leading-ws m-anchor)
+            n-ws (leading-ws n-anchor)]
+        (cond
+          (= m-ws n-ws) rep-lines
+
+          (and (> (count m-ws) (count n-ws))
+               (str/starts-with? m-ws n-ws))
+          (let [add-prefix (subs m-ws (count n-ws))]
+            (mapv (fn [ln] (if (str/blank? ln) ln (str add-prefix ln))) rep-lines))
+
+          (and (> (count n-ws) (count m-ws))
+               (str/starts-with? n-ws m-ws))
+          (let [drop-prefix (subs n-ws (count m-ws))]
+            (mapv (fn [ln]
+                    (cond
+                      (str/blank? ln) ln
+                      (str/starts-with? ln drop-prefix) (subs ln (count drop-prefix))
+                      :else ln))
+                  rep-lines))
+
+          :else rep-lines)))))
+
+(defn- fuzzy-line-matches
+  "Find 0-based start line indices where trimmed lines match needle-lines."
+  [file-lines needle-lines]
+  (let [n (count needle-lines)
+        f-len (count file-lines)
+        norm-needle (mapv str/trim needle-lines)]
+    (if (or (zero? n) (> n f-len))
+      []
+      (filterv (fn [i]
+                 (= norm-needle
+                    (mapv #(str/trim (nth file-lines (+ i %))) (range n))))
+               (range (inc (- f-len n)))))))
+
+(defn- apply-edit-transform
+  "Pure transform returning {:ok true :content ... :mode ... :replacements ...}
+   or {:error \"...\"}."
+  [original {:keys [old_text new_text replace_all start_line end_line start_anchor end_anchor]}]
+  (let [new-s (str (or new_text ""))
+        s-line (common/parse-opt-long start_line)
+        e-line (common/parse-opt-long end_line)]
+    (cond
+      (some? start_anchor)
+      (hashline/apply-hashline-edit original {:start_anchor start_anchor
+                                              :end_anchor end_anchor
+                                              :new_text new-s})
+
+      (or (= ::common/invalid s-line) (= ::common/invalid e-line))
+      {:error "start_line and end_line must be positive integers"}
+
+      (and s-line e-line)
+      (let [trailing-nl? (str/ends-with? original "\n")
+            lines (vec (str/split-lines original))
+            total (count lines)]
+        (cond
+          (or (< s-line 1) (< e-line s-line) (> e-line total))
+          {:error (str "Invalid line range " s-line ".." e-line " for file with " total " lines")}
+
+          :else
+          (let [before (subvec lines 0 (dec s-line))
+                after (subvec lines e-line)
+                replacement-lines (if (empty? new-s) [] (str/split-lines new-s))
+                joined (str/join "\n" (concat before replacement-lines after))
+                final-s (if (and trailing-nl? (not (str/ends-with? joined "\n")))
+                          (str joined "\n")
+                          joined)]
+            {:ok true :content final-s :mode :line-range :replacements 1})))
+
+      (and (string? old_text) (not (empty? old_text)))
+      (let [cnt (count-occurrences original old_text)]
+        (cond
+          (and (> cnt 1) (not replace_all))
+          (let [mlines (exact-match-lines original old_text)]
+            {:error (str "Ambiguous match: old_text matched " cnt
+                         " times (on lines " (str/join ", " mlines)
+                         "). Provide more surrounding context, use start_line/end_line, or set replace_all=true.")
+             :match-lines mlines})
+
+          (pos? cnt)
+          (let [updated (if replace_all
+                          (str/replace original old_text new-s)
+                          (str/replace-first original old_text new-s))]
+            {:ok true :content updated :mode :exact :replacements (if replace_all cnt 1)})
+
+          :else
+          ;; Whitespace-trimmed line-block fallback (unique match only).
+          (let [trailing-nl? (str/ends-with? original "\n")
+                file-lines (vec (str/split-lines original))
+                needle-lines (vec (str/split-lines old_text))
+                hits (fuzzy-line-matches file-lines needle-lines)]
+            (cond
+              (zero? (count hits))
+              (if-let [hint (nearest-line-hint file-lines needle-lines)]
+                {:error (str "old_text not found in file (exact or trimmed-line match). "
+                             "Closest match near line " (:line hint) ":\n" (:context hint))
+                 :nearest-line (:line hint)
+                 :nearest-context (:context hint)}
+                {:error "old_text not found in file (exact or trimmed-line match)"})
+
+              (> (count hits) 1)
+              (let [mlines (vec (take 10 (map inc hits)))]
+                {:error (str "Ambiguous fuzzy match: old_text matched " (count hits)
+                             " line blocks (on lines " (str/join ", " mlines)
+                             "). Provide more surrounding context or use start_line/end_line.")
+                 :match-lines mlines})
+
+              :else
+              (let [start-idx (first hits)
+                    end-idx (+ start-idx (count needle-lines))
+                    before (subvec file-lines 0 start-idx)
+                    matched-block (subvec file-lines start-idx end-idx)
+                    after (subvec file-lines end-idx)
+                    raw-rep (if (empty? new-s) [] (vec (str/split-lines new-s)))
+                    rep-lines (reindent-replacement matched-block needle-lines raw-rep)
+                    joined (str/join "\n" (concat before rep-lines after))
+                    final-s (if (and trailing-nl? (not (str/ends-with? joined "\n")))
+                              (str joined "\n")
+                              joined)]
+                {:ok true :content final-s :mode :fuzzy-lines :replacements 1})))))
+
+      :else
+      {:error "edit_file requires either (old_text + new_text), (start_line + end_line + new_text), (start_anchor + new_text), or a non-empty edits vector"})))
+
+(defn- normalize-edit-arg-lf [norm-lf arg]
+  (cond-> arg
+    (string? (:old_text arg)) (update :old_text norm-lf)
+    (string? (:new_text arg)) (update :new_text norm-lf)))
+
+(defn- apply-edits-transform
+  "Atomically apply a non-empty sequential vector of edit maps in memory.
+   Returns {:ok true :content ... :mode :multi-edit :replacements n :edits-applied m}
+   or {:error ... :edit-index i ...} on the first failing edit without touching disk."
+  [original edits norm-lf?]
+  (let [norm-lf (fn [s] (if (string? s) (str/replace s "\r\n" "\n") s))]
+    (cond
+      (not (and (sequential? edits) (seq edits)))
+      {:error "edit_file :edits must be a non-empty vector of edit maps"}
+
+      (not (every? map? edits))
+      {:error "Every item in edit_file :edits must be a map"}
+
+      :else
+      (let [res (reduce
+                 (fn [{:keys [content replacements]} [idx item]]
+                   (let [norm-item (if norm-lf? (normalize-edit-arg-lf norm-lf item) item)
+                         tx (apply-edit-transform content norm-item)]
+                     (if (:error tx)
+                       (reduced (assoc tx
+                                       :edit-index idx
+                                       :error (str "Edit #" (inc idx) " failed: " (:error tx))))
+                       {:content (:content tx)
+                        :replacements (+ replacements (long (or (:replacements tx) 1)))})))
+                 {:content original :replacements 0}
+                 (map-indexed vector edits))]
+        (if (:error res)
+          res
+          {:ok true
+           :content (:content res)
+           :mode :multi-edit
+           :replacements (:replacements res)
+           :edits-applied (count edits)})))))
+
+(defn edit-file! [{:keys [path] :as args}]
+  (let [sid (:session/id args)
+        target (path/checked-write-path "edit_file" path)]
+    (cond
+      (= :error (:status target)) target
+
+      (path/protected-write-path? target)
+      (common/error-result "edit_file"
+                           (str "Refused: protected secret path: " path)
+                           {:path path :executed? false})
+
+      (not (fs/exists? target))
+      (path/not-found-error "edit_file" path)
+
+      (fs/directory? target)
+      (common/error-result "edit_file" (str "Path is a directory: " path) {:path path})
+
+      (path/file-too-large? target common/max-read-bytes)
+      (common/error-result "edit_file" (str "File too large: " path)
+                           {:path path :max/bytes common/max-read-bytes})
+
+      (path/binary-file? target)
+      (common/error-result "edit_file"
+                           (str "Refused: binary file cannot be text-edited: " path)
+                           {:path path :executed? false :binary? true})
+
+      (and sid (fio/externally-modified? sid target))
+      (common/error-result "edit_file"
+                           (str "Refused: file was modified externally since your last read_file (" path
+                                "). Re-read the file first before editing.")
+                           {:path path :executed? false :stale-read? true})
+
+      :else
+      (let [original (slurp (str target))
+            bom? (str/starts-with? original "\uFEFF")
+            crlf-n (count (re-seq #"\r\n" original))
+            lf-n (count (re-seq #"\n" original))
+            crlf? (and (pos? crlf-n) (>= (* 2 crlf-n) lf-n))
+            norm-lf (fn [s] (if (string? s) (str/replace s "\r\n" "\n") s))
+            stripped (cond-> original
+                       bom? (subs 1)
+                       (pos? crlf-n) norm-lf)
+            norm-args (if (or (pos? crlf-n) bom?)
+                        (normalize-edit-arg-lf norm-lf args)
+                        args)
+            tx (if (contains? args :edits)
+                 (apply-edits-transform stripped (:edits args) (or (pos? crlf-n) bom?))
+                 (apply-edit-transform stripped norm-args))]
+        (cond
+          (:error tx)
+          (common/error-result "edit_file" (:error tx)
+                               (cond-> {:path path}
+                                 (some? (:edit-index tx)) (assoc :edit-index (:edit-index tx))
+                                 (:match-lines tx) (assoc :match-lines (:match-lines tx))
+                                 (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))
+                                 (:nearest-context tx) (assoc :nearest-context (:nearest-context tx))))
+
+          (= stripped (:content tx))
+          (common/error-result "edit_file"
+                               "No-op edit: new_text is identical to existing content — no changes made."
+                               {:path path :no-op? true :executed? false})
+
+          :else
+          (let [updated (cond-> (:content tx)
+                          crlf? (str/replace "\n" "\r\n")
+                          bom? (->> (str "\uFEFF")))
+                bytes (count (.getBytes ^String updated "UTF-8"))
+                syn (fio/syntax-check-content path updated)]
+            (cond
+              (> bytes common/max-write-bytes)
+              (common/error-result "edit_file"
+                                   (str "Result too large for edit_file: " path)
+                                   {:path path :max/bytes common/max-write-bytes :bytes bytes})
+
+              (not (:ok? syn))
+              (common/error-result "edit_file"
+                                   (str "Refused: invalid " (:kind syn) " syntax after edit in " path ": " (:error syn))
+                                   {:path path :executed? false})
+
+              :else
+              (let [guard (knowledge/guard-write! path)]
+                (if (= :refused (:verdict guard))
+                  (common/error-result "edit_file"
+                                       (str "edit refused by protection tier ("
+                                            (name (:tier guard)) "): " path)
+                                       {:path path :tier (:tier guard)})
+                  (do
+                    (path-lock/with-path-lock
+                      (str target)
+                      (fn [_] (aio/write-atomic-file! target updated)))
+                    (search/evict-search-text-cache! target)
+                    (when-let [sid (:session/id args)]
+                      (when (fio/was-fully-read? sid target)
+                        (fio/mark-fully-read! sid target updated)))
+                    (let [verify-cmd (or (:verify_cmd args) (get args "verify_cmd"))
+                          verify-res (when (and (string? verify-cmd) (not (str/blank? verify-cmd)))
+                                       (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)
+                                             vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))]
+                                         (run-v! verify-cmd vcwd 30000)))]
+                      (merge (common/ok-result "edit_file"
+                                               (merge (cond-> {:path (str target)
+                                                               :bytes bytes
+                                                               :mode (:mode tx)
+                                                               :replacements (:replacements tx)
+                                                               :changed? (not= original updated)}
+                                                        (:edits-applied tx) (assoc :edits-applied (:edits-applied tx))
+                                                        verify-res (assoc :verify verify-res))
+                                                      (when (repl/clojure-file? target)
+                                                        (repl-ops/try-reload-file-ns!
+                                                         target
+                                                         (or (:cwd args) (System/getProperty "user.dir"))
+                                                         (:session/id args)))))
+                             (when-let [snap (:snapshot guard)]
+                               {:snapshot snap})))))))))))))

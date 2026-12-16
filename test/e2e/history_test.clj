@@ -76,13 +76,12 @@
                {:user/input (str "question " i " about " (str/join (repeat 120 "x")))
                 :assistant/final (str "answer " i " with " (str/join (repeat 120 "y")))}))
             (core/run-turn! {:provider :fake :model "m" :session/id "hist-2"
+                             :outbox-root (fs/path home "outbox")
                              :history-budget-chars 400}
                             "new question")
-            (let [msgs (last-messages)
+            (let [msgs (conversation (last-messages))
+                  ;; Compare dialogue to dialogue; grounding is not replayed history.
                   total (reduce + 0 (map (fn [m] (count (str (:content m)))) msgs))
-                  ;; the fake summarizer echoes its input, so the compressed
-                  ;; result cannot shrink below the summarized middle — the
-                  ;; honest contract is strictly-smaller-than-uncompressed
                    uncompressed (reduce + 0
                                         (map (fn [m] (count (str (:content m))))
                                              (concat (mapcat (fn [{:keys [user/input assistant/final]}]
@@ -96,7 +95,7 @@
                   "oldest middle turns are summarized behind the marker")
               (is (some (fn [m] (str/includes? (str (:content m)) "answer 3")) msgs)
                   "recent tail turns survive verbatim")
-              (is (< total uncompressed) "history shrinks under the budget")))
+              (is (< total uncompressed) "compaction sends less dialogue than an uncompressed replay")))
           (finally
             (fs/delete-tree home)))))))
 

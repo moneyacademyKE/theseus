@@ -19,6 +19,14 @@ No new index, persisted format, dependency, fuzzy ranking, cross-session search,
 - Registered ratchets: `approved-session-history-search-recovers-compacted-dialogue`, `history-search-validates-and-offloads-without-losing-the-tail`, and `compaction-guides-history-search-across-tool-modes`. On the old handler, the first test failed six search assertions while the exact-range assertion passed (1 test, 7 assertions, no errors; exit 1). The same test passes on the candidate, along with focused compaction and lossless-offload suites (exit 0). `bb test:e2e:tool-advertisement`: 4 tests, 27 assertions, exit 0.
 - Host heal and doctor exited 0; runtime healthy with zero pending turns and pending/dead outbox entries. Goal-health warning categories were reproduced only with synthetic fixtures; no live regression confirmed or used to override the pillar. No live logs or state inspected.
 
+### Repair replay
+
+The runner's anti-slop audit exited 1 (score 64, five findings on five files). It flagged two oversized files, a placeholder-shaped assertion, a swallowed cleanup error and an overlong edit function. The repair separates history budgeting and file read/edit/search internals behind their existing callers, makes the compaction assertion an explicit invariant and reports temporary-file cleanup failure without masking the primary outcome. No gate, dependency or suppression changed. With the disposable environment below, `bb anti-slop $(git diff --name-only HEAD^ -- '*.clj') $(git ls-files -o --exclude-standard -- '*.clj')` audited 11 files: score 0, zero findings, exit 0.
+
+In persistent nREPL, `over-budget-history-is-compacted` exposed a test measurement mismatch: the assertion counted the separately injected grounding note on the wire but did not count it in the uncompressed reference. It also reproduced with the previous compression implementation. The test now compares only dialogue on both sides, retaining the compaction marker, verbatim tail and strict shrink assertions. Replaying it together with the three history ratchets via `clojure.test/test-vars` passed 4 tests / 29 assertions. The isolated range-only handler from `995b412` still fails the same six search assertions (exit 1; the exact-range assertion passes); the candidate's focused suites pass 8 tests / 78 assertions (exit 0).
+
+Additional disposable replays, all exit 0: `bb lint` (zero errors/warnings), `bb test-roster` (zero never-run/ghost), `bb test:e2e:compression` (11 tests / 59 assertions), `bb test:e2e:history` (4 / 9), `bb test:e2e:tools` (18 / 133), and `bb test:e2e:tool-advertisement` (4 / 27).
+
 ### Reproduce
 
 From the candidate checkout, in a shell (the tests also use disposable fixture homes and explicit outbox roots for the history requests):
@@ -34,6 +42,6 @@ bb test:e2e:tool-advertisement
 To isolate the range-only implementation without editing candidate files, in the same disposable environment:
 
 ```sh
-git show 3be67f13aa20f9:src/bb_agent/tool/file.clj > "$d/file.clj"
+git show 995b412:src/bb_agent/tool/file.clj > "$d/file.clj"
 BASE_FILE="$d/file.clj" bb -e '(require (quote [clojure.test :as t]) (quote bb-agent.compaction-effectiveness-test)) (load-file (System/getenv "BASE_FILE")) (require (quote bb-agent.tool) :reload) (let [v (resolve (symbol "bb-agent.compaction-effectiveness-test/approved-session-history-search-recovers-compacted-dialogue"))] (binding [t/*report-counters* (ref t/*initial-report-counters*)] (t/test-vars [v]) (println @t/*report-counters*) (System/exit (if (zero? (+ (:fail @t/*report-counters*) (:error @t/*report-counters*))) 0 1))))'
 ```

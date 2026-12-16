@@ -344,3 +344,10 @@
   "Semantically compress verbose tool stdout/stderr/diff payloads via `bb-agent.aci`."
   ([raw] (compress-output raw {}))
   ([raw opts] (aci/compress-tool-output raw opts)))
+
+(defn parse-opt-long [v]
+  (cond
+    (nil? v) nil
+    (integer? v) (long v)
+    (string? v) (or (parse-long (str/trim v)) ::invalid)
+    :else ::invalid))
