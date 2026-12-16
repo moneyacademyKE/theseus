@@ -87,9 +87,9 @@
   (testing "hot-reloadable namespaces declare stateful atoms with defonce, not def"
     (let [targets [["src/bb_agent/repl_session.clj" "managed-servers"]
                    ["src/bb_agent/repl_session.clj" "nrepl-sessions"]
-                   ["src/bb_agent/tool/file.clj" "fully-read-paths"]
-                   ["src/bb_agent/tool/file.clj" "read-line-ranges"]
-                   ["src/bb_agent/tool/file.clj" "search-text-cache"]
+                   ["src/bb_agent/tool/file_io.clj" "fully-read-paths"]
+                   ["src/bb_agent/tool/file_io.clj" "read-line-ranges"]
+                   ["src/bb_agent/tool/file_search.clj" "search-text-cache"]
                    ["src/bb_agent/telegram_intake.clj" "active-turn-cancels"]
                    ["src/bb_agent/core.clj" "sticky-fallbacks"]
                    ["src/bb_agent/provider.clj" "connect-clients"]
