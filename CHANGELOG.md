@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+## v1.153.0 - 2026-12-16
+
+### Added — `run_workflow` String-Escape Auto-Healer, Micro-Workflow Batch Nudger (ADR `0155`) & RSI Ledger Accuracy
+
+- **Pre-Parse Escape Auto-Healer (`bb-agent.workflow/heal-invalid-string-escapes`):** Automatically heals invalid Clojure string escapes (`\.`, `\(`, `\{`, `\/`, `\$`, etc.) inside normal `"..."` string literals before `sci/eval-string*` (preserving valid Clojure escapes, `#"..."` regex literals, comments, and char literals), eliminating the ~10% `Unsupported escape character` parse-failure class (`72/739` calls).
+- **Micro-Workflow Batch Nudger (`bb-agent.tool-efficiency`):** Emits a concise batching `:efficiency/hint` on the 3rd consecutive 1-call `run_workflow` script (resetting on any batched script with `>= 2` inner tool/agent calls).
 - **RSI:** Read corrections, repeated prompts, and brevity requests from the real turn ledger, and measure fallback pressure against turns rather than tool traffic. Daily and explicitly tracked deployment comparisons use equal time windows and full receipt counts; missing observations no longer count as improvement.
+- **Verified receipts:** `autonomous-modes-parallel-delight-test` (`7` tests / `46` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
 
 ## v1.152.0 - 2026-12-15
 
