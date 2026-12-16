@@ -394,18 +394,24 @@
 (defn track-fix! [id deployed-at]
   (evidence/track-fix! (digest-dir) id deployed-at (java.time.Instant/now)))
 
+(defn- evidence-inputs [events now]
+  (let [prefixes (excluded-session-prefixes)]
+    {:now now :tool-rows (tool-signal events) :aggregate-tools tools-aggregate
+     :receipt-sample (update (receipts/read-receipt-sample) :rows
+                             #(remove (fn [row] (probe-session? prefixes (:session/id row))) %))}))
+
+(defn activation-report
+  ([activation] (activation-report activation (java.time.Instant/now)))
+  ([activation now]
+   (evidence/activation-report activation (evidence-inputs (usage/load-events) now))))
+
 (defn cycle!
   "Digest, analyze, report evidence, and optionally record proposals."
   [{:keys [min-events propose? now] :or {propose? true}}]
   (let [now (or now (java.time.Instant/now))
         events (usage/load-events)
-        prefixes (excluded-session-prefixes)
-        sample (update (receipts/read-receipt-sample) :rows
-                       #(remove (fn [row] (probe-session? prefixes (:session/id row))) %))
         observed (evidence/collect! (digest-dir)
-                                    {:now now :tool-rows (tool-signal events)
-                                     :receipt-sample sample :aggregate-tools tools-aggregate
-                                     :persist? propose?})
+                                    (assoc (evidence-inputs events now) :persist? propose?))
         summary (digest events)
         evidence-lines (evidence/summary-lines observed)
         base (cond-> {:evidence observed :evidence-lines evidence-lines}

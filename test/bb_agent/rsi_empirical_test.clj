@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.action-receipts :as receipts]
             [bb-agent.autonomy-wiring :as wiring]
+            [bb-agent.cli :as cli]
             [bb-agent.config :as config]
             [bb-agent.usage :as usage]
             [cheshire.core :as json]
@@ -158,10 +159,12 @@
         (spit (str receipt-file)
               (str/join "\n" (map json/generate-string
                                      (concat [(receipt-at start persistent) (receipt-at start gone)
-                                              (receipt-at cut persistent) (receipt-at end never-in-window)]
+                                              (receipt-at cut persistent) (receipt-at cut nil)
+                                              (receipt-at end never-in-window)]
                                              (mapcat (fn [k] (repeat 2 (receipt-at cut k))) distractors)))))
-        (doseq [[at status] [["2026-01-01T20:59:59Z" :error] [start :error] [start :error]
-                             [cut :running] [cut :error] [end :error]]]
+        (doseq [[at status] (concat [["2026-01-01T20:59:59Z" :error] [start :error] [start :error]
+                                          [cut :running] [cut :error] [end :error]]
+                                         (repeat 10 [cut :error]) (repeat 10 [cut :ok]))]
           (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
                                 :tool/name "shell" :tool/status status :ok (= :ok status)}))
         (is (not-any? #(= persistent (:failure/key %)) (receipts/failure-clusters)))
@@ -175,7 +178,7 @@
           (is (:blocked dry) "proposal minimum does not block evidence")
           (is (= [start cut end] [(get-in daily [:before :start]) (get-in daily [:before :end])
                                   (get-in daily [:after :end])]))
-          (is (= [2 2] (mapv #(get-in daily [% :tools "shell" :calls]) [:before :after])))
+          (is (= [2 22] (mapv #(get-in daily [% :tools "shell" :calls]) [:before :after])))
           (is (= -0.5 (get-in daily [:comparison :overall-fail-rate-delta])))
           (is (= [gone] (:resolved sig)))
           (is (= (set distractors) (set (:new sig))))
@@ -196,3 +199,49 @@
           (let [rerun (run now false)]
             (is (false? (get-in rerun [:evidence :daily :comparison :signature-deltas :measured?])))
             (is (= fix (get-in rerun [:evidence :fixes 0])) "do not rewrite a finished fix readout")))))))
+
+
+(deftest cli-activation-evidence-is-read-only-and-matched
+  (with-tmp-home
+    (fn [tmp]
+      (let [start "2026-01-01T12:00:00Z"
+            cut "2026-01-02T12:00:00Z"
+            end "2026-01-03T12:00:00Z"
+            receipt-file (fs/path tmp "state" "receipts" "2026-01.jsonl")
+            report rsi/activation-report
+            run (fn [now]
+                  (with-redefs [rsi/activation-report #(report % now)]
+                    (edn/read-string (with-out-str (cli/-main "rsi" "evidence" cut)))))
+            files #(into {} (map (fn [p] [(str p) (slurp (str p))]))
+                         (filter fs/regular-file? (fs/glob tmp "**")))]
+        (fs/create-dirs (fs/parent receipt-file))
+        (doseq [[at tool status key] [[start "shell" :error "shell:old"]
+                                     [start "shell" :ok nil]
+                                     [start "read_file" :error "read_file:old"]
+                                     [cut "shell" :ok nil]
+                                     [cut "shell" :ok nil]
+                                     [cut "read_file" :ok nil]
+                                     [cut "read_file" :ok :missing]
+                                     [end "shell" :error "shell:outside"]]]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "cli-test"
+                                :tool/name tool :tool/status status :ok (= :ok status)})
+          (when-not (= :missing key)
+            (spit (str receipt-file)
+                  (str (json/generate-string (assoc (receipt-at at key) :tool tool)) "\n")
+                  :append true)))
+        (let [original (files)
+              result (run (Instant/parse end))
+              sig (get-in result [:comparison :signature-deltas])]
+          (is (seq original))
+          (is (= {:status :pending :ready-at end} (run (Instant/parse cut))))
+          (is (= :measured-window (:status result)))
+          (is (= [start cut cut end] (mapv #(get-in result %) [[:before :start] [:before :end]
+                                                              [:after :start] [:after :end]])))
+          (is (= [[3 2] [4 0]]
+                 (mapv (fn [w] (let [rows (vals (get-in result [w :tools]))]
+                                 [(reduce + (map :calls rows)) (reduce + (map :fail rows))]))
+                       [:before :after])))
+          (is (= ["shell:old"] (:resolved sig)))
+          (is (= ["read_file:old"] (:not-measured sig)))
+          (is (= original (files)))
+          (is (not (fs/exists? (fs/path tmp "state" "rsi")))))))))

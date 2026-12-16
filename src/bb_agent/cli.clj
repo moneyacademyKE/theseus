@@ -336,6 +336,17 @@
           (println (:blocked result))
           (println (str "added " (:added result) " proposal(s), skipped " (:skipped result)))))
 
+      "evidence"
+      (let [[activation & extra] rest-args]
+        (if (or (nil? activation) (seq extra))
+          (usage! "Usage: bb rsi evidence <activation-time-ISO-8601>" 2)
+          (try
+            (prn (rsi/activation-report activation))
+            (catch clojure.lang.ExceptionInfo e
+              (if (:invalid-activation? (ex-data e))
+                (usage! (ex-message e) 2)
+                (throw e))))))
+
       "track-fix"
       (let [[id deployed-at & extra] rest-args]
         (when (or (nil? deployed-at) (seq extra))
@@ -436,7 +447,7 @@
 
           (usage! "Usage: bb rsi learn fetch [--dry-run] | bb rsi learn propose <recommendations.md>" 2)))
 
-      (usage! "Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run] | bb rsi track-fix <id> <activation-time-ISO-8601> | bb rsi learn fetch|propose [--dry-run]" 2))))
+      (usage! "Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run] | bb rsi evidence <activation-time-ISO-8601> | bb rsi track-fix <id> <activation-time-ISO-8601> | bb rsi learn fetch|propose [--dry-run]" 2))))
 
 
 (defn- handle-datalog-command [args]

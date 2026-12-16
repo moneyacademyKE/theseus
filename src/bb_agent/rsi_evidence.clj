@@ -23,7 +23,9 @@
 
 (defn- receipt-coverage? [sample tool]
   (let [{:keys [calls incomplete-receipts]} (get-in sample [:tools tool])]
-    (and (pos-int? calls) (= 0 incomplete-receipts))))
+    (and (pos-int? calls)
+         (= calls (get-in sample [:usage-calls tool]))
+         (= 0 incomplete-receipts))))
 
 (defn- compare-signatures [before after]
   (let [b (:counts before)
@@ -110,13 +112,18 @@
         false)))
 
 (defn- measure [start end tools receipt-rows complete? aggregate-tools]
-  (let [window-tools (in-window tools start end)]
+  (let [window-tools (in-window tools start end)
+        window-receipts (in-window receipt-rows start end)
+        counts (aggregate-tools window-tools)
+        complete-tools? (and (every? first tools)
+                             (every? observed-tool-outcome? window-tools))]
     {:start (str start) :end (str end)
-     :tools (aggregate-tools window-tools)
-     :tool-sample-complete? (and (every? first tools)
-                                 (every? observed-tool-outcome? window-tools))
+     :tools counts
+     :tool-sample-complete? complete-tools?
      :signature-sample (when complete?
-                         (signature-sample (in-window receipt-rows start end)))}))
+                         (assoc (signature-sample window-receipts)
+                                :usage-calls (when complete-tools?
+                                               (into {} (map (fn [[tool row]] [tool (:calls row)])) counts))))}))
 
 (defn- compare-windows [^Instant cut snapshot]
   (let [before (snapshot (.minus cut 1 ChronoUnit/DAYS) cut)
@@ -164,13 +171,28 @@
                   result)))))
       {:id (fs/file-name path) :status :invalid-marker})))
 
+(defn- snapshot-fn [{:keys [tool-rows receipt-sample aggregate-tools]}]
+  (let [tools (time-index #(parse-instant (:created/at %)) tool-rows)
+        receipt-rows (time-index receipt-time (:rows receipt-sample))]
+    #(measure %1 %2 tools receipt-rows (:complete? receipt-sample) aggregate-tools)))
+
+(defn activation-report
+  "Read-only matched 24-hour windows around a caller-supplied activation."
+  [activation {:keys [^Instant now] :as inputs}]
+  (let [cut (or (parse-instant activation)
+                (throw (ex-info "Expected an ISO-8601 instant" {:invalid-activation? true})))
+        ready (.plus cut 1 ChronoUnit/DAYS)]
+    (if (.isBefore now ready)
+      {:status :pending :ready-at (str ready)}
+      (assoc (compare-windows cut (snapshot-fn inputs))
+             :status :measured-window
+             :interpretation "Observational only; receipt counts are not usage counts or proof of causation."))))
+
 (defn collect!
   "Compare the last two complete Nairobi days plus any registered fix windows.
    Persist aggregate snapshots only; a finished fix keeps its original readout."
-  [state-dir {:keys [^Instant now tool-rows receipt-sample aggregate-tools persist?]}]
-  (let [tools (time-index #(parse-instant (:created/at %)) tool-rows)
-        receipt-rows (time-index receipt-time (:rows receipt-sample))
-        snapshot #(measure %1 %2 tools receipt-rows (:complete? receipt-sample) aggregate-tools)
+  [state-dir {:keys [^Instant now persist?] :as inputs}]
+  (let [snapshot (snapshot-fn inputs)
         zone (ZoneId/of "Africa/Nairobi")
         day (.toLocalDate (.atZone now zone))
         end (.toInstant (.atStartOfDay day zone))

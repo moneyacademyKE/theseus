@@ -134,6 +134,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0156 — Preserve per-command shell batch outcomes (`v1.154.0`)](adr/0156-v1-154-0-shell-batch-outcomes.md)
 - [ADR 0157 — Reject ordinary vars in the REPL test action (`v1.155.0`)](adr/0157-v1-155-0-repl-test-var-validation.md)
 - [ADR 0158 — Task-scoped Taste recall (`v1.156.0`)](adr/0158-v1-156-0-task-scoped-taste-recall.md)
+- [ADR 0159 — Read-only RSI activation evidence (`v1.157.0`)](adr/0159-v1-157-0-rsi-activation-evidence.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
