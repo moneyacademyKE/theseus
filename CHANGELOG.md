@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.158.0 - 2026-12-17
+
 - **Agent Effectiveness — Find verbatim dialogue after compaction without knowing its turn number.** Search the current session with a literal, case-insensitive `read_session_turns(query)`; follow `next-from` to continue, or use `from`/`to` for exact reads. The compaction reminder explains search, paging, and deferred tool discovery. In persistent nREPL the approved baseline rejected 7/7 query calls; the candidate recovered 25/25 fixture turns in three pages (cursors 10, 20, then none), found both `parser.v2` turns and the assistant's `result 21`, and returned no match for `parserXv2`. Exact range returned 1/1 on both. Five malformed inputs returned explicit errors; a 25,000-character fixture retained its full dialogue in offload with a preview of at most 20,000 characters. Query schema verified in 4/4 tool modes. The `approved-session-history-search-recovers-compacted-dialogue` ratchet failed six search assertions on the old handler, with the exact-range assertion passing (exit 1); it and the validation/offload and discovery/guidance ratchets passed in the registered focused compaction and lossless-offload suites (exit 0). `bb test:e2e:tool-advertisement` passed 4 tests/27 assertions. Host goal-health warnings reproduced only in synthetic fixtures; no verified live regression. See [ADR 0160](docs/adr/0160-v1-158-0-search-compacted-session-history.md) for inputs, commands, and peer comparison.
 
 - **Repair verification:** The runner's `bb anti-slop` failed with score 64 and five findings on five files; the scoped replay after extraction passed with score 0 and zero findings on 11 files. Persistent nREPL replay passed 4 tests / 29 assertions, including the history E2E check, which now compares dialogue on both sides without the separately injected grounding note. The isolated `995b412` range-only handler still fails six search assertions (exit 1) and passes the exact-range assertion. Focused compaction/offload passed 8 tests / 78 assertions. Lint, test roster, and the compression (11/59), history (4/9), tools (18/133), and tool-advertisement (4/27) E2E tasks all exited 0. See [ADR 0160](docs/adr/0160-v1-158-0-search-compacted-session-history.md#repair-replay) for the replay commands.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 12, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1122, :assertions 6620, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.157.0 - 2026-12-16
 
