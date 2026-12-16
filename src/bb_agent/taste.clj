@@ -333,40 +333,54 @@
       :matched-prefers matched-prefers
       :checked-rules (count rules)})))
 
-(defn- tokenize [s]
-  (->> (str/split (str/lower-case (str (or s ""))) #"[^a-z0-9_.-]+")
-       (remove #(or (str/blank? %) (< (count %) 2)))
-       set))
+(def ^:private recall-filler
+  (into stopword-terms ["always" "never" "prefer" "avoid" "instead" "use" "with" "over"
+                        "please" "must" "should" "all" "for" "the" "and" "are" "not"
+                        "in" "of" "on" "to" "or"]))
+
+(defn- topical-phrases [text]
+  (->> (re-seq #"[a-z0-9]+(?:[_.-][a-z0-9]+)*" (str/lower-case text))
+       (partition 2 1)
+       (remove #(some (fn [word] (or (< (count word) 2) (recall-filler word))) %))
+       (map vec)))
+
+(defn- recall-evidence [rule query query-phrases]
+  (let [terms (distinct (concat (:prefer-terms rule) (:avoid-terms rule)))]
+    (cond
+      (:pinned? rule) {:reason :pinned}
+      (seq terms) (when-let [matches (seq (filter #(term-present? query %) terms))]
+                    {:reason :term :matches (vec matches)})
+      :else (when-let [matches (seq (distinct (filter query-phrases (topical-phrases (:rule rule)))))]
+              {:reason :phrase :matches (mapv #(str/join " " %) matches)}))))
+
+(defn- recall-preview
+  [query {:keys [budget-chars min-confidence domain]
+          :or {budget-chars default-pack-budget min-confidence default-min-confidence}}]
+  (let [active (list-rules {:domain domain :min-confidence min-confidence})
+        query (str query)
+        query-phrases (set (topical-phrases query))
+        ranked (->> active
+                    (keep (fn [r] (when-let [evidence (recall-evidence r query query-phrases)]
+                                    [r (assoc evidence :rule-id (:id r))])))
+                    (sort-by (fn [[r {:keys [reason matches]}]]
+                               [({:pinned 0 :term 1 :phrase 2} reason)
+                                (- (count matches)) (- (:confidence r)) (:id r)])))
+        packed (reduce (fn [{:keys [context] :as acc} [r evidence]]
+                         (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))]
+                           (if (<= (+ (count context) (count line)) budget-chars)
+                             (-> acc (update :context str line) (update :selected conj evidence))
+                             acc)))
+                       {:context "## Learned Taste Profile" :selected []}
+                       ranked)]
+    (assoc packed
+           :context (when (seq (:selected packed)) (:context packed))
+           :eligible-count (count ranked))))
 
 (defn pack-context
-  "Pack high-confidence, query-relevant taste rules within `:budget-chars` (default 900).
-   Returns nil when no active rules meet threshold (zero prompt bloat)."
+  "Recall pinned rules and task-relevant active rules within the character budget.
+   Returns nil when no eligible rule fits."
   ([query] (pack-context query {}))
-  ([query {:keys [budget-chars min-confidence domain]
-           :or {budget-chars default-pack-budget min-confidence default-min-confidence}}]
-   (let [active (list-rules {:domain domain :min-confidence min-confidence})]
-     (when (seq active)
-       (let [q-tokens (tokenize query)
-             ranked (->> active
-                         (sort-by (fn [r]
-                                    (let [r-tokens (into (tokenize (:rule r))
-                                                         (concat (:prefer-terms r) (:avoid-terms r)))
-                                          overlap (if (empty? q-tokens)
-                                                    0.0
-                                                    (/ (double (count (cset/intersection q-tokens r-tokens)))
-                                                       (double (max 1 (count q-tokens)))))
-                                          rank (+ (* 2.0 overlap) (double (or (:confidence r) 0.0)))]
-                                      [(not (boolean (:pinned? r))) (- rank) (:id r)]))))
-             header "## Learned Taste Profile\n"]
-         (loop [acc header rem ranked added 0]
-           (if (empty? rem)
-             (when (pos? added) (str/trimr acc))
-             (let [r (first rem)
-                   tag (str "[" (name (:domain r)) "/" (name (:polarity r)) "]")
-                   line (str "- " tag " " (:rule r) "\n")]
-               (if (> (+ (count acc) (count line)) (long budget-chars))
-                 (when (pos? added) (str/trimr acc))
-                 (recur (str acc line) (rest rem) (inc added)))))))))))
+  ([query opts] (:context (recall-preview query opts))))
 
 (defn stats []
   (let [all (vals (:rules (load-store)))
@@ -422,8 +436,10 @@
                                            :output (str "Taste score: " (:score res) "/100 (violations=" (count (:violations res)) ")")}))
 
       "pack"
-      (let [packed (or (pack-context (str (or (:query args) "")) {:domain (:domain args)}) "")]
-        (common/ok-result "taste_profile" {:context packed :output (if (str/blank? packed) "(empty)" packed)}))
+      (let [preview (recall-preview (:query args) {:domain (:domain args)})
+            context (or (:context preview) "")]
+        (common/ok-result "taste_profile"
+                          (assoc preview :context context :output (if (seq context) context "(empty)"))))
 
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]

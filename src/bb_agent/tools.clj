@@ -422,7 +422,7 @@
                    "good_example" {:type "string" :description "Positive exemplar snippet"}
                    "bad_example" {:type "string" :description "Negative exemplar snippet"}
                    "text" {:type "string" :description "Candidate output to score (for score)"}
-                   "query" {:type "string" :description "Task query for bounded context packing (for pack)"}
+                   "query" {:type "string" :description "Task query to preview recalled rule IDs, match reasons, and bounded context (for pack)"}
                    "id" {:type "string" :description "Rule ID (for forget)"}
                    "pinned" {:type "boolean" :description "Pin high-priority taste rule"}}
       :required ["action"]}}}

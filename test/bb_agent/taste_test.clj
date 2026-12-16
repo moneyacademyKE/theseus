@@ -148,3 +148,42 @@
                                 "Prefer rg over grep."
                                 {:turn/ok true :assistant/final "Done." :tool/results []})
       (is (some #(= ["rg"] (:prefer-terms %)) (taste/list-rules {}))))))
+
+(deftest task-scoped-recall-preview-agrees-with-private-turn
+  (with-tmp-home
+    (fn [tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            prose (taste/record! {:rule "Use sentence case in release notes" :prefer-terms ["release notes"] :domain :prose})
+            code (taste/record! {:rule "Never use npm in builds" :avoid-terms ["npm"] :domain :code})
+            pinned (taste/record! {:rule "Prefer ordinary wording" :pinned? true})
+            pin {:rule-id (:id pinned) :reason :pinned}
+            ctx {:cwd tmp :hooks/enabled? false :outbox-root (str (fs/path tmp "outbox"))}]
+        (doseq [[query match] [["Draft release notes" {:rule-id (:id prose) :reason :term :matches ["release notes"]}]
+                               ["Run npm install" {:rule-id (:id code) :reason :term :matches ["npm"]}]
+                               ["Check unpmx" nil] ["List open goals" nil] ["" nil]]]
+          (testing (pr-str query)
+            (let [expected (cond-> [pin] match (conj match))
+                  preview (tool {:action "pack" :query query})
+                  enriched (wiring/enrich-turn-context ctx query [] {:skip-telemetry? true})]
+              (is (= expected (:selected preview)))
+              (is (= (count expected) (:eligible-count preview)))
+              (is (= (taste/pack-context query) (:context preview)))
+              (is (str/includes? (str (:extra-system enriched)) (:context preview))))))
+        (is (= [pin] (:selected (tool {:action "pack" :query "unrelated" :domain "code"}))))
+        (taste/forget! (:id pinned) {:force? true})
+        (is (nil? (taste/pack-context "unrelated" {:domain :code})))))))
+
+(deftest task-scoped-recall-uses-phrases-and-skips-oversized-rules
+  (with-tmp-home
+    (fn [_]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            long-rule (taste/record! {:rule (apply str (repeat 150 "x")) :pinned? true})
+            short-rule (taste/record! {:rule "Prefer atomic writes"})
+            query "Check atomic writes"
+            packed (taste/pack-context query {:budget-chars 70})]
+        (is (= (str "## Learned Taste Profile\n- [code/prefer] " (:rule short-rule)) packed))
+        (is (= [{:rule-id (:id long-rule) :reason :pinned}
+                {:rule-id (:id short-rule) :reason :phrase :matches ["atomic writes"]}]
+               (:selected (tool {:action "pack" :query query}))))
+        (is (= [{:rule-id (:id long-rule) :reason :pinned}]
+               (:selected (tool {:action "pack" :query "Please check atomic"}))))))))
