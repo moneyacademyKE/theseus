@@ -32,6 +32,9 @@
 
 (deftest browser-cli-honors-timeout-and-sanitizes-env-test
   (let [tmp (fs/create-temp-dir {:prefix "theseus-v159-bcli-"})
+        ;; The fake CLI never connects; an IP literal keeps this fixture offline
+        ;; while still going through the production URL guard.
+        url "https://192.0.2.1"
         hang-script (fs/path tmp "hang-browser.sh")
         env-script (fs/path tmp "env-browser.sh")
         bcli-fn (get tproc/handlers "browser_cli")]
@@ -47,14 +50,14 @@
                            [(str script) u]))]
         (testing "browser_cli enforces timeout-ms, kills hung child tree, and returns exit 124 + partial output"
           (with-redefs [tproc/browser-command (fn [u] (script-cmd hang-script u))]
-            (let [res (bcli-fn {:url "https://example.com" :timeout-ms 1200})]
+            (let [res (bcli-fn {:url url :timeout-ms 1200})]
               (is (= :error (:status res)))
               (is (true? (:timed-out? res)))
               (is (= 124 (:exit/code res)))
               (is (str/includes? (str (:stdout res)) "bcli-partial")))))
         (testing "browser_cli injects non-interactive env and strips secret env keys"
           (with-redefs [tproc/browser-command (fn [u] (script-cmd env-script u))]
-            (let [res (bcli-fn {:url "https://example.com" :timeout-ms 2000})]
+            (let [res (bcli-fn {:url url :timeout-ms 2000})]
               (is (= :ok (:status res)))
               (is (str/includes? (str (:stdout res)) "CI=true"))
               (is (str/includes? (str (:stdout res)) "SECRET="))))))

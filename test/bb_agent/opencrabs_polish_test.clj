@@ -99,7 +99,7 @@
                        {:usage/event :turn
                         :provider :openai-compatible
                         :ok true
-                        :signals {:correction? (< i 4)
+                        :turn/signals {:correction? (< i 4)
                                   :brevity (when (< i 4) :shorter)
                                   :repeated-prompt? false
                                   :approval-denials 0}})))

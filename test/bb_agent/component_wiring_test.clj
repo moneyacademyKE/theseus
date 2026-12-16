@@ -60,7 +60,7 @@
                     :tool/args {:path "src/foo.clj"
                                 :op "replace_form"
                                 :symbol "foo"
-                                :form "(defn foo [] ;; TODO: implement\n  nil)"}}
+                                :form "(defn foo []\n  (identity 1)\n  (identity 1)\n)"}}
                    {:status :ok :tool/name "clj_edit"}
                    {:hooks/enabled? false :tool-breaker/enabled? false})
           ro-res (aw/post-tool-pipeline
@@ -93,7 +93,7 @@
                    ["src/bb_agent/telegram_intake.clj" "active-turn-cancels"]
                    ["src/bb_agent/core.clj" "sticky-fallbacks"]
                    ["src/bb_agent/provider.clj" "connect-clients"]
-                   ["src/bb_agent/web_data.clj" "goal-row-cache"]
+                   ["src/bb_agent/telegram_lifecycle.clj" "last-poll-error"]
                    ["src/bb_agent/datalog.clj" "cache"]]]
       (doseq [[path sym] targets]
         (let [src (slurp path)

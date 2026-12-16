@@ -25,7 +25,7 @@
     (is (str/includes? (tr/progress-bar 3 4 10) "75%"))
     (is (seq (tr/sparkline [1 5 2 8])))))
 
-(deftest callback-codec-64-byte-limit-dashboard-keyboards-and-coalescer
+(deftest callback-codec-64-byte-limit-and-dashboard-keyboards
   (let [home (temp-home)]
     (with-redefs [config/home (constantly home)]
       (let [cb (cockpit/encode-callback :mode "architect-very-long-identifier-that-could-overflow-64-bytes-if-unbounded")
@@ -44,12 +44,18 @@
         (is (= :status (intake/chat-command "/status")))
         (is (= :resume (intake/chat-command "/resume")))
         (is (string? (intake/handle-chat-command :status "tg-1" "/status" nil nil)))
-        (is (string? (intake/handle-chat-command :resume "tg-1" "/resume" nil nil))))
-      (testing "burst coalescer flushes only newest payload within window"
-        (let [flushed (atom [])
-              c (cockpit/make-coalescer 30 #(swap! flushed conj %))]
-          (cockpit/offer! c :msg-1)
-          (cockpit/offer! c :msg-2)
-          (cockpit/offer! c :msg-3)
-          (Thread/sleep 90)
-          (is (= [:msg-3] @flushed)))))))
+        (is (string? (intake/handle-chat-command :resume "tg-1" "/resume" nil nil)))))))
+
+(deftest burst-coalescer-flushes-only-the-newest-payload
+  (let [queued (atom [])
+        flushed (atom [])
+        coalescer (cockpit/make-coalescer 5 #(swap! flushed conj %))]
+    ;; Hold dispatch until the whole burst is queued, then await the real worker.
+    (with-redefs [clojure.core/future-call #(swap! queued conj %)]
+      (doseq [payload [:msg-1 :msg-2 :msg-3]]
+        (cockpit/offer! coalescer payload)))
+    (is (empty? @flushed))
+    (is (= 1 (count @queued)))
+    (when-let [flush (first @queued)]
+      (is (not= ::timeout (deref (future-call flush) 5000 ::timeout))))
+    (is (= [:msg-3] @flushed))))

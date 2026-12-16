@@ -80,4 +80,4 @@
     (is (str/includes? (:text zine) "Eileen Zine"))
     (is (str/includes? (:text zine) "scientific-debugger"))
     (is (str/includes? (:text zine) "bd-42"))
-    (is (nil? (:reply-markup zine)) "no inline buttons on /zine")))
+    (is (not (contains? zine :reply-markup)) "no inline buttons on /zine")))

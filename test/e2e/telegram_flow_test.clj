@@ -26,21 +26,23 @@
             [clojure.test :refer [deftest is testing]]
             [org.httpkit.server :as server]))
 
-(def owner-id 1608111860)
+(defonce ^:private next-user-id (atom 5000000000))
 
-(defn- dm-update []
+(defn- turn-update [user-id chat]
   [{:update_id 1
     :message {:message_id 42
-              :from {:id owner-id :is_bot false :first_name "moe"}
-              :chat {:id owner-id :type "private"}
+              :from {:id user-id :is_bot false :first_name "Test user"}
+              :chat chat
               :text "run the probe"}}])
 
 (defn- run-flow-poll
-  "Drive one poll-once! against a fake Bot API recording every call.
-   provider-impl receives the round counter fn. rules-content, when
-   given, is written to approval-baseline.edn. Returns {:calls [...]}."
-  [provider-impl rules-content]
+  "Drive one poll against a fake Bot API with a distinct session identity."
+  [provider-impl approval-mode]
   (let [home (fs/create-temp-dir {:prefix "theseus-flow-"})
+        user-id (swap! next-user-id inc)
+        approval? (= :ask approval-mode)
+        chat (if approval? {:id (- user-id) :type "supergroup"}
+                           {:id user-id :type "private"})
         calls (atom [])
         stop-server
         (server/run-server
@@ -60,7 +62,7 @@
                {:status 200
                 :headers {"content-type" "application/json"}
                 :body (json/generate-string
-                       {:ok true :result (dm-update)})}
+                       {:ok true :result (turn-update user-id chat)})}
 
                {:status 200
                 :headers {"content-type" "application/json"}
@@ -72,10 +74,15 @@
       (spit (str (fs/path home "config.edn"))
             (pr-str {:provider :fake
                      :model "fake-deterministic"
-                     :approval/mode (if rules-content :auto-all :ask)
-                     :telegram {:token "TESTTOKEN"
-                                :base-url (str "http://127.0.0.1:" port)
-                                :allowed-user-ids [owner-id]}}))
+                     :approval/mode approval-mode
+                     :outbox-root (str (fs/path home "outbox"))
+                     :telegram (merge {:token "TESTTOKEN"
+                                       :base-url (str "http://127.0.0.1:" port)}
+                                      (if approval?
+                                        {:approval-timeout-ms 300
+                                         :groups {(:id chat) {:respond-to :all
+                                                              :allowed-user-ids [user-id]}}}
+                                        {:allowed-user-ids [user-id]}))}))
       (with-redefs [config/home (fn [] (str home))
                     provider/complete provider-impl]
         {:result (telegram/poll-once!) :calls @calls})
@@ -97,12 +104,7 @@
   (map :text (concat (bodies calls "/sendMessage")
                      (bodies calls "/editMessageText"))))
 
-(def allow-shell
-  "{:rules [{:name :allow-shell
-              :pred (fn [tool args]
-                      (and (= tool \"shell\")
-                           (re-find #\"^echo\" (str (:cmd args)))))
-              :decision :allow}]}")
+(def ^:private allow-shell :auto-all)
 
 (deftest multi-tool-turn-collapses-into-one-growing-flow-message
   (let [round (atom 0)
@@ -148,14 +150,14 @@
         (fn [_ _]
           {:role :assistant
            :tool/requests [{:tool/id "t1" :tool/name "shell"
-                            :tool/args {:cmd "definitely-not-allowed"}}]})
-        {:keys [calls]} (run-flow-poll provider-impl nil)
+                            :tool/args {:cmd "echo requires approval"}}]})
+        {:keys [calls]} (run-flow-poll provider-impl :ask)
         texts (map :text (bodies calls "/sendMessage"))
         reply (some (fn [t] (when (and t (str/includes? t "🚫")) t)) texts)
         all-text (str/join "\n" texts)]
     (testing "the reply is a clean rejection sentence"
       (is (some? reply))
-      (is (str/includes? reply "shell")))
+      (is (str/includes? (or reply "") "shell")))
     (testing "no raw EDN leaks to the user"
       (is (not (str/includes? all-text "tool-results=")))
       (is (not (str/includes? all-text ":status"))))))

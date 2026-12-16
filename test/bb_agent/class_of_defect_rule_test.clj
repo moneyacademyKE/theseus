@@ -34,16 +34,19 @@
 
 ;; --- the predicates, one per surface -------------------------------------
 
+(def ^:private soul-obligations
+  ["name the shape mechanically"
+   "enumerate every sibling site"
+   "fix once at the seam"
+   "replay + absence-gate the guard"
+   "ship the whole class in one commit"
+   "name the door still open"
+   "knowledge/class-of-defect-repair.md"])
+
 (defn soul-carries-rule? [text]
-  (let [t (nws text)]
-    (and (str/includes? t "## Class-of-defect rule")
-         (every? #(str/includes? t %)
-                 ["Name the shape mechanically"   ; enumerate the class
-                  "Fix at the seam"              ; not a guard per caller
-                  "absence-gate"                 ; prove the guard can fail
-                  "Ship it"                      ; commit + push the class
-                  "Guard it or admit it"         ; no unearned "fixed"
-                  "knowledge/class-of-defect-repair.md"]))))
+  (when-let [section (re-find #"(?ms)^## Class-of-defect rule\b.*?(?=^## |\z)" text)]
+    (let [t (nws section)]
+      (every? #(str/includes? t %) soul-obligations))))
 
 (defn agents-carries-rule? [text]
   (let [t (nws text)]
@@ -52,10 +55,10 @@
          (str/includes? t "name the door still open"))))
 
 (defn standards-scope-exception? [text]
-  (let [t (nws text)]
-    (and (str/includes? t "Match the request exactly")
-         ;; the exception must be present, or §5 contradicts the directive
-         (str/includes? t "sibling *instance of the same defect*"))))
+  (when-let [section (re-find #"(?ms)^## 5\. Change discipline\b.*?(?=^## |\z)" text)]
+    (let [t (nws section)]
+      (and (str/includes? t "sibling instance of the same defect is part of the request")
+           (str/includes? t "nearby wart is reported rather than silently repaired")))))
 
 (defn page-names-the-incident? [text]
   (let [t (nws text)]
@@ -72,8 +75,9 @@
           text (slurp p)]
       (is (fs/exists? p))
       (is (soul-carries-rule? text))
-      (testing "absence gate: deleting the section turns the check red"
-        (is (not (soul-carries-rule? (str/replace text #"(?s)## Class-of-defect rule.*?(?=## Boundaries)" ""))))))))
+      (testing "absence gate: deleting any obligation turns the check red"
+        (doseq [clause soul-obligations]
+          (is (not (soul-carries-rule? (str/replace text clause "removed"))) clause))))))
 
 (deftest knowledge-page-owns-the-doctrine
   (testing "the procedure page exists, passes the brain gate, and cites the incident"
@@ -93,7 +97,7 @@
       (is (standards-scope-exception? text))
       (testing "absence gate: removing the exception restores the contradiction"
         (is (not (standards-scope-exception?
-                  (str/replace text #"sibling \*instance of the same defect\*" "unrelated thing"))))))))
+                  (str/replace text "sibling instance of the same defect" "unrelated thing"))))))))
 
 (deftest repo-agents-md-carries-the-rule
   (testing "AGENTS.md is read by agents that never load brain/, so the rule must be there too"

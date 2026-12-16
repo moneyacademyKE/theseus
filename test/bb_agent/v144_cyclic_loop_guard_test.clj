@@ -74,6 +74,9 @@
                            :tool/requests [{:tool/id (str "t" n) :tool/name "read_file"
                                             :tool/args {:path (if (= 2 n) fa fb)}}]})))]
         (let [turn (core/run-turn! {:provider :fake :model "m" :session/id "s-v144-ro"
+                                    ;; Exercise the loop guard in classic mode. Auto-promotion
+                                    ;; guards raw shell independently after the third round.
+                                    :tools/auto-hybrid? false
                                     :cwd ws :approval/ask (constantly :approved)}
                                    "fix it")]
           (is (= 5 @round) "trips on round 5 (3rd identical failure across 2 read_file rounds)")

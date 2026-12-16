@@ -22,23 +22,24 @@
             [clojure.test :refer [deftest is testing]]
             [org.httpkit.server :as server]))
 
-(def owner-id 1608111860)
+(defonce ^:private next-user-id (atom 6000000000))
 
-(defn- dm-update [text]
+(defn- turn-update [user-id chat]
   [{:update_id 1
     :message {:message_id 42
-              :from {:id owner-id :is_bot false :first_name "moe"}
-              :chat {:id owner-id :type "private"}
-              :text text}}])
+              :from {:id user-id :is_bot false :first_name "Test user"}
+              :chat chat
+              :text "run the probe"}}])
 
 (defn- run-status-poll
-  "Drive one poll-once! against a fake Bot API that records every call in
-   order. provider-impl replaces provider/complete for deterministic
-   rounds. telegram-overrides merge into the :telegram config map.
-   rules-content, when given, is written to approval-baseline.edn.
-   Returns {:result poll-result :calls [ordered calls]}."
-  [provider-impl telegram-overrides rules-content]
+  "Drive a fake Bot API poll with a distinct session identity. Nonoperators
+   in an explicitly allowed group exercise the interactive approval path."
+  [provider-impl telegram-overrides approval-mode]
   (let [home (fs/create-temp-dir {:prefix "theseus-turn-status-"})
+        user-id (swap! next-user-id inc)
+        approval? (= :ask approval-mode)
+        chat (if approval? {:id (- user-id) :type "supergroup"}
+                           {:id user-id :type "private"})
         calls (atom [])
         stop-server
         (server/run-server
@@ -58,7 +59,7 @@
                {:status 200
                 :headers {"content-type" "application/json"}
                 :body (json/generate-string
-                       {:ok true :result (dm-update "run the probe")})}
+                       {:ok true :result (turn-update user-id chat)})}
 
                {:status 200
                 :headers {"content-type" "application/json"}
@@ -70,10 +71,14 @@
       (spit (str (fs/path home "config.edn"))
             (pr-str {:provider :fake
                      :model "fake-deterministic"
-                     :approval/mode (if rules-content :auto-all :ask)
+                     :approval/mode (or approval-mode :auto-all)
+                     :outbox-root (str (fs/path home "outbox"))
                      :telegram (merge {:token "TESTTOKEN"
-                                       :base-url (str "http://127.0.0.1:" port)
-                                       :allowed-user-ids [owner-id]}
+                                       :base-url (str "http://127.0.0.1:" port)}
+                                      (if approval?
+                                        {:groups {(:id chat) {:respond-to :all
+                                                              :allowed-user-ids [user-id]}}}
+                                        {:allowed-user-ids [user-id]})
                                       telegram-overrides)}))
       (let [result (with-redefs [config/home (fn [] (str home))
                                  provider/complete provider-impl]
@@ -109,13 +114,7 @@
                                   {:cmd (str "echo status-probe "
                                              "8511646577:AAfakeTOKENfakeTOKENfakeTOKENfake12345")}}]})
             {:role :assistant :content "done with the probe"}))
-        {:keys [calls]} (run-status-poll provider-impl {}
-                                         "{:rules [{:name :allow-echo
-                                                     :pred (fn [tool args]
-                                                             (and (= tool \"shell\")
-                                                                  (re-find #\"^echo\"
-                                                                           (str (:cmd args)))))
-                                                     :decision :allow}]}")
+        {:keys [calls]} (run-status-poll provider-impl {} :auto-all)
         ;; The flow surface: the tool's sendMessage plus its edits.
         flow-texts (map :text (concat (parsed-sends calls)
                                       (parsed-calls calls "/editMessageText")))
@@ -165,15 +164,18 @@
           {:role :assistant
            :tool/requests [{:tool/id "t1"
                             :tool/name "shell"
-                            :tool/args {:cmd "definitely-not-allowed"}}]})
-        {:keys [calls]} (run-status-poll provider-impl
-                                         {:approval-timeout-ms 400}
-                                         nil)
+                            :tool/args {:cmd "echo requires approval"}}]})
+        {:keys [calls]} (run-status-poll provider-impl {:approval-timeout-ms 400} :ask)
         edits (parsed-calls calls "editMessageText")
         edit-texts (map :text edits)
-        texts (map :text (parsed-sends calls))]
-    (is (some (fn [t] (and t (str/includes? t "approval"))) texts)
-        "the approval prompt was sent")
+        sends (parsed-sends calls)
+        texts (map :text sends)]
+    (is (some (fn [{:keys [text reply_markup]}]
+                (and (str/includes? (or text "") "Tool approval requested")
+                     (string? reply_markup)
+                     (seq (:inline_keyboard (json/parse-string reply_markup true)))))
+              sends)
+        "the approval prompt was sent with a real inline keyboard")
     (is (some (fn [t] (and t (str/includes? t "xpired"))) edit-texts)
         "the expired prompt's keyboard is removed")
     (is (some (fn [t] (and t (or (str/includes? t "denied")

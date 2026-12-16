@@ -80,7 +80,10 @@
    "src/bb_agent/plan.clj"
    "src/bb_agent/taste.clj"
    "src/bb_agent/userbot.clj"
-   "src/bb_agent/prefetch.clj"])
+   "src/bb_agent/prefetch.clj"
+   "src/bb_agent/tool/process.clj"
+   "src/bb_agent/tool/subprocess.clj"
+   "src/bb_agent/tool/shell_jobs.clj"])
 
 (defn certify!
   "Compute weighted Rich Hickey Release Certification v2 scorecard."

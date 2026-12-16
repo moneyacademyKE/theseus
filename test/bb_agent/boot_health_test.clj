@@ -45,41 +45,39 @@
     content))
 
 (deftest log-cap-noop-cases
-  (testing "missing file → nil, no throw"
-    (is (nil? (log-cap/cap-log! (fs/path (fs/create-dirs "/tmp/bk-e6ff-missing")
-                                         "nope.log")
-                                100 50))))
-  (testing "small file → nil, content untouched"
-    (let [dir (fs/create-dirs "/tmp/bk-e6ff-small")
-          f (fs/path dir "small.log")
-          content (write-lines! f 3)]
-      (is (nil? (log-cap/cap-log! f 100000 50000)))
-      (is (= content (slurp (str f)))))))
+  (fs/with-temp-dir [dir {:prefix "theseus-log-cap-"}]
+    (testing "missing file → nil, no throw"
+      (is (nil? (log-cap/cap-log! (fs/path dir "nope.log") 100 50))))
+    (testing "small file → nil, content untouched"
+      (let [f (fs/path dir "small.log")
+            content (write-lines! f 3)]
+        (is (nil? (log-cap/cap-log! f 100000 50000)))
+        (is (= content (slurp (str f))))))))
 
 (deftest log-cap-truncates-keeping-whole-line-tail
-  (let [dir (fs/create-dirs "/tmp/bk-e6ff-big")
-        f (fs/path dir "big.log")
-        _content (write-lines! f 4000) ;; ~256 KB
-        max-bytes 100000
-        keep-bytes 50000
-        report (log-cap/cap-log! f max-bytes keep-bytes)
-        capped (slurp (str f))
-        lines (str/split-lines capped)]
-    (testing "it reports the cap with before/after sizes"
-      (is (:capped? report))
-      (is (= (fs/size f) (:after-bytes report)))
-      (is (< (:after-bytes report) (:before-bytes report))))
-    (testing "result is roughly keep-bytes, not the old size"
-      (is (< (count capped) (+ keep-bytes 200)))
-      (is (> (count capped) (- keep-bytes 5000))))
-    (testing "starts with a marker recording the drop"
-      (is (str/starts-with? (first lines) "…[log capped at boot: dropped ")))
-    (testing "tail begins on a complete original line, never a fragment"
-      (let [tail-lines (rest lines)]
-        (is (every? #(re-matches #"line-\d{6} .*" %) tail-lines))))
-    (testing "newest content survives verbatim"
-      (is (str/ends-with? capped "line-003999 padding-padding-padding-padding-padding-pad\n")))))
+  (fs/with-temp-dir [dir {:prefix "theseus-log-cap-"}]
+    (let [f (fs/path dir "big.log")
+          _content (write-lines! f 4000) ;; ~256 KB
+          max-bytes 100000
+          keep-bytes 50000
+          report (log-cap/cap-log! f max-bytes keep-bytes)
+          capped (slurp (str f))
+          lines (str/split-lines capped)]
+      (testing "it reports the cap with before/after sizes"
+        (is (:capped? report))
+        (is (= (fs/size f) (:after-bytes report)))
+        (is (< (:after-bytes report) (:before-bytes report))))
+      (testing "result is roughly keep-bytes, not the old size"
+        (is (< (count capped) (+ keep-bytes 200)))
+        (is (> (count capped) (- keep-bytes 5000))))
+      (testing "starts with a marker recording the drop"
+        (is (str/starts-with? (first lines) "…[log capped at boot: dropped ")))
+      (testing "tail begins on a complete original line, never a fragment"
+        (is (every? #(re-matches #"line-\d{6} .*" %) (rest lines))))
+      (testing "newest content survives verbatim"
+        (is (str/ends-with? capped "line-003999 padding-padding-padding-padding-padding-pad\n"))))))
 
 (deftest log-cap-never-throws
-  (testing "a directory where the log should be → nil, no throw"
-    (is (nil? (log-cap/cap-log! (fs/create-dirs "/tmp/bk-e6ff-dir") 10 5)))))
+  (fs/with-temp-dir [dir {:prefix "theseus-log-cap-"}]
+    (testing "a directory where the log should be → nil, no throw"
+      (is (nil? (log-cap/cap-log! dir 10 5))))))

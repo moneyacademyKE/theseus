@@ -24,6 +24,9 @@
        (is (zero? exit) (str out "\n" err))
        (when (kondo-present?)
          (is (str/includes? (str out err) "linting took") "runs the lint gate"))
-       (is (str/includes? out "web module graph:") "checks the web module graph")
-       (is (str/includes? out "TAP version") "runs the Node web tests")
-       (is (str/includes? out "0 failures, 0 errors.") "runs focused Clojure tests")))))
+       (let [lines (set (str/split-lines out))]
+         (doseq [suite ["bb-agent.goal.run-tests" "bb-agent.restart-checkpoint-test"
+                        "bb-agent.correction-eval-test" "bb-agent.skill-readiness-test"
+                        "bb-agent.telegram-docs-test"]]
+           (is (contains? lines (str "Testing " suite)) (str "runs " suite)))
+         (is (contains? lines "0 failures, 0 errors.") "reports the real test summaries"))))))
