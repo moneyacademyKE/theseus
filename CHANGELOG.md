@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.156.0 - 2026-12-16
+
 - **Learning Taste — Recall preferences relevant to the current task and preview why they were selected.** Private turns and `taste_profile` `pack` share a selector: pinned defaults stay on, unpinned rules require a configured term or topical phrase match, and an oversized rule no longer crowds out later rules that fit. On five synthetic turns, the nREPL replay improved precision from 7/15 to 7/7 selected rules, retained all seven expected rules, cut context from 795 to 427 characters, and added selection evidence to all five previews. The 70-character fixture retained the shorter rule 0/1 → 1/1. Ratchets `taste-recall-preview-agrees-with-private-turn` and `taste-recall-uses-phrases-and-skips-oversized-rules`: `bb -cp src:test:resources -e …` ran registered `bb-agent.taste-test` in disposable homes; shadowing Taste with the parent of 6391281 exited 1 (15 failures), candidate exited 0 (8 tests, 73 assertions). [ADR 0158](docs/adr/0158-v1-156-0-task-scoped-taste-recall.md) records commands, inputs, and the OpenCrabs/OpenCode comparison.
 
 - Repair verification: `bb anti-slop` reproduced exit 1, score 88, and three findings on the three original files from `6391281`; it exited 0 with zero findings on all six changed Clojure files, including the extracted workspace schema catalog. The no-path diagnostic scan is not the runner's changed-file scan: it exited 1 with 211 findings across 527 files, including untouched modules; no repo-wide cleanup was attempted. Provider tool schemas matched 35/35 in nREPL, with unchanged active and deferred schemas in all five tested configurations. `bb test:e2e:tool-advertisement` exited 0 (4 tests, 27 assertions). The `bb-agent.taste-test` absence gate (`taste-recall-preview-agrees-with-private-turn` and `taste-recall-uses-phrases-and-skips-oversized-rules`, command in ADR 0158) replayed with 15 expected baseline failures, exit 1, versus zero candidate failures, exit 0 (8 tests, 73 assertions each, no errors).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 6, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1118, :assertions 6585, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.155.0 - 2026-12-16
 
