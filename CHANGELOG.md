@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed — Per-command shell batch outcomes
+
+- Structured shell batch results now preserve execution, timeout budget, and timeout status from the single-command handler. This distinguishes a real timeout from an explicit exit 124 without changing command execution.
+- **Release evidence:** `commands=["sleep 5","exit 124","printf ok"]`, `timeout-ms=500`, `fail_fast=false`: the timeout was distinguishable on 1/1 pairs after vs 0/1 before; execution and budget were present on 3/3 rows after vs 0/3 before. Both returned `[124 124 0]`. The isolated baseline overlay failed `batch-shell-preserves-per-command-execution-and-timeout` (exit 1, one assertion failure); the candidate passed (exit 0), and `clojure.test/run-tests` for `bb-agent.compound-aci-prefetch-test` passed (exit 0, 6 tests, 28 assertions). [ADR 0156](docs/adr/0156-v1-154-0-shell-batch-outcomes.md) records the commands, primary-source comparison, and tradeoffs.
+
 ## v1.153.0 - 2026-12-16
 
 ### Added — `run_workflow` String-Escape Auto-Healer, Micro-Workflow Batch Nudger (ADR `0155`) & RSI Ledger Accuracy

@@ -78,6 +78,21 @@
          (is (seq (:failure/footprint res)))
          (is (some #(str/includes? % "FAIL in (my-test)") (:failure/footprint res))))))))
 
+(deftest batch-shell-preserves-per-command-execution-and-timeout
+  (with-temp-dir
+   (fn [dir]
+     (let [res (tool/handle-tool-request
+                {:tool/name "shell"
+                 :tool/args {:commands ["sleep 5" "exit 124" "printf ok"]
+                             :cwd dir :timeout-ms 500 :fail_fast false}
+                 :approval/policy :auto-all}
+                {:cwd dir})]
+       (is (= [{:status :error :exit/code 124 :executed? true :timeout-ms 500 :timed-out? true}
+               {:status :error :exit/code 124 :executed? true :timeout-ms 500}
+               {:status :ok :exit/code 0 :executed? true :timeout-ms 500}]
+              (mapv #(select-keys % [:status :exit/code :executed? :timeout-ms :timed-out?])
+                    (:results res))))))))
+
 (deftest turn-0-deterministic-prefetch-extracts-mentioned-paths
   (with-temp-dir
    (fn [dir]

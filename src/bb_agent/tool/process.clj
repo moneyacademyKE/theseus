@@ -374,13 +374,12 @@
                                    {:batch? true :count (count acc) :results acc})))
           (let [c (nth cmds idx)
                 r (run-shell! {:cmd c :cwd cwd :timeout-ms timeout-ms})
-                row (cond-> {:cmd c
-                             :status (:status r)
-                             :exit/code (:exit/code r)
-                             :stdout (str (or (:stdout r) ""))
-                             :stderr (str (or (:stderr r) ""))}
-                      (:failure/footprint r) (assoc :failure/footprint (:failure/footprint r))
-                      (:error/message r) (assoc :error/message (:error/message r)))
+                row (merge {:cmd c
+                            :exit/code (:exit/code r)
+                            :stdout (str (or (:stdout r) ""))
+                            :stderr (str (or (:stderr r) ""))}
+                           (select-keys r [:status :executed? :timed-out? :timeout-ms
+                                           :failure/footprint :error/message]))
                 acc* (conj acc row)]
             (if (and fail_fast (not= :ok (:status r)))
               (common/error-result "shell"
