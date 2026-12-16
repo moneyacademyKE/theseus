@@ -165,8 +165,10 @@
             req-form (str src-reload "(require 'clojure.test '" ns-s (when reload? " :reload") ")")
             run-form (if full-var
                        (str "(let [v (resolve '" full-var ")]"
-                            " (if-not v {:error \"test var not found: " full-var "\"}"
-                            "  (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
+                            " (cond"
+                            "  (nil? v) {:error \"test var not found: " full-var "\"}"
+                            "  (not (:test (meta v))) {:error \"var has no clojure.test test: " full-var "\"}"
+                            "  :else (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
                             "   (let [out (with-out-str (clojure.test/test-var v))"
                             "         c @clojure.test/*report-counters*]"
                             "    (assoc c :test 1 :output out)))))")

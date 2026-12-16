@@ -132,6 +132,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0154 — Decomplected Frictionless Archetype Lenses (`v1.151.0`)](adr/0154-v1-151-0-decomplected-frictionless-archetype-lenses.md)
 - [ADR 0155 — `run_workflow` String-Escape Auto-Healer & Micro-Workflow Batch Nudger (`v1.153.0`)](adr/0155-v1-153-0-workflow-escape-healer-and-micro-workflow-batch-nudger.md)
 - [ADR 0156 — Preserve per-command shell batch outcomes (`v1.154.0`)](adr/0156-v1-154-0-shell-batch-outcomes.md)
+- [ADR 0157 — Reject ordinary vars in the REPL test action (`v1.155.0`)](adr/0157-v1-155-0-repl-test-var-validation.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

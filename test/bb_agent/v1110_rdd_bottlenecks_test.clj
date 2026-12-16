@@ -46,6 +46,28 @@
         (tf/clear-search-text-cache!)
         (fs/delete-tree tmp)))))
 
+(deftest test-var-rejects-resolved-non-test-vars
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-test-var-"}))
+        opts {:cwd tmp :session/id "test-var"}
+        call #(repl/run-repl-tool! (merge opts %))
+        run #(call {:action "test" :reload? false :var %})]
+    (try
+      (is (= :ok (:status (call {:action "eval"
+                                 :code (str "(require '[clojure.string] '[clojure.test :as t]) "
+                                            "(t/deftest hourly-probe (t/is (= 2 (inc 1))))")}))))
+      (let [ordinary (run "clojure.string/join")
+            missing (run "clojure.string/no-such-var")
+            passing (run "user/hourly-probe")]
+        (is (= [:error "var has no clojure.test test: clojure.string/join"]
+               ((juxt :status :error/message) ordinary)))
+        (is (= [:error "test var not found: clojure.string/no-such-var"]
+               ((juxt :status :error/message) missing)))
+        (is (= [:ok {:test 1 :pass 1 :fail 0 :error 0}]
+               ((juxt :status :test/summary) passing))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
 (deftest write-file-reloads-live-repl-and-run-test-accepts-file-and-reloads-source-ns
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1110-wf-"}))
         sid "v1110-wf"

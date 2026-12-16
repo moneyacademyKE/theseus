@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **RDD — `repl_eval` no longer reports a passing test when the selected var is an ordinary function.** The `test` action now explains that the resolved var has no `clojure.test` test; missing vars and real tests keep their existing behavior. In a matched `repl_eval` nREPL probe (`test`, `:reload? false`), `clojure.string/join` changed from `:ok` (1 test counted, 0 assertions passed) to `:error`; missing `clojure.string/no-such-var` and passing `user/hourly-probe` were unchanged (1/3 false greens → 0/3). Ratchet `test-var-rejects-resolved-non-test-vars`: `bb -cp src:resources:test -e …` with only `e562118`'s REPL ops loaded exited 1 (1 test, 4 assertions, only the false-green assertion failed); the same invocation style running the candidate's registered `bb-agent.v1110-rdd-bottlenecks-test` suite exited 0 (5 tests, 27 assertions). See [ADR 0157](docs/adr/0157-v1-155-0-repl-test-var-validation.md) for exact commands, isolated homes, and the OpenCrabs/OpenCode comparison. Host goal-health warning shape reproduced on disposable fixtures; no live regression established.
+
 ## v1.154.0 - 2026-12-16
 
 ### Fixed — Per-command shell batch outcomes
