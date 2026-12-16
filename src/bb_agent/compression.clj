@@ -374,7 +374,7 @@
     {:role :user
      :content (str "[SYSTEM: CONTEXT COMPACTION]\n"
                    "History summarized to save context. Original goal and latest turns preserved.\n"
-                   "Use read_session_turns(from, to) to inspect verbatim turns on disk.\n\n"
+                   "Use read_session_turns(from, to) for verbatim turns, or read_session_turns(query) to find earlier dialogue by literal text. Repeat the query with the returned next-from as from to continue. If the tool is not listed, look up read_session_turns via tool discovery.\n\n"
                    "SUMMARY OF PREVIOUS WORK:\n"
                    (str/join "\n\n" tier-blocks)
                    (when mem-block (str "\n\n" mem-block)))}))

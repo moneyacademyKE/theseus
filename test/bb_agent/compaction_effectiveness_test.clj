@@ -2,6 +2,9 @@
   (:require [babashka.fs :as fs]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
+            [bb-agent.session :as session]
+            [bb-agent.tool :as tool]
+            [bb-agent.tools :as tools]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
@@ -12,6 +15,65 @@
         (f tmp))
       (finally
         (fs/delete-tree tmp)))))
+
+(deftest approved-session-history-search-recovers-compacted-dialogue
+  (with-tmp-home
+    (fn [tmp]
+      (let [id "history-probe"
+            call #(tool/handle-tool-request
+                   {:tool/name "read_session_turns" :tool/args %}
+                   {:session/id id :approval/ask (constantly :approved)
+                    :outbox-root (fs/path tmp "outbox")})]
+        (doseq [i (range 25)]
+          (session/append-turn! id {:user/input (if (#{14 21} i) "Parser.v2 smoke run" "other work")
+                                    :assistant/final (str "result " i)}))
+        (is (= [14 21] (:matches (call {:query "parser.v2"}))))
+        (is (= [21] (:matches (call {:query "result 21"}))))
+        (is (= [] (:matches (call {:query "parserXv2"}))))
+        (is (= [21] (:matches (call {:query "PARSER.V2" :from 15}))))
+        (let [first-page (call {:query "result"})
+              second-page (call {:query "result" :from (:next-from first-page)})
+              third-page (call {:query "result" :from (:next-from second-page)})]
+          (is (= [10 20 nil] (mapv :next-from [first-page second-page third-page])))
+          (is (= (range 25) (mapcat :matches [first-page second-page third-page]))))
+        (is (= 1 (:count (call {:from 14 :to 14}))))))))
+
+(deftest history-search-validates-and-offloads-without-losing-the-tail
+  (with-tmp-home
+    (fn [tmp]
+      (let [id "history-offload-probe"
+            call #(tool/handle-tool-request
+                   {:tool/name "read_session_turns" :tool/args %}
+                   {:session/id id :approval/ask (constantly :approved)
+                    :outbox-root (fs/path tmp "outbox")})
+            input (str "find-me " (apply str (repeat 25000 "x")) " TAIL")]
+        (session/append-turn! id {:user/input input})
+        (doseq [[args message] [[{:query " "} "query must be a non-blank string"]
+                                [{:query 5} "query must be a non-blank string"]
+                                [{:query "x" :from "bad"} "from and to must be non-negative integers with from <= to"]
+                                [{:from 0} "from and to must be non-negative integers with from <= to"]
+                                [{:query "x" :to -1} "from and to must be non-negative integers with from <= to"]]]
+          (is (= message (:error/message (call args))) (pr-str args)))
+        (let [{:keys [status matches output truncated?] path :offload/path} (call {:query "find-me"})]
+          (is (= :ok status))
+          (is (= [0] matches))
+          (is (true? truncated?))
+          (is (<= (count output) 20000))
+          (is (str/starts-with? output "Matching turns: 0"))
+          (is (and path (str/includes? output path) (fs/regular-file? path)))
+          (when (and path (fs/regular-file? path))
+            (is (= (str "[Turn 0]\nUser: " input "\nAssistant: ") (slurp path)))))))))
+
+(deftest compaction-guides-history-search-across-tool-modes
+  (let [schema #(some (fn [d] (when (= "read_session_turns" (get-in d [:function :name]))
+                                (get-in d [:function :parameters :properties "query" :type]))) %)
+        text (:content (#'compression/format-compaction-message [] {}))]
+    (is (= "string" (schema (tools/active-definitions {}))))
+    (doseq [cfg [{:tools/lazy? true} {:tools/mode :hybrid} {:tools/mode :codemode}]]
+      (is (= "string" (schema (tools/search-deferred-tools cfg "read_session_turns"))) (pr-str cfg)))
+    (is (str/includes? text "read_session_turns(query)"))
+    (is (str/includes? text "next-from as from"))
+    (is (str/includes? text "via tool discovery"))))
 
 (deftest extract-turn-artifacts-captures-mutated-files-and-failed-tools
   (let [turns [{:turn/index 0

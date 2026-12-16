@@ -1155,27 +1155,35 @@
 (def ^:private max-session-turns-slice 10)
 (def ^:private max-session-turns-chars 20000)
 
-(defn- read-session-turns! [{:keys [from to] :session/keys [id]}]
-  (let [from-n (cond (integer? from) (long from)
-                     (string? from) (parse-long (str/trim from))
-                     :else nil)
-        to-n (cond (integer? to) (long to)
-                   (string? to) (parse-long (str/trim to))
-                   :else nil)]
+(defn- read-session-turns! [{:keys [from to query] :session/keys [id]}]
+  (let [index (fn [v] (cond (integer? v) (parse-long (str v))
+                            (string? v) (parse-long (str/trim v))))
+        search? (some? query)
+        from-n (if (and search? (nil? from)) 0 (index from))
+        to-n (index to)]
     (cond
       (str/blank? (str (or id "")))
       (common/error-result "read_session_turns"
                            "read_session_turns requires an active session"
                            {:executed? false})
 
-      (or (nil? from-n) (nil? to-n) (neg? from-n) (< to-n from-n))
+      (and search? (or (not (string? query)) (str/blank? query)))
+      (common/error-result "read_session_turns" "query must be a non-blank string"
+                           {:executed? false})
+
+      (or (nil? from-n) (neg? from-n)
+          (if (nil? to-n) (or (not search?) (some? to)) (< to-n from-n)))
       (common/error-result "read_session_turns"
                            "from and to must be non-negative integers with from <= to"
                            {:executed? false})
 
       :else
-      (let [capped-to (min to-n (+ from-n (dec max-session-turns-slice)))
-            turns (session/load-turn-range id from-n capped-to)
+      (let [capped-to (when-not search?
+                        (min to-n (+' from-n (dec max-session-turns-slice))))
+            {:keys [turns next-from]} (if search?
+                                       (session/search-turns id query from-n to-n max-session-turns-slice)
+                                       {:turns (session/load-turn-range id from-n capped-to)})
+            indexes (when search? (mapv :turn/index turns))
             rendered (str/join
                       "\n\n"
                       (map (fn [{:keys [turn/index user/input assistant/final]}]
@@ -1183,18 +1191,26 @@
                                   "User: " (or input "") "\n"
                                   "Assistant: " (or final "")))
                            turns))
+            header (when search?
+                     (str (if (seq indexes) (str "Matching turns: " (str/join ", " indexes))
+                              "No matching turns.")
+                          (when next-from (str ". Repeat query with from=" next-from " to continue."))
+                          (when (seq indexes) "\n\n")))
             {:keys [text truncated? offload-path]}
             (aci/bounded-with-offload!
              rendered
-             max-session-turns-chars
+             (- max-session-turns-chars (count header))
              {:session-id id
               :tag "session_turns"
-              :label "[truncated]"})]
+              :label "[truncated]"
+              :strict-cap? search?})]
         (common/ok-result "read_session_turns"
                           (cond-> {:from from-n
-                                   :to capped-to
+                                   :to (if search? to-n capped-to)
                                    :count (count turns)
-                                   :output text}
+                                   :output (str header text)}
+                            search? (assoc :matches indexes)
+                            next-from (assoc :next-from next-from)
                             truncated? (assoc :truncated? true)
                             offload-path (assoc :offload/path offload-path)))))))
 

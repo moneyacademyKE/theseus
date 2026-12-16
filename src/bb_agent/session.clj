@@ -327,6 +327,26 @@
       (mapv (fn [idx] (assoc (nth turns idx) :turn/index idx))
             (range start (inc end))))))
 
+(defn search-turns
+  "Return up to limit persisted dialogue matches in ascending turn order,
+   plus the next inclusive index if another match exists. Does not search
+   tool results or separate offload files."
+  [session-id query from to limit]
+  (let [turns (load-turns session-id)
+        end (min (dec (count turns)) (or to Long/MAX_VALUE))
+        lower #(.toLowerCase (str %) java.util.Locale/ROOT)
+        needle (lower query)
+        matches (into []
+                      (comp (map #(assoc (nth turns %) :turn/index %))
+                            (filter (fn [turn]
+                                      (some #(str/includes? (lower %) needle)
+                                            [(:user/input turn) (:assistant/final turn)])))
+                            (take (inc limit)))
+                      (range from (inc end)))]
+    (if (> (count matches) limit)
+      {:turns (pop matches) :next-from (inc (:turn/index (nth matches (dec limit))))}
+      {:turns matches})))
+
 (defn reset!
   "Archive the session's turn history: the file moves aside with a
    timestamp suffix, never deleted. Clears any compaction checkpoint so the

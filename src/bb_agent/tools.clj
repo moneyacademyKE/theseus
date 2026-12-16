@@ -67,12 +67,12 @@
    {:type "function"
     :function
     {:name "read_session_turns"
-     :description "Read a verbatim inclusive range of earlier turns [from..to] from the current session on disk (use the [Turns A-B] provenance tags in compacted summaries to drill down). Max 10 turns per call."
+     :description "Recover verbatim turns from the current session on disk. Pass from and to for an exact inclusive range (e.g. from [Turns A-B] provenance), or query for case-insensitive literal dialogue search with optional bounds. Max 10 turns per call."
      :parameters
      {:type "object"
-      :properties {"from" {:type "integer" :description "0-based starting turn index (inclusive)"}
-                   "to" {:type "integer" :description "0-based ending turn index (inclusive)"}}
-      :required ["from" "to"]}}}
+      :properties {"from" {:type "integer" :description "0-based inclusive starting index or search continuation; search defaults to 0"}
+                   "to" {:type "integer" :description "0-based inclusive ending index; search defaults to the end of history"}
+                   "query" {:type "string" :description "Literal text to find in user messages and final replies; omit for range reads"}}}}}
    {:type "function"
     :function
     {:name "query_graph"
