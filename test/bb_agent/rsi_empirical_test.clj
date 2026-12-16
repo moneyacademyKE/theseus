@@ -21,6 +21,29 @@
       (finally
         (fs/delete-tree tmp)))))
 
+(defn- receipt-at [at fkey]
+  (cond-> {:at (.toEpochMilli (Instant/parse at)) :session/id "evidence-test"
+           :tool "shell" :ok? (nil? fkey)}
+    fkey (assoc :failure/key fkey)))
+
+(defn- write-cli-evidence-fixture! [tmp start cut end]
+  (let [receipt-file (fs/path tmp "state" "receipts" "2026-01.jsonl")
+        before [[start "shell" :error "shell:old"]
+                [start "shell" :ok nil]
+                [start "read_file" :error "read_file:old"]]
+        after (concat (repeat 2 [cut "shell" :ok nil])
+                      [[cut "read_file" :ok nil]
+                       [cut "read_file" :ok :missing]
+                       [end "shell" :error "shell:outside"]])]
+    (fs/create-dirs (fs/parent receipt-file))
+    (doseq [[at tool status key] (concat before after)]
+      (usage/append-event! {:usage/event :tool :created/at at :session/id "cli-test"
+                            :tool/name tool :tool/status status :ok (= :ok status)})
+      (when-not (= :missing key)
+        (spit (str receipt-file)
+              (str (json/generate-string (assoc (receipt-at at key) :tool tool)) "\n")
+              :append true)))))
+
 (deftest receipts-persist-pii-free-failure-keys-and-cluster-cleanly
   (with-tmp-home
     (fn [_]
@@ -134,11 +157,6 @@
       (is (= 0.0 (:overall-fail-rate-delta delta)))
       (is (false? (:net-improved? delta))))))
 
-(defn- receipt-at [at fkey]
-  (cond-> {:at (.toEpochMilli (Instant/parse at)) :session/id "evidence-test"
-           :tool "shell" :ok? (nil? fkey)}
-    fkey (assoc :failure/key fkey)))
-
 (deftest daily-cycle-persists-full-bounded-evidence-and-follows-activation
   (with-tmp-home
     (fn [tmp]
@@ -207,28 +225,13 @@
       (let [start "2026-01-01T12:00:00Z"
             cut "2026-01-02T12:00:00Z"
             end "2026-01-03T12:00:00Z"
-            receipt-file (fs/path tmp "state" "receipts" "2026-01.jsonl")
             report rsi/activation-report
             run (fn [now]
                   (with-redefs [rsi/activation-report #(report % now)]
                     (edn/read-string (with-out-str (cli/-main "rsi" "evidence" cut)))))
             files #(into {} (map (fn [p] [(str p) (slurp (str p))]))
                          (filter fs/regular-file? (fs/glob tmp "**")))]
-        (fs/create-dirs (fs/parent receipt-file))
-        (doseq [[at tool status key] [[start "shell" :error "shell:old"]
-                                     [start "shell" :ok nil]
-                                     [start "read_file" :error "read_file:old"]
-                                     [cut "shell" :ok nil]
-                                     [cut "shell" :ok nil]
-                                     [cut "read_file" :ok nil]
-                                     [cut "read_file" :ok :missing]
-                                     [end "shell" :error "shell:outside"]]]
-          (usage/append-event! {:usage/event :tool :created/at at :session/id "cli-test"
-                                :tool/name tool :tool/status status :ok (= :ok status)})
-          (when-not (= :missing key)
-            (spit (str receipt-file)
-                  (str (json/generate-string (assoc (receipt-at at key) :tool tool)) "\n")
-                  :append true)))
+        (write-cli-evidence-fixture! tmp start cut end)
         (let [original (files)
               result (run (Instant/parse end))
               sig (get-in result [:comparison :signature-deltas])]
