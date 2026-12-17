@@ -31,16 +31,20 @@
        (doto (Thread. r "theseus-delight")
          (.setDaemon true))))))
 
+(defn- report-delight-failure! [operation error]
+  (binding [*out* *err*]
+    (println "Telegram delight failed:" operation (str (class error)))))
+
 (defn run-parallel!
-  "Run a delight side-effect strictly in parallel to the active session on a
-   dedicated daemon pool. Fail-open: never throws or blocks the turn thread."
+  "Run a delight side-effect on the dedicated daemon pool, without blocking the turn."
   [f]
   (when (fn? f)
     (try
       (.submit ^java.util.concurrent.ExecutorService delight-executor
                ^Runnable (fn []
-                           (try (f) (catch Throwable _ nil))))
-      (catch Throwable _ nil))))
+                           (try (f)
+                                (catch Throwable e (report-delight-failure! :parallel-effect e)))))
+      (catch Throwable e (report-delight-failure! :parallel-submit e)))))
 
 ;; ── 1. Narrative Beats & Visual Progress ────────────────────────────────────
 
@@ -124,32 +128,31 @@
       @taken)))
 
 (defn highest-utility-next-action
-  "Deterministically compute the single highest-utility next action right now
-   so a 1-tap button eliminates typing (ADR 0148):
-   1. Active/unfinished plan in this session -> continue & verify remaining steps
-   2. Ready Bead in `.beads/tasks.edn` -> claim & execute top ready Bead
-   3. Fallback -> verify repo gates (tests/lint/heal) & propose highest-leverage move."
+  "Prioritize active plan work (including final verification), then ready beads."
   [session-id]
-  (let [unfinished (when session-id
-                     (try (plan/incomplete-steps session-id) (catch Exception _ nil)))
-        top-bead (try (first (beads/ready-queue (beads/repo-root))) (catch Exception _ nil))]
+  (let [work (when session-id
+               (try (first (plan/incomplete-steps session-id))
+                    (catch Exception e (report-delight-failure! :next-plan-work e))))]
     (cond
-      (seq unfinished)
-      {:label (str "⚡ Finish Step " (:index (first unfinished)))
-       :action "auto_next"
-       :prompt (str "Continue the active plan from step " (:index (first unfinished))
-                    " (" (:title (first unfinished)) "), verify it with receipts, and complete remaining steps.")}
+      (= :verify-all (:kind work))
+      {:label "⚡ Retry plan verification" :action "auto_next" :prompt (:prompt work)}
 
-      top-bead
-      {:label (str "⚡ Next: " (subs (str (:title top-bead)) 0 (min 22 (count (str (:title top-bead))))))
+      work
+      {:label (str "⚡ Finish Step " (:index work))
        :action "auto_next"
-       :prompt (str "Claim and execute ready Bead `" (:id top-bead) "` (" (:title top-bead)
-                    ") end-to-end with Red/Green TDD and verification receipts.")}
+       :prompt (str "Continue the active plan from step " (:index work)
+                    " (" (:title work) "), verify it with receipts, and complete remaining steps.")}
 
       :else
-      {:label "⚡ Highest-Utility Next"
-       :action "auto_next"
-       :prompt "Inspect git status, open PRs/beads, and recent test/heal state, then immediately execute the single highest-utility next engineering action with full verification receipts."})))
+      (if-let [bead (try (first (beads/ready-queue (beads/repo-root)))
+                        (catch Exception e (report-delight-failure! :next-ready-bead e)))]
+        {:label (str "⚡ Next: " (subs (str (:title bead)) 0 (min 22 (count (str (:title bead))))))
+         :action "auto_next"
+         :prompt (str "Claim and execute ready Bead `" (:id bead) "` (" (:title bead)
+                      ") end-to-end with Red/Green TDD and verification receipts.")}
+        {:label "⚡ Highest-Utility Next"
+         :action "auto_next"
+         :prompt "Inspect git status, open PRs/beads, and recent test/heal state, then immediately execute the single highest-utility next engineering action with full verification receipts."}))))
 
 (defn steering-keyboard
   "Inline buttons removed from Telegram Flow Cards per owner directive;
@@ -242,7 +245,7 @@
        (when @changed?
          (try
            (presence/reaction! telegram-cfg chat-id message-id (assoc opts :emoji emoji))
-           (catch Exception _ nil)))))))
+           (catch Exception e (report-delight-failure! :reaction e))))))))
 
 ;; ── 5. Native Telegram GIF (sendAnimation) Delight ──────────────────────────
 
@@ -289,7 +292,7 @@
                 (when-let [{:keys [ref caption]} (get catalog mood)]
                   (try
                     (send-animation! telegram-cfg chat-id ref (assoc opts :thread-id thread-id :caption caption))
-                    (catch Exception _ nil))))]
+                    (catch Exception e (report-delight-failure! :animation e)))))]
     (if parallel?
       (run-parallel! fire!)
       (fire!))))

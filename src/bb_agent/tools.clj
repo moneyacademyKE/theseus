@@ -134,10 +134,10 @@
    {:type "function"
     :function
     {:name "plan"
-     :description "Manage the structured session plan (actions: init, start, complete, skip, add_step, status, clear). Supports step dependencies (depends_on), per-step verify_cmd + rollback_on_fail, whole-plan verify_all_cmd, and live Telegram checklist cards."
+     :description "Manage the structured session plan (actions: init, start, complete, skip, verify_all, add_step, status, clear). Use verify_all to retry the saved whole-plan check once all steps are terminal, without redoing a step. Supports step dependencies (depends_on), per-step verify_cmd + rollback_on_fail, whole-plan verify_all_cmd, and live Telegram checklist cards."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: init, start, complete, skip, add_step, status, clear"}
+      :properties {"action" {:type "string" :description "One of: init, start, complete, skip, verify_all, add_step, status, clear"}
                    "title" {:type "string" :description "Plan title (for init) or new step title (for add_step)"}
                    "steps" {:type "array" :description "Ordered step titles (strings) or objects ({title, depends_on}) (for init)"}
                    "step" {:type "integer" :description "1-based step index (for start/complete/skip)"}

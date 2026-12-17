@@ -1,9 +1,11 @@
 (ns bb-agent.plan-engine-v2-test
   (:require [babashka.fs :as fs]
+            [bb-agent.beads :as beads]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.plan :as plan]
             [bb-agent.provider :as provider]
+            [bb-agent.telegram-delight :as delight]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
@@ -17,10 +19,10 @@
 
 (deftest gap-a-resumable-plans-and-bounded-resume-prompt
   (with-tmp-home
-    (fn [_]
-      (plan/run-plan-tool {:action "init" :title "Overnight build" :steps ["Step A" "Step B"]}
-                          {:session/id "res-1"})
-      (plan/run-plan-tool {:action "complete" :step 1} {:session/id "res-1"})
+    (fn [tmp]
+      (let [cfg {:session/id "res-1" :outbox-root (str (fs/path tmp "outbox"))}]
+        (plan/run-plan-tool {:action "init" :title "Overnight build" :steps ["Step A" "Step B"]} cfg)
+        (plan/run-plan-tool {:action "complete" :step 1} cfg))
       (let [rs (plan/resumable-plans)
             p1 (plan/record-resume! "res-1")
             prompt (plan/resume-prompt p1)]
@@ -30,8 +32,7 @@
         (is (str/includes? prompt "Overnight build"))
         (is (str/includes? prompt "Step B")))
       ;; Exhaust max-resumes (default 3) -> no longer resumable
-      (plan/record-resume! "res-1")
-      (plan/record-resume! "res-1")
+      (dotimes [_ 2] (plan/record-resume! "res-1"))
       (is (empty? (plan/resumable-plans))))))
 
 (deftest gap-b-core-auto-escalates-model-on-plan-stall
@@ -45,7 +46,8 @@
                  :approval/mode :auto-all
                  :plan/escalation-model "cx/gpt-6.2-sol"
                  :plan/completion-gate? false
-                 :session/id "esc-1" :cwd tmp :hooks/enabled? false}]
+                 :session/id "esc-1" :cwd tmp :hooks/enabled? false
+                 :outbox-root (str (fs/path tmp "outbox"))}]
         (with-redefs [provider/complete
                       (fn [_ req]
                         (let [n (swap! calls inc)]
@@ -65,7 +67,7 @@
 (deftest improvements-1-to-5-dag-timing-verify-all-skip-add-and-archive
   (with-tmp-home
     (fn [tmp]
-      (let [cfg {:session/id "imp-1" :cwd tmp}]
+      (let [cfg {:session/id "imp-1" :cwd tmp :outbox-root (str (fs/path tmp "outbox"))}]
         ;; #1 DAG dependencies + #3 verify_all_cmd
         (plan/run-plan-tool {:action "init"
                              :title "Full pipeline"
@@ -103,3 +105,80 @@
           (is (str/includes? html "⏭️ Optional lint"))
           (is (str/includes? html "Plan completed and archived"))
           (is (= 1 (count archived))))))))
+
+(deftest failed-final-check-is-resumable-and-retry-preserves-step-evidence
+  (with-tmp-home
+    (fn [tmp]
+      (let [sid "verify-replay"
+            cfg {:session/id sid :cwd tmp :outbox-root (str (fs/path tmp "outbox"))}
+            verify-all #(plan/run-plan-tool {:action "verify_all"} cfg)]
+        (plan/run-plan-tool {:action "init" :steps ["Build" "Review"]
+                             :verify_all_cmd "test -f marker"} cfg)
+        (is (false? (:executed? (verify-all))) "cannot retry before steps are terminal")
+        (plan/run-plan-tool {:action "complete" :step 1 :note "build witness"} cfg)
+        (let [failed (plan/run-plan-tool {:action "skip" :step 2 :reason "covered elsewhere"} cfg)
+              pending (plan/load-plan sid)
+              card (plan/render-plan-card-html pending)]
+          (is (str/includes? (:error/message failed) "failed (exit 1)"))
+          (is (empty? (plan/list-archived-plans)))
+          (is (not (str/includes? card "completed and archived")))
+          (is (str/includes? card "awaiting whole-plan verification"))
+          (is (= [sid] (mapv :session/id (plan/resumable-plans))))
+          (is (str/includes? (plan/resume-prompt pending) "verify_all"))
+          (is (str/includes? (or (plan/completion-gate-nudge sid) "") "verify_all"))
+          (is (str/includes? (plan/plan-state-block sid) "verify_all"))
+          (let [retry (verify-all)]
+            (is (= :error (:status retry)))
+            (is (= 1 (get-in retry [:verify-all :exit])))
+            (is (= pending (plan/load-plan sid))))
+          (spit (str (fs/path tmp "marker")) "ok")
+          (let [result (verify-all)]
+            (is (= :ok (:status result)))
+            (is (= 0 (get-in result [:verify-all :exit])))
+            (is (= (:steps pending) (:steps (plan/load-plan sid))))
+            (is (= 1 (count (plan/list-archived-plans))))
+            (is (empty? (plan/resumable-plans)))
+            (is (nil? (plan/completion-gate-nudge sid)))
+            (is (false? (:executed? (verify-all))) "finished plans cannot rerun the check")))))))
+
+(deftest telegram-next-action-prefers-plan-verification-to-other-work
+  (with-tmp-home
+    (fn [tmp]
+      (with-redefs [beads/repo-root (constantly tmp)
+                    beads/ready-queue (constantly [{:id "bd-other" :title "Other work"}])]
+        (let [sid "telegram-plan-work"
+              cfg {:session/id sid :cwd tmp :outbox-root (str (fs/path tmp "outbox"))}
+              next-action #(delight/highest-utility-next-action sid)]
+          (plan/run-plan-tool {:action "init" :steps ["Build"]
+                               :verify_all_cmd "test -f marker"} cfg)
+          (is (= "⚡ Finish Step 1" (:label (next-action))))
+          (is (= :error (:status (plan/run-plan-tool {:action "complete" :step 1} cfg))))
+          (let [{:keys [label action prompt]} (next-action)]
+            (is (= "⚡ Retry plan verification" label))
+            (is (= "auto_next" action))
+            (is (str/includes? prompt "verify_all")))
+          (spit (str (fs/path tmp "marker")) "ok")
+          (is (= :ok (:status (plan/run-plan-tool {:action "verify_all"} cfg))))
+          (is (str/includes? (:prompt (next-action)) "bd-other")))))))
+
+(deftest turn-nudges-verification-instead-of-accepting-premature-final
+  (with-tmp-home
+    (fn [tmp]
+      (let [sid "gate-replay"
+            cfg {:session/id sid :cwd tmp :outbox-root (str (fs/path tmp "outbox"))
+                 :provider :fake :model "fake" :approval/mode :auto-all :hooks/enabled? false}
+            requests (atom [])]
+        (plan/run-plan-tool {:action "init" :steps ["Build"] :verify_all_cmd "test -f marker"} cfg)
+        (plan/run-plan-tool {:action "complete" :step 1 :note "witness"} cfg)
+        (with-redefs [provider/complete
+                      (fn [_ req]
+                        (case (count (swap! requests conj (:messages req)))
+                          1 {:content "Done." :tool/requests []}
+                          2 (do (spit (str (fs/path tmp "marker")) "ok")
+                                {:content "" :tool/requests [{:id "retry" :tool/name "plan"
+                                                              :tool/args {:action "verify_all"}}]})
+                          {:content "Verification passed." :tool/requests []}))]
+          (core/run-turn! cfg "What is the status?"))
+        (is (= 3 (count @requests)))
+        (is (str/includes? (or (-> @requests second last :content) "") "verify_all"))
+        (is (= 1 (count (plan/list-archived-plans))))))))

@@ -14,6 +14,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.plan-manifest :as pm]
+            [bb-agent.plan-progress :as progress]
             [bb-agent.platform :as platform]
             [bb-agent.session :as session]
             [bb-agent.time-travel :as time-travel]
@@ -24,8 +25,6 @@
 
 (def ^:private default-max-resumes 3)
 (def ^:private max-archived-plans 50)
-(def ^:private terminal-step-statuses #{:done :skipped})
-
 (def ^:private safe-session-id session/safe-session-id)
 
 (defn- plans-dir []
@@ -46,78 +45,29 @@
     (boolean (and (map? p) (= :active (:status p)) (seq (:steps p))))))
 
 (defn incomplete-steps
-  "Return unfinished steps (not `:done` or `:skipped`) for an active plan, or nil."
+  "Return work blocking active-plan completion: unfinished steps, or a :verify-all item."
   [session-id]
-  (when-let [p (load-plan session-id)]
-    (when (= :active (:status p))
-      (seq (remove #(contains? terminal-step-statuses (:status %)) (:steps p))))))
+  (progress/remaining-work (load-plan session-id)))
 
 (defn completion-gate-nudge
-  "Build a crisp mechanical nudge when the model tries to finalize with unfinished plan steps."
+  "Build a mechanical nudge when the model tries to finalize an unfinished plan."
   [session-id]
-  (when-let [p (load-plan session-id)]
-    (when-let [rem (incomplete-steps session-id)]
-      (str "Active plan \"" (:title p) "\" still has " (count rem)
-           " unfinished step(s): "
-           (str/join "; " (map #(str (:index %) ". " (:title %)) (take 5 rem)))
-           ". Complete and verify them via `plan {action: \"complete\"}` (or `skip` if obsolete) before finishing, "
-           "or call `plan {action: \"clear\"}` if the plan was intentionally abandoned."))))
+  (let [plan (load-plan session-id)
+        work (progress/remaining-work plan)]
+    (when (seq work)
+      (if (= :verify-all (:kind (first work)))
+        (:prompt (first work))
+        (str "Active plan \"" (:title plan) "\" still has " (count work)
+             " unfinished step(s): "
+             (str/join "; " (map #(str (:index %) ". " (:title %)) (take 5 work)))
+             ". Complete and verify them via `plan {action: \"complete\"}` (or `skip` if obsolete) before finishing, "
+             "or call `plan {action: \"clear\"}` if the plan was intentionally abandoned.")))))
 
-(defn- esc-html [s]
-  (-> (str (or s ""))
-      (str/replace "&" "&amp;")
-      (str/replace "<" "&lt;")
-      (str/replace ">" "&gt;")))
+(defn render-plan-card-html [plan]
+  (progress/render-plan-card-html plan))
 
-(defn- fmt-ms [ms]
-  (when (and (number? ms) (>= (long ms) 100))
-    (let [secs (/ (double ms) 1000.0)]
-      (if (< secs 60.0)
-        (format "%.1fs" secs)
-        (format "%dm%02ds" (long (quot secs 60)) (long (mod secs 60)))))))
-
-(defn render-plan-card-html
-  "Render a clean, live Telegram HTML checklist card for `plan` (ADRs 0136–0137)."
-  [plan]
-  (when (map? plan)
-    (let [steps (vec (or (:steps plan) []))
-          total (count steps)
-          finished-count (count (filter #(contains? terminal-step-statuses (:status %)) steps))
-          archived? (or (= :completed (:status plan)) (and (pos? total) (= finished-count total)))
-          header (str "<b>" (if archived? "✅ " "📋 ") (esc-html (:title plan)) "</b>")
-          lines (map (fn [{:keys [title status duration-ms]}]
-                       (let [dur (when-let [d (fmt-ms duration-ms)] (str " (" d ")"))]
-                         (case status
-                           :done (str "☑️ " (esc-html title) dur)
-                           :skipped (str "⏭️ " (esc-html title))
-                           :in-progress (str "⏳ <b>" (esc-html title) "</b>")
-                           (str "⬜ " (esc-html title)))))
-                     steps)
-          total-ms (when (and archived? (:created-at plan) (:completed-at plan))
-                     (max 0 (- (long (:completed-at plan)) (long (:created-at plan)))))
-          footer (if archived?
-                   (if-let [d (fmt-ms total-ms)]
-                     (str "<i>Plan completed and archived in " d ".</i>")
-                     "<i>Plan completed and archived.</i>")
-                   (str "<i>" finished-count "/" total " steps completed</i>"))]
-      (str header "\n" (str/join "\n" lines) "\n" footer))))
-
-(defn plan-state-block
-  "Render a compact harness-written `## PLAN STATE (harness)` block for
-   injection into the system prompt when the session has an active plan."
-  [session-id]
-  (when-let [p (load-plan session-id)]
-    (when (and (= :active (:status p)) (seq (:steps p)))
-      (str "## PLAN STATE (harness)\n"
-           "Title: " (:title p) "\n"
-           (when (seq (:may-touch p))
-             (str "May-touch: " (str/join ", " (:may-touch p)) "\n"))
-           (str/join "\n"
-                     (map (fn [{:keys [index title status depends-on fail-history]}]
-                            (str "[" (name (or status :pending)) "] " index ". " title
-                                 (when (seq depends-on) (str " (after " (str/join "," depends-on) ")"))
-                                 (pm/format-fail-history fail-history)))
-                          (:steps p)))))))
+(defn plan-state-block [session-id]
+  (progress/state-block (load-plan session-id)))
 
 (defn plan-gate-blocked?
   "True when cfg sets :plan/gate-after-tool-calls N, the turn has already
@@ -184,7 +134,7 @@
     (->> (:depends-on step)
          (filter (fn [dep-idx]
                    (let [d (get by-idx (long dep-idx))]
-                     (not (contains? terminal-step-statuses (:status d))))))
+                     (not (progress/terminal-step? d)))))
          vec)))
 
 (defn- run-verify-cmd [cmd cwd]
@@ -254,10 +204,8 @@
                               cp-id (assoc :checkpoint-id cp-id))))))))))
 
 (defn- finalize-if-complete! [session-id cwd]
-  (let [p (load-plan session-id)
-        all-terminal? (and (map? p) (seq (:steps p))
-                           (every? #(contains? terminal-step-statuses (:status %)) (:steps p)))]
-    (if-not all-terminal?
+  (let [p (load-plan session-id)]
+    (if-not (progress/all-steps-terminal? p)
       {:ok true :plan p}
       (if-let [gcmd (:verify-all-cmd p)]
         (let [gv (run-verify-cmd gcmd cwd)]
@@ -360,7 +308,7 @@
 ;; ── Auto-Resume Discovery & Prompt Builder (Gap A) ───────────────────────────
 
 (defn resumable-plans
-  "Return active plans with unfinished steps whose `:resume-count` is below `:max-resumes`."
+  "Return active plans with unfinished steps or verification, below their resume limit."
   []
   (let [pdir (plans-dir)]
     (if-not (fs/directory? pdir)
@@ -369,7 +317,7 @@
            (keep #(aio/read-edn-safe % nil))
            (filter (fn [p]
                      (and (= :active (:status p))
-                          (some #(not (contains? terminal-step-statuses (:status %))) (:steps p))
+                          (seq (progress/remaining-work p))
                           (< (long (or (:resume-count p) 0))
                              (long (or (:max-resumes p) default-max-resumes))))))
            (sort-by :created-at)
@@ -390,14 +338,16 @@
   [p]
   (when (map? p)
     (let [done (filter #(= :done (:status %)) (:steps p))
-          nxt (first (remove #(contains? terminal-step-statuses (:status %)) (:steps p)))]
+          nxt (first (progress/unfinished-steps p))]
       (str "Resume active plan \"" (:title p) "\" (resume "
            (long (or (:resume-count p) 0)) "/" (long (or (:max-resumes p) default-max-resumes)) "). "
            (when (seq done)
              (str "Completed: " (str/join ", " (map :title done)) ". "))
            (when nxt
              (str "Next unfinished step: #" (:index nxt) " " (:title nxt) ". "))
-           "Continue and verify via `plan {action: \"complete\"}`."))))
+           (if (progress/awaiting-verification? p)
+             progress/verification-next-action
+             "Continue and verify via `plan {action: \"complete\"}`.")))))
 
 (defn- emit-plan! [cfg event]
   (when-let [emit (:status/emit cfg)]
@@ -476,6 +426,16 @@
               {:tool/name "plan" :status :ok :executed? true :plan (:plan res)})
           {:tool/name "plan" :status :error :executed? false :error/message (:error res)}))
 
+      "verify_all"
+      (if (progress/awaiting-verification? (load-plan sid))
+        (let [{:keys [ok plan error verify-all]} (finalize-if-complete! sid (:cwd cfg))]
+          (emit-plan! cfg {:status :plan/update :plan plan})
+          (cond-> {:tool/name "plan" :status (if ok :ok :error) :executed? true
+                   :plan plan :verify-all verify-all}
+            error (assoc :error/message error)))
+        {:tool/name "plan" :status :error :executed? false
+         :error/message "No active plan awaiting whole-plan verification"})
+
       "status"
       {:tool/name "plan" :status :ok :executed? true :plan (load-plan sid)}
 
@@ -489,7 +449,10 @@
   (let [[cmd sid] args]
     (case cmd
       "active" (doseq [p (resumable-plans)]
-                 (println (str (:session/id p) " — " (:title p) " (" (count (incomplete-steps (:session/id p))) " remaining)")))
+                 (println (str (:session/id p) " — " (:title p)
+                               (if (progress/awaiting-verification? p)
+                                 " (awaiting whole-plan verification)"
+                                 (str " (" (count (progress/unfinished-steps p)) " remaining)")))))
       "archive" (doseq [p (list-archived-plans 20)]
                   (println (str (:session/id p) " — " (:title p) " [" (name (or (:status p) :completed)) "]")))
       "show" (println (or (some-> (load-plan (or sid "default")) pr-str) "(no plan)"))

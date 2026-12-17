@@ -79,6 +79,7 @@
    "src/bb_agent/tool_breaker.clj"
    "src/bb_agent/tool_efficiency.clj"
    "src/bb_agent/plan.clj"
+   "src/bb_agent/plan_progress.clj"
    "src/bb_agent/taste.clj"
    "src/bb_agent/userbot.clj"
    "src/bb_agent/prefetch.clj"
