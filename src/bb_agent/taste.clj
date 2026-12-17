@@ -11,12 +11,12 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.taste-recall :as recall]
             [bb-agent.tool.common :as common]
             [clojure.set :as cset]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
-           (java.security MessageDigest)
-           (java.util.regex Pattern)))
+           (java.security MessageDigest)))
 
 (def ^:private valid-domains #{:code :prose :ui :ops :general})
 (def ^:private valid-polarities #{:prefer :avoid})
@@ -25,11 +25,6 @@
 (def ^:private max-signal-clause-chars 140)
 (def ^:private default-min-confidence 0.6)
 (def ^:private default-pack-budget 900)
-
-(def ^:private stopword-terms
-  #{"it" "this" "that" "these" "those" "here" "there" "them" "they"
-    "something" "anything" "nothing" "everything" "stuff" "things"
-    "one" "ones" "way" "now" "then" "just" "really" "very"})
 
 (defn- store-path [] (str (fs/path (config/home) "state" "taste.edn")))
 (defn- lock-path [] (str (fs/path (config/home) "state" "taste.edn.lock")))
@@ -65,7 +60,7 @@
     (when (and (not (str/blank? t))
                (>= (count t) 2)
                (<= (count t) 48)
-               (not (contains? stopword-terms t)))
+               (not (contains? recall/stopword-terms t)))
       t)))
 
 (defn- normalize-terms [xs]
@@ -349,11 +344,6 @@
 
 ;; ── Mechanical Rubric Scoring & Bounded Context Packing ──────────────────────
 
-(defn- term-present? [text term]
-  (let [q (Pattern/quote (str term))
-        re (re-pattern (str "(?i)(?<![A-Za-z0-9_])" q "(?![A-Za-z0-9_])"))]
-    (boolean (re-find re (str (or text ""))))))
-
 (defn score-output
   "Score candidate text/code against active learned taste rules.
    Returns `{:score 0..100 :passed? bool :violations [...] :matched-prefers [...] :checked-rules N}`."
@@ -363,14 +353,14 @@
          body (str (or text ""))
          violations (vec (for [r rules
                                t (:avoid-terms r)
-                               :when (term-present? body t)]
+                               :when (recall/term-present? body t)]
                            {:rule-id (:id r)
                             :rule (:rule r)
                             :term t
                             :confidence (:confidence r)}))
          matched-prefers (vec (for [r rules
                                     t (:prefer-terms r)
-                                    :when (term-present? body t)]
+                                    :when (recall/term-present? body t)]
                                 {:rule-id (:id r)
                                  :term t}))
          penalty (reduce + 0 (map (fn [{:keys [confidence]}]
@@ -383,73 +373,11 @@
       :matched-prefers matched-prefers
       :checked-rules (count rules)})))
 
-(def ^:private recall-filler
-  (into stopword-terms ["always" "never" "prefer" "avoid" "instead" "use" "with" "over"
-                        "please" "must" "should" "all" "for" "the" "and" "are" "not"
-                        "in" "of" "on" "to" "or"]))
-
-(defn- topical-phrases [text]
-  (->> (re-seq #"[a-z0-9]+(?:[_.-][a-z0-9]+)*" (str/lower-case text))
-       (partition 2 1)
-       (remove #(some (fn [word] (or (< (count word) 2) (recall-filler word))) %))
-       (map vec)))
-
-(defn- recall-evidence [rule query query-phrases]
-  (let [terms (distinct (concat (:prefer-terms rule) (:avoid-terms rule)))]
-    (cond
-      (:pinned? rule) {:reason :pinned}
-      (seq terms) (when-let [matches (seq (filter #(term-present? query %) terms))]
-                    {:reason :term :matches (vec matches)})
-      :else (when-let [matches (seq (distinct (filter query-phrases (topical-phrases (:rule rule)))))]
-              {:reason :phrase :matches (mapv #(str/join " " %) matches)}))))
-
-(defn- exemplar-lines [rule]
-  (let [examples (:examples rule)]
-    (str (when-let [good (first (:good examples))]
-           (str "\n  - Preferred example: " (pr-str good)))
-         (when-let [bad (first (:bad examples))]
-           (str "\n  - Avoid example: " (pr-str bad))))))
-
-(def ^:private taste-heading "## Learned Taste Profile")
-
-(defn- pack-exemplars
-  "Add a complete contrast (or the single stored side) without displacing rules."
-  [lines budget]
-  (let [remaining (- budget (transduce (map (comp count :line)) + (count taste-heading) lines))]
-    (first
-     (reduce (fn [[packed room] {:keys [rule line]}]
-               (let [examples (exemplar-lines rule)
-                     cost (count examples)]
-                 (if (<= cost room)
-                   [(str packed line examples) (- room cost)]
-                   [(str packed line) room])))
-             [taste-heading remaining]
-             lines))))
-
 (defn- recall-preview
   [query {:keys [budget-chars min-confidence domain]
           :or {budget-chars default-pack-budget min-confidence default-min-confidence}}]
-  (let [active (list-rules {:domain domain :min-confidence min-confidence})
-        query (str query)
-        query-phrases (set (topical-phrases query))
-        ranked (->> active
-                    (keep (fn [r] (when-let [evidence (recall-evidence r query query-phrases)]
-                                    [r (assoc evidence :rule-id (:id r))])))
-                    (sort-by (fn [[r {:keys [reason matches]}]]
-                               [({:pinned 0 :term 1 :phrase 2} reason)
-                                (- (count matches)) (- (:confidence r)) (:id r)])))
-        {:keys [lines]} (reduce (fn [{:keys [size] :as acc} [r evidence]]
-                                  (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))
-                                        next-size (+ size (count line))]
-                                    (if (<= next-size budget-chars)
-                                      (-> acc (assoc :size next-size)
-                                          (update :lines conj {:rule r :line line :evidence evidence}))
-                                      acc)))
-                                {:size (count taste-heading) :lines []}
-                                ranked)]
-    {:context (when (seq lines) (pack-exemplars lines budget-chars))
-     :selected (mapv :evidence lines)
-     :eligible-count (count ranked)}))
+  (recall/preview (list-rules {:domain domain :min-confidence min-confidence})
+                  query budget-chars))
 
 (defn pack-context
   "Recall pinned rules and task-relevant active rules within the character budget.
