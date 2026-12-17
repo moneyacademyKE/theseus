@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.161.0 - 2026-12-17
+
 - **RSI — Exposure-aware failure signature watch.** `bb rsi evidence` compares matched-window failure signatures per call of the owning tool; the daily report names up to three new or worsening measured signatures with both windows’ counts. Incomplete receipt coverage stays unmeasured.
 
   **Release receipt:** The [ADR 0163](docs/adr/0163-v1-161-0-rsi-signature-watch.md) nREPL replay used the active CLI and daily cycle with identical synthetic 24-hour windows: direction accuracy **0/3 → 3/3** (shell 2/4 → 3/12 lower, read_file 1/4 → 3/12 unchanged, edit_file 3/12 → 2/4 higher); daily report named **0/2 → 2/2** measured regressions with both counts (edit_file and repo_map, the latter 0/4 → 1/4). A missing search receipt stayed unmeasured. In disposable homes, isolated `matched-signature-rates-use-own-tool-exposure-and-surface-a-watch` with baseline `rsi_evidence.clj` loaded via `bb -e` exited 1 (5/10 assertions failed, no errors); the candidate `bb -e` run of `rsi-empirical-test`, `rsi-backlog-test`, and `rsi-backlog-2-test` exited 0 (16 tests, 128 assertions). Exact commands and public comparison are in the ADR.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1125, :assertions 6657, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.160.0 - 2026-12-17
 
