@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Agent Effectiveness — Pick up separate CLI jobs by name.** `bb agent --thread NAME PROMPT` continues the selected conversation in its saved workspace across CLI invocations. If that workspace is gone, the command stops rather than running in a different directory. Plain prompts keep the default conversation. [ADR 0168](docs/adr/0168-v1-166-0-named-cli-threads.md) has usage and the isolated replay commands.
+- **Verification receipt:** active-dispatch nREPL replay went from 0/5 to 5/5 expected thread routes or rejections with the default route unchanged. `bb test:e2e:cli-agent` ran `named-cli-thread-replays-only-its-own-history` and `named-cli-thread-keeps-relative-tool-paths-in-its-workspace`: 0/4 → 4/4 exact histories (including the plain control), 3/3 → 0/3 rejected inputs reaching the provider, and 0/2 → 2/2 expected relative-file reads after changing the configured workspace. With identical tests on archived `920e89d`, the suite had 6 failures and 0 errors (exit 1); candidate had 0 failures and 0 errors (exit 0), both 9 tests and 58 assertions. No confirmed live override or production latency claim.
+
 ## v1.165.0 - 2026-12-17
 
 - **RSI — Verify receipt coverage before calling a failure resolved.** Daily and activation reports now reconcile tool outcomes by session. Mismatched or missing evidence stays unmeasured, and the daily report shows how many tools had matching coverage in both windows. In a five-tool replay the old comparison marked three signatures resolved, two incorrectly; the new comparison reports one resolution and three unmeasured signatures. [ADR 0167](docs/adr/0167-v1-165-0-reconcile-rsi-receipts.md) gives the replay and its limits.

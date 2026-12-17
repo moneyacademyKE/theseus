@@ -8,19 +8,75 @@
             [clojure.test :refer [deftest is]]
             [org.httpkit.server :as server]))
 
-(defn- run-agent [home prompt]
-  (p/shell {:out :string
-            :err :string
-            :continue true
-            :extra-env {"THESEUS_HOME" (str home)}}
-           "bb" "agent" prompt))
+(defn- test-env [home]
+  (zipmap ["THESEUS_HOME" "HOME" "USERPROFILE"] (repeat (str home))))
 
 (defn- shell! [home & args]
   (apply p/shell {:out :string
                   :err :string
                   :continue true
-                  :extra-env {"THESEUS_HOME" (str home)}}
+                  :extra-env (test-env home)}
          "bb" args))
+
+(defn- run-agent [home prompt]
+  (shell! home "agent" prompt))
+
+(deftest named-cli-thread-replays-only-its-own-history
+  (let [home (fs/create-temp-dir {:prefix "theseus-cli-thread-"})
+        workspace (fs/create-dirs (fs/path home "workspace"))
+        other-workspace (fs/create-dirs (fs/path home "other-workspace"))
+        requests (atom [])
+        stop-server (server/run-server
+                     (fn [req]
+                       (swap! requests conj (:messages (json/parse-string (slurp (:body req)) true)))
+                       {:status 200 :headers {"content-type" "application/json"}
+                        :body (json/generate-string {:choices [{:message {:role "assistant"
+                                                                         :content "ack"}}]})})
+                     {:port 0 :ip "127.0.0.1"})
+        port (:local-port (meta stop-server))]
+    (try
+      (let [cfg {:provider :openai-compatible :model "test-model"
+                 :outbox-root (str (fs/path home "outbox"))
+                 :providers {:openai-compatible {:base-url (str "http://127.0.0.1:" port "/v1")
+                                                 :api-key "test-key"}}}
+            config-file (str (fs/path home "config.edn"))]
+        (spit config-file (pr-str (assoc cfg :cwd (str workspace))))
+        (is (= 0 (:exit (shell! home "agent" "--thread" "review" "first review"))))
+        (spit config-file (pr-str (assoc cfg :cwd (str other-workspace)))))
+      (is (= [0 0 0 2 2]
+             (mapv (fn [args] (:exit (apply shell! home "agent" args)))
+                   [["--thread" "other" "other work"]
+                    ["--thread" "review" "resume review"] ["plain control"]
+                    ["--thread" "review"] ["--thread" "not/a/name" "rejected"]])))
+      (is (= [["first review"] ["other work"] ["first review" "resume review"] ["plain control"]]
+             (mapv (fn [messages] (mapv :content (filter #(= "user" (:role %)) messages)))
+                   @requests)))
+      (fs/delete workspace)
+      (is (= 1 (:exit (shell! home "agent" "--thread" "review" "stale workspace"))))
+      (is (= 4 (count @requests)) "invalid or stale thread inputs never reach the provider")
+      (finally
+        (stop-server)
+        (fs/delete-tree home)))))
+
+(deftest named-cli-thread-keeps-relative-tool-paths-in-its-workspace
+  (let [home (fs/create-temp-dir {:prefix "theseus-cli-thread-path-"})
+        workspace (fs/create-dirs (fs/path home "workspace"))
+        other-workspace (fs/create-dirs (fs/path home "other-workspace"))
+        config-file (str (fs/path home "config.edn"))
+        cfg {:provider :fake :outbox-root (str (fs/path home "outbox"))}]
+    (try
+      (spit (str (fs/path workspace "marker.txt")) "original-workspace-marker")
+      (spit (str (fs/path other-workspace "marker.txt")) "other-workspace-marker")
+      (spit config-file (pr-str (assoc cfg :cwd (str workspace))))
+      (is (= 0 (:exit (shell! home "agent" "--thread" "review" "say pong"))))
+      (spit config-file (pr-str (assoc cfg :cwd (str other-workspace))))
+      (let [resumed (shell! home "agent" "--thread" "review" "try approved read_file marker.txt")
+            fresh (shell! home "agent" "--thread" "other" "try approved read_file marker.txt")]
+        (is (= [0 0] (mapv :exit [resumed fresh])))
+        (is (str/includes? (:out resumed) "original-workspace-marker") (:out resumed))
+        (is (str/includes? (:out fresh) "other-workspace-marker") (:out fresh)))
+      (finally
+        (fs/delete-tree home)))))
 
 (deftest fake-provider-persists-session-turn
   (let [home (fs/create-temp-dir {:prefix "theseus-e2e-"})
@@ -262,7 +318,7 @@
                                :err :string
                                :in "y\n"
                                :continue true
-                               :extra-env {"THESEUS_HOME" (str home)}})
+                               :extra-env (test-env home)})
             completed @result]
         (is (= 0 (:exit completed)) (:err completed))
         (is (fs/exists? side-effect-file))
