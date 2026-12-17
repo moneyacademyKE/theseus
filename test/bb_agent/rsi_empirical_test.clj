@@ -248,3 +248,47 @@
           (is (= ["read_file:old"] (:not-measured sig)))
           (is (= original (files)))
           (is (not (fs/exists? (fs/path tmp "state" "rsi")))))))))
+
+
+(deftest matched-signature-rates-use-own-tool-exposure-and-surface-a-watch
+  (with-tmp-home
+    (fn [tmp]
+      (let [start "2026-01-01T21:00:00Z"
+            cut "2026-01-02T21:00:00Z"
+            now (Instant/parse "2026-01-03T21:00:00Z")
+            ledger (fs/path tmp "state" "receipts" "2026-01.jsonl")
+            report rsi/activation-report]
+        (fs/create-dirs (fs/parent ledger))
+        (doseq [[tool at calls failures received]
+                [["shell" start 4 2 4] ["shell" cut 12 3 12]
+                 ["read_file" start 4 1 4] ["read_file" cut 12 3 12]
+                 ["edit_file" start 12 3 12] ["edit_file" cut 4 2 4]
+                 ["search" start 4 1 4] ["search" cut 4 0 3]
+                 ["write_file" start 4 1 4] ["write_file" cut 4 0 4]
+                 ["repo_map" start 4 0 4] ["repo_map" cut 4 1 4]]
+                i (range calls)
+                :let [ok? (>= i failures)]]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
+                                :tool/name tool :tool/status (if ok? :ok :error) :ok ok?})
+          (when (< i received)
+            (spit (str ledger)
+                  (str (json/generate-string (assoc (receipt-at at (when-not ok? (str tool ":fixture")))
+                                                    :tool tool)) "\n")
+                  :append true)))
+        (let [activation (with-redefs [rsi/activation-report #(report % now)]
+                           (edn/read-string (with-out-str (cli/-main "rsi" "evidence" cut))))
+              {:keys [by-signature] :as sig} (get-in activation [:comparison :signature-deltas])
+              daily (first (:evidence-lines (rsi/cycle! {:now now :propose? false})))]
+          (is (= ["shell:fixture"] (:improved sig)))
+          (is (= ["read_file:fixture"] (:unchanged sig)))
+          (is (= ["edit_file:fixture"] (:worsened sig)))
+          (is (= {:tool "edit_file" :before-count 3 :before-calls 12 :after-count 2 :after-calls 4
+                  :delta-fail-rate 0.25 :direction :worsened}
+                 (get by-signature "edit_file:fixture")))
+          (is (= ["write_file:fixture"] (:resolved sig)))
+          (is (= ["repo_map:fixture"] (:new sig)))
+          (is (= ["search:fixture"] (:not-measured sig)))
+          (is (not (contains? by-signature "search:fixture")))
+          (is (str/includes? daily (str "signature watch: edit_file:fixture 3/12 → 2/4 (+25.00 pp); "
+                                        "repo_map:fixture 0/4 → 1/4 (+25.00 pp)")))
+          (is (not (str/includes? daily "search:fixture"))))))))

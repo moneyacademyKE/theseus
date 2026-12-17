@@ -37,20 +37,36 @@
               (let [bc (get b k)
                     ac (get a k)
                     tool (:tool (or bc ac))]
-                (cond
-                  (not (measured? tool)) (update out :not-measured conj k)
-                  (nil? ac) (update out :resolved conj k)
-                  (nil? bc) (update out :new conj k)
-                  (> (:count ac) (:count bc)) (update out :worsened conj k)
-                  :else out)))
+                (if-not (and (measured? tool) (= tool (:tool bc tool) (:tool ac tool)))
+                  (update out :not-measured conj k)
+                  (let [bn (get-in before [:tools tool :calls])
+                        an (get-in after [:tools tool :calls])
+                        bf (:count bc 0)
+                        af (:count ac 0)
+                        br (/ bf bn)
+                        ar (/ af an)
+                        direction (cond (nil? ac) :resolved
+                                        (nil? bc) :new
+                                        (< ar br) :improved
+                                        (> ar br) :worsened
+                                        :else :unchanged)]
+                    (-> out
+                        (update direction conj k)
+                        (assoc-in [:by-signature k]
+                                  {:tool tool :before-count bf :before-calls bn
+                                   :after-count af :after-calls an
+                                   :delta-fail-rate (double (- ar br))
+                                   :direction direction}))))))
             {:measured? (boolean (some measured? (keys (:tools before))))
-             :resolved [] :new [] :worsened [] :not-measured []}
+             :resolved [] :new [] :improved [] :worsened [] :unchanged []
+             :not-measured [] :by-signature (sorted-map)}
             ks)))
 
 (defn compare-digests
   "Compare observed hard error rates and full receipt counts. `:resolved`
    means not seen in the after window despite receipt coverage, not proven
-   fixed. Top-10 display lists are never signature evidence."
+   fixed. Persistent signatures are compared per call of the owning tool.
+   Top-10 display lists are never signature evidence."
   [before after]
   (let [b-tools (:tools before)
         a-tools (:tools after)
@@ -207,6 +223,20 @@
 (defn- eat-time [s]
   (str (.toLocalDateTime (.atZone ^Instant (Instant/parse s) (ZoneId/of "Africa/Nairobi"))) " EAT"))
 
+(defn- signature-watch [{:keys [by-signature]}]
+  (let [watches (->> by-signature
+                     (filter (fn [[_ {:keys [direction]}]] (#{:new :worsened} direction)))
+                     (sort-by (fn [[k {:keys [delta-fail-rate]}]] [(- delta-fail-rate) k])))
+        remaining (- (count watches) 3)]
+    (when (seq watches)
+      (str " | signature watch: "
+           (str/join "; " (for [[k {:keys [before-count before-calls after-count after-calls delta-fail-rate]}]
+                               (take 3 watches)]
+                           (format "%s %d/%d → %d/%d (%+.2f pp)"
+                                   k before-count before-calls after-count after-calls
+                                   (* 100.0 delta-fail-rate))))
+           (when (pos? remaining) (str "; " remaining " more in evidence"))))))
+
 (defn- comparison-line [{:keys [before after comparison]}]
   (let [{:keys [overall-fail-rate-delta improved-tools regressed-tools not-measured-tools signature-deltas]} comparison]
     (str (eat-time (:start before)) " → " (eat-time (:end after))
@@ -218,8 +248,12 @@
          " | receipt signatures: " (if (:measured? signature-deltas)
                                       (str (count (:resolved signature-deltas)) " not seen after, "
                                            (count (:new signature-deltas)) " new, "
+                                           (count (:improved signature-deltas)) " lower rate, "
+                                           (count (:worsened signature-deltas)) " higher rate, "
+                                           (count (:unchanged signature-deltas)) " unchanged rate, "
                                            (count (:not-measured signature-deltas)) " not measured")
-                                      "not measured"))))
+                                      "not measured")
+         (signature-watch signature-deltas))))
 
 (defn summary-lines [{:keys [daily fixes]}]
   (into [(str "Daily comparison: " (comparison-line daily))

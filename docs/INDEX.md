@@ -139,6 +139,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0160 — Find verbatim dialogue after compaction (`v1.158.0`)](adr/0160-v1-158-0-search-compacted-session-history.md)
 - [ADR 0161 — Run selected tests together in the live REPL (`v1.159.0`)](adr/0161-v1-159-0-repl-test-cohorts.md)
 - [ADR 0162 — Recall preferred and avoided examples together (`v1.160.0`)](adr/0162-v1-160-0-contrastive-taste-recall.md)
+- [ADR 0163 — Compare RSI failure signatures per tool call (`v1.161.0`)](adr/0163-v1-161-0-rsi-signature-watch.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
