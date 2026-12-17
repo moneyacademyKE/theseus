@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+## v1.165.0 - 2026-12-17
+
 - **RSI — Verify receipt coverage before calling a failure resolved.** Daily and activation reports now reconcile tool outcomes by session. Mismatched or missing evidence stays unmeasured, and the daily report shows how many tools had matching coverage in both windows. In a five-tool replay the old comparison marked three signatures resolved, two incorrectly; the new comparison reports one resolution and three unmeasured signatures. [ADR 0167](docs/adr/0167-v1-165-0-reconcile-rsi-receipts.md) gives the replay and its limits.
 - **Verification receipt:** the same CLI and daily-report regression failed five assertions against the baseline (zero errors); the candidate passed 10 tests and 89 assertions. No production latency claim.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1131, :assertions 6738, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.164.0 - 2026-12-17
 
