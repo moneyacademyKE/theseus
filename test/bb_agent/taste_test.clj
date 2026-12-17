@@ -187,3 +187,38 @@
                (:selected (tool {:action "pack" :query query}))))
         (is (= [{:rule-id (:id long-rule) :reason :pinned}]
                (:selected (tool {:action "pack" :query "Please check atomic"}))))))))
+
+(deftest private-taste-recall-applies-contrastive-examples
+  (with-tmp-home
+    (fn [tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            cfg {:cwd tmp :hooks/enabled? false :outbox-root (str (fs/path tmp "outbox"))}
+            turn (fn [q shared?]
+                   (str (:extra-system (wiring/enrich-turn-context
+                                        (assoc cfg :session/shared? shared?) q [] {:skip-telemetry? true}))))
+            query "Draft release notes"
+            base "## Learned Taste Profile\n- [prose/prefer] Use sentence case in release notes"
+            expected (str base "\n  - Preferred example: \"Fix backup retries\""
+                          "\n  - Avoid example: \"Backup Retry Fix!!!\"")]
+        (doseq [[term good bad] [["release notes" "Fix backup retries" "Backup Retry Fix!!!"]
+                                 ["invoice" "Send invoice now" "INVOICE PLEASE"]]]
+          (is (= :ok (:status (tool {:action "record" :rule (str "Use sentence case in " term)
+                                     :prefer_terms [term] :domain "prose"
+                                     :good_example good :bad_example bad})))))
+        (let [preview (tool {:action "pack" :query query})]
+          (is (= expected (:context preview)))
+          (is (= 1 (count (:selected preview))))
+          (is (str/includes? (turn query false) expected))
+          (is (not (re-find #"Send invoice now|INVOICE PLEASE" (turn query false)))))
+        (doseq [context [(turn "Check build status" false) (turn query true)]]
+          (is (not (str/includes? context "Learned Taste Profile")))
+          (is (not (re-find #"Fix backup retries|Backup Retry Fix!!!|Send invoice now|INVOICE PLEASE" context))))
+        (is (= expected (taste/pack-context query {:budget-chars (count expected)})))
+        (is (= base (taste/pack-context query {:budget-chars (dec (count expected))})))
+        (let [other (taste/record! {:rule "Keep release notes short" :domain :prose
+                                   :prefer-terms ["release notes"]})
+              rule-only-cost (+ (count base) (count "\n- [prose/prefer] ") (count (:rule other)))
+              packed (taste/pack-context query {:budget-chars rule-only-cost})]
+          (is (= rule-only-cost (count packed)))
+          (is (str/includes? packed (:rule other)))
+          (is (not (str/includes? packed "Preferred example"))))))))

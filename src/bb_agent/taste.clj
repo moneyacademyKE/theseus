@@ -353,6 +353,29 @@
       :else (when-let [matches (seq (distinct (filter query-phrases (topical-phrases (:rule rule)))))]
               {:reason :phrase :matches (mapv #(str/join " " %) matches)}))))
 
+(defn- exemplar-lines [rule]
+  (let [examples (:examples rule)]
+    (str (when-let [good (first (:good examples))]
+           (str "\n  - Preferred example: " (pr-str good)))
+         (when-let [bad (first (:bad examples))]
+           (str "\n  - Avoid example: " (pr-str bad))))))
+
+(def ^:private taste-heading "## Learned Taste Profile")
+
+(defn- pack-exemplars
+  "Add a complete contrast (or the single stored side) without displacing rules."
+  [lines budget]
+  (let [remaining (- budget (transduce (map (comp count :line)) + (count taste-heading) lines))]
+    (first
+     (reduce (fn [[packed room] {:keys [rule line]}]
+               (let [examples (exemplar-lines rule)
+                     cost (count examples)]
+                 (if (<= cost room)
+                   [(str packed line examples) (- room cost)]
+                   [(str packed line) room])))
+             [taste-heading remaining]
+             lines))))
+
 (defn- recall-preview
   [query {:keys [budget-chars min-confidence domain]
           :or {budget-chars default-pack-budget min-confidence default-min-confidence}}]
@@ -365,16 +388,18 @@
                     (sort-by (fn [[r {:keys [reason matches]}]]
                                [({:pinned 0 :term 1 :phrase 2} reason)
                                 (- (count matches)) (- (:confidence r)) (:id r)])))
-        packed (reduce (fn [{:keys [context] :as acc} [r evidence]]
-                         (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))]
-                           (if (<= (+ (count context) (count line)) budget-chars)
-                             (-> acc (update :context str line) (update :selected conj evidence))
-                             acc)))
-                       {:context "## Learned Taste Profile" :selected []}
-                       ranked)]
-    (assoc packed
-           :context (when (seq (:selected packed)) (:context packed))
-           :eligible-count (count ranked))))
+        {:keys [lines]} (reduce (fn [{:keys [size] :as acc} [r evidence]]
+                                  (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))
+                                        next-size (+ size (count line))]
+                                    (if (<= next-size budget-chars)
+                                      (-> acc (assoc :size next-size)
+                                          (update :lines conj {:rule r :line line :evidence evidence}))
+                                      acc)))
+                                {:size (count taste-heading) :lines []}
+                                ranked)]
+    {:context (when (seq lines) (pack-exemplars lines budget-chars))
+     :selected (mapv :evidence lines)
+     :eligible-count (count ranked)}))
 
 (defn pack-context
   "Recall pinned rules and task-relevant active rules within the character budget.
