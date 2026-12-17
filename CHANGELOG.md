@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+## v1.160.0 - 2026-12-17
+
 - **Learning Taste — Recall preferred and avoided examples together.** Private turns now see saved examples alongside a matching rule, and `taste_profile pack` previews the same context. With two stored rules, the persistent nREPL replay for `Draft release notes` went from 0/2 to 2/2 relevant examples in both the private turn and preview, with 0/2 invoice examples; an unrelated turn and a matching shared turn still returned 0/4 each. The single-rule preview grew from 76 to 161 characters; an 80-character budget still yielded the 76-character rule alone. The `private-taste-recall-applies-contrastive-examples` ratchet (`bb -cp src:test:resources -e …`, baseline source from `39fd4a2a`) failed on the baseline (3 assertions, exit 1) and passed on the candidate (15 assertions, exit 0); the registered `bb-agent.taste-test` suite passed 9 tests/88 assertions (exit 0). Focused lint, anti-slop and roster passed. Archived goal-health warning shapes were reproduced synthetically; no live regression was verified. See [ADR 0162](docs/adr/0162-v1-160-0-contrastive-taste-recall.md) for exact commands, fixtures, and peer comparison.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1124, :assertions 6647, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.159.0 - 2026-12-17
 
