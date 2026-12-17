@@ -37,7 +37,7 @@
                        [end "shell" :error "shell:outside"]])]
     (fs/create-dirs (fs/parent receipt-file))
     (doseq [[at tool status key] (concat before after)]
-      (usage/append-event! {:usage/event :tool :created/at at :session/id "cli-test"
+      (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
                             :tool/name tool :tool/status status :ok (= :ok status)})
       (when-not (= :missing key)
         (spit (str receipt-file)
@@ -181,8 +181,8 @@
                                               (receipt-at end never-in-window)]
                                              (mapcat (fn [k] (repeat 2 (receipt-at cut k))) distractors)))))
         (doseq [[at status] (concat [["2026-01-01T20:59:59Z" :error] [start :error] [start :error]
-                                          [cut :running] [cut :error] [end :error]]
-                                         (repeat 10 [cut :error]) (repeat 10 [cut :ok]))]
+                                          [cut :error] [end :error]]
+                                         (repeat 20 [cut :error]) [[cut :ok]])]
           (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
                                 :tool/name "shell" :tool/status status :ok (= :ok status)}))
         (is (not-any? #(= persistent (:failure/key %)) (receipts/failure-clusters)))
@@ -197,7 +197,7 @@
           (is (= [start cut end] [(get-in daily [:before :start]) (get-in daily [:before :end])
                                   (get-in daily [:after :end])]))
           (is (= [2 22] (mapv #(get-in daily [% :tools "shell" :calls]) [:before :after])))
-          (is (= -0.5 (get-in daily [:comparison :overall-fail-rate-delta])))
+          (is (= (- (/ 21.0 22) 1.0) (get-in daily [:comparison :overall-fail-rate-delta])))
           (is (= [gone] (:resolved sig)))
           (is (= (set distractors) (set (:new sig))))
           (is (= 1 (get-in daily [:after :signature-sample :counts persistent :count])))
@@ -292,3 +292,42 @@
           (is (str/includes? daily (str "signature watch: edit_file:fixture 3/12 → 2/4 (+25.00 pp); "
                                         "repo_map:fixture 0/4 → 1/4 (+25.00 pp)")))
           (is (not (str/includes? daily "search:fixture"))))))))
+
+(deftest equal-receipt-totals-do-not-prove-attribution
+  (with-tmp-home
+    (fn [tmp]
+      (let [start "2026-01-01T21:00:00Z"
+            cut "2026-01-02T21:00:00Z"
+            now (Instant/parse "2026-01-03T21:00:00Z")
+            ledger (fs/path tmp "state" "receipts" "2026-01.jsonl")
+            report rsi/activation-report]
+        (fs/create-dirs (fs/parent ledger))
+        (doseq [[tool after-session after-ok? receipt?]
+                [["shell" "different-session" true true]
+                 ["read_file" "evidence-test" false true]
+                 ["search" "evidence-test" true true]
+                 ["edit_file" "evidence-test" true false]
+                 ["repo_map" "evidence-test" true true]]
+                at [start cut]
+                :let [before? (= start at)
+                      signature (when (and before? (not= tool "repo_map")) (str tool ":fixture"))
+                      ok? (if before? (nil? signature) after-ok?)]]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
+                                :tool/name tool :tool/status (if ok? :ok :error) :ok ok?})
+          (when (or before? receipt?)
+            (spit (str ledger)
+                  (str (json/generate-string (assoc (receipt-at at signature) :tool tool
+                                                     :session/id (if before? "evidence-test" after-session))) "\n")
+                  :append true)))
+        (let [activation (with-redefs [rsi/activation-report #(report % now)]
+                           (edn/read-string (with-out-str (cli/-main "rsi" "evidence" cut))))
+              sig (get-in activation [:comparison :signature-deltas])
+              cov (:coverage-by-tool sig)
+              daily (first (:evidence-lines (rsi/cycle! {:now now :propose? false})))]
+          (is (= ["search:fixture"] (:resolved sig)))
+          (is (= ["edit_file:fixture" "read_file:fixture" "shell:fixture"] (:not-measured sig)))
+          (is (= {:usage-calls 1 :receipt-calls 0 :status :count-mismatch}
+                 (get-in cov ["edit_file" :after])))
+          (is (= [:attribution-mismatch :attribution-mismatch :matched]
+                 (mapv #(get-in cov [% :after :status]) ["shell" "read_file" "repo_map"])))
+          (is (str/includes? daily "receipt coverage: 2/5 tools matched")))))))

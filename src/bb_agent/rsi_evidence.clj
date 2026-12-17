@@ -21,18 +21,52 @@
                                                                rs))}]))
    :counts (into {} (map (juxt :failure/key identity)) (receipts/cluster-failures rows))})
 
-(defn- receipt-coverage? [sample tool]
-  (let [{:keys [calls incomplete-receipts]} (get-in sample [:tools tool])]
-    (and (pos-int? calls)
-         (= calls (get-in sample [:usage-calls tool]))
-         (= 0 incomplete-receipts))))
+(defn- coverage-for [{:keys [tools usage-calls receipt-source-complete?]} tool]
+  (let [{:keys [calls incomplete-receipts]} (get tools tool)
+        observed (get usage-calls tool 0)]
+    {:usage-calls observed
+     :receipt-calls (or calls 0)
+     :status (cond
+               (not receipt-source-complete?) :receipt-source-incomplete
+               (nil? usage-calls) :usage-source-incomplete
+               (not= observed (or calls 0)) :count-mismatch
+               (zero? observed) :no-exposure
+               (pos? incomplete-receipts) :incomplete-receipts
+               :else :matched)}))
+
+(defn- outcome-key [session ok?]
+  [(when (and (string? session) (not (str/blank? session))) session) ok?])
+
+(defn- outcome-counts [rows tool-key ok-key]
+  (reduce (fn [counts row]
+            (update-in counts [(tool-key row) (outcome-key (:session/id row) (ok-key row))]
+                       (fnil inc 0)))
+          {} rows))
+
+(defn- reconcile-receipts [sample window-tools window-receipts]
+  (let [usage (outcome-counts window-tools :tool/name :ok)
+        ledger (outcome-counts window-receipts :tool :ok?)]
+    (into (sorted-map)
+          (for [tool (into (set (keys usage)) (keys ledger))
+                :let [{:keys [status] :as coverage} (coverage-for sample tool)
+                      u (get usage tool)
+                      r (get ledger tool)]]
+            [tool (cond-> coverage
+                    (and (= :matched status)
+                         (or (some (fn [[session ok?]] (or (nil? session) (not (boolean? ok?)))) (keys u))
+                             (not= u r)))
+                    (assoc :status :attribution-mismatch))]))))
 
 (defn- compare-signatures [before after]
   (let [b (:counts before)
         a (:counts after)
         ks (sort (into (set (keys b)) (keys a)))
-        measured? (fn [tool] (and (receipt-coverage? before tool)
-                                  (receipt-coverage? after tool)))]
+        cov (into (sorted-map)
+                  (for [tool (into (set (keys (:coverage before))) (keys (:coverage after)))]
+                    [tool {:before (get-in before [:coverage tool] (coverage-for before tool))
+                           :after (get-in after [:coverage tool] (coverage-for after tool))}]))
+        measured? (fn [tool] (= :matched (get-in cov [tool :before :status])
+                                         (get-in cov [tool :after :status]))) ]
     (reduce (fn [out k]
               (let [bc (get b k)
                     ac (get a k)
@@ -59,7 +93,7 @@
                                    :direction direction}))))))
             {:measured? (boolean (some measured? (keys (:tools before))))
              :resolved [] :new [] :improved [] :worsened [] :unchanged []
-             :not-measured [] :by-signature (sorted-map)}
+             :not-measured [] :by-signature (sorted-map) :coverage-by-tool cov}
             ks)))
 
 (defn compare-digests
@@ -131,15 +165,16 @@
   (let [window-tools (in-window tools start end)
         window-receipts (in-window receipt-rows start end)
         counts (aggregate-tools window-tools)
-        complete-tools? (and (every? first tools)
-                             (every? observed-tool-outcome? window-tools))]
-    {:start (str start) :end (str end)
-     :tools counts
-     :tool-sample-complete? complete-tools?
-     :signature-sample (when complete?
-                         (assoc (signature-sample window-receipts)
-                                :usage-calls (when complete-tools?
-                                               (into {} (map (fn [[tool row]] [tool (:calls row)])) counts))))}))
+       complete-tools? (and (every? first tools)
+                            (every? observed-tool-outcome? window-tools))
+       sample (assoc (when complete? (signature-sample window-receipts))
+                     :receipt-source-complete? complete?
+                     :usage-calls (when complete-tools?
+                                    (into {} (map (fn [[tool row]] [tool (:calls row)])) counts)))]
+   {:start (str start) :end (str end)
+    :tools counts
+    :tool-sample-complete? complete-tools?
+    :signature-sample (assoc sample :coverage (reconcile-receipts sample window-tools window-receipts))}))
 
 (defn- compare-windows [^Instant cut snapshot]
   (let [before (snapshot (.minus cut 1 ChronoUnit/DAYS) cut)
@@ -237,6 +272,13 @@
                                    (* 100.0 delta-fail-rate))))
            (when (pos? remaining) (str "; " remaining " more in evidence"))))))
 
+(defn- coverage-line [{:keys [coverage-by-tool]}]
+  (when (seq coverage-by-tool)
+    (let [matched (count (filter (fn [[_ {:keys [before after]}]]
+                                   (= :matched (:status before) (:status after)))
+                                 coverage-by-tool))]
+      (str " | receipt coverage: " matched "/" (count coverage-by-tool) " tools matched"))))
+
 (defn- comparison-line [{:keys [before after comparison]}]
   (let [{:keys [overall-fail-rate-delta improved-tools regressed-tools not-measured-tools signature-deltas]} comparison]
     (str (eat-time (:start before)) " → " (eat-time (:end after))
@@ -253,6 +295,7 @@
                                            (count (:unchanged signature-deltas)) " unchanged rate, "
                                            (count (:not-measured signature-deltas)) " not measured")
                                       "not measured")
+         (coverage-line signature-deltas)
          (signature-watch signature-deltas))))
 
 (defn summary-lines [{:keys [daily fixes]}]

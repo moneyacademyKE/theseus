@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **RSI — Verify receipt coverage before calling a failure resolved.** Daily and activation reports now reconcile tool outcomes by session. Mismatched or missing evidence stays unmeasured, and the daily report shows how many tools had matching coverage in both windows. In a five-tool replay the old comparison marked three signatures resolved, two incorrectly; the new comparison reports one resolution and three unmeasured signatures. [ADR 0167](docs/adr/0167-v1-165-0-reconcile-rsi-receipts.md) gives the replay and its limits.
+- **Verification receipt:** the same CLI and daily-report regression failed five assertions against the baseline (zero errors); the candidate passed 10 tests and 89 assertions. No production latency claim.
+
 ## v1.164.0 - 2026-12-17
 
 - **Learning Taste — Revise a learned preference without rebuilding it.** Use `taste_profile` `revise` by rule ID to update the statement, rubric terms and preferred/avoided examples together. The persistent REPL probe went from rejection to success on one rule with the same ID; scores for `table`, `bullets`, and `grid` changed from `[100 100 79]` to `[100 79 100]`. Recall for table, bullets and weather queries changed from `[0 123 0]` to `[128 128 0]` characters (revised contrast on 2/2 relevant queries, no match on the distractor).
