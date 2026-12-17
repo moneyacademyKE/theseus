@@ -308,7 +308,7 @@
       (finally
         (fs/delete-tree home)))))
 
-(deftest ask-flag-approves-one-tool-interactively
+(deftest interactive-approval-via-ask-flag
   (let [home (fs/create-temp-dir {:prefix "theseus-ask-"})
         side-effect-file (fs/path home "approved")
         command (str "touch " (platform/posix-slashes side-effect-file))]

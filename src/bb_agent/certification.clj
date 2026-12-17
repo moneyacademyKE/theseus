@@ -63,6 +63,7 @@
    "src/bb_agent/telegram_cockpit.clj"
    "src/bb_agent/chaos_harness.clj"
    "src/bb_agent/certification.clj"
+   "src/bb_agent/cli_agent.clj"
    "src/bb_agent/hooks.clj"
    "src/bb_agent/policy.clj"
    "src/bb_agent/rules.clj"

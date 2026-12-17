@@ -48,3 +48,11 @@ printf 'Baseline exit: %s\n' "$before"
 test "$before" -eq 1
 run_cli_suite "$root/after" "$PWD"
 ```
+
+## Runner repair pass
+
+The original audit rejected `cli.clj` at 519 lines and flagged the interactive-approval test's name as a possible secret: the suffix beginning at `sk-` matched the token pattern. No credential was involved. Extracting the prompt command into `bb-agent.cli-agent` leaves command dispatch and default cwd resolution in `bb-agent.cli` (488 lines; the new namespace is 41 lines). Renaming the test to `interactive-approval-via-ask-flag` preserves its body. The new namespace is included in certification's source-size coverage; no new durable state is written.
+
+- In a persistent nREPL with disposable homes and explicit temporary `:outbox-root`, `bb-agent.anti-slop/scan-paths` matched the original score 48 with 2 findings across 2 files. `bb-agent.cli/-main` routed four controlled inputs identically before and after extraction: existing thread to saved cwd, fresh `--ask` thread to configured cwd with approval, escaped literal to the default route, and plain prompt to the default route (4/4 each).
+- `bb anti-slop src/bb_agent/cli.clj test/e2e/cli_agent_test.clj` reproduced exit 1. The same command with `src/bb_agent/cli_agent.clj` and `src/bb_agent/certification.clj` included returned score 0, 0 findings across 4 files, exit 0. `bb lint` passed with no errors or warnings.
+- Repeated the regression ratchet above with the renamed test: archived `920e89d` failed 6 assertions in the two named-thread tests, with no errors (exit 1); the final repaired candidate passed all 58 assertions in 9 tests (exit 0). The component-wiring namespace also passed (7 tests, 36 assertions) using the checkout's default Babashka classpath.
