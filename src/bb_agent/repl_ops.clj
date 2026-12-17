@@ -132,14 +132,53 @@
           declared
           (str declared "-test"))))))
 
+(defn- selected-test-vars [vars var ns-s]
+  (cond
+    (nil? vars) nil
+    (some? var) {:error "Choose either :var or :vars, not both"}
+    (not (and (sequential? vars) (<= 1 (bounded-count 33 vars) 32)))
+    {:error ":vars requires 1–32 test names"}
+    :else
+    (let [names (mapv #(when (string? %) (str/trim %)) vars)
+          target (or ns-s (some #(when (and % (str/includes? % "/"))
+                                   (first (str/split % #"/" 2))) names))
+          parts (mapv #(when % (str/split % #"/" -1)) names)]
+      (cond
+        (or (not (valid-sym-str? target)) (str/includes? target "/"))
+        {:error ":vars needs a namespace via a qualified name, :ns, or :file"}
+        (not-every? (fn [p]
+                      (and (valid-sym-str? (peek p))
+                           (or (= 1 (count p)) (and (= 2 (count p)) (= target (first p))))))
+                    parts)
+        {:error "All :vars entries must be valid test names in the same namespace"}
+        :else
+        (let [qualified (mapv #(str target "/" (peek %)) parts)]
+          (if (= (count qualified) (count (distinct qualified)))
+            {:ns target :qualified qualified}
+            {:error ":vars contains duplicate test names"}))))))
+
+(defn- selected-test-form [qualified]
+  (str "(let [targets '" (pr-str (mapv symbol qualified))
+       "      resolved (mapv resolve targets)"
+       "      missing (first (keep (fn [[s v]] (when-not (:test (meta v)) s))"
+       "                           (map vector targets resolved)))]"
+       " (if missing {:error (str \"Selected test not found or not a clojure.test test: \" missing)}"
+       "  (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
+       "   (let [out (with-out-str (clojure.test/test-vars resolved))]"
+       "    (assoc @clojure.test/*report-counters* :output out)))))"))
+
 (defn run-test!
-  "Run a single test var (`:var`), a test namespace (`:ns`), or auto-discover
-   the matching `*-test` namespace from `:file` inside the live nREPL session.
+  "Run a single var (`:var`), same-namespace selection (`:vars`), or whole test namespace
+   (`:ns` or auto-discovered from `:file`) inside the live nREPL session.
    When reloading a `*-test` ns, also reloads its matching source ns first (ADR 0123)."
-  [{:keys [ns var file cwd session-id reload? timeout-ms nrepl-port]
+  [{:keys [ns var vars file cwd session-id reload? timeout-ms nrepl-port]
     :or {reload? true timeout-ms 15000}}]
-  (let [var-s (some-> var str str/trim)
-        ns-s (or (some-> ns str str/trim)
+  (let [selection (selected-test-vars vars var (when (some? vars)
+                                                 (or (some-> ns str str/trim)
+                                                     (resolve-test-ns-from-file file cwd))))
+        qualified (:qualified selection)
+        var-s (some-> var str str/trim)
+        ns-s (or (:ns selection) (some-> ns str str/trim)
                  (when (and var-s (str/includes? var-s "/"))
                    (first (str/split var-s #"/" 2)))
                  (resolve-test-ns-from-file file cwd))
@@ -150,8 +189,11 @@
         src-ns (when (and reload? ns-s (str/ends-with? ns-s "-test"))
                  (subs ns-s 0 (- (count ns-s) 5)))]
     (cond
+      (:error selection)
+      {:ok? false :action :test :error (:error selection)}
+
       (and (nil? ns-s) (nil? full-var))
-      {:ok? false :action :test :error "test requires :ns, :var, or :file"}
+      {:ok? false :action :test :error "test requires :ns, :var, :vars, or :file"}
 
       (and ns-s (not (valid-sym-str? ns-s)))
       {:ok? false :action :test :error (str "Invalid test namespace: " ns-s)}
@@ -163,7 +205,9 @@
       (let [src-reload (when (and src-ns (valid-sym-str? src-ns))
                          (str "(try (require '" src-ns " :reload) (catch Exception _e :no-src-ns)) "))
             req-form (str src-reload "(require 'clojure.test '" ns-s (when reload? " :reload") ")")
-            run-form (if full-var
+            run-form (cond
+                       qualified (selected-test-form qualified)
+                       full-var
                        (str "(let [v (resolve '" full-var ")]"
                             " (cond"
                             "  (nil? v) {:error \"test var not found: " full-var "\"}"
@@ -172,7 +216,7 @@
                             "   (let [out (with-out-str (clojure.test/test-var v))"
                             "         c @clojure.test/*report-counters*]"
                             "    (assoc c :test 1 :output out)))))")
-                       (str "(let [out-a (atom nil)"
+                       :else (str "(let [out-a (atom nil)"
                             "      res (with-out-str (reset! out-a (clojure.test/run-tests '" ns-s ")))]"
                             " (assoc @out-a :output res))"))
             code (str "(do " req-form " (pr-str " run-form "))")
@@ -188,7 +232,7 @@
                 passed? (and (not (string? (:error summary)))
                              (zero? (long (or (:fail summary) 0)))
                              (zero? (long (or (:error summary) 0))))]
-            (assoc res
+            (cond-> (assoc res
                    :ok? passed?
                    :action :test
                    :test/ns ns-s
@@ -198,7 +242,8 @@
                    :error (when-not passed?
                             (if (string? (:error summary))
                               (:error summary)
-                              (str "Tests failed: fail=" (:fail summary) " error=" (:error summary)))))))))))
+                              (str "Tests failed: fail=" (:fail summary) " error=" (:error summary)))))
+              qualified (assoc :test/vars qualified))))))))
 
 (defn- auto-require-prefix
   "When `t` is namespace-qualified (`foo.bar/baz`), return a safe require

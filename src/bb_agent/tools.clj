@@ -105,7 +105,9 @@
       :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, history, status, restart"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
-                   "var" {:type "string" :description "Test var name or ns/var (for action=test)"}
+                   "var" {:type "string" :description "Single test var name or ns/var (for action=test)"}
+                   "vars" {:type "array" :items {:type "string"} :minItems 1 :maxItems 32
+                           :description "Run only these test vars together with shared fixtures (action=test). Use one namespace, inferred from a qualified name or supplied via ns/file. Mutually exclusive with var."}
                    "file" {:type "string" :description "Source or test Clojure file path (for action=reload or action=test; auto-discovers namespace / *-test)"}
                    "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
                    "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), macroexpand-1, macroexpand, apropos, meta, last-error"}

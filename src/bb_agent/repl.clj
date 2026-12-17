@@ -199,7 +199,7 @@
   "Tool handler for `repl_eval`. Supports `:action`:
    - `eval` (default): evaluate `:code` in persistent nREPL session
    - `reload`: `(require 'ns :reload)` in live session
-   - `test`: run single `:var` or `:ns` via `clojure.test` in live session
+   - `test`: run `:var`, same-namespace `:vars`, or `:ns` via `clojure.test` in live session
    - `inspect`: live `doc` / `source` / `dir` / `apropos` / `meta` / `last-error`
    - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
    - `status` / `restart`: inspect or restart the managed nREPL server"
@@ -224,7 +224,7 @@
                                     :auto-start? auto?}))
               "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
                                              :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
-              "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :file (arg args :file)
+              "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :vars (arg args :vars) :file (arg args :file)
                                           :cwd cwd :session-id sid
                                           :reload? (if (some? (arg args :reload?)) (boolean (arg args :reload?)) true)
                                           :timeout-ms (or t-ms 15000) :nrepl-port port})
@@ -245,7 +245,7 @@
         :action (keyword action)
         :code (or (arg args :code)
                   (when (= action "test")
-                    (or (arg args :var) (arg args :ns) (arg args :file)))
+                    (or (some-> (:test/vars res) pr-str) (arg args :var) (arg args :ns) (arg args :file)))
                   (when (= action "inspect")
                     (str (arg args :kind) " " (arg args :target)))
                   (when (= action "reload")

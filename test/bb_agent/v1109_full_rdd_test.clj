@@ -52,6 +52,40 @@
         (repl-session/stop-server! tmp)
         (fs/delete-tree tmp)))))
 
+(deftest repl-runs-a-selected-cohort-with-shared-fixtures
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-rdd-cohort-"}))
+        test-file (fs/path tmp "test" "probe" "cohort_test.clj")
+        run #(repl/run-repl-tool! (merge {:cwd tmp :session/id "cohort"} %))]
+    (try
+      (fs/create-dirs (fs/parent test-file))
+      (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["test"]}))
+      (spit (str test-file)
+            (str "(ns probe.cohort-test (:require [clojure.test :as t]))\n"
+                 "(def events (atom []))\n"
+                 "(t/use-fixtures :once (fn [f] (swap! events conj :before) (f) (swap! events conj :after)))\n"
+                 "(t/deftest a (swap! events conj :a) (t/is true))\n"
+                 "(t/deftest b (swap! events conj :b) (t/is true))\n"
+                 "(t/deftest unrelated (t/is false))\n"))
+      (let [r (run {"action" "test" "vars" ["probe.cohort-test/a" "b"]})]
+        (is (= :ok (:status r)) (pr-str r))
+        (is (= ["probe.cohort-test/a" "probe.cohort-test/b"] (:test/vars r)))
+        (is (= {:test 2 :pass 2 :fail 0 :error 0} (:test/summary r)))
+        (is (= "[:before :a :b :after]" (:value (run {:code "@probe.cohort-test/events"})))))
+      (let [r (run {"action" "test" "vars" ["probe.cohort-test/a" "missing"] "reload?" false})]
+        (is (= :error (:status r)))
+        (is (str/includes? (str (:error/message r)) "probe.cohort-test/missing"))
+        (is (= "[:before :a :b :after]" (:value (run {:code "@probe.cohort-test/events"})))))
+      (is (= 1 (get-in (run {:action "test" :vars ["probe.cohort-test/unrelated"]}) [:test/summary :fail])))
+      (doseq [args [{:vars [] :ns "probe.cohort-test"}
+                    {:vars ["probe.cohort-test/a" "other/b"]}
+                    {:vars ["probe.cohort-test/a" "a"]}
+                    {:vars ["probe.cohort-test/a"] :var "probe.cohort-test/a"}]]
+        (let [r (run (assoc args :action "test"))]
+          (is (= :error (:status r)))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
 (deftest structural-clj-edit-auto-reloads-and-live-test-var-runs-in-session
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1109-proj-"}))
         sid "rdd-proj-1"

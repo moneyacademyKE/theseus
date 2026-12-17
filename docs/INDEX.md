@@ -137,6 +137,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0159 — Read-only RSI activation evidence (`v1.157.0`)](adr/0159-v1-157-0-rsi-activation-evidence.md)
 
 - [ADR 0160 — Find verbatim dialogue after compaction (`v1.158.0`)](adr/0160-v1-158-0-search-compacted-session-history.md)
+- [ADR 0161 — Run selected tests together in the live REPL (`v1.159.0`)](adr/0161-v1-159-0-repl-test-cohorts.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
