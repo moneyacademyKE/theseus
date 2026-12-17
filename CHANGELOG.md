@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+## v1.159.0 - 2026-12-17
+
 - **RDD — Run selected tests together in the live REPL.** With `repl_eval(action="test", vars=["probe.cohort-test/a", "b"])`, two selected tests share one fixture cycle and report test totals without running the unrelated failing test. The persistent nREPL probe went from 0/2 selected executions (unsupported selector) to 2/2 passes and one fixture cycle. The isolated `repl-runs-a-selected-cohort-with-shared-fixtures` ratchet failed on `94e2fc5` (8 assertion failures, exit 1) and passed on the candidate (12 assertions, exit 0). The registered focused REPL suites (`bb-agent.v1109-full-rdd-test` and `bb-agent.v1110-rdd-bottlenecks-test`) passed 8 tests/74 assertions; `bb test:e2e:tool-advertisement` passed 4 tests/27 assertions (both exit 0). Host goal-health warning shapes were reproduced only in synthetic fixtures; no live regression was verified. See [ADR 0161](docs/adr/0161-v1-159-0-repl-test-cohorts.md) for commands, inputs, and peer comparison.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1123, :assertions 6632, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.158.0 - 2026-12-17
 
