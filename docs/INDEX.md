@@ -3,6 +3,7 @@
 Only active, factually accurate documentation for the current codebase is indexed here.
 
 ## Architecture & Decisions
+- [ADR 0166 — Revise learned taste in place (`v1.164.0`)](adr/0166-v1-164-0-revise-learned-taste.md)
 - [Babashka Rewrite Spec, Roadmap & Tasklist](babashka-rewrite/README.md) — `PRODUCT_SPEC.md`, `ROADMAP.md`, `TASKLIST.md` (verified by `bb verify:rewrite-docs`).
 - [ADR 0001 — Babashka-Only Semantic Rewrite](babashka-rewrite/adr/0001-babashka-only-rewrite.md)
 - [ADR 0002 — Codebase Audit Hardening and Honest Gates](babashka-rewrite/adr/0002-codebase-audit-hardening-and-honest-gates.md)

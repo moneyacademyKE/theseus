@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Learning Taste — Revise a learned preference without rebuilding it.** Use `taste_profile` `revise` by rule ID to update the statement, rubric terms and preferred/avoided examples together. The persistent REPL probe went from rejection to success on one rule with the same ID; scores for `table`, `bullets`, and `grid` changed from `[100 100 79]` to `[100 79 100]`. Recall for table, bullets and weather queries changed from `[0 123 0]` to `[128 128 0]` characters (revised contrast on 2/2 relevant queries, no match on the distractor).
+- **Verification receipt:** `bb-agent.taste-test/active-taste-revision-updates-scoring-and-private-recall` with HEAD `taste.clj` preloaded before `clojure.test/test-vars`: exit 1, 1 test / 21 assertions, 10 failures and no errors (unsupported revision, stale scoring and examples, missing private recall). Isolated `bb -cp src:test` with `clojure.test/run-tests` for `bb-agent.taste-test`: exit 0, 10 tests / 109 assertions. [ADR 0166](docs/adr/0166-v1-164-0-revise-learned-taste.md) records commands and inputs. Host checks were healthy apart from the retired-goal workspace audit warning; no live override.
+
 ## v1.163.0 - 2026-12-17
 
 - **RDD — Rerun only the failing tests in the live REPL.** Completed test runs return reusable `:test/rerun` arguments when all failures can be attributed to test vars. The persistent REPL probe went from **0/3 to 3/3** actionable red runs (single-var, cohort, namespace). Reruns preserved fail/error counts (2/0, 2/1, 2/1); cohort and namespace reruns executed **2 instead of 3** vars. Green and unattributed fixture failures offered no rerun. Keyword/string/omitted `:reload?` changed from `[true false true]` to `[false false true]`.

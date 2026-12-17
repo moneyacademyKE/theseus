@@ -273,11 +273,11 @@
    {:type "function"
     :function
     {:name "taste_profile"
-     :description "Record, list, score outputs against, pack, or forget learned operator taste rules (actions: record, list, score, pack, forget)."
+     :description "Manage learned operator taste rules (record, revise, list, score, pack, forget). For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: record, list, score, pack, forget"}
-                   "rule" {:type "string" :description "Taste rule statement (for record)"}
+      :properties {"action" {:type "string" :description "One of: record, revise, list, score, pack, forget"}
+                   "rule" {:type "string" :description "Taste rule statement (for record or revise)"}
                    "polarity" {:type "string" :description "prefer | avoid (for record)"}
                    "domain" {:type "string" :description "code | prose | ui | ops | general"}
                    "prefer_terms" {:type "array" :items {:type "string"} :description "Preferred terms/idioms"}
@@ -286,7 +286,7 @@
                    "bad_example" {:type "string" :description "Negative exemplar snippet"}
                    "text" {:type "string" :description "Candidate output to score (for score)"}
                    "query" {:type "string" :description "Task query to preview recalled rule IDs, match reasons, and bounded context (for pack)"}
-                   "id" {:type "string" :description "Rule ID (for forget)"}
+                   "id" {:type "string" :description "Rule ID (for revise or forget)"}
                    "pinned" {:type "boolean" :description "Pin high-priority taste rule"}}
       :required ["action"]}}}
    {:type "function"

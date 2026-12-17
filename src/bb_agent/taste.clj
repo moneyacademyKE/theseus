@@ -192,6 +192,11 @@
              new-terms (set (concat new-prefers new-avoids))]
          (boolean (seq (cset/intersection ex-terms new-terms))))))
 
+(defn- free-rule-id [rules k]
+  ;; A revision preserves its ID, so a formerly used key may hash to an occupied ID.
+  (first (remove #(contains? rules %)
+                 (map #(str "tst-" (sha8 (if (zero? %) k (str k ":" %)))) (range)))))
+
 (defn record!
   "Record or reinforce a taste rule in `<home>/state/taste.edn`.
    Repeated keys reinforce `:confidence` asymptotically up to 0.99.
@@ -226,7 +231,7 @@
              (vreset! out merged)
              (assoc-in st [:rules existing-id] merged))
            st)
-         (let [id (str "tst-" (sha8 k))
+         (let [id (free-rule-id (:rules st) k)
                rec {:id id
                     :key k
                     :polarity pol
@@ -255,6 +260,51 @@
                (assoc-in [:rules id] rec)
                (assoc-in [:by-key k] id))))))
     @out))
+
+(defn- revision-error [message]
+  (throw (ex-info message {::revision-error true})))
+
+(defn- revise-rule [st id patch]
+  (let [r (get-in st [:rules id])]
+    (when-not (and r (nil? (:superseded-by r)))
+      (revision-error "Revision requires an active taste rule ID"))
+    (let [updated (-> r
+                      (merge (dissoc patch :examples))
+                      (update :examples merge (:examples patch)))
+          k (canonical-key (:polarity r) (:rule updated))
+          owner (get-in st [:by-key k])]
+      (when (str/blank? (:rule updated))
+        (revision-error "Taste rule text cannot be blank"))
+      (when (and owner (not= owner id))
+        (revision-error "Another taste rule already has that statement and polarity"))
+      ;; Unlike record, revision must not supersede another rule.
+      (when (and (some #(contains? patch %) [:prefer-terms :avoid-terms])
+                 (some #(opposite-primary-conflict? % (:polarity r)
+                                                   (:prefer-terms updated)
+                                                   (:avoid-terms updated))
+                       (vals (:rules st))))
+        (revision-error "Revised terms conflict with an opposite-polarity active rule"))
+      (-> st
+          (update :by-key dissoc (:key r))
+          (assoc-in [:by-key k] id)
+          (assoc-in [:rules id]
+                    (assoc updated :key k :updated/at-ms (System/currentTimeMillis)))))))
+
+(defn- tool-revision [args]
+  (let [fields {:rule [:rule #(clip-str % 200)]
+                :prefer_terms [:prefer-terms normalize-terms]
+                :avoid_terms [:avoid-terms normalize-terms]}
+        patch (reduce-kv (fn [acc field [k normalize]]
+                           (if (contains? args field)
+                             (assoc acc k (normalize (get args field)))
+                             acc))
+                         {} fields)]
+    (reduce (fn [acc [field side]]
+              (if (contains? args field)
+                (assoc-in acc [:examples side]
+                          (get (merge-examples {} {side [(get args field)]}) side))
+                acc))
+            patch [[:good_example :good] [:bad_example :bad]])))
 
 (defn distill-turn!
   "Extract and record taste signals from `:user/input` ONLY (never `:assistant/final`).
@@ -450,6 +500,19 @@
                         :pinned? (boolean (:pinned args))
                         :source :explicit})]
         (common/ok-result "taste_profile" {:rule r :output (str "Recorded taste rule " (:id r))}))
+
+      "revise"
+      (try
+        (let [id (:id args)
+              patch (tool-revision args)]
+          (when (empty? patch)
+            (revision-error "Supply at least one field to revise"))
+          (let [r (get-in (mutate! #(revise-rule % id patch)) [:rules id])]
+            (common/ok-result "taste_profile" {:rule r :output (str "Revised taste rule " id)})))
+        (catch clojure.lang.ExceptionInfo ex
+          (if (::revision-error (ex-data ex))
+            (common/error-result "taste_profile" (ex-message ex) {})
+            (throw ex))))
 
       "list"
       (let [rs (list-rules {:domain (:domain args)})]

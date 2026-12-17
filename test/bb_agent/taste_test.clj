@@ -222,3 +222,43 @@
           (is (= rule-only-cost (count packed)))
           (is (str/includes? packed (:rule other)))
           (is (not (str/includes? packed "Preferred example"))))))))
+
+(deftest active-taste-revision-updates-scoring-and-private-recall
+  (with-tmp-home
+    (fn [tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            cfg {:cwd tmp :hooks/enabled? false :outbox-root (str (fs/path tmp "outbox"))}
+            query "format as table"
+            turn (fn [q shared?]
+                   (str (:extra-system (wiring/enrich-turn-context
+                                        (assoc cfg :session/shared? shared?) q [] {:skip-telemetry? true}))))
+            old (:rule (tool {:action "record" :rule "Reply with bullets" :domain "prose"
+                              :prefer_terms ["bullets"] :avoid_terms ["grid"]
+                              :good_example "- Shipped" :bad_example "[grid]"}))
+            revise #(tool (merge {:action "revise" :id (:id old)} %))
+            response (revise {:rule "Reply with a table" :prefer_terms ["table"] :avoid_terms ["bullets"]
+                              :good_example "| Shipped |" :bad_example "- Shipped"})
+            score #(get-in (tool {:action "score" :text % :domain "prose"}) [:result :score])
+            packs (mapv #(:context (tool {:action "pack" :query % :domain "prose"}))
+                        [query "format as bullets" "weather forecast"])
+            current (taste/get-rule (:id old))]
+        (is (= :ok (:status response)))
+        (is (= [(:id old)] (mapv :id (taste/list-rules))))
+        (is (= (select-keys old [:domain :polarity :confidence :reinforcements :pinned?])
+               (select-keys current [:domain :polarity :confidence :reinforcements :pinned?])))
+        (is (= [100 79 100] (mapv score ["table" "bullets" "grid"])))
+        (is (= [128 128 0] (mapv count packs)))
+        (is (= {:good ["| Shipped |"] :bad ["- Shipped"]} (:examples current)))
+        (is (str/includes? (turn query false) (str "Preferred example: " (pr-str "| Shipped |"))))
+        (is (not (str/includes? (turn query true) "Learned Taste Profile")))
+        (is (= (:id old) (get-in (tool {:action "record" :rule "Reply with a table"}) [:rule :id])))
+        (let [recreated (:rule (tool {:action "record" :rule "Reply with bullets"}))]
+          (is (not= (:id old) (:id recreated)))
+          (doseq [patch [{} {:rule " "} {:rule "Reply with bullets"} {:id "missing" :rule "New rule"}]]
+            (let [before (taste/load-store)]
+              (is (= :error (:status (revise patch))))
+              (is (= before (taste/load-store))))))
+        (let [cleared (:rule (revise {:good_example "" :avoid_terms []}))]
+          (is (= {:good [] :bad ["- Shipped"]} (:examples cleared)))
+          (is (= ["table"] (:prefer-terms cleared)))
+          (is (= [] (:avoid-terms cleared))))))))
