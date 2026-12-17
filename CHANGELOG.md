@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.162.0 - 2026-12-17
+
 - **Agent Effectiveness — Resume a plan after its final check fails.** Plan Engine shows that verification is pending and offers `plan {action: "verify_all"}` to rerun the saved check without redoing steps or overwriting their evidence. The plan becomes archived only after verification passes.
 
 **Release receipt (ADR 0164):** In a persistent `repl_eval` replay of `test -f marker` (one missing-then-created marker scenario per revision), the initial check exited 1 on both revisions. False archive claims fell from 1/1 to 0/1, resume discovery rose from 0/1 to 1/1, and repaired plans archived through the explicit retry rose from 0/1 to 1/1 (exit 0; step records unchanged). The scripted turn previously accepted `Done.` in one request; the candidate nudged, ran the retry, and finalized in three requests with one archive.
@@ -9,6 +11,18 @@
 **Regression ratchet:** `failed-final-check-is-resumable-and-retry-preserves-step-evidence` and `turn-nudges-verification-instead-of-accepting-premature-final` in `bb-agent.plan-engine-v2-test` failed against `HEAD` via `bb -cp src:test -e` with baseline `plan`, `tools`, and `core` loaded and `clojure.test/test-vars` (exit 1; assertion failures, zero errors). Candidate `bb -cp src:test -e` with `clojure.test/run-tests` on `bb-agent.plan-engine-v2-test`, `bb-agent.plan-goal-parity-test`, and `bb-agent.plan-and-subagent-test` passed (exit 0). Processes used disposable homes; see ADR 0164 for reproduction details.
 
 **Gate replay:** The bare `bb anti-slop` diagnostic found 204 findings on the exact base and 205 on the original candidate. After the repair, the runner's changed-module scan passed on all six changed source/test files with zero findings. The additional Telegram retry-action regression failed on the base (three assertions, no errors); the repaired candidate passed all three focused suites (12 tests, 94 assertions). The runner independently verifies the full release.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 6, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1128, :assertions 6686, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.161.0 - 2026-12-17
 
