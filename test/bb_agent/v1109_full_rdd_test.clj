@@ -7,6 +7,42 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
+(deftest live-test-results-rerun-only-attributed-failures
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-rdd-rerun-"}))
+        run #(repl/run-repl-tool! (merge {:cwd tmp :session/id "rdd-rerun" :reload? false} %))]
+    (try
+      (is (= :ok (:status (run {:code (str "(require '[clojure.test :as t]) "
+                                            "(t/deftest a (t/is false) (t/is false)) "
+                                            "(t/deftest green (t/is true)) "
+                                            "(t/deftest b (throw (ex-info \"fixture input\" {})))")}))))
+      (doseq [[selector expected ids] [[{:var "user/a"} {:var "user/a"} ["user/a"]]
+                                       [{:vars ["user/a" "green" "b"]} {:vars ["user/a" "user/b"]} ["user/a" "user/b"]]
+                                       [{:ns "user"} {:vars ["user/a" "user/b"]} ["user/a" "user/b"]]]]
+        (let [result (run (assoc selector :action "test"))
+              rerun (:test/rerun result)]
+          (is (= :error (:status result)))
+          (is (= (set ids) (set (:test/failing-vars result))))
+          (is (true? (:test/failures-complete? result)))
+          (is (= (merge {:action "test" :reload? false} expected)
+                 (if (and rerun (:ns selector)) (update rerun :vars #(vec (sort %))) rerun)))
+          (when rerun
+            (let [replayed (run rerun)]
+              (is (= (count ids) (get-in replayed [:test/summary :test])))
+              (is (= (select-keys (:test/summary result) [:fail :error])
+                     (select-keys (:test/summary replayed) [:fail :error])))))))
+      (let [green (run {:action "test" :var "user/green"})]
+        (is (= :ok (:status green)))
+        (is (= [] (:test/failing-vars green)))
+        (is (not (contains? green :test/rerun))))
+      (is (= :ok (:status (run {:code "(t/use-fixtures :once (fn [f] (f) (t/is false)))"}))))
+      (let [result (run {:action "test" :ns "user"})]
+        (is (= 3 (get-in result [:test/summary :fail])))
+        (is (false? (:test/failures-complete? result)))
+        (is (not (contains? result :test/rerun))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
 (deftest persistent-nrepl-session-preserves-state-star1-taps-and-introspection
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1109-rdd-"}))
         sid "rdd-session-1"]

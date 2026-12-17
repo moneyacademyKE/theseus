@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **RDD — Rerun only the failing tests in the live REPL.** Completed test runs return reusable `:test/rerun` arguments when all failures can be attributed to test vars. The persistent REPL probe went from **0/3 to 3/3** actionable red runs (single-var, cohort, namespace). Reruns preserved fail/error counts (2/0, 2/1, 2/1); cohort and namespace reruns executed **2 instead of 3** vars. Green and unattributed fixture failures offered no rerun. Keyword/string/omitted `:reload?` changed from `[true false true]` to `[false false true]`.
+- **Verification receipt:** `bb-agent.v1109-full-rdd-test/live-test-results-rerun-only-attributed-failures`: isolated HEAD source loaded via `(load-file baseline)` before `clojure.test/test-vars` yielded exit 1 for each seam (missing rerun data in `repl_ops.clj`, lost keyword `false` in `repl.clj`). `bb -cp src:test:resources` with `clojure.test/run-tests` for `bb-agent.v1109-full-rdd-test` and `bb-agent.v1110-rdd-bottlenecks-test` exited 0: **9 tests, 100 assertions, zero failures or errors**. [ADR 0165](docs/adr/0165-v1-163-0-repl-failure-reruns.md) records inputs and commands. Host checks were healthy apart from the retired-goal audit warning; no live override.
+
 ## v1.162.0 - 2026-12-17
 
 - **Agent Effectiveness — Resume a plan after its final check fails.** Plan Engine shows that verification is pending and offers `plan {action: "verify_all"}` to rerun the saved check without redoing steps or overwriting their evidence. The plan becomes archived only after verification passes.

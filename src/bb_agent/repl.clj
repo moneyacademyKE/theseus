@@ -193,7 +193,7 @@
              (or (nil? evals) (zero? (long @evals)))))))))
 
 (defn- arg [m k]
-  (or (get m k) (get m (name k))))
+  (get m k (get m (name k))))
 
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:

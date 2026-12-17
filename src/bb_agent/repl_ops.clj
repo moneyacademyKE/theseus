@@ -157,6 +157,45 @@
             {:ns target :qualified qualified}
             {:error ":vars contains duplicate test names"}))))))
 
+(defn- report-test-form [run-form]
+  ;; Capture report events inside the remote session. Delegating to the original
+  ;; reporter preserves assertion counts, human output, and custom reporting.
+  (str "(let [seen (volatile! [])"
+       "      events (volatile! 0)"
+       "      clipped? (volatile! false)"
+       "      report clojure.test/report"
+       "      result (binding [clojure.test/report"
+       "               (fn [event]"
+       "                 (when (#{:fail :error} (:type event))"
+       "                   (vswap! events inc)"
+       "                   (if-let [v (last clojure.test/*testing-vars*)]"
+       "                     (let [id (str (symbol v))]"
+       "                       (when-not (some #{id} @seen)"
+       "                         (if (< (count @seen) 32)"
+       "                           (vswap! seen conj id)"
+       "                           (vreset! clipped? true))))"
+       "                     (vreset! clipped? true)))"
+       "                 (report event))] " run-form ")]"
+       " (assoc result :failure-events @events :failing-vars @seen :failures-clipped? @clipped?))"))
+
+(defn- rerun-data [summary ns-s qualified full-var reload?]
+  (when (integer? (:test summary))
+    (let [bad (:failing-vars summary)
+          selected (some-> (or qualified (when full-var [full-var])) set)
+          failures (+ (:fail summary) (:error summary))
+          complete? (and (not (:failures-clipped? summary))
+                         (= (:failure-events summary) failures)
+                         (or (zero? failures) (seq bad))
+                         (every? #(and (str/starts-with? % (str ns-s "/"))
+                                       (valid-sym-str? %)
+                                       (or (nil? selected) (contains? selected %)))
+                                 bad))]
+      (cond-> {:test/failing-vars bad :test/failures-complete? (boolean complete?)}
+        (and complete? (seq bad))
+        (assoc :test/rerun (cond-> {:action "test" :reload? reload?}
+                             full-var (assoc :var full-var)
+                             (not full-var) (assoc :vars bad)))))))
+
 (defn- selected-test-form [qualified]
   (str "(let [targets '" (pr-str (mapv symbol qualified))
        "      resolved (mapv resolve targets)"
@@ -170,6 +209,7 @@
 (defn run-test!
   "Run a single var (`:var`), same-namespace selection (`:vars`), or whole test namespace
    (`:ns` or auto-discovered from `:file`) inside the live nREPL session.
+   Reports bounded failing-var identifiers and actionable rerun arguments when attribution is complete.
    When reloading a `*-test` ns, also reloads its matching source ns first (ADR 0123)."
   [{:keys [ns var vars file cwd session-id reload? timeout-ms nrepl-port]
     :or {reload? true timeout-ms 15000}}]
@@ -219,7 +259,7 @@
                        :else (str "(let [out-a (atom nil)"
                             "      res (with-out-str (reset! out-a (clojure.test/run-tests '" ns-s ")))]"
                             " (assoc @out-a :output res))"))
-            code (str "(do " req-form " (pr-str " run-form "))")
+            code (str "(do " req-form " (pr-str " (report-test-form run-form) "))")
             res (rs/eval-in-session! {:code code
                                       :cwd cwd
                                       :session-id session-id
@@ -237,13 +277,14 @@
                    :action :test
                    :test/ns ns-s
                    :test/var full-var
-                   :test/summary (dissoc summary :output)
+                   :test/summary (dissoc summary :output :failure-events :failing-vars :failures-clipped?)
                    :output (or (:output summary) (:stdout res))
                    :error (when-not passed?
                             (if (string? (:error summary))
                               (:error summary)
                               (str "Tests failed: fail=" (:fail summary) " error=" (:error summary)))))
-              qualified (assoc :test/vars qualified))))))))
+              qualified (assoc :test/vars qualified)
+              true (merge (rerun-data summary ns-s qualified full-var reload?)))))))))
 
 (defn- auto-require-prefix
   "When `t` is namespace-qualified (`foo.bar/baz`), return a safe require
