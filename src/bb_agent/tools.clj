@@ -99,7 +99,7 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test/test-var or run-tests in ms), inspect (doc/source/dir/apropos/meta/last-error via Throwable->map), taps, clear-taps, history (search saved REPL journal), status, restart."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), inspect (doc/source/dir/apropos/meta/last-error via Throwable->map), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
       :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, history, status, restart"}

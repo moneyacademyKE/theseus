@@ -68,6 +68,55 @@
         (repl-session/stop-server! tmp)
         (fs/delete-tree tmp)))))
 
+(deftest live-test-diagnostics-survive-noisy-output
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-test-diagnostics-"}))
+        cfg {:cwd tmp :session/id "test-diagnostics" :approval/mode :auto-all
+             :outbox-root (str (fs/path tmp "outbox"))}
+        call #(tool/handle-tool-request {:tool/name "repl_eval" :tool/args %} cfg)
+        run #(call (merge {:action "test" :reload? false} %))]
+    (try
+      (is (= :ok (:status (call {:code (str "(require '[clojure.test :as t]) "
+                                           "(defn loud [] (println (apply str (repeat 20000 \"x\")))) "
+                                           "(t/deftest green (loud) (t/is true)) "
+                                           "(t/deftest mismatch (loud) (t/testing \"outer\" (t/testing \"inner\" (t/is (= 2 (+ 1 2)) \"sum\")))) "
+                                           "(t/deftest throws (loud) (throw (ex-info \"late exception\" {})))")}))))
+      (doseq [[selector verdict] [[{:var "user/green"} [:ok 1 1 0 0]]
+                                  [{:var "user/mismatch"} [:error 1 0 1 0]]
+                                  [{:var "user/throws"} [:error 1 0 0 1]]
+                                  [{:vars ["user/mismatch" "green" "throws"]} [:error 3 1 1 1]]
+                                  [{:ns "user"} [:error 3 1 1 1]]]]
+        (testing (pr-str selector)
+          (let [r (run selector)]
+            (is (= verdict (into [(:status r)] (map (:test/summary r {}) [:test :pass :fail :error]))))
+            (is (<= 1 (count (:output r)) 16000))
+            (is (re-find #"truncated" (or (:output r) "")))
+            (when (= :error (first verdict))
+              (is (map? (:test/rerun r)))))))
+      (let [failure (first (:test/diagnostics (run {:var "user/mismatch"})))
+            error (first (:test/diagnostics (run {:var "user/throws"})))]
+        (is (= {:type :fail :var "user/mismatch" :context "(\"outer\" \"inner\")"
+                :message "sum" :expected "(= 2 (+ 1 2))" :actual "(not (= 2 3))"}
+               (dissoc failure :line)))
+        (is (= [:error "user/throws"] ((juxt :type :var) error)))
+        (is (re-find #"late exception" (:actual error ""))))
+      (is (= :ok (:status (call {:code "(t/deftest many (dotimes [_ 7] (t/is false (apply str (repeat 500 (char 0))))))"}))))
+      (let [r (run {:var "user/many"})]
+        (is (= 7 (get-in r [:test/summary :fail])))
+        (is (= 4 (count (:test/diagnostics r))))
+        (is (true? (:test/diagnostics-truncated? r)))
+        (is (= ["user/many"] (:test/failing-vars r))))
+      (let [suffix (apply str (repeat 550 "z"))
+            defs (apply str (for [i (range 32)]
+                              (str "(t/deftest long" i suffix " (t/is false)) ")))]
+        (is (= :ok (:status (call {:code defs}))))
+        (let [r (run {:ns "user"})]
+          (is (= {:test 36 :pass 1 :fail 40 :error 1} (:test/summary r)))
+          (is (false? (:test/failures-complete? r)))
+          (is (nil? (:test/rerun r)))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
 (deftest write-file-reloads-live-repl-and-run-test-accepts-file-and-reloads-source-ns
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1110-wf-"}))
         sid "v1110-wf"

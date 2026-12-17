@@ -3,6 +3,7 @@
 Only active, factually accurate documentation for the current codebase is indexed here.
 
 ## Architecture & Decisions
+- [ADR 0169 — Live test diagnostics (`v1.167.0`)](adr/0169-v1-167-0-live-test-diagnostics.md)
 - [ADR 0168 — Named CLI threads (`v1.166.0`)](adr/0168-v1-166-0-named-cli-threads.md)
 - [ADR 0167 — Reconcile RSI receipt attribution (`v1.165.0`)](adr/0167-v1-165-0-reconcile-rsi-receipts.md)
 - [ADR 0166 — Revise learned taste in place (`v1.164.0`)](adr/0166-v1-164-0-revise-learned-taste.md)

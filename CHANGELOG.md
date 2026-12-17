@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **RDD — Diagnose and rerun noisy live tests.** `repl_eval` now returns an exact verdict and bounded assertion or exception details even when stdout is clipped. Use the returned rerun arguments to go straight back to the failing vars when attribution is complete. [ADR 0169](docs/adr/0169-v1-167-0-live-test-diagnostics.md) has the response fields and replay commands.
+- **Verification receipt:** Persistent nREPL replay with 20,000-character test output across single-var, grouped-var and namespace calls: correct verdicts 0/5 → 5/5, false greens 4/4 → 0/4, rerun arguments 0/4 → 4/4, and structured diagnostic examples 0/2 → 2/2. A seven-failure fixture returned four previews without losing counts; a namespace with 32 long failing names kept the verdict and withheld a partial rerun. `live-test-diagnostics-survive-noisy-output`, run in isolation with `bb -cp src:test -e` on archived `01532a3`, failed for the missing verdict/diagnostics (10/32 assertions, 22 failures, 0 errors, exit 1); the identical test passed on the candidate (32/32, exit 0). Focused `v1109-full-rdd-test` and `v1110-rdd-bottlenecks-test`: 10 tests, 132 assertions, zero failures/errors, exit 0. No verified live override.
+
 ## v1.166.0 - 2026-12-17
 
 - **Agent Effectiveness — Pick up separate CLI jobs by name.** `bb agent --thread NAME PROMPT` continues the selected conversation in its saved workspace across CLI invocations. If that workspace is gone, the command stops rather than running in a different directory. Plain prompts keep the default conversation. [ADR 0168](docs/adr/0168-v1-166-0-named-cli-threads.md) has usage and the isolated replay commands.

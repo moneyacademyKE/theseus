@@ -161,22 +161,49 @@
   ;; Capture report events inside the remote session. Delegating to the original
   ;; reporter preserves assertion counts, human output, and custom reporting.
   (str "(let [seen (volatile! [])"
+       "      id-budget (volatile! 6000)"
+       "      diagnostics (volatile! [])"
+       ;; The summary is nested EDN. Budget for escaped text as well as plain text.
+       "      preview (fn [x]"
+       "                (try (let [s (if (string? x) x"
+       "                              (binding [*print-level* 3 *print-length* 8] (pr-str x)))"
+       "                           n (min (count s) 160)"
+       "                           p (subs s 0 n)]"
+       "                       (cond (> (count (pr-str (pr-str p))) 300) (str (subs p 0 24) \"...\")"
+       "                             (< n (count s)) (str p \"...\")"
+       "                             :else p))"
+       "                     (catch Exception _e \"<unprintable>\")))"
        "      events (volatile! 0)"
        "      clipped? (volatile! false)"
        "      report clojure.test/report"
-       "      result (binding [clojure.test/report"
+       ;; Send text over stdout, not in the verdict value that nREPL can clip.
+       "      result (binding [clojure.test/*test-out* *out* clojure.test/report"
        "               (fn [event]"
        "                 (when (#{:fail :error} (:type event))"
        "                   (vswap! events inc)"
+       "                   (when (< (count @diagnostics) 4)"
+       "                     (vswap! diagnostics conj"
+       "                       {:type (:type event)"
+       "                        :var (some-> (last clojure.test/*testing-vars*) symbol str preview)"
+       "                        :context (preview (reverse clojure.test/*testing-contexts*))"
+       "                        :message (some-> (:message event) preview)"
+       "                        :expected (preview (:expected event))"
+       "                        :actual (let [a (:actual event)]"
+       "                                  (if (instance? Throwable a)"
+       "                                    (preview [(.getName (class a)) (.getMessage a)])"
+       "                                    (preview a)))"
+       "                        :line (:line event)}))"
        "                   (if-let [v (last clojure.test/*testing-vars*)]"
        "                     (let [id (str (symbol v))]"
-       "                       (when-not (some #{id} @seen)"
-       "                         (if (< (count @seen) 32)"
-       "                           (vswap! seen conj id)"
-       "                           (vreset! clipped? true))))"
+       "                       (when-not (or @clipped? (some #{id} @seen))"
+       "                         (let [cost (count (pr-str (pr-str id)))]"
+       "                           (if (and (< (count @seen) 32) (<= cost @id-budget))"
+       "                             (do (vswap! id-budget - cost) (vswap! seen conj id))"
+       "                             (vreset! clipped? true)))))"
        "                     (vreset! clipped? true)))"
        "                 (report event))] " run-form ")]"
-       " (assoc result :failure-events @events :failing-vars @seen :failures-clipped? @clipped?))"))
+       " (assoc result :diagnostics @diagnostics"
+       "        :failure-events @events :failing-vars @seen :failures-clipped? @clipped?))"))
 
 (defn- rerun-data [summary ns-s qualified full-var reload?]
   (when (integer? (:test summary))
@@ -203,13 +230,13 @@
        "                           (map vector targets resolved)))]"
        " (if missing {:error (str \"Selected test not found or not a clojure.test test: \" missing)}"
        "  (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
-       "   (let [out (with-out-str (clojure.test/test-vars resolved))]"
-       "    (assoc @clojure.test/*report-counters* :output out)))))"))
+       "   (clojure.test/test-vars resolved)"
+       "   @clojure.test/*report-counters*)))"))
 
 (defn run-test!
   "Run a single var (`:var`), same-namespace selection (`:vars`), or whole test namespace
    (`:ns` or auto-discovered from `:file`) inside the live nREPL session.
-   Reports bounded failing-var identifiers and actionable rerun arguments when attribution is complete.
+   Returns bounded assertion diagnostics separately from text output, and rerun arguments when attribution is complete.
    When reloading a `*-test` ns, also reloads its matching source ns first (ADR 0123)."
   [{:keys [ns var vars file cwd session-id reload? timeout-ms nrepl-port]
     :or {reload? true timeout-ms 15000}}]
@@ -253,12 +280,9 @@
                             "  (nil? v) {:error \"test var not found: " full-var "\"}"
                             "  (not (:test (meta v))) {:error \"var has no clojure.test test: " full-var "\"}"
                             "  :else (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
-                            "   (let [out (with-out-str (clojure.test/test-var v))"
-                            "         c @clojure.test/*report-counters*]"
-                            "    (assoc c :test 1 :output out)))))")
-                       :else (str "(let [out-a (atom nil)"
-                            "      res (with-out-str (reset! out-a (clojure.test/run-tests '" ns-s ")))]"
-                            " (assoc @out-a :output res))"))
+                            "   (clojure.test/test-var v)"
+                            "   (assoc @clojure.test/*report-counters* :test 1))))")
+                       :else (str "(clojure.test/run-tests '" ns-s ")"))
             code (str "(do " req-form " (pr-str " (report-test-form run-form) "))")
             res (rs/eval-in-session! {:code code
                                       :cwd cwd
@@ -268,23 +292,26 @@
         (if-not (:ok? res)
           (assoc res :action :test)
           (let [summary (try (edn/read-string (edn/read-string (:value res)))
-                             (catch Exception _e {:raw (:value res)}))
-                passed? (and (not (string? (:error summary)))
-                             (zero? (long (or (:fail summary) 0)))
-                             (zero? (long (or (:error summary) 0))))]
+                             (catch Exception _e nil))
+                valid-counts? (every? #(nat-int? (get summary %)) [:test :pass :fail :error])
+                passed? (and valid-counts? (zero? (:fail summary)) (zero? (:error summary)))]
             (cond-> (assoc res
                    :ok? passed?
                    :action :test
                    :test/ns ns-s
                    :test/var full-var
-                   :test/summary (dissoc summary :output :failure-events :failing-vars :failures-clipped?)
-                   :output (or (:output summary) (:stdout res))
-                   :error (when-not passed?
-                            (if (string? (:error summary))
-                              (:error summary)
-                              (str "Tests failed: fail=" (:fail summary) " error=" (:error summary)))))
+                   :test/summary (when valid-counts? (select-keys summary [:test :pass :fail :error]))
+                   :output (:stdout res)
+                   :error (cond
+                            passed? nil
+                            valid-counts? (str "Tests failed: fail=" (:fail summary) " error=" (:error summary))
+                            (string? (:error summary)) (:error summary)
+                            :else "No readable test verdict returned by nREPL"))
               qualified (assoc :test/vars qualified)
-              true (merge (rerun-data summary ns-s qualified full-var reload?)))))))))
+              valid-counts? (assoc :test/diagnostics (:diagnostics summary)
+                                   :test/diagnostics-truncated? (> (+ (:fail summary) (:error summary))
+                                                                   (count (:diagnostics summary))))
+              valid-counts? (merge (rerun-data summary ns-s qualified full-var reload?)))))))))
 
 (defn- auto-require-prefix
   "When `t` is namespace-qualified (`foo.bar/baz`), return a safe require
