@@ -1,6 +1,7 @@
 (ns bb-agent.chaos-certification-test
   "Red/green TDD suite for v1.29.0 30-Probe Chaos Harness & Release Certification v2."
-  (:require [bb-agent.certification :as cert]
+  (:require [bb-agent.anti-slop :as slop]
+            [bb-agent.certification :as cert]
             [bb-agent.chaos-harness :as chaos]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -25,3 +26,11 @@
       (is (>= (:score res) 90))
       (is (#{"A+" "A"} (:grade res)))
       (is (str/includes? md "Rich Hickey Release Certification")))))
+
+(deftest taste-source-stays-within-release-quality-gates
+  (let [paths ["src/bb_agent/taste.clj" "src/bb_agent/taste_recall.clj"]
+        loc (cert/check-loc-ceiling paths)
+        audit (slop/scan-paths paths)]
+    (is (= 2 (:files-scanned audit)))
+    (is (empty? (:violations loc)) (pr-str (:violations loc)))
+    (is (empty? (:findings audit)) (pr-str (:findings audit)))))

@@ -58,3 +58,28 @@ rm -r "$d"
 ## Host friction
 
 The host verified canonical `main` at `3be67f13`, with no occupied overlap paths. Its dry-run heal and doctor exited 0; runtime reported healthy v1.153.0 with no pending/dead outbox entries or pending turns. Doctor warned on 41 goal workspaces (17 missing git, 2 watcher crashes, 1 split halt). In a disposable goal directory, `gh/format-health` over `gh/audit-goals` reproduced all three warning shapes (1 each out of 1 workspace) using a non-git workspace, a synthetic halt bundle and a watcher error fixture. This confirms how the advisory can be emitted, not that the host's cases are transient or that an active goal failed. The actual host inputs were not available; no live paths or state were probed and no live override was taken.
+
+## Runner repair pass
+
+The runner rejected the anti-slop result despite exit 0: one `file-loc-ceiling` finding at 512 lines in `taste.clj` (score 8 across four files). The same file exceeded certification's LOC check, causing four assertions to fail in `certification-audits-deps-loc-slop-chaos-and-scores-cleanly`. This was a candidate defect, not a live override. Both checks use the source file; neither gate was changed. The repair moves pure rubric scoring alongside task eligibility and term matching in the existing `taste_recall.clj`. The public `taste/score-output` retains query validation and durable-rule lookup for both scoped and unscoped calls. Recall explanation and prompt packing are unchanged.
+
+In persistent nREPL with disposable homes, `anti-slop/scan-paths` over the four original audit files went from **1 finding / score 8** to **0 findings / score 0**; `certification/check-loc-ceiling` went from one violation to none (`taste.clj` **512 → 491 lines**). Replaying the certification test went from **2/6 to 6/6 assertions** and **85/100 to 100/100** in its existing fixture. The scoped scoring, unscoped word-boundary scoring, and wired explanation probes passed **51/51** before and after.
+
+Run with `HOME`, `USERPROFILE`, `THESEUS_HOME` and `TMPDIR` set to disposable directories. The existing certification fixture's outbox probes use their own temporary roots and stubbed sends.
+
+```sh
+bb anti-slop src/bb_agent/taste.clj src/bb_agent/taste_recall.clj \
+  src/bb_agent/tools.clj test/bb_agent/taste_test.clj
+bb -e '(require (quote [bb-agent.chaos-certification-test :as ct]) (quote [clojure.test :as t]))
+  (let [r (binding [t/*report-counters* (ref t/*initial-report-counters*)]
+            (t/test-vars [(var ct/taste-source-stays-within-release-quality-gates)])
+            @t/*report-counters*)]
+    (prn r) (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
+bb -e '(require (quote bb-agent.taste-test) (quote bb-agent.chaos-certification-test) (quote [clojure.test :as t]))
+  (let [r (t/run-tests (quote bb-agent.taste-test) (quote bb-agent.chaos-certification-test))]
+    (System/exit (if (zero? (+ (:fail r) (:error r))) 0 1)))'
+```
+
+The audit reproduced score 8 and one finding on the unmodified repair baseline (`b71bd9d`, archived from this checkout), then scored 0 on the repair (both exit **0**); including the changed certification test also scored **0 across five files**. Copy only the updated certification test into the baseline archive to absence-gate `taste-source-stays-within-release-quality-gates`: **exit 1**, two of three assertions failed on the original LOC and anti-slop violations; on the repair, **exit 0**, three of three passed. The focused taste and certification suites exited **0**, **17 tests / 213 assertions**, with no failures or errors.
+
+Bare `bb test:bb-agent` in a fresh disposable home, seeded only with the three candidate-local doctrine fixtures required by `class-of-defect-rule-test` (`brain/00-soul.md`, `brain/knowledge/class-of-defect-repair.md`, and `brain/knowledge/code-standards.md`), exited **0**: **1143 tests / 6958 assertions, 0 failures, 0 errors**. An empty-home run cannot satisfy that suite's documentation prerequisites; the isolated pre-repair tree reproduced those fixture errors. No tests were skipped.

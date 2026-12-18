@@ -353,30 +353,9 @@
   ([text {:keys [domain min-confidence query] :or {min-confidence default-min-confidence}}]
    (when (and (some? query) (str/blank? query))
      (edit-error "Supply a nonblank task query for scoped scoring"))
-   (let [active (list-rules {:domain domain :min-confidence min-confidence})
-         eligible (when (some? query) (recall/rank-eligible active query))
-         rules (if (some? query) (mapv first eligible) active)
-         scored? (or (nil? query) (seq rules))
-         body (str (or text ""))
-         violations (vec (for [r rules
-                               t (:avoid-terms r)
-                               :when (recall/term-present? body t)]
-                           {:rule-id (:id r) :rule (:rule r)
-                            :term t :confidence (:confidence r)}))
-         matched-prefers (vec (for [r rules
-                                    t (:prefer-terms r)
-                                    :when (recall/term-present? body t)]
-                                {:rule-id (:id r) :term t}))
-         penalty (transduce (map (fn [{:keys [confidence]}]
-                                   (Math/round (* 25.0 (double (or confidence 0.7))))))
-                            + 0 violations)
-         score (max 0 (- 100 penalty))]
-     (cond-> {:score (when scored? score)
-              :passed? (when scored? (empty? violations))
-              :violations violations
-              :matched-prefers matched-prefers
-              :checked-rules (count rules)}
-       (some? query) (assoc :scope :task :eligible (mapv second eligible))))))
+   (recall/score-output text
+                        (list-rules {:domain domain :min-confidence min-confidence})
+                        query)))
 
 (defn- recall-preview
   [query {:keys [budget-chars min-confidence domain]
