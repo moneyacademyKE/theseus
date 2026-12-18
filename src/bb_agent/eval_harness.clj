@@ -142,9 +142,14 @@
      :matched? (empty? divs)
      :divergences divs}))
 
-(defn- evaluate-assertions [traj {:keys [max-steps max-tokens max-ms required-tools forbidden-tools anti-slop-clean? custom-pred]}]
+(defn- tool-failures [steps {:keys [required-tools forbidden-tools]}]
+  (let [used (set (map :tool steps))]
+    (into #{} (concat (map #(vector :missing-required %) (remove used required-tools))
+                      (map #(vector :used-forbidden %) (filter used forbidden-tools))))))
+
+(defn- evaluate-assertions [traj {:keys [max-steps max-tokens max-ms anti-slop-clean? custom-pred] :as assertions}]
   (let [steps (:steps traj)
-        tools-used (set (map :tool steps))
+        violations (set (map first (tool-failures steps assertions)))
         total-tok (long (or (:total-tokens traj) (reduce + 0 (map #(long (or (:tokens %) 0)) steps))))
         total-ms (long (or (:total-duration-ms traj) (reduce + 0 (map #(long (or (:duration-ms %) 0)) steps))))
         slop-hits (when anti-slop-clean?
@@ -159,10 +164,10 @@
                    (and max-ms (> total-ms (long max-ms)))
                    (conj (str "duration-ms " total-ms " > max " max-ms))
 
-                   (and required-tools (some #(not (contains? tools-used %)) required-tools))
+                   (violations :missing-required)
                    (conj "missing required tool(s)")
 
-                   (and forbidden-tools (some #(contains? tools-used %) forbidden-tools))
+                   (violations :used-forbidden)
                    (conj "used forbidden tool(s)")
 
                    (seq slop-hits)
@@ -325,12 +330,23 @@
 (defn- cohort-filename? [x]
   (and (string? x) (re-matches #"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,139}\.edn" x)))
 
-(defn- validate-cohort! [pairs]
+(defn- valid-signature? [{:keys [required-tools forbidden-tools]} signature]
+  (let [allowed (into #{} (concat (map #(vector :missing-required %) required-tools)
+                                  (map #(vector :used-forbidden %) forbidden-tools)))]
+    (and (vector? signature)
+         (<= 1 (count signature) (count allowed))
+         (every? vector? signature)
+         (every? allowed signature)
+         (apply distinct? signature))))
+
+(defn- validate-cohort! [pairs assertions]
   (when-not (and (vector? pairs)
                  (<= 2 (count pairs) 16)
-                 (every? (fn [{:keys [id expect-before before after] :as row}]
+                 (every? (fn [{:keys [id expect-before before after expect-failures] :as row}]
                            (and (map? row)
-                                (= #{:id :expect-before :before :after} (set (keys row)))
+                                (= #{:id :expect-before :before :after} (set (keys (dissoc row :expect-failures))))
+                                (or (not (contains? row :expect-failures))
+                                    (and (= :fail expect-before) (valid-signature? assertions expect-failures)))
                                 (correction-name? id)
                                 (#{:pass :fail} expect-before)
                                 (cohort-filename? before)
@@ -339,29 +355,35 @@
                  (= #{:pass :fail} (set (map :expect-before pairs)))
                  (apply distinct? (map :id pairs))
                  (apply distinct? (mapcat (juxt :before :after) pairs)))
-    (throw (ex-info "Expected 2–16 pairs with unique IDs and sibling EDN filenames, including both :fail and :pass baselines."
+    (throw (ex-info "Expected 2–16 pairs with unique IDs and sibling EDN filenames, including both :fail and :pass baselines. Optional :expect-failures must list distinct fixture violations on a :fail baseline."
                     {:type :eval/invalid-correction})))
   pairs)
 
-(defn- check-cohort-pair [fixture parent {:keys [id expect-before before after]}]
+(defn- check-cohort-pair [fixture parent {:keys [id expect-before before after expect-failures]}]
   (let [load-trace (fn [label filename]
                      (let [path (fs/path parent filename)]
                        (when (fs/sym-link? path)
                          (throw (ex-info "Cohort trajectory files cannot be symlinks."
                                          {:type :eval/invalid-correction})))
                        (read-correction-input label (str path) (* 8 1024 1024))))
-        {:keys [baseline candidate]}
-        (compare-correction fixture (load-trace "baseline trajectory" before)
-                            (load-trace "candidate trajectory" after))]
-    {:id id :expect-before expect-before
-     :before (if (pos? (:passed baseline)) :pass :fail)
-     :after (if (pos? (:passed candidate)) :pass :fail)}))
+        before-trace (tool-only-trajectory! "baseline" (load-trace "baseline trajectory" before))
+        after-trace (tool-only-trajectory! "candidate" (load-trace "candidate trajectory" after))
+        before-failures (tool-failures (:steps before-trace) (:assertions fixture))
+        after-failures (tool-failures (:steps after-trace) (:assertions fixture))
+        before-verdict (if (empty? before-failures) :pass :fail)]
+    (cond-> {:id id :expect-before expect-before
+             :before before-verdict
+             :after (if (empty? after-failures) :pass :fail)
+             :baseline-matched? (and (= expect-before before-verdict)
+                                     (or (nil? expect-failures) (= (set expect-failures) before-failures)))}
+      expect-failures (assoc :expected-failures (vec (sort expect-failures))
+                             :observed-failures (vec (sort before-failures))))))
 
 (defn- correction-cohort [fixture manifest]
   (let [rule (validate-correction! (read-correction-input "correction fixture" fixture (* 16 1024)))
-        pairs (validate-cohort! (read-correction-input "cohort manifest" manifest (* 16 1024)))
+        pairs (validate-cohort! (read-correction-input "cohort manifest" manifest (* 16 1024)) (:assertions rule))
         rows (mapv #(check-cohort-pair rule (fs/parent (fs/absolutize manifest)) %) pairs)
-        baseline-matches (count (filter #(= (:expect-before %) (:before %)) rows))
+        baseline-matches (count (filter :baseline-matched? rows))
         passed (fn [k] (count (filter #(= :pass (k %)) rows)))
         protections (filter #(= :pass (:expect-before %)) rows)]
     {:status (cond
@@ -381,8 +403,11 @@
     (printf "Pairs: %d (%d reproductions, %d controls)%n" total (- total control-count) control-count)
     (printf "Baseline expectations matched: %d/%d; passed before: %d/%d; passed after: %d/%d%n"
             baseline-matches total baseline-passed total candidate-passed total)
-    (doseq [{:keys [id expect-before before after]} rows]
-      (printf "%s: expected %s; %s -> %s%n" id (name expect-before) (name before) (name after)))
+    (doseq [{:keys [id expect-before before after expected-failures observed-failures]} rows]
+      (printf "%s: expected %s; %s -> %s%n" id (name expect-before) (name before) (name after))
+      (when expected-failures
+        (printf "  Baseline failure signature: expected %s; observed %s%n"
+                (pr-str expected-failures) (pr-str observed-failures))))
     (println "Correction cohort:" (name status))
     status))
 

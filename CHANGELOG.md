@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **RSI — Pin the exact baseline failure in correction cohorts.** `bb eval correction-cohort` can now require a specific set of missing required or used forbidden tools, so an unrelated failure cannot masquerade as a reproduction. Unpinned manifests are unchanged. See [ADR 0175](docs/adr/0175-v1-173-0-exact-correction-reproductions.md) for the manifest and replay commands.
+  - Release receipt: with `read_file` required and `shell` forbidden, each `bb eval correction-cohort rule.edn pairs.edn` replay used one reproduction and one passing control. The old gate accepted 1/1 intended and 2/2 wrong or mixed baselines (exit 0, 2/2 matched each). The pinned gate accepted 1/1 intended (exit 0, 2/2) and rejected 2/2 wrong or mixed baselines (exit 1, 1/2 each), even though both candidate traces passed in every run. The old binary rejects pinned manifests with exit 2.
+  - Ratchet: `correction-cohort-pins-the-baseline-failure-signature` (isolated `bb -cp src:test:resources -e` with `clojure.test/test-var`, exact command in ADR 0175) failed on archived base `27cdd94` (exit 1; 15 failures, 0 errors) and passed on the candidate (exit 0; 26/26 assertions). `bb test:operator-surfaces` passed 8 tests / 85 assertions; focused correction and eval harness suites passed 8 tests / 82 assertions. Scoped lint and anti-slop passed.
+
 ## v1.172.0 - 2026-12-18
 
 - **Learning Taste — Apply a learned preference only to the tasks it was meant for.** `taste_profile` can require task phrases and veto others, even for pinned rules, without changing rubric scores. Conditions can be inspected, revised, or cleared. See [ADR 0174](docs/adr/0174-v1-172-0-conditional-taste-recall.md).

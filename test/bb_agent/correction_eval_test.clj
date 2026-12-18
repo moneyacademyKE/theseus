@@ -103,3 +103,38 @@
           (let [{:keys [exit out]} (run!)]
             (is (= 2 exit))
             (is (= "" out))))))))
+
+(deftest correction-cohort-pins-the-baseline-failure-signature
+  (fs/with-temp-dir [dir {}]
+    (let [save! (fn [file value]
+                  (let [path (str (fs/path dir file))]
+                    (spit path (pr-str value))
+                    path))
+          rule (save! "fixture.edn" fixture)
+          expected [[:missing-required "read_file"]]
+          pairs [{:id "repro" :expect-before :fail :expect-failures expected
+                  :before "r0.edn" :after "r1.edn"}
+                 {:id "control" :expect-before :pass :before "c0.edn" :after "c1.edn"}]
+          run! (fn [rows] (cohort-cli dir rule (save! "pairs.edn" rows)))]
+      (doseq [file ["r1.edn" "c0.edn" "c1.edn"]]
+        (save! file (trajectory "read_file")))
+      (doseq [[tools observed code matched verdict]
+              [[[] expected 0 2 "ready-for-review"]
+               [["read_file" "shell"] [[:used-forbidden "shell"]] 1 1 "baseline-mismatch"]
+               [["shell"] [[:missing-required "read_file"] [:used-forbidden "shell"]]
+                1 1 "baseline-mismatch"]]]
+        (save! "r0.edn" (apply trajectory tools))
+        (let [{:keys [exit out err]} (run! pairs)]
+          (is (= code exit))
+          (is (= "" err))
+          (is (.contains out (str "matched: " matched "/2; passed before: 1/2; passed after: 2/2")))
+          (is (.contains out (str "expected " (pr-str expected) "; observed " (pr-str observed))))
+          (is (.contains out (str "Correction cohort: " verdict)))
+          (is (not (.contains out "private-session")))))
+      (doseq [invalid [(assoc-in pairs [0 :expect-failures] [])
+                       (assoc-in pairs [0 :expect-failures] [[:missing-required "search"]])
+                       (assoc-in pairs [0 :expect-failures] (into expected expected))
+                       (assoc-in pairs [1 :expect-failures] expected)]]
+        (let [{:keys [exit out]} (run! invalid)]
+          (is (= 2 exit))
+          (is (= "" out)))))))
