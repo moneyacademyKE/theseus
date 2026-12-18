@@ -308,7 +308,11 @@
                             (string? (:error summary)) (:error summary)
                             :else "No readable test verdict returned by nREPL"))
               qualified (assoc :test/vars qualified)
-              valid-counts? (assoc :test/diagnostics (:diagnostics summary)
+              valid-counts? (assoc :test/selection (cond-> {:reload? reload?}
+                                                     qualified (assoc :vars qualified)
+                                                     full-var (assoc :var full-var)
+                                                     (not qualified) (assoc :ns ns-s))
+                                   :test/diagnostics (:diagnostics summary)
                                    :test/diagnostics-truncated? (> (+ (:fail summary) (:error summary))
                                                                    (count (:diagnostics summary))))
               valid-counts? (merge (rerun-data summary ns-s qualified full-var reload?)))))))))
@@ -452,7 +456,7 @@
   (when (= scope (:scope test-run))
     (-> entry
         (dissoc :test-run)
-        (merge scope (select-keys test-run [:test/summary :test/rerun])))))
+        (merge scope (select-keys test-run [:test/summary :test/rerun :test/run-id :test/selection])))))
 
 (defn- legacy-entry [{:keys [test-run] :as entry}]
   (let [{:keys [fail error]} (:test/summary test-run)]
@@ -478,3 +482,10 @@
      :total (count visible)
      :count (count entries)
      :entries entries}))
+
+(defn find-test-selection
+  "Resolve an exact replay from retained journal rows in the caller's test scope."
+  [scope run-id]
+  (some (fn [{id :test/run-id selection :test/selection}]
+          (when (= id run-id) selection))
+        (:entries (read-journal {:test-scope scope :limit max-journal-entries}))))

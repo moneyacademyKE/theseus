@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0177 — Replay an exact live test selection](adr/0177-v1-175-0-exact-live-test-replay.md)
+
 - [ADR 0176 — Offline CLI thread discovery](adr/0176-v1-174-0-offline-cli-thread-discovery.md)
 
 Only active, factually accurate documentation for the current codebase is indexed here.

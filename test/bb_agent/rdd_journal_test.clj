@@ -66,6 +66,51 @@
         (repl-session/stop-server! b)
         (fs/delete-tree tmp)))))
 
+(deftest retained-test-run-replays-exact-selection
+  (let [tmp (fs/create-temp-dir {:prefix "theseus-test-replay-"})
+        a (str (fs/create-dir (fs/path tmp "a")))
+        b (str (fs/create-dir (fs/path tmp "b")))
+        run (fn [cwd sid opts] (repl/run-repl-tool! (merge {:cwd cwd :session/id sid} opts)))
+        seed {:code "(require '[clojure.test :as t]) (t/deftest z-failure (t/is false)) (t/deftest a-control (t/is true))"}
+        mixed {:action "test" :vars ["user/z-failure" "user/a-control"] :reload? false}
+        control {:action "test" :var "user/a-control" :reload? false}
+        history {:action "history" :kind "test"}]
+    (try
+      (with-redefs [config/home (constantly tmp)]
+        (is (= :ok (:status (run a "mine" seed))))
+        (let [first-run (run a "mine" mixed)
+              next-run (run a "mine" control)
+              id (:test/run-id first-run)
+              replay {:action "test" :run-id (or id "00000000-0000-0000-0000-000000000001")}
+              rows (:entries (run a "mine" history))]
+          (is (= {:test 2 :pass 1 :fail 1 :error 0} (:test/summary first-run)))
+          (is (= {:test 1 :pass 1 :fail 0 :error 0} (:test/summary next-run)))
+          (is (= 2 (count (set (keep :test/run-id rows)))))
+          (is (= id (:test/run-id (first rows))))
+          (is (= {:vars (:vars mixed) :reload? false} (:test/selection (first rows))))
+          (is (= (assoc mixed :vars ["user/z-failure"]) (:test/rerun first-run)))
+          (doseq [[cwd sid opts] [[a "other" replay]
+                                  [b "mine" replay]
+                                  [a "mine" (assoc replay :reload? false)]
+                                  [a "mine" (assoc replay :run-id "invalid")]]]
+            (let [result (run cwd sid opts)]
+              (is (= :error (:status result)))
+              (is (nil? (:test/summary result)))))
+          (is (= rows (:entries (run a "mine" history))))
+          ;; The selection lives on disk, not in the original nREPL process.
+          ;; Recreate the transient test definitions in the fresh server.
+          (repl-session/stop-server! a)
+          (is (= :ok (:status (run a "mine" seed))))
+          (let [result (run (str a "/.") "mine" replay)]
+            (is (= (:test/summary first-run) (:test/summary result)))
+            (is (= (:vars mixed) (:test/vars result)))
+            (is (string? (:test/run-id result)))
+            (is (not= id (:test/run-id result))))))
+      (finally
+        (repl-session/stop-server! a)
+        (repl-session/stop-server! b)
+        (fs/delete-tree tmp)))))
+
 (deftest inspect-last-error-returns-throwable-map-via-chain-test
   (let [cwd (System/getProperty "user.dir")
         sid (str "rdd-journal-err-" (System/nanoTime))]

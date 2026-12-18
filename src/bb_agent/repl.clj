@@ -195,11 +195,31 @@
 (defn- arg [m k]
   (get m k (get m (name k))))
 
+(defn- test-request [args scope transport]
+  (let [keys* [:ns :var :vars :file :reload?]
+        selectors (into {} (keep (fn [k] (when-some [v (arg args k)] [k v]))) keys*)
+        id (arg args :run-id)
+        run! #(repl-ops/run-test! (merge % transport))]
+    (if (nil? id)
+      (run! (cond-> selectors (contains? selectors :reload?) (update :reload? boolean)))
+      (let [error #(hash-map :ok? false :action :test :error %)]
+        (cond
+          (seq selectors)
+          (error "test :run-id cannot be combined with :ns, :var, :vars, :file, or :reload?")
+
+          (not (and (string? id) (re-matches #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" id)))
+          (error "test :run-id must be a journal run ID")
+
+          :else
+          (if-let [selection (repl-ops/find-test-selection scope id)]
+            (run! selection)
+            (error "Test run not found in this workspace and session's retained history")))))))
+
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:
    - `eval` (default): evaluate `:code` in persistent nREPL session
    - `reload`: `(require 'ns :reload)` in live session
-   - `test`: run `:var`, same-namespace `:vars`, or `:ns` via `clojure.test` in live session
+   - `test`: run `:var`, same-namespace `:vars`, or `:ns` in live session, or replay an exact selection by `:run-id`
    - `inspect`: live `doc` / `source` / `dir` / `apropos` / `meta` / `last-error`
    - `history`: read the journal (kind test selects this session's workspace test runs)
    - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
@@ -210,6 +230,8 @@
         sid (or (:session/id args) "default")
         t-ms (arg args :timeout-ms)
         port (arg args :nrepl-port)
+        scope (when (or (= action "test") (and (= action "history") (= "test" (arg args :kind))))
+                {:cwd (repl-session/canon-dir cwd) :session/id sid})
         res (case action
               "eval" (let [code-s (arg args :code)
                            auto? (if (contains? args :auto-start?) (:auto-start? args) true)]
@@ -225,10 +247,8 @@
                                     :auto-start? auto?}))
               "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
                                              :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
-              "test" (repl-ops/run-test! {:ns (arg args :ns) :var (arg args :var) :vars (arg args :vars) :file (arg args :file)
-                                          :cwd cwd :session-id sid
-                                          :reload? (if (some? (arg args :reload?)) (boolean (arg args :reload?)) true)
-                                          :timeout-ms (or t-ms 15000) :nrepl-port port})
+              "test" (test-request args scope {:cwd cwd :session-id sid
+                                                :timeout-ms (or t-ms 15000) :nrepl-port port})
               "inspect" (repl-ops/inspect! {:kind (arg args :kind) :target (arg args :target) :ns (arg args :ns)
                                             :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
@@ -236,30 +256,30 @@
               "history" (repl-ops/read-journal
                          (cond-> {:limit (arg args :limit) :query (arg args :query)}
                            (= "test" (arg args :kind))
-                           (assoc :test-scope {:cwd (repl-session/canon-dir cwd) :session/id sid})))
+                           (assoc :test-scope scope)))
               "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
               "restart" (if-let [info (repl-session/restart-server! cwd)]
                           (assoc info :ok? true :action :restart)
                           {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
-              {:ok? false :error (str "Unknown repl_eval action: " action)})]
-    (when (or (and (:ok? res) (contains? #{"eval" "reload" "inspect"} action))
-              (and (= action "test") (:test/summary res)))
-      (repl-ops/record-journal!
-       {:cwd cwd
-        :ns (or (:ns res) (arg args :ns) (:test/ns res) (:reloaded-ns res) "user")
-        :action (keyword action)
-        :code (or (arg args :code)
-                  (when (= action "test")
-                    (or (some-> (:test/vars res) pr-str) (arg args :var) (arg args :ns) (arg args :file)))
-                  (when (= action "inspect")
-                    (str (arg args :kind) " " (arg args :target)))
-                  (when (= action "reload")
-                    (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))))
-        :value (if (= action "test") (pr-str (:test/summary res)) (:value res))
-        :ms (:ms res)
-        :test-run (when (= action "test")
-                    (assoc (select-keys res [:test/summary :test/rerun])
-                           :scope {:cwd (repl-session/canon-dir cwd) :session/id sid}))}))
+              {:ok? false :error (str "Unknown repl_eval action: " action)})
+        run-id (when (:test/summary res) (str (java.util.UUID/randomUUID)))
+        saved (when (or run-id (and (:ok? res) (contains? #{"eval" "reload" "inspect"} action)))
+                (repl-ops/record-journal!
+                 {:cwd cwd
+                  :ns (or (:ns res) (arg args :ns) (:test/ns res) (:reloaded-ns res) "user")
+                  :action (keyword action)
+                  :code (or (arg args :code)
+                            (case action
+                              "test" (or (some-> (:test/vars res) pr-str) (get-in res [:test/selection :var]) (:test/ns res))
+                              "inspect" (str (arg args :kind) " " (arg args :target))
+                              "reload" (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))
+                              nil))
+                  :value (if run-id (pr-str (:test/summary res)) (:value res))
+                  :ms (:ms res)
+                  :test-run (when run-id
+                              (assoc (select-keys res [:test/summary :test/rerun :test/selection])
+                                     :scope scope :test/run-id run-id))}))
+        res (cond-> res (and run-id saved) (assoc :test/run-id run-id))]
     (if (:ok? res)
       (common/ok-result "repl_eval" (dissoc res :ok?))
       (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))
