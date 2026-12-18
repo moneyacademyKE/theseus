@@ -266,12 +266,24 @@
       (boolean (some matcher (str/split-lines raw))))
     false))
 
-(defn search! [{:keys [path query regex glob context_lines case_insensitive files_only]}]
+(defn- page-arg [value default]
+  (if (integer? value) value (or (common/parse-opt-long value) default)))
+
+(defn- search-page [results offset limit result-key]
+  (let [page (into [] (comp (drop offset) (take (inc limit))) results)]
+    (if (> (count page) limit)
+      {result-key (pop page) :truncated? true :next-offset (+ offset limit)}
+      {result-key page})))
+
+(defn search! [{:keys [path query regex glob context_lines case_insensitive files_only
+                       offset max_results]}]
   (let [base (path/checked-read-path "search" path)
         query (or query "")
         ci? (boolean case_insensitive)
         fo? (boolean files_only)
         ctx-raw (common/parse-opt-long context_lines)
+        offset (page-arg offset 0)
+        limit (page-arg max_results common/max-search-results)
         compiled (when (and regex (not (str/blank? query)))
                    (try {:re (if ci?
                                (java.util.regex.Pattern/compile query java.util.regex.Pattern/CASE_INSENSITIVE)
@@ -283,6 +295,12 @@
 
       (= ::common/invalid ctx-raw)
       (common/error-result "search" "context_lines must be a non-negative integer" {:context_lines context_lines})
+
+      (not (and (integer? offset) (<= 0 offset Long/MAX_VALUE)))
+      (common/error-result "search" "offset must be a non-negative integer" {})
+
+      (not (and (integer? limit) (<= 1 limit common/max-search-results)))
+      (common/error-result "search" (str "max_results must be an integer from 1 to " common/max-search-results) {})
 
       (:err compiled)
       (common/error-result "search" (:err compiled) {:query query})
@@ -306,58 +324,36 @@
                       q-lower #(str/includes? (str/lower-case %) q-lower)
                       :else #(str/includes? % query))
             files (if (fs/directory? base)
-                    (glob-files base glob)
+                    (sort-by (comp str :file) (glob-files base glob))
                     (if (searchable-file? nil base)
                       [{:file base :mtime nil :size nil}]
                       []))
-            cap (common/bounded-count nil common/max-search-results)]
-        (if fo?
-          (let [raw-files (->> files
-                               (filter (fn [{:keys [file mtime size]}]
-                                         (file-matches? file mtime size query q-lower compiled-re matcher)))
-                               (map (comp str :file))
-                               (take (inc cap))
-                               vec)
-                truncated? (> (count raw-files) cap)
-                matched-files (if truncated? (subvec raw-files 0 cap) raw-files)]
-            (common/ok-result "search" (cond-> {:path (str base)
-                                                :query query
-                                                :files matched-files
-                                                :files-only true}
-                                         truncated? (assoc :truncated? true)
-                                         regex (assoc :regex true)
-                                         ci? (assoc :case-insensitive true)
-                                         glob (assoc :glob glob))))
-          (let [raw-matches (->> files
-                                 (mapcat (fn [{:keys [file mtime size]}]
-                                           (map #(assoc % :path (str file))
-                                                (search-file file mtime size query q-lower compiled-re matcher ctx-lines))))
-                                 (take (inc cap))
-                                 vec)
-                truncated? (> (count raw-matches) cap)
-                matches (if truncated? (subvec raw-matches 0 cap) raw-matches)
-                ci-files (when (and (empty? matches) (not ci?) (not regex))
-                           (let [ql (str/lower-case query)
-                                 ci-m #(str/includes? (str/lower-case %) ql)]
-                             (->> files
-                                  (filter (fn [{:keys [file mtime size]}]
-                                            (file-matches? file mtime size query ql nil ci-m)))
-                                  (map (comp str :file))
-                                  (take 3)
-                                  vec)))]
-            (common/ok-result "search" (cond-> {:path (str base)
-                                                :query query
-                                                :matches matches}
-                                         truncated? (assoc :truncated? true)
-                                         regex (assoc :regex true)
-                                         ci? (assoc :case-insensitive true)
-                                         (pos? ctx-lines) (assoc :context-lines ctx-lines)
-                                         glob (assoc :glob glob)
-                                         (seq ci-files)
-                                         (assoc :case-insensitive-files ci-files
-                                                :hint (str "0 exact matches, but case-insensitive matches exist in "
-                                                           (str/join ", " ci-files)
-                                                           " — retry with case_insensitive=true"))))))))))
+            matching-paths (fn [q-lower compiled-re matcher]
+                             (keep (fn [{:keys [file mtime size]}]
+                                     (when (file-matches? file mtime size query q-lower compiled-re matcher)
+                                       (str file)))
+                                   files))
+            page (if fo?
+                   (assoc (search-page (matching-paths q-lower compiled-re matcher) offset limit :files)
+                          :files-only true)
+                   (search-page (mapcat (fn [{:keys [file mtime size]}]
+                                          (map #(assoc % :path (str file))
+                                               (search-file file mtime size query q-lower compiled-re matcher ctx-lines)))
+                                        files)
+                                offset limit :matches))
+            ci-files (when (and (not fo?) (zero? offset) (empty? (:matches page)) (not ci?) (not regex))
+                       (let [ql (str/lower-case query)]
+                         (vec (take 3 (matching-paths ql nil #(str/includes? (str/lower-case %) ql))))))]
+        (common/ok-result "search" (cond-> (assoc page :path (str base) :query query)
+                                    regex (assoc :regex true)
+                                    ci? (assoc :case-insensitive true)
+                                    (and (not fo?) (pos? ctx-lines)) (assoc :context-lines ctx-lines)
+                                    glob (assoc :glob glob)
+                                    (seq ci-files)
+                                    (assoc :case-insensitive-files ci-files
+                                           :hint (str "0 exact matches, but case-insensitive matches exist in "
+                                                      (str/join ", " ci-files)
+                                                      " — retry with case_insensitive=true"))))))))
 
 ;; ---------- list_files (depth/glob/ignore-pruned discovery) ----------
 

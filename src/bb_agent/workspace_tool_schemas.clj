@@ -77,7 +77,9 @@
                    "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\")"}
                    "context_lines" {:type "integer" :description "Optional surrounding lines before/after each match (0-10, default 0)"}
                    "case_insensitive" {:type "boolean" :description "Match case-insensitively for both literal and regex queries (default false)"}
-                   "files_only" {:type "boolean" :description "Return only distinct matching file paths instead of line matches (default false)"}}
+                   "files_only" {:type "boolean" :description "Return only distinct matching file paths instead of line matches (default false)"}
+                   "max_results" {:type "integer" :minimum 1 :maximum 50 :description "Results per page (default 50)"}
+                   "offset" {:type "integer" :minimum 0 :description "Results to skip (default 0). If the response has next-offset, pass it here with the same search parameters to continue. Pages are stable while files are unchanged."}}
       :required ["path" "query"]}}}
    {:type "function"
     :function

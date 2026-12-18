@@ -55,11 +55,18 @@
                    (let [r (tool/execute-tool-request {:tool/name "search"
                                                        :tool/args {:path (str tmp)
                                                                    :query "hit"
-                                                                   :files_only true}})]
-                     (and (= :ok (:status r))
-                          (true? (:files-only r))
-                          (= 2 (count (:files r)))
-                          (not (contains? r :matches))))
+                                                                   :files_only true
+                                                                   :max_results 1}})
+                           s (tool/execute-tool-request {:tool/name "search"
+                                                         :tool/args {:path (str tmp) :query "hit"
+                                                                     :files_only true :max_results 1
+                                                                     :offset (:next-offset r)}})]
+                       (and (= :ok (:status r) (:status s))
+                            (true? (:files-only r))
+                            (= [1 nil] (mapv :next-offset [r s]))
+                            (= ["a.clj"] (mapv (comp str fs/file-name) (:files r)))
+                            (= ["b.clj"] (mapv (comp str fs/file-name) (:files s)))
+                            (not (contains? r :matches))))
                    (finally (platform/delete-tree-safe! tmp)))))
    (run-probe :tool-path-expands-tilde-and-guards-home-ssh-secrets
               #(let [uh (System/getProperty "user.home")

@@ -13,6 +13,50 @@
 (defn- call-search [args]
   ((get tool-file/handlers "search") args))
 
+(deftest search-continuation-covers-the-result-set
+  (let [tmp (fs/create-temp-dir {:prefix "theseus-search-pages-"})]
+    (try
+      (let [f (fs/path tmp "many.log")
+            run (fn [path args] (call-search (merge {:path (str path) :query "hit"} args)))
+            lines (mapv #(+ 2 (* 3 %)) (range 57))
+            names (mapv #(format "unit-%02d.txt" %) (range 54))]
+        (spit (str f) (apply str (repeat 57 "before\nHit\nafter\n")))
+        (doseq [name (rseq names)] (spit (str (fs/path tmp name)) "hit\nhit\n"))
+        (testing "the default limit and continuation recover all lines with context"
+          (let [args {:case_insensitive true :context_lines 1}
+                a (run f args)
+                b (run f (assoc args :offset 50))]
+            (is (= [:ok :ok] (mapv :status [a b])))
+            (is (= [50 7] (mapv (comp count :matches) [a b])))
+            (is (= [50 nil] (mapv :next-offset [a b])))
+            (is (= [true nil] (mapv :truncated? [a b])))
+            (is (= lines (mapv :line/number (concat (:matches a) (:matches b)))))
+            (is (= [{:line/number 151 :line/text "before"}]
+                   (:context/before (first (:matches b)))))
+            (is (empty? (:matches (run f (assoc args :offset 57)))))))
+        (testing "files-only offsets count paths, not matching lines"
+          (let [args {:files_only true :glob "*.txt"}
+                a (run tmp args)
+                b (run tmp (assoc args :offset 50))]
+            (is (= [:ok :ok] (mapv :status [a b])))
+            (is (= [50 4] (mapv (comp count :files) [a b])))
+            (is (= [50 nil] (mapv :next-offset [a b])))
+            (is (= names (mapv (comp str fs/file-name) (concat (:files a) (:files b)))))))
+        (testing "small regex pages and directory line positions use the same continuation contract"
+          (let [small (run f {:regex true :case_insensitive true :max_results 2 :offset 2})
+                crossing (run tmp {:glob "*.txt" :max_results 2 :offset 1})]
+            (is (= [8 11] (mapv :line/number (:matches small))))
+            (is (= 4 (:next-offset small)))
+            (is (= [["unit-00.txt" 2] ["unit-01.txt" 1]]
+                   (mapv (juxt (comp str fs/file-name :path) :line/number) (:matches crossing))))
+            (is (= 3 (:next-offset crossing)))))
+        (testing "invalid bounds are rejected and an exhausted page is not a case mismatch"
+          (doseq [args [{:offset -1} {:offset "bad"} {:offset 1.5} {:max_results 0} {:max_results 51}]]
+            (is (= :error (:status (run f args))) (pr-str args)))
+          (is (nil? (:hint (run f {:offset 1}))))
+          (is (some? (:hint (run f {}))))))
+      (finally (fs/delete-tree tmp)))))
+
 (deftest edit-file-atomic-multi-edit-test
   (let [tmp (fs/create-temp-dir {:prefix "theseus-v174-multiedit-"})]
     (try
@@ -133,4 +177,6 @@
     (is (contains? edit-props "edits"))
     (is (= #{"path"} edit-req))
     (is (contains? search-props "context_lines"))
-    (is (contains? search-props "case_insensitive"))))
+    (is (contains? search-props "case_insensitive"))
+    (is (= 50 (get-in search-props ["max_results" :maximum])))
+    (is (= 0 (get-in search-props ["offset" :minimum])))))

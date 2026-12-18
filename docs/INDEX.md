@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0180 — Continue bounded workspace searches (v1.178.0)](adr/0180-v1-178-0-search-continuation.md)
+
 - [ADR 0179 — Compare RSI activation across matched days (v1.177.0)](adr/0179-v1-177-0-rsi-activation-series.md)
 
 - [ADR 0178 — Grade drafts against task-relevant preferences (v1.176.0)](adr/0178-v1-176-0-task-scoped-taste-scoring.md)
