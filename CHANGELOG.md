@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+## v1.171.0 - 2026-12-18
+
 - **RDD — Recover and rerun completed live tests after losing REPL state.** `repl_eval` with `action=history`, `kind=test` returns this workspace and session's test counters and available failure rerun arguments. See [ADR 0173](docs/adr/0173-v1-171-0-scoped-repl-test-history.md).
   - Release receipt: With four completed tests across two workspaces and two sessions, the persistent nREPL history probe returned `:ok` before and after; 7 mixed rows became 2 owned rows, structured verdict recovery rose from 0/2 to 2/2, and failure selector recovery from 0/1 to 1/1. Unrelated or unattributed rows fell from 7/7 to 0/2. The isolated `completed-test-history-recovers-reruns-in-scope` ratchet (commands and inputs in the ADR) exited 1 on archived baseline `19d9290` (5 failures, 13 passes) and 0 on the candidate (18 passes). The two focused RDD suites passed 9 tests / 114 assertions; scoped anti-slop had score 0. No confirmed live defect or pillar override.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 5, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1135, :assertions 6816, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 125, :restart? true, :operator-surfaces? true, :failures 0, :assertions 635}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.170.0 - 2026-12-18
 
