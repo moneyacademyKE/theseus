@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.170.0 - 2026-12-18
+
 - **Agent Effectiveness — Recover context from a named CLI thread without starting another turn.** `bb session history THREAD` shows recent dialogue and supports literal search and paging. See [ADR 0172](docs/adr/0172-v1-170-0-cli-thread-history.md).
   - Release receipt: In the ADR's 24-turn fixture, `bb session history review`, `--query needle`, and `--query needle --from 20` went from 0/3 successful calls (all exit 2) to 3/3 (all exit 0), returning 20/24 recent rows, 12/12 matches, and 2/2 matches from index 20 respectively. The isolated `named-cli-history-inspects-saved-dialogue-offline` ratchet (command in ADR) exited 1 on the archived baseline with 16 failures, then 0 on the candidate with 23 passing assertions; `bb test:e2e:cli-agent` passed 10 tests / 81 assertions. No confirmed live defect or pillar override.
   - Runner repair: Moved the history handler to `cli-agent`, bringing `cli.clj` from 517 to 490 lines. The same four-file `bb anti-slop` command in ADR 0172 went from one finding (score 8) to zero (score 0), both exit 0. Persistent nREPL replay returned the same 20, 12, and 2 rows (3/3 successful) before and after the move. The isolated baseline/candidate ratchet and CLI E2E counts above were reproduced after the repair; both focused session suites passed.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1134, :assertions 6798, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 125, :restart? true, :operator-surfaces? true, :failures 0, :assertions 635}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.169.0 - 2026-12-18
 
