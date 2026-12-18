@@ -46,7 +46,8 @@
    `act.sh` files under $THESEUS_HOME are still a real guess and still say so.
 
    Report-only by construction: nothing here writes, archives or rewrites."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.http-client :as http]
             [bb-agent.platform :as platform]
             [clojure.java.io :as io]
@@ -186,7 +187,7 @@
     (let [md (java.security.MessageDigest/getInstance "SHA-256")
           bs (java.nio.file.Files/readAllBytes (fs/path (str f)))]
       (apply str (map #(format "%02x" %) (.digest md bs))))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.coordinates/sha256-file e))))
 (defn- pick
   "Resolve a cited RELATIVE path against the index, and report how much choice
    the answer involved. Returns {:path :candidates :immaterial}:

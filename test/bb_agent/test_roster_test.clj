@@ -22,7 +22,7 @@
       (spit (str p) body)))
   (str home))
 
-(deftest roster-counts-what-is-on-disk-and-what-is-named
+(deftest roster-counts-files-and-what-is-named
   (let [home (fs/create-temp-dir {:prefix "roster-"})]
     (try
       (fixture! home

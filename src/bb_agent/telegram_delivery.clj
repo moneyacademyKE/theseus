@@ -7,7 +7,8 @@
    chunk to plain text, and surface terminal failures as data so callers
    never mistake silence for delivery. HTTP and sleep are injectable for
    deterministic tests."
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [bb-agent.outbox :as outbox]
             [bb-agent.telegram-rich :as tr]
             [cheshire.core :as json]
@@ -35,9 +36,7 @@
   [value]
   (cond
     (int? value) value
-    (string? value) (try
-                      (Long/parseLong (str/trim value))
-                      (catch Exception _ nil))
+    (string? value) (parse-long (str/trim value))
     :else nil))
 
 (defn- rate-limit?
@@ -62,7 +61,7 @@
   [{:keys [status body]}]
   (let [parsed (try
                  (json/parse-string body keyword)
-                 (catch Exception _ nil))
+                 (catch Exception e (recovered/report! :bb-agent.telegram-delivery/parse-response e)))
         ok? (and (map? parsed)
                  (true? (:ok parsed))
                  (>= status 200)
@@ -144,7 +143,7 @@
                          (throw e))
                      (let [marked (when intent-id
                                     (try (outbox/mark-attempt! cfg intent-id)
-                                         (catch Exception _ nil)))]
+                                         (catch Exception e (recovered/report! :bb-agent.telegram-delivery/post-message e))))]
                        (if (and return-queued? (pos? (or marked 0)))
                          {:ok true :queued? true :intent-id intent-id}
                          (throw e))))))]

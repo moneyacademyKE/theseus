@@ -21,7 +21,7 @@
    3 (fn [d] (.getMonthValue d))})
 
 (defn- parse-number [s]
-  (try (Long/parseLong s) (catch Exception _ nil)))
+  (some-> s parse-long))
 
 (defn- part-matches?
   "One comma-part of a field against `values`, a set of acceptable

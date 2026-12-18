@@ -9,7 +9,8 @@
    config: {:rtk {:enabled true}} — default off, and results carry :rtk
    stats so the savings stay measurable."
   (:refer-clojure :exclude [apply])
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [clojure.string :as str]))
@@ -149,7 +150,7 @@
           ;; Nothing was lost — the raw result goes back untouched, and the
           ;; spills just written are discarded rather than left as litter.
           (do (doseq [p (keep identity [out-path err-path])]
-                (try (fs/delete (fs/path p)) (catch Exception _ nil)))
+                (try (fs/delete (fs/path p)) (catch Exception e (recovered/report! :bb-agent.rtk/apply e))))
               result)
           (cond-> (-> result
                       (assoc :stdout out*)

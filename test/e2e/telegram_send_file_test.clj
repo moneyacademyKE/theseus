@@ -30,6 +30,8 @@
   [multipart name]
   (some #(when (= name (:name %)) %) multipart))
 
+(def ^:private fake-key (str "sk-" (apply str (take 20 (cycle "TEST0123456789")))))
+
 (deftest send-file-rides-the-bounded-ladder
   (testing "a document posts multipart to sendDocument and returns the message id"
     (let [home (fs/create-temp-dir {:prefix "theseus-send-file-"})
@@ -225,7 +227,7 @@
   (testing "a credential in a text deliverable is refused before any HTTP call"
     (let [home (fs/create-temp-dir {:prefix "theseus-send-leak-"})
           path (fs/path home "report.md")
-          _ (spit (str path) "# Report\n\nexport KEY=sk-abcdefghijklmnop1234\n")
+          _ (spit (str path) (str "# Report\n\nexport KEY=" fake-key "\n"))
           calls (atom [])]
       (try
         (upload/send-file!
@@ -236,7 +238,7 @@
           (let [data (ex-data error)]
             (is (:preflight/blocked data) "the failure must name itself as preflight")
             (is (= ["anthropic-or-openai-key"] (:preflight/rules data)))
-            (is (not (str/includes? (ex-message error) "sk-abcdefghijklmnop1234"))
+            (is (not (str/includes? (ex-message error) fake-key))
                 "the refusal must not echo the secret it caught"))))
       (is (empty? @calls) "the wire must never see a blocked file")
       (fs/delete-tree home)))
@@ -269,7 +271,7 @@
   (testing "a binary payload is skipped, not slurped - grep is not image inspection"
     (let [home (fs/create-temp-dir {:prefix "theseus-send-bin-"})
           path (fs/path home "chart.png")
-          _ (spit (str path) "sk-abcdefghijklmnop1234")
+          _ (spit (str path) fake-key)
           responses (atom [(response 200 {:ok true :result {:message_id 14}})])
           calls (atom [])
           result (upload/send-file!

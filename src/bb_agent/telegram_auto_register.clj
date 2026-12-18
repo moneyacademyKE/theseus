@@ -5,7 +5,8 @@
    1. Live `my_chat_member` promotion updates from Telegram getUpdates.
    2. Pre-existing admin groups/channels on the next message from an existing
       authorized user (verified via Telegram `getChatMember`)."
-  (:require [bb-agent.config :as config]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.config :as config]
             [bb-agent.telegram-group :as group]
             [clojure.string :as str]))
 
@@ -50,7 +51,7 @@
   [cfg chat-id]
   (if (group/group-config cfg chat-id)
     {:registered? false :already-registered? true :chat-id chat-id :cfg cfg}
-    (let [disk-cfg (or (try (config/load-config) (catch Exception _ nil)) cfg)
+    (let [disk-cfg (or (try (config/load-config) (catch Exception e (recovered/report! :bb-agent.telegram-auto-register/register-chat! e))) cfg)
           allowed (vec (or (seq (get-in disk-cfg [:telegram :allowed-user-ids]))
                            (seq (get-in disk-cfg [:telegram :allowed-chat-ids]))
                            []))
@@ -90,7 +91,7 @@
              (not actor-bot?)
              (existing-user? cfg actor-id))
       (let [member (try (get-chat-member-fn chat-id bot-id)
-                        (catch Exception _ nil))]
+                        (catch Exception e (recovered/report! :bb-agent.telegram-auto-register/maybe-register-on-message! e)))]
         (if (admin-status? (:status member))
           (:cfg (register-chat! cfg chat-id))
           cfg))

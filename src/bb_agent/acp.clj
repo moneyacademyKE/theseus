@@ -7,7 +7,8 @@
   parallel tool-call FIFO correlation, live plan/usage/thought updates,
   multimodal image attachments, @file resources, full native slash commands +
   skill expansion, cwd-filtered session lists, and real compaction."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.acp-helpers :as h]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
@@ -76,7 +77,7 @@
       (session/touch-metadata! sid meta-cfg)
       (when (and (string? cwd) (not (str/blank? cwd)) (fs/directory? cwd))
         (try (session/set-cwd! sid resolved-cwd)
-             (catch Exception _ nil))))
+             (catch Exception e (recovered/report! :bb-agent.acp/ensure-session! e)))))
     (get @(:sessions state) sid)))
 
 (defn- persist-session-fields! [sid fields]
@@ -227,7 +228,7 @@
       (handle-cancel state nil {:sessionId sid})
       (swap! (:sessions state) dissoc sid)
       (when delete?
-        (try (session/reset! sid) (catch Exception _ nil))))
+        (try (session/reset! sid) (catch Exception e (recovered/report! :bb-agent.acp/handle-close-or-delete e)))))
     (ok-resp id {})))
 
 (defn- request-client-permission!
@@ -497,7 +498,7 @@
                          (emit! resp)))))))
              (recur)))
          (doseq [p @(:in-flight state)]
-           (try @p (catch Exception _ nil))))
+           (try @p (catch Exception e (recovered/report! :bb-agent.acp/serve-io! e)))))
        (finally
          (session-lane/shutdown! acp-lanes))))))
 

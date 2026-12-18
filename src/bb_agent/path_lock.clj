@@ -4,7 +4,8 @@
    under <home>/locks/paths/<sha256-16>.lock (never littering repos).
    Deliberately weak: held for one write only, waits up to 750ms, and degrades
    gracefully to writing anyway so a crashed holder can never wedge work."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config])
   (:import [java.io RandomAccessFile]
            [java.security MessageDigest]))
@@ -26,21 +27,21 @@
           dir (fs/path (config/home) "locks" "paths")]
       (fs/create-dirs dir)
       (str (fs/path dir (str (sha256-16 abs) ".lock"))))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.path-lock/lock-path e))))
 
 (defn with-path-lock
   "Acquire an advisory OS file lock for `target` (waiting up to 750ms), call
    `(f {:held? bool})`, and always release the lock before returning."
   [target f]
   (if-let [lp (lock-path target)]
-    (let [raf (try (RandomAccessFile. ^String lp "rw") (catch Exception _ nil))]
+    (let [raf (try (RandomAccessFile. ^String lp "rw") (catch Exception e (recovered/report! :bb-agent.path-lock/open-path-lock e)))]
       (if-not raf
         (f {:held? false})
         (let [ch (.getChannel raf)
               deadline (+ (System/currentTimeMillis) wait-ms)
               lock (loop []
                      (let [lk (try (.tryLock ch)
-                                   (catch Exception _ nil))]
+                                   (catch Exception e (recovered/report! :bb-agent.path-lock/try-path-lock e)))]
                        (cond
                          lk lk
                          (>= (System/currentTimeMillis) deadline) nil
@@ -48,7 +49,7 @@
           (try
             (f {:held? (boolean lock)})
             (finally
-              (when lock (try (.release lock) (catch Exception _ nil)))
-              (try (.close ch) (catch Exception _ nil))
-              (try (.close raf) (catch Exception _ nil)))))))
+              (when lock (try (.release lock) (catch Exception e (recovered/report! :bb-agent.path-lock/release-path-lock e))))
+              (try (.close ch) (catch Exception e (recovered/report! :bb-agent.path-lock/close-lock-channel e)))
+              (try (.close raf) (catch Exception e (recovered/report! :bb-agent.path-lock/close-lock-file e))))))))
     (f {:held? false})))

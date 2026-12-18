@@ -5,7 +5,8 @@
    Plain files, data in / data out. Nothing here mutates anything
    except record-win!, stamp-review! and snapshot! — and the human
    promotion gate stays outside this ns by design."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.coordinates :as coordinates]
@@ -205,7 +206,7 @@
               bs (java.nio.file.Files/readAllBytes (.toPath f))]
           (.update md bs)
           (apply str (map #(format "%02x" %) (.digest md))))
-        (catch Exception _ nil)))))
+        (catch Exception e (recovered/report! :bb-agent.knowledge/sha256-file e))))))
 
 (defn sha256-verbatim
   "sha256 of a file's bytes as 64 hex chars, or {:kind :absent|:unknown|:dir|:other
@@ -270,7 +271,7 @@
    (let [bl (or baseline
                 (let [f (tiers-baseline-path home)]
                   (when (fs/regular-file? (fs/path f))
-                    (try (edn/read-string (slurp (str f))) (catch Exception _ nil)))))
+                    (try (edn/read-string (slurp (str f))) (catch Exception e (recovered/report! :bb-agent.knowledge/tier-digests e))))))
          ;; baseline is sha -> rel path; invert it so a file can ask for its own digest
          by-rel (into {} (map (fn [[sha rel]] [rel sha]) (or bl {})))]
      (mapv (fn [rel]
@@ -341,7 +342,7 @@
   (let [path (tiers-baseline-path home)
         exists (fs/regular-file? (fs/path path))
         entries (when exists
-                  (try (edn/read-string (slurp path)) (catch Exception _ nil)))
+                  (try (edn/read-string (slurp path)) (catch Exception e (recovered/report! :bb-agent.knowledge/tiers-baseline-audit e))))
         orphans (->> (or entries {})
                      (filter (fn [[_ rel]] (not= :forbidden (tier-of rel))))
                      (mapv (fn [[_ rel]] {:rel rel :tier (tier-of rel)})))
@@ -1147,7 +1148,7 @@
             bad (or (and (not (fs/exists? (str dir))) (str dir)) (missing-path paths))]
         (if bad
           (do (println "knowledge prune: no such path —" bad) 2)
-          (let [usage (try (ku/hits) (catch Exception _ nil))
+          (let [usage (try (ku/hits) (catch Exception e (recovered/report! :bb-agent.knowledge/-main e)))
                 counts (fire-counts dir paths usage)
                 missing (or (:ledgers-missing (first counts)) 0)]
             (doseq [line (prune-report counts)] (println line))

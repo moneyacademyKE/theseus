@@ -1,5 +1,6 @@
 (ns bb-agent.provider
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [bb-agent.compression :as compression]
             [bb-agent.redact :as redact]
             [cheshire.core :as json]
@@ -59,7 +60,7 @@
   [s]
   (when-not (str/blank? (or s ""))
     (try (json/parse-string s keyword)
-         (catch Exception _ nil))))
+         (catch Exception e (recovered/report! :bb-agent.provider/safe-parse-json e)))))
 
 (defn- openai-tool-request [tool-call]
   (let [function (:function tool-call)
@@ -162,20 +163,20 @@
             (try
               (let [v (Double/parseDouble (str/trim ms-hdr))]
                 (when (pos? v) (long (min 30000 v))))
-              (catch Exception _ nil)))
+              (catch Exception e (recovered/report! :bb-agent.provider/parse-retry-ms e))))
           (when (string? sec-hdr)
             (let [s (str/trim sec-hdr)]
               (or (try
                     (let [secs (Double/parseDouble s)]
                       (when (pos? secs) (long (min 30000 (* 1000.0 secs)))))
-                    (catch Exception _ nil))
+                    (catch Exception e (recovered/report! :bb-agent.provider/parse-retry-seconds e)))
                   (try
                     (let [inst (.toInstant
                                 (java.time.ZonedDateTime/parse
                                  s java.time.format.DateTimeFormatter/RFC_1123_DATE_TIME))
                           diff (- (.toEpochMilli inst) (System/currentTimeMillis))]
                       (when (pos? diff) (long (min 30000 diff))))
-                    (catch Exception _ nil)))))))))
+                    (catch Exception e (recovered/report! :bb-agent.provider/parse-retry-date e))))))))))
 
 (defn- perform-with-vision-fallback
   "Execute `post!` with images, falling back once to text-only if the model
@@ -280,7 +281,7 @@
           tcs (:tool_calls delta)
           usage (:usage chunk)]
       (when (and (string? txt) (not (empty? txt)) (fn? on-delta))
-        (try (on-delta txt) (catch Exception _ nil)))
+        (try (on-delta txt) (catch Exception e (recovered/report! :bb-agent.provider/accumulate-sse-chunk e))))
       (-> acc
           (cond-> (string? txt) (update :content str txt)
                   (string? reasoning) (update :reasoning str reasoning)
@@ -324,7 +325,7 @@
                                         (>= (- (System/currentTimeMillis) @last-activity) idle-ms))
                                (reset! idle-timed-out? true)
                                (reset! finished? true)
-                               (try (.close is) (catch Exception _ nil)))))
+                               (try (.close is) (catch Exception e (recovered/report! :bb-agent.provider/close-timed-out-stream e))))))
                          "theseus-sse-watchdog")
                     (.setDaemon true)
                     (.start))]
@@ -482,7 +483,7 @@
             (when (and (str/blank? content) (empty? tool-calls))
               (throw (ex-info "Provider response did not include assistant content" {:status status})))
             (when (and (string? content) (not (str/blank? content)))
-              (try (on-delta content) (catch Exception _ nil)))
+              (try (on-delta content) (catch Exception e (recovered/report! :bb-agent.provider/complete-openai-compatible e))))
             (cond-> {:role :assistant}
               (not (str/blank? content)) (assoc :content content)
               finish-reason (assoc :finish/reason finish-reason)
@@ -754,7 +755,7 @@
     (let [extracted (anthropic-extract content-blocks)
           on-delta (:stream/on-delta request)]
       (when (and (fn? on-delta) (string? (:content extracted)) (not (str/blank? (:content extracted))))
-        (try (on-delta (:content extracted)) (catch Exception _ nil)))
+        (try (on-delta (:content extracted)) (catch Exception e (recovered/report! :bb-agent.provider/mark-anthropic-cache-tools e))))
       (cond-> extracted
         (:stop_reason body) (assoc :finish/reason (:stop_reason body))
         (:usage body) (assoc :usage (anthropic-usage body))

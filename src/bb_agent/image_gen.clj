@@ -3,7 +3,8 @@
    (ADR 0145). Uses configured providers (e.g. `oai/gpt-image-2.6-sunburst` on
    `:openai-compatible`), writes PNGs atomically under `<home>/state/generated-images/`,
    and optionally sends them straight to Telegram."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.http-client :as http]
             [bb-agent.config :as config]
             [bb-agent.telegram-upload :as tg-upload]
@@ -67,7 +68,7 @@
        :error (or (:error resp)
                   (str "Image generation failed (HTTP " status ") "
                        (subs (str (or (:body resp) "")) 0 (min 240 (count (str (or (:body resp) "")))))))}
-      (let [parsed (try (json/parse-string (:body resp) true) (catch Exception _ nil))
+      (let [parsed (try (json/parse-string (:body resp) true) (catch Exception e (recovered/report! :bb-agent.image-gen/try-one-model e)))
             item (first (:data parsed))
             b64 (:b64_json item)
             img-url (:url item)]

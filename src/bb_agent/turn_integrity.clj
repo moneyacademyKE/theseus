@@ -6,7 +6,8 @@
    - Silent-turn factual receipt synthesizer (truthful bulleted summary from
      executed tool receipts instead of failing a productive silent turn).
    - Two-stage interactive stall watchdog (soft pulse + hard escalation)."
-  (:require [cheshire.core :as json]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [cheshire.core :as json]
             [clojure.string :as str]))
 
 ;; ---------- Finish-reason integrity (#9) ----------
@@ -192,10 +193,10 @@
                                   (let [idle (- (System/currentTimeMillis) @heartbeat-atom)]
                                     (when (and (>= idle soft-ms) (compare-and-set! soft-fired? false true))
                                       (try (emit {:status :turn/still-working :idle-ms idle})
-                                           (catch Exception _ nil)))
+                                           (catch Exception e (recovered/report! :bb-agent.turn-integrity/with-stall-watchdog e))))
                                     (when (and (>= idle hard-ms) (compare-and-set! hard-fired? false true))
                                       (try (emit {:status :turn/stalled :idle-ms idle})
-                                           (catch Exception _ nil)))))
+                                           (catch Exception e (recovered/report! :bb-agent.turn-integrity/with-stall-watchdog e))))))
                                 (catch InterruptedException _ nil)))))
                      (.setDaemon true)
                      (.start))]
@@ -224,7 +225,7 @@
                 args (or (:arguments parsed) (:args parsed) (:input parsed) {})]
             (when (and (contains? known-tool-names tname) (map? args))
               {:tool/name tname :tool/args args}))
-          (catch Exception _ nil))))))
+          (catch Exception e (recovered/report! :bb-agent.turn-integrity/extract-bare-tool-call e)))))))
 
 (def ^:private run-command-prompt-re
   #"(?i)\b(?:run|execute|test|check|verify|start|build|compile|lint)\b.*\b(?:test|tests|command|script|suite|build|lint|shell|cli|server|check)\b")

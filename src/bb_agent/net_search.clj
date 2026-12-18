@@ -24,7 +24,8 @@
   results do not mention the query is an honest zero, not a result set:
   the relevance filter refuses to return unrelated hits as if they were
   answers. The tool never guesses results."
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
 
@@ -64,7 +65,7 @@
   [url]
   (let [first-try (fetch url)]
     (if (contains? retry-statuses (:status first-try))
-      (do (try (Thread/sleep retry-delay-ms) (catch Exception _ nil))
+      (do (try (Thread/sleep retry-delay-ms) (catch Exception e (recovered/report! :bb-agent.net-search/fetch-with-retry e)))
           (fetch url))
       first-try)))
 

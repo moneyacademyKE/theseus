@@ -7,7 +7,8 @@
    topic. One goal per topic (registry keyed by [chat-id thread-id]);
    the runner's lock is per-workdir so the bridge keeps its own registry.
    Registry/outcomes/progress live in their own namespaces (bk-c60f)."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
@@ -77,7 +78,7 @@
   (let [f (authoring-lock-file chat-id thread-id)]
     (and (.exists f)
          (let [{:keys [pid]} (try (edn/read-string (slurp f))
-                                  (catch Exception _ nil))]
+                                  (catch Exception e (recovered/report! :bb-agent.goal-bridge/authoring-busy? e)))]
            (and (number? pid)
                 (registry/pid-alive? pid))))))
 
@@ -449,7 +450,7 @@ Do NOT run the goal. Write files only.")
   [ws]
   (when (.exists (watcher-pid-file ws))
     (boolean (when-let [pid (try (parse-long (str/trim (slurp (watcher-pid-file ws))))
-                                 (catch Exception _ nil))]
+                                 (catch Exception e (recovered/report! :bb-agent.goal-bridge/watcher-alive? e)))]
                (registry/pid-alive? pid)))))
 
 (defn- spawn-watcher!
@@ -583,7 +584,7 @@ Do NOT run the goal. Write files only.")
    never blocks launches on its own bookkeeping."
   []
   (or (try (edn/read-string (slurp (queue-file)))
-           (catch Exception _ nil))
+           (catch Exception e (recovered/report! :bb-agent.goal-bridge/read-queue e)))
       []))
 
 (defn write-queue! [entries]
@@ -784,7 +785,7 @@ Do NOT run the goal. Write files only.")
         ;; V5: boot drains the queue too — a restart must not strand queued
         ;; goals behind a cap that just reset to zero
         (loop []
-          (when (try (launch-next-queued!) (catch Exception _ nil))
+          (when (try (launch-next-queued!) (catch Exception e (recovered/report! :bb-agent.goal-bridge/recover-interrupted! e)))
             (recur)))
         handled))))
 

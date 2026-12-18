@@ -24,7 +24,7 @@
       (swap! n inc)
       (nth responses (dec (min @n (count responses)))))))
 
-(deftest run-task-completes-with-reply
+(deftest run-a2a-job-completes-with-reply
   (let [submitted {:id "t-1" :status {:state "submitted"}}
         working {:id "t-1" :status {:state "working"}}
         done {:id "t-1" :status {:state "completed"}
@@ -73,7 +73,7 @@
       (is (not (:ok? r)))
       (is (str/includes? (:error r) "empty text")))))
 
-(deftest failed-task-surfaces-remote-error
+(deftest failed-a2a-job-surfaces-remote-error
   (let [submitted {:id "t-9" :status {:state "submitted"}}
         failed {:id "t-9" :status {:state "failed"
                                     :message {:parts [{:kind "text" :text "model unavailable"}]}}}]
@@ -95,7 +95,7 @@
         (is (:timed-out? r))
         (is (= "t-2" (:task-id r)))))))
 
-(deftest task-text-tolerates-part-shapes
+(deftest job-text-tolerates-part-shapes
   (is (= "a\nb" (a2a/task-text {:artifacts [{:parts [{:kind "text" :text "a"}]}
                                              {:parts [{:type "text" :text "b"}]}]})))
   (is (= "c" (a2a/task-text {:artifacts [{:parts [{:text "c"}]}]})))
@@ -115,7 +115,7 @@
                                    {:tool/name "a2a_task"
                                     :tool/args {:url "http://127.0.0.1:18790" :text "x"}})))))
 
-(deftest handler-maps-run-task-to-result-shapes
+(deftest handler-maps-a2a-job-to-result-shapes
   (testing "completed reply becomes a bounded ok-result"
     (with-redefs [a2a/run-task (fn [_] {:ok? true :state "completed"
                                         :text (apply str (repeat 30000 "y"))
@@ -155,7 +155,7 @@
       (is (= "https://example.com" (:base-url @seen)))
       (is (nil? (:token @seen))))))
 
-(deftest await-task-tolerates-transient-nil-and-fails-closed
+(deftest await-a2a-job-tolerates-transient-nil-and-fails-closed
   (testing "survives up to 2 transient nil poll responses and completes"
     (let [submitted {:id "t-nil-ok" :status {:state "submitted"}}
           done {:id "t-nil-ok" :status {:state "completed"}

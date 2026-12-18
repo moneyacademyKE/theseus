@@ -32,7 +32,8 @@
    where the information and the mandate are; here that is a human reading a
    list, so exit 0 with the counts and 2 only when the root does not exist
    (not-found is not an empty roster)."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [clojure.set :as set]
             [clojure.string :as str]))
 
@@ -44,7 +45,7 @@
   "A file that cannot be read is nil, never \"\" — an unreadable file must not
    count as a file that declares nothing (not-found is not zero, 2026-10-14)."
   [path]
-  (try (slurp (str path)) (catch Exception _ nil)))
+  (try (slurp (str path)) (catch Exception e (recovered/report! :bb-agent.test-roster/slurp-or-nil e))))
 
 (defn test-files
   "Every `test/**/*_test.clj`, as [{:rel :ns}]. `:ns` is nil when the file

@@ -8,7 +8,8 @@
   The runner treats that as accounting metadata only. Truth still comes from
   observers; budget exhaustion is just another bounded halt condition. Missing
   or malformed usage is zero, so older shell/harness acts remain compatible."
-  (:require [clojure.string :as str]))
+  (:require [bb-agent.recovered-failure :as recovered]
+            [clojure.string :as str]))
 
 (defn- numeric
   [v]
@@ -18,7 +19,7 @@
                   (let [s (str/trim v)]
                     (when-not (str/blank? s)
                       (Double/parseDouble s)))
-                  (catch Exception _ nil))
+                  (catch Exception e (recovered/report! :bb-agent.goal.budget/numeric e)))
     :else nil))
 
 (defn usage

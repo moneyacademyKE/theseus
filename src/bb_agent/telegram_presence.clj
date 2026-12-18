@@ -5,7 +5,8 @@
    Enhancers only — a rejected or failing signal is surfaced as data
    ({:ok bool :status n :description s}) and never blocks the turn it
    decorates. HTTP is injectable for deterministic tests."
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
@@ -20,7 +21,7 @@
   [status body]
   (let [parsed (try
                  (json/parse-string body keyword)
-                 (catch Exception _ nil))]
+                 (catch Exception e (recovered/report! :bb-agent.telegram-presence/parse-response e)))]
     (merge {:ok (and (map? parsed)
                      (true? (:ok parsed))
                      (>= status 200)

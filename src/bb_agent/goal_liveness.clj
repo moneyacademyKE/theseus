@@ -51,7 +51,8 @@
    DELIVERY-BLIND is therefore an ANNOTATION, never a fifth status: a goal can be
    :receipted (or :errored) AND delivery-blind, and the partition still sums. A
    dispatch ack printed locally is not evidence that a topic saw it."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.goal.registry :as registry]
             [clojure.edn :as edn]
@@ -100,7 +101,7 @@
 (defn read-stamp [ws]
   (let [f (stamp-path ws)]
     (when (fs/regular-file? f)
-      (try (edn/read-string (slurp f)) (catch Exception _ nil)))))
+      (try (edn/read-string (slurp f)) (catch Exception e (recovered/report! :bb-agent.goal-liveness/read-stamp e))))))
 
 (defn read-authoring
   "The authoring turn's own record, or nil. Nil covers three different things
@@ -112,7 +113,7 @@
   [ws]
   (let [f (fs/path ws "authoring.edn")]
     (when (fs/regular-file? f)
-      (let [v (try (edn/read-string (slurp (str f))) (catch Exception _ nil))]
+      (let [v (try (edn/read-string (slurp (str f))) (catch Exception e (recovered/report! :bb-agent.goal-liveness/read-authoring e)))]
         (when (map? v) v)))))
 
 (defn stamp-status

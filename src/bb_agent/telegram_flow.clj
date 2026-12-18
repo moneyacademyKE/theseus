@@ -18,7 +18,8 @@
      clean message at the bottom;
    - contexts are redacted and middle-truncated; a flow failure never
      blocks the turn (try/catch at every Telegram call)."
-  (:require [bb-agent.plan :as plan]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.plan :as plan]
             [bb-agent.session :as session]
             [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-delivery :as delivery]
@@ -412,7 +413,7 @@
           (when (and (nil? (:msg-id @flow)) (:worker-running? @flow))
             (Thread/sleep 100))
           (do-settle! flow telegram-cfg chat-id)
-          (catch Throwable _ nil))))
+          (catch Throwable e (recovered/report! :bb-agent.telegram-flow/settle! e)))))
     (do-settle! flow telegram-cfg chat-id)))
 
 (defn with-flow!

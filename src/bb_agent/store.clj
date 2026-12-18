@@ -4,7 +4,8 @@
   source of truth; the sqlite file is a derived index rebuilt from it --
   one-way data flow, no dual-write steady state. Rebuild is cheap at this
   ledger's size, so queries always index-then-query: no staleness machinery."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.usage :as usage]
             [clojure.string :as str]
@@ -58,7 +59,7 @@
     (let [conn (sqlite/get-connection db)]
       (try
         (try (sqlite/execute! conn ["PRAGMA busy_timeout = 5000"])
-             (catch Exception _ nil))
+             (catch Exception e (recovered/report! :bb-agent.store/set-busy-timeout e)))
         (doseq [s schema!]
           (sqlite/execute! conn [s]))
         (sqlite/execute! conn ["BEGIN IMMEDIATE"])
@@ -70,7 +71,7 @@
           (sqlite/execute! conn ["COMMIT"])
           (catch Exception e
             (try (sqlite/execute! conn ["ROLLBACK"])
-                 (catch Exception _ nil))
+                 (catch Exception e (recovered/report! :bb-agent.store/rollback-usage-index e)))
             (throw e)))
         (-> (sqlite/query conn ["select count(*) as n from usage_events"])
             first normalize-row :n)

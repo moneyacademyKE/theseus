@@ -1,5 +1,6 @@
 (ns bb-agent.tool
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.bash-failure :as bash-failure]
             [bb-agent.clj-edit :as clj-edit]
             [bb-agent.config :as config]
@@ -330,7 +331,7 @@
                              :denial-rule (:denial/rule result)
                              :denial-category (:denial/category result)
                              :denial-reason (:denial/reason result)}))
-       (catch Exception _ nil))
+       (catch Exception e (recovered/report! :bb-agent.tool/handle-tool-request e)))
      (aw/post-tool-pipeline request
                             (hints/attach-next-step request (rtk/apply request result cfg))
                             cfg))))

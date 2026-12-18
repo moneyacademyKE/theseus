@@ -3,7 +3,8 @@
 
    The command lane owns parsing and validation; config/write-config! owns the
    atomic durable write. No LLM is involved in changing provider routing."
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [bb-agent.config :as config]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -46,7 +47,7 @@
           (when (= 200 (:status response))
             (let [body (json/parse-string (:body response) true)]
               (set (keep :id (:data body))))))
-        (catch Exception _ nil)))))
+        (catch Exception e (recovered/report! :bb-agent.model-commands/advertised-models e))))))
 
 (defn- model-advertised?
   [cfg provider model]

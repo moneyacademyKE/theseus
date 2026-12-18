@@ -10,7 +10,8 @@
    (1-32 chars). Skill names with hyphens (deep-research) are registered
    as deep_research; resolve-skill maps them back so the router accepts
    both spellings. Descriptions truncate at 256; the list caps at 100."
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [bb-agent.config :as config]
             [bb-agent.skill :as skill]
             [cheshire.core :as json]
@@ -115,7 +116,7 @@
                                           :body (json/generate-string
                                                  {:commands commands :scope {:type scope}})})]
                  (or (try (json/parse-string (:body resp) true)
-                          (catch Exception _ nil))
+                          (catch Exception e (recovered/report! :bb-agent.bot-commands/register! e)))
                      {:ok false
                       :error_code (:status resp)
                       :description (str "non-JSON response (HTTP " (:status resp) ")")}))) ]

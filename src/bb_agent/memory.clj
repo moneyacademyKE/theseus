@@ -1,5 +1,6 @@
 (ns bb-agent.memory
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.beliefs :as beliefs]
             [bb-agent.config :as config]
@@ -26,7 +27,7 @@
     (let [conn (sqlite/get-connection (str path))]
       (try
         (try (sqlite/execute! conn ["PRAGMA busy_timeout = 5000"])
-             (catch Exception _ nil))
+             (catch Exception e (recovered/report! :bb-agent.memory/set-busy-timeout e)))
         (f conn)
         (finally
           (sqlite/close-connection conn))))))
@@ -37,7 +38,7 @@
                "ALTER TABLE memories ADD COLUMN status TEXT"
                "ALTER TABLE memories ADD COLUMN evidence_count INTEGER"]]
     (try (sqlite/execute! conn [sql])
-         (catch Exception _ nil)))
+         (catch Exception e (recovered/report! :bb-agent.memory/extend-schema e))))
   nil)
 
 (defn- safe-read-edn-str [s default]
@@ -80,7 +81,7 @@
         (sqlite/execute! conn ["COMMIT"])
         (catch Exception e
           (try (sqlite/execute! conn ["ROLLBACK"])
-               (catch Exception _ nil))
+               (catch Exception e (recovered/report! :bb-agent.memory/rollback e)))
           (throw e)))
       (vec entries))))
 

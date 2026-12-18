@@ -3,7 +3,8 @@
    offset (so acked updates are never replayed) and the seen-update set
    (so a replayed offset window is still idempotent). Both live under the
    agent home's state/ directory as EDN."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [clojure.edn :as edn]))
 
@@ -52,7 +53,7 @@
       ;; self-heal: a corrupt ledger (throwing OR non-map, e.g. a stray
       ;; symbol) restarts the map instead of poisoning assoc
       (let [m (if (fs/regular-file? path)
-                (let [v (try (edn/read-string (slurp (str path))) (catch Exception _ nil))]
+                (let [v (try (edn/read-string (slurp (str path))) (catch Exception e (recovered/report! :bb-agent.telegram-state/record-reply! e)))]
                   (if (map? v) v {}))
                 {})]
         (spit (str path) (pr-str (assoc m (->long user-msg-id) (->long bot-reply-msg-id))))
@@ -62,5 +63,5 @@
   (when (and chat-id user-msg-id)
     (let [path (reply-file chat-id)]
       (when (fs/regular-file? path)
-        (get (try (edn/read-string (slurp (str path))) (catch Exception _ nil))
+        (get (try (edn/read-string (slurp (str path))) (catch Exception e (recovered/report! :bb-agent.telegram-state/lookup-reply e)))
              (->long user-msg-id))))))

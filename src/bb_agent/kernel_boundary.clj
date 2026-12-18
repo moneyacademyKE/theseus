@@ -3,7 +3,8 @@
    parses `:require` edges from every `src/bb_agent/**/*.clj` `ns` form and
    reports any `kernel -> extension` dependency against explicit namespace
    boundary data. Pure data in / data out; report-only, exit 0."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [clojure.string :as str])
   (:import [java.io PushbackReader StringReader]))
 
@@ -95,7 +96,7 @@
                                 vec)]
                   {:ns ns-sym :requires reqs :file p})
                 :else (recur))))))
-      (catch Exception _ nil))))
+      (catch Exception e (recovered/report! :bb-agent.kernel-boundary/parse-ns-requires e)))))
 
 (defn audit
   "Walk `src/bb_agent/**/*.clj` under `root`, parse `:require` edges, and

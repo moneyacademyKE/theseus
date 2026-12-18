@@ -2,7 +2,7 @@
   (:require [bb-agent.secret-mask :as sm]
             [clojure.test :refer [deftest is testing]]))
 
-(deftest mask-and-preserve-round-trip-test
+(deftest redaction-and-preserve-round-trip-test
   (let [stored {:url "https://api.example.com"
                 :headers {"Authorization" "Bearer secret-abc"
                           "X-Custom" "val"}

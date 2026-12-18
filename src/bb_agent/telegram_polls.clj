@@ -4,7 +4,8 @@
    Sends non-anonymous Telegram polls (`sendPoll`), persists active poll metadata
    under `<home>/state/active-polls.edn`, and routes incoming `poll_answer` updates
    straight into `taste/record!` so every 1-tap vote trains taste with zero typing."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.taste :as taste]
@@ -55,7 +56,7 @@
              resp ((:transport runtime) url {:headers {"content-type" "application/json"}
                                              :body (json/generate-string body)
                                              :throw false})
-             parsed (try (json/parse-string (:body resp) true) (catch Exception _ nil))]
+             parsed (try (json/parse-string (:body resp) true) (catch Exception e (recovered/report! :bb-agent.telegram-polls/send-poll! e)))]
          (if (and (map? parsed) (true? (:ok parsed)))
            (let [msg (:result parsed)
                  pid (get-in msg [:poll :id])

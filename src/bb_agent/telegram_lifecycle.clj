@@ -3,7 +3,8 @@
    its dedupe/offset ledger, the durable outbox drain, the SIGTERM hook,
    and boot ceremony. Extracted from telegram.clj (bk-bf8b, LOC ceiling);
    no behavior change. Update consumption lives in bb-agent.telegram-intake."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.http-client :as http]
             [bb-agent.approval :as approval]
             [bb-agent.atomic-io :as aio]
@@ -51,7 +52,7 @@
                            (assoc opts :throw false
                                   :timeout (or (:timeout-ms cfg) 15000)))]
     (or (try (json/parse-string (:body response) keyword)
-             (catch Exception _ nil))
+             (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/api-get e)))
         {:ok false
          :error_code (:status response)
          :description (str "non-JSON response (HTTP " (:status response) ")")})))
@@ -284,7 +285,7 @@
                        (try
                          (delivery/send-message! telegram-cfg (:chat-id res)
                                                  "✅ Registered this group/channel — ready to respond.")
-                         (catch Exception _ nil))))
+                         (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/poll-once! e)))))
                    (cond
                      (:poll_answer u)
                      (polls/handle-poll-answer! @live-cfg (:poll_answer u))
@@ -354,7 +355,7 @@
       (when (or (:in-cycle? @lifecycle) (seq @in-flight-updates))
         (try (crash-flag/write-crash-flag! {:reason "sigterm-in-cycle"
                                             :task "telegram-poll"})
-             (catch Exception _ nil)))
+             (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/install-shutdown-hook! e))))
       (session-lane/shutdown! telegram-lanes)
       (release-instance-lock!)
       (println (str "poller: graceful shutdown (in-flight-cycle="
@@ -382,7 +383,7 @@
             (let [pid (parse-long (str/trim (slurp path)))]
               (when (= pid my-pid)
                 (fs/delete-if-exists path))))))
-      (catch Exception _ nil))))
+      (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/release-instance-lock! e)))))
 
 (defn acquire-instance-lock!
   "The poller is a singleton: two live pollers fight over getUpdates and
@@ -398,7 +399,7 @@
       (fn []
         (if (and (fs/exists? path)
                  (let [pid (try (parse-long (str/trim (slurp path)))
-                                (catch Exception _ nil))]
+                                (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/acquire-instance-lock! e)))]
                    (and pid (not= pid my-pid) (goal-registry/pid-alive? pid))))
           false
           (do (aio/write-private-file! path (str my-pid))
@@ -513,9 +514,9 @@
      (get-in boot-cfg [:telegram :log-keep-bytes] log-cap/default-keep-bytes))
     ;; bk-173e: the boot log answers "what version is running" — no ps, no prayer.
     (println (str "theseus " version/v " booting"))
-    (when-let [{:keys [notice]} (try (crash-flag/consume-crash-flag!) (catch Exception _ nil))]
+    (when-let [{:keys [notice]} (try (crash-flag/consume-crash-flag!) (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/read-boot-crash-flag e)))]
       (println (str "boot crash recovery: " notice)))
-    (when-let [reconciled (seq (try (approval/reconcile-channel! :telegram) (catch Exception _ nil)))]
+    (when-let [reconciled (seq (try (approval/reconcile-channel! :telegram) (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/reconcile-boot-approvals e))))]
       (println (str "boot approval recovery: pruned " (count reconciled) " orphaned :telegram approval(s)")))
     (aw/boot-self-heal!)
     (bot-commands/register-safely!)
@@ -547,7 +548,7 @@
     (try
       (when-let [interrupted (seq (filter intake/replay-message (pending-turns/recoverable :telegram)))]
         (let [cfg (config/load-config)
-              bot (try (get-bot (:telegram cfg)) (catch Exception _ nil))
+              bot (try (get-bot (:telegram cfg)) (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/get-bot-for-replay e)))
               resumed-uids (vec (mapcat :update-ids interrupted))]
           (swap! resumed-sids into (map :session/id interrupted))
           ;; Deduplicate against getUpdates: mark the interrupted updates as seen

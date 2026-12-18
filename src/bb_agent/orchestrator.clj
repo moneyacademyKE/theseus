@@ -13,7 +13,8 @@
    so crashes or restarts resume at the exact unfinished phase without repeating
    completed work. All agent/gate transports are injectable for deterministic tests."
   (:refer-clojure :exclude [run!])
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.atomic-io :as aio]
@@ -119,11 +120,11 @@
             (:cancel-requested? (load-state run-id))))))
 
 (defn- clear-cancel-flag! [run-id]
-  (try (fs/delete-if-exists (cancel-flag-path run-id)) (catch Exception _ nil)))
+  (try (fs/delete-if-exists (cancel-flag-path run-id)) (catch Exception e (recovered/report! :bb-agent.orchestrator/clear-cancel-flag! e))))
 
 (defn- safe-callback! [f arg]
   (when (fn? f)
-    (try (f arg) (catch Throwable _ nil))))
+    (try (f arg) (catch Throwable e (recovered/report! :bb-agent.orchestrator/safe-callback! e)))))
 
 ;; ── Prompts encoding Moe's operator discipline ───────────────────────────────
 
@@ -532,7 +533,7 @@
             (future
               (try
                 (resume! rid {:on-phase on-phase :on-complete on-complete})
-                (catch Throwable _ nil)))
+                (catch Throwable e (recovered/report! :bb-agent.orchestrator/handle-command! e))))
             (str "▶️ Resuming orchestrator `" rid "` in the background."))
           (str "❓ Unknown orchestrator run: `" rid "`")))
 

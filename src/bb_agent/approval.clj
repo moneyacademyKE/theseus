@@ -1,5 +1,6 @@
 (ns bb-agent.approval
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
@@ -149,7 +150,7 @@
             deadline (+ (System/currentTimeMillis) (or timeout-ms 30000))
             sent (when notify
                    (try (notify pending)
-                        (catch Exception _ nil)))]
+                        (catch Exception e (recovered/report! :bb-agent.approval/waiting-approver e))))]
         (loop []
           (if-let [decision (consume-decision! (:approval/id pending))]
             (case decision
@@ -162,7 +163,7 @@
               (do (resolve-by-id! (:approval/id pending) session-id :expired)
                   (when on-expire
                     (try (on-expire pending sent)
-                         (catch Exception _ nil)))
+                         (catch Exception e (recovered/report! :bb-agent.approval/waiting-approver e))))
                   :denied))))))))
 
 (defn interactive-approver []

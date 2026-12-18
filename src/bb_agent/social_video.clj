@@ -1,6 +1,7 @@
 (ns bb-agent.social-video
   "Babashka media pipeline for public social video posts. No Telegram or model dependency."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.http-client :as http]
             [babashka.process :as proc]
             [cheshire.core :as json]
@@ -142,7 +143,7 @@
     (let [{:keys [exit out] :as result} (run-command! (download-argv tools url dir fallback?) download-ms)]
       (if (zero? exit)
         (let [{:keys [filepath title]} (try (json/parse-string (str/trim out) true)
-                                           (catch Exception _ nil))]
+                                           (catch Exception e (recovered/report! :bb-agent.social-video/download! e)))]
           (when-not (and filepath
                          (= (fs/normalize (fs/absolutize dir)) (fs/parent (fs/normalize (fs/absolutize filepath))))
                          (fs/regular-file? filepath {:nofollow-links true}))

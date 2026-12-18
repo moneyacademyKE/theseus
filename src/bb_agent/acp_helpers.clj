@@ -4,7 +4,8 @@
   Kept separate from `bb-agent.acp` so protocol shaping, catalog construction,
   prompt/image/resource decoding, plan mapping, and telemetry formatting stay
   pure, cohesive, and easy to reason about."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.model :as model]
@@ -172,7 +173,7 @@
                              "; inspect remaining content with read_file]")
                         content)]
           (str "[file: " p "]\n" trimmed)))
-      (catch Exception _ nil))))
+      (catch Exception e (recovered/report! :bb-agent.acp-helpers/read-file-uri e)))))
 
 (defn extract-user-text-only
   "Extract only the human-authored text blocks from an ACP prompt (ignoring
@@ -240,7 +241,7 @@
                                raw (.decode (Base64/getDecoder) ^String (:data blk))]
                            (java.nio.file.Files/write target raw (make-array java.nio.file.OpenOption 0))
                            {:path (str target) :mime-type mime :kind :photo})
-                         (catch Exception _ nil)))
+                         (catch Exception e (recovered/report! :bb-agent.acp-helpers/decode-image-blocks! e))))
                      img-blocks)))))))
 
 (defn clean-title [s]

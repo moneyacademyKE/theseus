@@ -272,6 +272,7 @@
                                [bb-agent.orchestrator-test]
                                [bb-agent.ops-observability-test]
                                [bb-agent.anti-slop-test]
+                               [bb-agent.recovered-failure-test]
                                [bb-agent.repo-map-test]
                                [bb-agent.aci-test]
                                [bb-agent.beads-test]
@@ -490,6 +491,7 @@
                                              'bb-agent.orchestrator-test
                                              'bb-agent.ops-observability-test
                                              'bb-agent.anti-slop-test
+                                             'bb-agent.recovered-failure-test
                                              'bb-agent.repo-map-test
                                              'bb-agent.aci-test
                                              'bb-agent.beads-test

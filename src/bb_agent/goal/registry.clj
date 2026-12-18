@@ -3,7 +3,8 @@
    Extracted from goal_bridge.clj (bk-c60f, LOC ceiling) — pure state on
    disk, no authoring/launch knowledge. One goal per topic; the runner's
    lock is per-workdir so this registry is the bridge's own bookkeeping."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.platform :as platform]
             [clojure.edn :as edn]
@@ -34,7 +35,7 @@
   []
   (let [f (io/file (active-file))]
     (if (.exists f)
-      (runs-map (try (edn/read-string (slurp f)) (catch Exception _ nil)))
+      (runs-map (try (edn/read-string (slurp f)) (catch Exception e (recovered/report! :bb-agent.goal.registry/read-runs e))))
       {})))
 
 (defn write-runs!

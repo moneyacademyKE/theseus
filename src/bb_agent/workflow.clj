@@ -17,7 +17,8 @@
   file/process/exit fns (`slurp`, `spit`, `load-file`, `eval`), so every side
   effect must cross `call-tool` (enforcing secrets, taint, and approval gates).
   Temporary child workflow sessions are cleaned up automatically on exit."
-  (:require [bb-agent.aci :as aci]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.aci :as aci]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
@@ -39,7 +40,7 @@
 
 (defn- safe-emit [cfg ev]
   (when-let [emit (:status/emit cfg)]
-    (try (emit ev) (catch Exception _ nil))))
+    (try (emit ev) (catch Exception e (recovered/report! :bb-agent.workflow/safe-emit e)))))
 
 (defn- bound-timeout [v]
   (min max-timeout-ms (max 50 (long (or v default-timeout-ms)))))
@@ -119,7 +120,7 @@
 
 (defn- cleanup-child-sessions! [sids]
   (doseq [sid sids]
-    (try (session/reset! sid) (catch Exception _ nil))))
+    (try (session/reset! sid) (catch Exception e (recovered/report! :bb-agent.workflow/cleanup-child-sessions! e)))))
 
 (defn- tool-ok!
   "Unwrap a tool result map on `:status :ok` (preferring :output, then :data,
@@ -429,7 +430,7 @@
           (reset! wf-cancelled? true)
           (future-cancel fut)
           (doseq [child-fut @futs]
-            (try (future-cancel child-fut) (catch Exception _ nil))))
+            (try (future-cancel child-fut) (catch Exception e (recovered/report! :bb-agent.workflow/run-workflow! e)))))
         (when-not keep-sessions?
           (cleanup-child-sessions! @child-sids))
         (let [ms (- (System/currentTimeMillis) t0)]

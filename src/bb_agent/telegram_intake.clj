@@ -4,7 +4,8 @@
    and the LLM turn spine. Extracted from telegram.clj (bk-bf8b, LOC
    ceiling); no behavior change. Lifecycle (polling) lives in
    bb-agent.telegram-lifecycle and calls the four public entry points."
-  (:require [bb-agent.anti-slop :as anti-slop]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.anti-slop :as anti-slop]
             [bb-agent.approval :as approval]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.autonomy :as autonomy]
@@ -821,7 +822,7 @@
          {:tool tool
           :context (flow/tool-context tool args)
           :ok? (boolean (:ok? args))})
-        (catch Exception _ nil)))
+        (catch Exception e (recovered/report! :bb-agent.telegram-intake/wrap-turn-emit e))))
     (flow-emit-fn ev)))
 
 (defn- run-telegram-turn!
@@ -848,7 +849,7 @@
                 :update-ids (:theseus/update-ids input-message)
                 :prompt prompt-str
                 :images (:user/images input-message)})
-              (catch Exception _ nil)))
+              (catch Exception e (recovered/report! :bb-agent.telegram-intake/prepare-runner-reference e))))
         owner? (and (not (true? (get-in input-message [:from :is_bot])))
                     (guard/operator? cfg (get-in input-message [:from :id])))
         turn-cfg (assoc cfg
@@ -878,7 +879,7 @@
                (finally
                  (unregister-turn-cancel! session-id)
                  (try (pending-turns/complete! session-id {:channel :telegram})
-                      (catch Exception _ nil))))]
+                      (catch Exception e (recovered/report! :bb-agent.telegram-intake/clear-turn-state e)))))]
     (flow/settle! turn-flow telegram-cfg chat-id true)
     (let [delivered (upload/deliver-turn-reply!
                      telegram-cfg chat-id
@@ -1058,14 +1059,14 @@
                                      "🧠 Steered → Escalate")
                       "snooze" "⏭️ Snoozed for 24h"
                       "👌 Noted")]
-          (try (delivery/answer-callback-query! tcfg cq-id toast) (catch Exception _ nil))
+          (try (delivery/answer-callback-query! tcfg cq-id toast) (catch Exception e (recovered/report! :bb-agent.telegram-intake/handle-delight-error e)))
           true)
 
         (str/starts-with? data "chip:")
         (let [[_ action] (str/split data #":" 2)
               prompt (delight/chip-prompt action session-id)]
           (try (delivery/answer-callback-query! tcfg cq-id (if prompt "⚡ Running…" "Unknown chip"))
-               (catch Exception _ nil))
+               (catch Exception e (recovered/report! :bb-agent.telegram-intake/ack-delight-callback e)))
           (when (and prompt chat-id (guard/callback-allowed? cfg update))
             (let [synth-msg (cond-> {:chat (:chat msg)
                                      :from (:from cq)

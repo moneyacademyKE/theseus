@@ -5,7 +5,8 @@
    list into one entry per company a report can actually research, and owns
    venue prices: the equity quote is what the company is worth, the Binance
    price is what the reader can actually trade."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.http-client :as http]
             [cheshire.core :as json]
             [clojure.edn :as edn]))
@@ -124,7 +125,7 @@
                                   (binance-equity-tokens symbols))
                  :listing-source verified-source
                  :fetched-ms (System/currentTimeMillis)}))))))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.brief-universe/fetch-universe e))))
 
 (defn load-universe
   "The universe behind path: serve the cache while fresh, else refetch and
@@ -135,10 +136,10 @@
              (when (and (= verified-source (:listing-source cached))
                         (fresh? cached now stale-ms))
                cached))
-           (catch Exception _ nil))
+           (catch Exception e (recovered/report! :bb-agent.brief-universe/load-universe e)))
       (when-let [u (fetch-universe)]
         (try
           (fs/create-dirs (fs/parent path))
           (spit path (pr-str u))
-          (catch Exception _ nil))
+          (catch Exception e (recovered/report! :bb-agent.brief-universe/load-universe e)))
         u)))

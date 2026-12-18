@@ -4,7 +4,8 @@
    Extraction is deliberately inert: it reads an already-authorized local
    file, never interprets its contents, and returns nil when no safe reader is
    available."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.process :as process]
             [bb-agent.aci :as aci]
             [bb-excel.core :as xl]
@@ -38,7 +39,7 @@
   [path]
   (try
     (slurp (str path) :encoding "UTF-8")
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.telegram-extract/read-text e))))
 
 (defn- xml-unescape
   [text]
@@ -92,7 +93,7 @@
     (let [result @(process/process (into [command] args)
                                    {:out :string :err :string :continue true})]
       (when (zero? (:exit result)) (:out result)))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.telegram-extract/command-output e))))
 
 (defn- resolve-bin
   "Resolve a helper binary by PATH first, then common brew prefixes.
@@ -129,7 +130,7 @@
                                            rows))))
                      (str/join "\n\n"))]
       (when-not (str/blank? text) text))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.telegram-extract/xlsx-text e))))
 
 (defn- raw-text
   [item]

@@ -54,7 +54,8 @@
                            (bencode/write-bencode out {"value" "42" "ns" "user"})
                            (bencode/write-bencode out {"status" ["done"]})
                            (.flush out)))
-                       (catch Exception _ nil)))]
+                       (catch java.net.SocketException e
+                         (when-not (.isClosed ss) (throw e)))))]
     (try
       (spit (str (fs/path dir ".nrepl-port")) (str port))
       (let [res (repl/eval-code! {:code "(+ 40 2)" :cwd (str dir)})]
@@ -63,7 +64,7 @@
         (is (= "42" (:value res)))
         (is (str/includes? (str (:stdout res)) "from-nrepl")))
       (finally
-        (try (.close ss) (catch Exception _ nil))
+        (.close ss)
         @server-fut
         (fs/delete-tree dir)))))
 

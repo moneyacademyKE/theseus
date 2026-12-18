@@ -1,5 +1,6 @@
 (ns bb-agent.core
-  (:require [bb-agent.archetypes :as archetypes]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.archetypes :as archetypes]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.brain :as brain]
             [bb-agent.circuit-breaker :as cb]
@@ -181,7 +182,7 @@
       (let [on-switch (when-let [emit (:status/emit cfg)]
                         (fn [ev]
                           (try (emit (assoc ev :status :fallback/switch))
-                               (catch Exception _ nil))))
+                               (catch Exception e (recovered/report! :bb-agent.core/complete-chain e)))))
             res (fallback/try-chain steps
                                     #(complete-retrying cfg (:provider %)
                                                         (request-for base-request %))

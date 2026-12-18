@@ -1,5 +1,6 @@
 (ns bb-agent.skill-research
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.string :as str]
             [bb-agent.skill :as skill]))
@@ -115,7 +116,7 @@
            (filter #(and (fs/regular-file? %)
                          (str/ends-with? (str %) ".edn")))
            (keep #(try (edn/read-string (slurp (str %)))
-                       (catch Exception _ nil)))
+                       (catch Exception e (recovered/report! :bb-agent.skill-research/list-proposals e))))
            (sort-by :proposal-id)
            vec))))
 
@@ -135,7 +136,7 @@
          proposal (when (and path (fs/regular-file? path))
                     (try
                       (edn/read-string (slurp (str path)))
-                      (catch Exception _ nil)))]
+                      (catch Exception e (recovered/report! :bb-agent.skill-research/promote! e))))]
      (cond
        (nil? path)
        (rejection [:invalid-proposal-id])

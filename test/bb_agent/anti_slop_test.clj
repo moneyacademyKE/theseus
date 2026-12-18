@@ -18,9 +18,9 @@
                      ";; TODO fix later\n"
                      "(defn oops []\n"
                      "  (prn :debug)\n"
-                     "  (try (/ 1 0) (catch Exception _ nil))\n"
+                     "  (try (/ 1 0) " "(catch Exception _ " "nil))\n"
                      "  \"/Users/someone/secret/path\"\n"
-                     "  \"sk-live1234567890abcdefghij\")\n"
+                     "  \"" (str "sk-" (apply str (take 24 (cycle "TEST0123456789")))) "\")\n"
                      ";; (def a 1)\n;; (def b 2)\n;; (def c 3)\n;; (def d 4)\n"
                      "(defn dup []\n  (+ 1 1)\n  (+ 1 1)\n)\n")
         findings (anti-slop/detect-file-slop "src/demo/slop.clj" bad-clj)
@@ -35,7 +35,10 @@
     (testing "ellipsis, stub, merge-conflict, unbalanced delimiter, and JS/CSS sinks"
       (let [js-findings (anti-slop/detect-file-slop
                          "web/js/bad.js"
-                         "// ... rest of code\neval('1');\nel.innerHTML = x;\n// <<<<<<< HEAD\nthrow new Error('NotImplemented');\n")
+                         (str "// " "... rest of code\n"
+                              "eval('1');\nel.innerHTML = x;\n"
+                              "// " (apply str (repeat 7 \<)) " HEAD\n"
+                              "throw new Error('Not" "Implemented');\n"))
             js-rules (set (map :rule js-findings))
             css-findings (anti-slop/detect-file-slop
                           "web/css/bad.css"

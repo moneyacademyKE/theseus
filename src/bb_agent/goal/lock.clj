@@ -37,8 +37,7 @@
 (defn- parse-pid
   "Long pid from lockfile content, or nil."
   [s]
-  (try (-> s str/trim Long/parseLong)
-       (catch Exception _ nil)))
+  (some-> s str/trim parse-long))
 
 (defn- read-holder-pid
   "Read the holder's pid, retrying while the file is still empty (the

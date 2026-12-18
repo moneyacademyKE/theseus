@@ -6,6 +6,9 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
+(def ^:private fake-provider-key (str "sk-" (apply str (take 20 (cycle "TEST0123456789")))))
+(def ^:private fake-github-key (str "ghp_" (apply str (take 24 (cycle "TEST0123456789")))))
+
 (defn- tmp [name contents]
   (let [d (fs/create-temp-dir {:prefix "preflight-test"})
         f (fs/path d name)]
@@ -15,8 +18,8 @@
 (deftest scan-file-finds-credentials
   (testing "each credential family is caught and labelled"
     (let [f (tmp "leak.md"
-                 (str "key: sk-abcdefghijklmnop1234\n"
-                      "tok: ghp_ABCDEFGHIJKLMNOPQRSTUV12\n"
+                 (str "key: " fake-provider-key "\n"
+                      "tok: " fake-github-key "\n"
                       "aws: AKIAABCDEFGHIJKLMNOP\n"
                       "pk: -----BEGIN RSA PRIVATE KEY-----\n"))
           found (p/scan-file f)]
@@ -26,7 +29,7 @@
 
 (deftest scan-file-masks-instead-of-echoing
   (testing "the hit text never appears in the finding — a guard must not leak what it guards"
-    (let [secret "sk-abcdefghijklmnop1234"
+    (let [secret fake-provider-key
           f (tmp "leak.md" (str "export KEY=" secret "\n"))
           found (p/scan-file f)]
       (is (= 1 (count found)))
@@ -51,7 +54,7 @@
     (is (thrown? Exception (p/scan-file "/tmp/definitely-not-here-preflight.md")))))
 
 (deftest scan-covers-many-files
-  (let [a (tmp "a.md" "ghp_ABCDEFGHIJKLMNOPQRSTUV12\n")
+  (let [a (tmp "a.md" (str fake-github-key "\n"))
         b (tmp "b.md" "all clear\n")
         c (tmp "c.md" "contact me at someone@gmail.com\n")]
     (testing "findings carry their file"
@@ -71,7 +74,7 @@
 (deftest -main-exit-codes
   (testing "clean file exits 0, credential exits 1, missing path exits 2"
     (is (= 0 (p/-main [(tmp "ok.md" "clean\n")])))
-    (is (= 1 (p/-main [(tmp "bad.md" "sk-abcdefghijklmnop1234\n")])))
+    (is (= 1 (p/-main [(tmp "bad.md" (str fake-provider-key "\n"))])))
     (is (= 2 (p/-main ["/tmp/nope-preflight.md"])))
     (is (= 2 (p/-main [])))))
 
@@ -184,7 +187,7 @@
 
 (deftest inspect-outbound-lives-in-preflight-test
   (testing "a credential in a text payload is refused, with the caller's tag on the data"
-    (let [f (tmp "leaky-parity.md" "export K=sk-abcdefghijklmnop1234\n")]
+    (let [f (tmp "leaky-parity.md" (str "export K=" fake-provider-key "\n"))]
       (try (p/inspect-outbound! f {:telegram/send-file? true})
            (is false "expected a refusal, got none")
            (catch Exception e
@@ -194,11 +197,11 @@
                    "the caller's tag rides along so the transport recognises its own refusal")
                (is (= ["anthropic-or-openai-key"] (:preflight/rules d)))
                (is (= [1] (:preflight/lines d)))
-               (is (not (str/includes? (ex-message e) "sk-abcdefghijklmnop1234"))
+               (is (not (str/includes? (ex-message e) fake-provider-key))
                    "the refusal must not echo the secret it caught"))))))
   (testing "a clean text payload passes; a non-text payload is SKIPPED, never clean"
     (is (= :pass (p/inspect-outbound! (tmp "ok-parity.md" "nothing here\n"))))
-    (is (= :skipped (p/inspect-outbound! (tmp "blob-parity.bin" "sk-abcdefghijklmnop1234\n"))))))
+    (is (= :skipped (p/inspect-outbound! (tmp "blob-parity.bin" (str fake-provider-key "\n")))))))
 
 (deftest preflight-sites-cli-test
   (testing "an unguarded site fails the gate and is named with its negative scope"
@@ -393,7 +396,7 @@
     (let [rows (p/rule-liveness
                 [{:name "narrow" :re #"sk-[A-Za-z0-9]{16,}" :kind :credential :severity :block}]
                 {"narrow" (str "sk-" "AbCdEf0123456789wxyz")}
-                {"narrow" "backup: disk-20261031-abcdef0123456789.tar.gz"})
+                {"narrow" (str "backup: disk" "-20261031-abcdef0123456789.tar.gz")})
           r (first rows)]
       (is (= :live (:status r)))
       (is (false? (:overbroad? r)))

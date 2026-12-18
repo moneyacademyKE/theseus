@@ -8,7 +8,8 @@
    chat flow message has, for runs that happen outside any turn.
    Pure rendering and throttle decisions are functions; transport arrives
    injected (:send!/:edit!), so tests need no Telegram."
-  (:require [bb-agent.config :as config]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.config :as config]
             [clojure.string :as str]))
 
 (def default-throttle-ms
@@ -57,7 +58,7 @@
           :throttle-ms optional}."
   [{:keys [send! edit!] :as deps}]
   (when-let [{:keys [message-id]} (try (send! "⚙️ authoring goal — progress updates below")
-                                       (catch Exception _ nil))]
+                                       (catch Exception e (recovered/report! :bb-agent.goal.author-progress/make-progress-emit e)))]
     (let [state (atom {:calls 0 :last-tool nil
                        :started-ms (System/currentTimeMillis) :last-edit-ms 0})
           bump! (fn [tool]

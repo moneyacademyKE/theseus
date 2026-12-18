@@ -48,7 +48,8 @@
    ledger) before rethrowing, so the log tells the whole story.
 
    Usage: bb brief [--dry-run]"
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.process :as process]
             [babashka.http-client :as http]
             [bb-agent.brief-universe :as universe]
@@ -216,7 +217,7 @@
                                                :timeout 15000})]
       (when (= 200 status)
         (json/parse-string body true)))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.brief/tv-fetch e))))
 
 (defn- jitter-sleep! [ms]
   (Thread/sleep (+ ms (long (rand ms)))))

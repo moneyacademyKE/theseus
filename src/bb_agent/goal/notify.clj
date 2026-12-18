@@ -1,6 +1,7 @@
 (ns bb-agent.goal.notify
   "Phase 3 -- notifier abstraction. Opt-in via config (:notify {:type :http :url ...})."
-  (:require [clojure.string :as str]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [clojure.string :as str]
             [clojure.pprint :as pp]
             [babashka.process :refer [sh]]))
 
@@ -40,7 +41,7 @@
     (let [mac (resolve 'pod.babashka.buddy.core.mac/hash)]
       (apply str (map #(format "%02x" (bit-and (int %) 0xff))
                       (mac body {:key (.getBytes ^String secret) :alg :hmac :sha :256}))))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.goal.notify/hmac-hex e))))
 
 (defn- post-edn!
   "POST `message` as EDN to (:url spec). When the spec carries :hmac-secret,

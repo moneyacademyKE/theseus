@@ -9,7 +9,8 @@
   State machine (per SPEC):
     OBSERVE -> DECIDE -> { DONE | HALT | ACT -> REOBSERVE -> DECIDE }"
   (:refer-clojure :exclude [run!])
-  (:require [bb-agent.goal.config :as config]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.goal.config :as config]
             [bb-agent.goal.predicates :as predicates]
             [bb-agent.goal.observe :as observe]
             [bb-agent.goal.lock :as lock]
@@ -105,7 +106,7 @@
   (when (process-alive? proc)
     (try
       (.destroy ^Process (:proc proc))
-      (catch Exception _ nil))))
+      (catch Exception e (recovered/report! :bb-agent.goal.core/maybe-stop-process! e)))))
 
 (defn- await-process-result
   [proc]

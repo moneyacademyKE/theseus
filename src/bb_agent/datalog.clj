@@ -6,7 +6,8 @@
 
    (Empirical note: datascript/datascript 1.8.1 fails under Babashka SCI due to
    `deftype` in datascript/lru.cljc; this pure-map engine runs natively in bb.)"
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
@@ -201,7 +202,7 @@
     (when (fn? f)
       (try
         (apply f resolved)
-        (catch Exception _ nil)))))
+        (catch Exception e (recovered/report! :bb-agent.datalog/eval-pred e))))))
 
 (defn- eval-clause [db envs clause]
   (cond

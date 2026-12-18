@@ -5,7 +5,8 @@
   Babashka (verified empirically); EDN is native, zero-dep, and round-trips
   into Clojure tooling trivially. Each iteration writes one EDN record plus
   a line to a run-wide events.log."
-  (:require [clojure.edn :as edn]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.pprint :as pp]
             [clojure.string :as str])
@@ -35,7 +36,7 @@
     (let [f (io/file path)]
       (when (and (.exists f) (.isFile f))
         (edn/read-string (slurp f))))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.goal.log/read-edn e))))
 
 (defn event!
   "Append a human-readable event to the run-wide events.log and print it.

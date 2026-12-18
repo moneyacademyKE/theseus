@@ -3,7 +3,8 @@
   Approval-gated — it is a network side effect. The stored OpenCrabs
   bearer is attached ONLY to localhost targets: the model chooses the
   URL, so a remote host must never receive this machine's credential."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.a2a-client :as a2a]
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
@@ -23,7 +24,7 @@
     (let [parsed (cond
                    (integer? raw) (long raw)
                    (and (string? raw) (re-matches #"\s*\d+\s*" raw))
-                   (try (Long/parseLong (str/trim raw)) (catch Exception _ nil))
+                   (parse-long (str/trim raw))
                    :else nil)]
       (if (and parsed (pos? parsed))
         (-> parsed (max min-timeout-ms) (min max-timeout-ms))
@@ -46,7 +47,7 @@
     (when-let [path (token-file)]
       (when (fs/regular-file? path)
         (str/trim (slurp (str path)))))
-    (catch Exception _ nil)))
+    (catch Exception e (recovered/report! :bb-agent.a2a-tool/stored-token e))))
 
 (defn- bearer-for [url]
   (when (localhost? url)

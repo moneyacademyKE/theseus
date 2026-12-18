@@ -5,7 +5,8 @@
   observer is a shell command; its parsed output becomes one key in the
   world map. The world is re-derived from disk EVERY iteration -- never
   trusted from the agent's self-report."
-  (:require [babashka.process :refer [sh]]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.process :refer [sh]]
             [bb-agent.platform :as platform]
             [clojure.string :as str]))
 
@@ -23,7 +24,7 @@
   [raw parse-type]
   (case (or parse-type :string)
     :int        (try (Long/parseLong (first (re-seq #"-?\d+" raw)))
-                     (catch Exception _ nil))
+                     (catch Exception e (recovered/report! :bb-agent.goal.observe/parse e)))
     :string     raw
     :bool       (= (str/lower-case raw) "true")
     :lines      (count (remove str/blank? (str/split-lines raw)))
@@ -48,6 +49,6 @@
        (assoc world key
               (try
                 (-> (run-observer cmd opts) (parse ptype))
-                (catch Exception _ nil)))))
+                (catch Exception e (recovered/report! :bb-agent.goal.observe/build-world e))))))
    {}
    observers))

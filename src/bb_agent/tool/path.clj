@@ -1,5 +1,6 @@
 (ns bb-agent.tool.path
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.canonical-roots :as roots-ctx]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
@@ -220,7 +221,7 @@
    the search in the same call."
   [tool-name path]
   (let [candidates (try (roots-ctx/nearest-candidates path)
-                        (catch Exception _ nil))]
+                        (catch Exception e (recovered/report! :bb-agent.tool.path/not-found-error e)))]
     (common/error-result tool-name
                          (if (seq candidates)
                            (str "File not found: " path

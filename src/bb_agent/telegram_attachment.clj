@@ -5,7 +5,8 @@
    remains in the caller, before any getFile or download request. File names
    are reduced to a basename and prefixed with stable Telegram identity so a
    sender cannot escape the attachment root or overwrite another message."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.http-client :as http]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -25,7 +26,7 @@
   [response operation]
   (let [body (try
                (json/parse-string (:body response) keyword)
-               (catch Exception _ nil))]
+               (catch Exception e (recovered/report! :bb-agent.telegram-attachment/checked-json e)))]
     (when-not (and (<= 200 (:status response) 299)
                    (true? (:ok body)))
       (throw (ex-info (str "Telegram " operation " failed")

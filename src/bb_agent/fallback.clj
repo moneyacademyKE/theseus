@@ -17,7 +17,8 @@
   :fallback/model are recorded: chains are often model-level (same
   provider, cheaper model on the tail), and the provider alone
   cannot say what answered."
-  (:require [bb-agent.error-classifier :as ec]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [bb-agent.error-classifier :as ec]
             [clojure.string :as str]))
 
 (def ^:private sticky-threshold 4)
@@ -131,7 +132,7 @@
                              :to [(:provider nxt) (:model nxt)]
                              :kind (:kind result)
                              :reason reason})
-                 (catch Exception _ nil)))
+                 (catch Exception e (recovered/report! :bb-agent.fallback/try-chain e))))
              (recur (next steps)
                     (conj tried {:fallback/provider (:provider step)
                                  :fallback/kind (:kind result)

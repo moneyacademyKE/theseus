@@ -9,7 +9,8 @@
   Failure posture: fail closed. Non-200, rpc error, missing task, or a
   non-terminal task at timeout is an explicit error map — never a
   guessed reply."
-  (:require [babashka.http-client :as http]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.http-client :as http]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
@@ -62,7 +63,7 @@
              (string? (:body resp))
              (<= (count (:body resp)) max-body-chars))
     (try (json/parse-string (:body resp) true)
-         (catch Exception _ nil))))
+         (catch Exception e (recovered/report! :bb-agent.a2a-client/parse-body e)))))
 
 (defn- endpoint [base-url]
   (str (str/replace (or base-url "") #"/+$" "") "/a2a/v1"))

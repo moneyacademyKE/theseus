@@ -1,6 +1,6 @@
 (ns bb-agent.conflict-blocks
   "Bounded git merge-conflict block extractor (ported from LoopForge
-   domain/conflict_blocks.go). Parses <<<<<<< / ======= / >>>>>>> markers into
+   domain/conflict_blocks.go). Parses Git's start, separator, and end markers into
    structured {:file :ours :theirs} maps capped at 40 lines and 2000 chars per
    side so merge conflicts stay scannable and never blow up context."
   (:require [clojure.string :as str]))

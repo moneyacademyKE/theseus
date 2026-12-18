@@ -4,7 +4,8 @@
    the durable outbox — no cron infrastructure, no LaunchAgent to forget.
    The poller's own cycle is the clock: at/after 08:00 local, once per
    calendar day, render stats and enqueue. Drift is fine; silence isn't."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.outbox :as outbox]
             [bb-agent.stats :as stats]
@@ -17,7 +18,7 @@
 (defn- read-stamp []
   (let [f @digest-file]
     (when (.exists f)
-      (try (edn/read-string (slurp f)) (catch Exception _ nil)))))
+      (try (edn/read-string (slurp f)) (catch Exception e (recovered/report! :bb-agent.digest/read-stamp e))))))
 
 (defn- write-stamp! [m]
   (fs/create-dirs (.getParent @digest-file))

@@ -3,7 +3,8 @@
   (:pending -> :claimed -> :completed/:failed), file-backed shell in
   state/subagents.edn, and run-subagent! with optional detached git
   worktree isolation and inherited parent taint exposure."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.atomic-io :as aio]
@@ -134,9 +135,9 @@
 (defn- remove-worktree! [repo-dir wt-dir]
   (try
     (p/sh {:dir repo-dir} "git" "worktree" "remove" "--force" wt-dir)
-    (catch Exception _ nil))
+    (catch Exception e (recovered/report! :bb-agent.subagent/remove-worktree! e)))
   (when (fs/exists? wt-dir)
-    (try (platform/delete-tree-safe! wt-dir) (catch Exception _ nil))))
+    (try (platform/delete-tree-safe! wt-dir) (catch Exception e (recovered/report! :bb-agent.subagent/remove-worktree! e)))))
 
 (def default-max-depth 3)
 

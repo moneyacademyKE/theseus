@@ -7,7 +7,8 @@
    LOAD-BEARING (claimed AND read), DECORATION (claimed, never read),
    INVENTORY (read, never claimed).
    Pure functions over file facts; no provider, no Telegram."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.set :as set]
@@ -18,7 +19,7 @@
   [ws]
   (let [f (io/file ws "project.edn")]
     (when (.exists f)
-      (try (edn/read-string (slurp f)) (catch Exception _ nil)))))
+      (try (edn/read-string (slurp f)) (catch Exception e (recovered/report! :bb-agent.skill-economy/read-project e))))))
 
 (defn claimed-skills
   "The workspace's :skills-used claims (lowercased names). Empty when the

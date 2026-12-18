@@ -4,7 +4,8 @@
    goal_bridge.clj (bk-c60f, LOC ceiling). Distinct from goal.status,
    which reports the runner's internal loop state; this reports the
    workspace's outward progress."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.goal.log :as log]
             [bb-agent.goal.registry :as registry]
             [clojure.edn :as edn]
@@ -50,7 +51,7 @@
       (->> (file-seq dir)
            (filter #(re-matches #"iter-\d+\.edn" (str (fs/file-name %))))
            (sort-by #(str %))
-           (keep #(try (edn/read-string (slurp %)) (catch Exception _ nil)))
+           (keep #(try (edn/read-string (slurp %)) (catch Exception e (recovered/report! :bb-agent.goal.progress/ledger-events e))))
            (filter map?)
            vec))))
 

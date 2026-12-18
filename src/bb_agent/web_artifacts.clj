@@ -12,7 +12,8 @@
   The registry is process-local and bounded (FIFO eviction past
   max-artifacts) rather than persisted: an artifact id is a handle to a
   live conversation's output, not a durable file share."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.recovered-failure :as recovered]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.preflight :as preflight]
             [bb-agent.tool.path :as tool-path]
@@ -38,7 +39,7 @@
   starts-with is component-wise, so '/Users/moe/theseus-evil' does not
   sneak under '/Users/moe/theseus'."
   [p]
-  (let [c (try (fs/canonicalize p) (catch Exception _ nil))]
+  (let [c (try (fs/canonicalize p) (catch Exception e (recovered/report! :bb-agent.web-artifacts/under-root? e)))]
     (boolean (and c (some #(fs/starts-with? c %) (allowed-roots))))))
 
 (defn- artifact-id []

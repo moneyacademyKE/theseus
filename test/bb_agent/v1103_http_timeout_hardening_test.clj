@@ -15,7 +15,8 @@
                       (let [sock (.accept ss)]
                         (Thread/sleep 10000)
                         (.close sock))
-                      (catch Exception _ nil)))]
+                      (catch java.net.SocketException e
+                        (when-not (.isClosed ss) (throw e)))))]
     (try
       (spit (str (fs/path tmp "config.edn"))
             (pr-str {:provider :openai
