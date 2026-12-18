@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Agent Effectiveness — Offline CLI thread discovery.** `bb session find QUERY` locates saved named threads and turn indexes without knowing the thread name, starting an agent turn, or printing transcript text. Persistent nREPL replay through `bb-agent.cli/-main`: on disposable transcripts containing `Needle` in alpha assistant turn 1 and `NEEDLE` in beta user turn 0, with corrupt, tool-only and Telegram files present, `session find needle --limit 1` and `session find needle --limit 1 --after alpha` went from 0/2 (exit 2 each) to 2/2 (alpha turn 1 and beta turn 0); known-name `session history alpha --query needle` remained 1/1. Regression: `e2e.cli-agent-test/named-cli-find-recovers-unknown-threads-offline`; `bb test:e2e:cli-agent` (11 tests, 96 assertions) and `bb test:e2e:session-persistence` (4 tests, 19 assertions) both exited 0 with disposable homes and the discovery fixture's explicit temporary outbox. `bb lint` and changed-file anti-slop exited 0. See [ADR 0176](docs/adr/0176-v1-174-0-offline-cli-thread-discovery.md).
+
 ## v1.173.0 - 2026-12-18
 
 - **RSI — Pin the exact baseline failure in correction cohorts.** `bb eval correction-cohort` can now require a specific set of missing required or used forbidden tools, so an unrelated failure cannot masquerade as a reproduction. Unpinned manifests are unchanged. See [ADR 0175](docs/adr/0175-v1-173-0-exact-correction-reproductions.md) for the manifest and replay commands.

@@ -123,6 +123,48 @@
       (is (not (fs/exists? (fs/path home "outbox"))))
       (finally (fs/delete-tree home)))))
 
+(deftest named-cli-find-recovers-unknown-threads-offline
+  (let [home (fs/create-temp-dir {:prefix "theseus-cli-find-"})
+        sessions (fs/create-dirs (fs/path home "state" "sessions"))
+        files {"cli-thread-alpha.edn" [{:user/input "routine"}
+                                       {:assistant/final "Needle" :tool/results ["internal"]}
+                                       {:user/input "needle again"}]
+               "cli-thread-beta.edn" [{:user/input "NEEDLE"}]
+               "cli-thread-tools.edn" [{:tool/results ["needle internal"]}]
+               "telegram-1.edn" [{:user/input "needle"}]}
+        run #(apply shell! home "session" "find" %&)
+        page (fn [& args]
+               (let [{:keys [out exit err]} (apply run args)]
+                 (is (= 0 exit) err)
+                 (when (zero? exit) (edn/read-string out))))]
+    (try
+      (spit (str (fs/path home "config.edn"))
+            (pr-str {:provider :fake :outbox-root (str (fs/path home "outbox"))}))
+      (doseq [[file turns] files]
+        (spit (str (fs/path sessions file)) (pr-str turns)))
+      (spit (str (fs/path sessions "cli-thread-broken.edn")) "[")
+      (fs/create-dir (fs/path sessions "cli-thread-directory.edn"))
+      (when-not platform/windows?
+        (fs/create-sym-link (fs/path sessions "cli-thread-linked.edn")
+                            (fs/path sessions "telegram-1.edn")))
+      (let [first-page (page "needle" "--limit" "1")]
+        (is (= {:matches [{:thread "alpha" :turn/index 1}]
+                :next-after "alpha" :unreadable-threads 0} first-page))
+        (is (= {:matches [{:thread "beta" :turn/index 0}] :unreadable-threads 1}
+               (page "needle" "--after" (or (:next-after first-page) "alpha")))))
+      (let [{:keys [exit out]} (shell! home "session" "history" "alpha" "--from" "1" "--limit" "1")]
+        (is (= 0 exit))
+        (is (= [{:assistant/final "Needle" :turn/index 1}] (:turns (edn/read-string out)))))
+      (is (= {:matches [] :unreadable-threads 1} (page "internal")))
+      (is (= [2 2 2 2] (mapv (comp :exit #(apply run %))
+                              [[] ["needle" "--limit" "0"] ["needle" "--after" "../alpha"]
+                               ["needle" "--limit" "1" "--limit" "2"]])))
+      (doseq [[file turns] files]
+        (is (= (pr-str turns) (slurp (str (fs/path sessions file))))))
+      (is (= "[" (slurp (str (fs/path sessions "cli-thread-broken.edn")))))
+      (is (not (fs/exists? (fs/path home "outbox"))))
+      (finally (fs/delete-tree home)))))
+
 (deftest fake-provider-persists-session-turn
   (let [home (fs/create-temp-dir {:prefix "theseus-e2e-"})
         result (run-agent home "say pong")

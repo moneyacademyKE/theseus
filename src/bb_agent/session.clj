@@ -349,6 +349,22 @@
   [session-id query from to limit]
   (search-dialogue (load-turns session-id) query from to limit))
 
+(defn dialogue-session-ids
+  "Enumerate [label id] pairs from regular transcript files. The pattern must
+   match the full session id and capture its display label in group one."
+  [id-pattern]
+  (let [dir (fs/parent (session-file "default"))]
+    (when (fs/exists? dir)
+      (->> (fs/list-dir dir)
+           (keep (fn [path]
+                   (let [filename (fs/file-name path)]
+                     (when (str/ends-with? filename ".edn")
+                       (let [id (subs filename 0 (- (count filename) 4))]
+                         (when-let [[_ label] (re-matches id-pattern id)]
+                           (when (fs/regular-file? path {:nofollow-links true})
+                             [label id])))))))
+           (sort-by first)))))
+
 (defn dialogue-page
   "Inspect persisted dialogue without recovering or writing session state.
    Missing files yield nil. A nil offset selects the tail (or starts search at 0)."

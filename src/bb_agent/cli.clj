@@ -43,6 +43,7 @@
   (let [[subcommand & rest-args] args]
     (case subcommand
       "history" (cli-agent/show-history! rest-args usage!)
+      "find" (cli-agent/show-find! rest-args usage!)
 
       "list"
       (doseq [entry (session/list-metadata)]
@@ -59,7 +60,7 @@
           (usage! "Usage: bb session set-cwd <session-id> <cwd>" 2)
           (println (pr-str (session/set-cwd! session-id cwd)))))
 
-      (usage! "Usage: bb session list | current | set-cwd <session-id> <cwd> | history THREAD [--from INDEX] [--limit N] [--query TEXT]" 2))))
+      (usage! "Usage: bb session list | current | set-cwd <session-id> <cwd> | history THREAD [--from INDEX] [--limit N] [--query TEXT] | find QUERY [--limit N] [--after THREAD]" 2))))
 
 (defn- handle-usage-command [args]
   (let [[subcommand] args]
