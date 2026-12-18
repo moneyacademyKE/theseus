@@ -201,12 +201,13 @@
    - `reload`: `(require 'ns :reload)` in live session
    - `test`: run `:var`, same-namespace `:vars`, or `:ns` via `clojure.test` in live session
    - `inspect`: live `doc` / `source` / `dir` / `apropos` / `meta` / `last-error`
+   - `history`: read the journal (kind test selects this session's workspace test runs)
    - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
    - `status` / `restart`: inspect or restart the managed nREPL server"
   [args]
   (let [action (some-> (or (arg args :action) "eval") name str/lower-case (str/replace "_" "-"))
         cwd (:cwd args)
-        sid (:session/id args)
+        sid (or (:session/id args) "default")
         t-ms (arg args :timeout-ms)
         port (arg args :nrepl-port)
         res (case action
@@ -232,13 +233,17 @@
                                             :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
               "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
-              "history" (repl-ops/read-journal {:limit (arg args :limit) :query (arg args :query)})
+              "history" (repl-ops/read-journal
+                         (cond-> {:limit (arg args :limit) :query (arg args :query)}
+                           (= "test" (arg args :kind))
+                           (assoc :test-scope {:cwd (repl-session/canon-dir cwd) :session/id sid})))
               "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
               "restart" (if-let [info (repl-session/restart-server! cwd)]
                           (assoc info :ok? true :action :restart)
                           {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
               {:ok? false :error (str "Unknown repl_eval action: " action)})]
-    (when (and (:ok? res) (contains? #{"eval" "reload" "test" "inspect"} action))
+    (when (or (and (:ok? res) (contains? #{"eval" "reload" "inspect"} action))
+              (and (= action "test") (:test/summary res)))
       (repl-ops/record-journal!
        {:cwd cwd
         :ns (or (:ns res) (arg args :ns) (:test/ns res) (:reloaded-ns res) "user")
@@ -250,8 +255,11 @@
                     (str (arg args :kind) " " (arg args :target)))
                   (when (= action "reload")
                     (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))))
-        :value (or (:value res) (some-> (:test/summary res) pr-str))
-        :ms (:ms res)}))
+        :value (if (= action "test") (pr-str (:test/summary res)) (:value res))
+        :ms (:ms res)
+        :test-run (when (= action "test")
+                    (assoc (select-keys res [:test/summary :test/rerun])
+                           :scope {:cwd (repl-session/canon-dir cwd) :session/id sid}))}))
     (if (:ok? res)
       (common/ok-result "repl_eval" (dissoc res :ok?))
       (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))

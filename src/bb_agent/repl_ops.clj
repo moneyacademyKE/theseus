@@ -428,16 +428,17 @@
     (if (> (count s*) n) (str (subs s* 0 n) "...") s*)))
 
 (defn record-journal!
-  "Append a successful REPL expression to `<home>/state/repl-journal.edn`
+  "Append a successful REPL expression or completed test run to `<home>/state/repl-journal.edn`
    (bounded 200-entry ring) so live probes survive restarts and compactions."
-  [{:keys [cwd ns action code value ms]}]
-  (let [entry {:ts (str (java.time.Instant/now))
-               :cwd (str (or cwd ""))
-               :ns (str (or ns "user"))
-               :action (keyword (or action :eval))
-               :code (clip-str code 400)
-               :value (clip-str value 200)
-               :ms (long (or ms 0))}]
+  [{:keys [cwd ns action code value ms test-run]}]
+  (let [entry (cond-> {:ts (str (java.time.Instant/now))
+                        :cwd (str (or cwd ""))
+                        :ns (str (or ns "user"))
+                        :action (keyword (or action :eval))
+                        :code (clip-str code 400)
+                        :value (clip-str value 200)
+                        :ms (long (or ms 0))}
+                test-run (assoc :test-run test-run))]
     (try
       (fs/create-dirs (fs/parent (journal-file)))
       (aio/update-edn! (journal-file) []
@@ -447,24 +448,33 @@
       entry
       (catch Exception _e nil))))
 
+(defn- scoped-test-entry [scope {:keys [test-run] :as entry}]
+  (when (= scope (:scope test-run))
+    (-> entry
+        (dissoc :test-run)
+        (merge scope (select-keys test-run [:test/summary :test/rerun])))))
+
+(defn- legacy-entry [{:keys [test-run] :as entry}]
+  (let [{:keys [fail error]} (:test/summary test-run)]
+    (when (or (nil? test-run) (and (zero? fail) (zero? error)))
+      (dissoc entry :test-run))))
+
 (defn read-journal
   "Read recent saved REPL expressions from `<home>/state/repl-journal.edn`,
-   optionally filtered by case-insensitive substring `:query`."
-  [{:keys [limit query] :or {limit 20}}]
+   optionally filtered by case-insensitive substring `:query`. A `:test-scope`
+   selects completed, attributed test runs for one workspace and session."
+  [{:keys [limit query test-scope] :or {limit 20}}]
   (let [n (max 1 (min max-journal-entries (long (or limit 20))))
         q (some-> query str str/trim str/lower-case not-empty)
         raw (let [d (aio/read-edn-safe (journal-file) [])]
               (if (sequential? d) (vec d) []))
-        matched (if q
-                  (filterv (fn [e]
-                             (let [hay (str/lower-case
-                                        (str (:ns e) " " (:code e) " " (:value e)))]
-                               (str/includes? hay q)))
-                           raw)
-                  raw)
+        visible (into [] (keep (if test-scope (partial scoped-test-entry test-scope) legacy-entry)) raw)
+        matched (cond->> visible
+                  q (filter (fn [{:keys [ns code value]}]
+                              (str/includes? (str/lower-case (str ns " " code " " value)) q))))
         entries (vec (take-last n matched))]
     {:ok? true
      :action :history
-     :total (count raw)
+     :total (count visible)
      :count (count entries)
      :entries entries}))

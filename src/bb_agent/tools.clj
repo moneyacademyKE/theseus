@@ -110,7 +110,7 @@
                            :description "Run only these test vars together with shared fixtures (action=test). Use one namespace, inferred from a qualified name or supplied via ns/file. Mutually exclusive with var."}
                    "file" {:type "string" :description "Source or test Clojure file path (for action=reload or action=test; auto-discovers namespace / *-test)"}
                    "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
-                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), macroexpand-1, macroexpand, apropos, meta, last-error"}
+                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), macroexpand-1, macroexpand, apropos, meta, last-error. For action=history, use test to retrieve completed test runs and failure rerun arguments scoped to the current workspace and session."}
                    "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
                    "query" {:type "string" :description "Optional case-insensitive substring filter (for action=history)"}
                    "limit" {:type "integer" :description "Max entries to return (for action=taps or action=history, default 20)"}

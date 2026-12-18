@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **RDD — Recover and rerun completed live tests after losing REPL state.** `repl_eval` with `action=history`, `kind=test` returns this workspace and session's test counters and available failure rerun arguments. See [ADR 0173](docs/adr/0173-v1-171-0-scoped-repl-test-history.md).
+  - Release receipt: With four completed tests across two workspaces and two sessions, the persistent nREPL history probe returned `:ok` before and after; 7 mixed rows became 2 owned rows, structured verdict recovery rose from 0/2 to 2/2, and failure selector recovery from 0/1 to 1/1. Unrelated or unattributed rows fell from 7/7 to 0/2. The isolated `completed-test-history-recovers-reruns-in-scope` ratchet (commands and inputs in the ADR) exited 1 on archived baseline `19d9290` (5 failures, 13 passes) and 0 on the candidate (18 passes). The two focused RDD suites passed 9 tests / 114 assertions; scoped anti-slop had score 0. No confirmed live defect or pillar override.
+
 ## v1.170.0 - 2026-12-18
 
 - **Agent Effectiveness — Recover context from a named CLI thread without starting another turn.** `bb session history THREAD` shows recent dialogue and supports literal search and paging. See [ADR 0172](docs/adr/0172-v1-170-0-cli-thread-history.md).

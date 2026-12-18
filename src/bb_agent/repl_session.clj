@@ -38,7 +38,9 @@
     (nil? v) nil
     :else (str v)))
 
-(defn- canon-dir [cwd]
+(defn canon-dir
+  "Resolve the effective canonical workspace used for managed REPL state."
+  [cwd]
   (let [d (if (and (string? cwd) (fs/directory? cwd)) cwd (str (config/home)))]
     (try (str (fs/canonicalize d))
          (catch Exception _e (str (fs/absolutize d))))))
