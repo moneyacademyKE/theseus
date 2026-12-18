@@ -361,18 +361,15 @@
          violations (vec (for [r rules
                                t (:avoid-terms r)
                                :when (recall/term-present? body t)]
-                           {:rule-id (:id r)
-                            :rule (:rule r)
-                            :term t
-                            :confidence (:confidence r)}))
+                           {:rule-id (:id r) :rule (:rule r)
+                            :term t :confidence (:confidence r)}))
          matched-prefers (vec (for [r rules
                                     t (:prefer-terms r)
                                     :when (recall/term-present? body t)]
-                                {:rule-id (:id r)
-                                 :term t}))
-         penalty (reduce + 0 (map (fn [{:keys [confidence]}]
-                                    (long (Math/round (* 25.0 (double (or confidence 0.7))))))
-                                  violations))
+                                {:rule-id (:id r) :term t}))
+         penalty (transduce (map (fn [{:keys [confidence]}]
+                                   (Math/round (* 25.0 (double (or confidence 0.7))))))
+                            + 0 violations)
          score (max 0 (- 100 penalty))]
      (cond-> {:score (when scored? score)
               :passed? (when scored? (empty? violations))

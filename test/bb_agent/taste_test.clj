@@ -14,7 +14,7 @@
       (finally
         (fs/delete-tree tmp)))))
 
-(deftest task-scoped-rubric-grades-only-eligible-preferences
+(deftest scoped-rubric-grades-only-eligible-preferences
   (with-tmp-home
     (fn [_]
       (let [tool (get (wiring/tool-handlers) "taste_profile")
