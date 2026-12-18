@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.179.0 - 2026-12-18
+
 - **RDD — Discover and run focused tests in the live REPL.** Use `repl_eval` with `action: "inspect"`, `kind: "tests"`, and a target namespace or file. Filter the live test names with `query`, then pass the returned `test/run` map to the same session for an exact, journaled verdict without reloading. Empty or truncated results never offer a runnable selection. See ADR 0181.
 
   **Release receipt:** In persistent nREPL, five discovery requests previously returned invalid inspect. In the candidate, `FAST` found **2/3** live tests, excluded the non-test helper, and ran **0** fixtures or bodies during discovery. Sending the returned arguments to `repl_eval` ran exactly **2 tests / 2 passes**, with **4** combined fixture/body calls and a new run ID. `bb-agent.v1110-rdd-bottlenecks-test/live-test-discovery-to-focused-verdict` ratchets the workflow. Running that namespace and `bb-agent.rdd-journal-test` with `bb -e` and disposable homes exited **0** (**13 tests / 134 assertions**, no failures or errors); exact command and fixture in ADR 0181. `bb lint`, `bb test-roster`, and the four-file `bb anti-slop` check also exited **0**. Host runtime was healthy; disposable fixtures reproduced warning shapes but not an active live regression.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1141, :assertions 6941, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.178.0 - 2026-12-18
 
