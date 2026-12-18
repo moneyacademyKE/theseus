@@ -2,11 +2,25 @@
 
 ## Unreleased
 
+## v1.180.0 - 2026-12-19
+
 - **Learning Taste — Explain why a preference did or didn't enter task context.** Run `bb taste explain 'build widget'` or use `taste_profile` with `action: "explain"` and a task query. The report distinguishes exclusions, missing requirements, no match and budget skips without returning full rule text or examples. See ADR 0182.
 
   **Release receipt:** In persistent nREPL, the installed `taste_profile` handler on `build widget` went from **0/10 decisions** (`:error`, unknown action) to **10/10 correct against the fixture** (`:ok`: 5 packed, 2 over budget, 1 excluded, 1 missing required, 1 no match). The same pack was byte-for-byte unchanged at **764/900 characters** (5 selected of 7 eligible); the CLI emitted the same diagnosis. `bb-agent.taste-test/explain-recall-traces-the-wired-packer` failed on baseline (exit **1**, 10 failures, 0 errors) and passed on the candidate (exit **0**, 1 test / 14 assertions); the full taste suite passed (exit **0**, 14 tests / 200 assertions). The `bb -e` commands and synthetic input are in ADR 0182. Lint, roster, and empty-home CLI smoke exited **0**. The host runtime was healthy; a disposable goal fixture reproduced the warning shape, not an active regression.
 
   **Runner repair receipt:** In disposable persistent nREPL, the four-file anti-slop input went from **1 finding / score 8** to **0 findings / score 0**; the certification LOC violation cleared (`taste.clj` **512 → 491 lines**), and the existing certification fixture went from **2/6 to 6/6 assertions** and **85/100 to 100/100**. Moving pure scoring into the existing recall module preserved **51/51** assertions across scoped scoring, unscoped scoring, and wired explanation. `bb-agent.chaos-certification-test/taste-source-stays-within-release-quality-gates` failed in an isolated `b71bd9d` archive (**exit 1**, 2 failures / 3 assertions) and passed on repair (**exit 0**, 3/3). `bb anti-slop` on the original four files and again with the changed test found **0 findings**, both **exit 0**; the focused taste and certification suites exited **0**, **17 tests / 213 assertions**. Bare `bb test:bb-agent` exited **0** with **1143 tests / 6958 assertions**, no failures or errors, in a fresh disposable home seeded only with the three candidate-local doctrine fixtures required by the suite. ADR 0182 records the verification commands and fixture prerequisites.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 5, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1143, :assertions 6958, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.179.0 - 2026-12-18
 
