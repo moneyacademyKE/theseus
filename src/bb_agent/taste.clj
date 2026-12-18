@@ -384,6 +384,12 @@
   (recall/preview (list-rules {:domain domain :min-confidence min-confidence})
                   query budget-chars))
 
+(defn- explain-recall [query {:keys [domain id]}]
+  (when (str/blank? query)
+    (edit-error "Provide the task as a nonblank query"))
+  (recall/explain (list-rules {:domain domain :min-confidence default-min-confidence})
+                  query default-pack-budget id))
+
 (defn pack-context
   "Recall pinned rules and task-relevant active rules within the character budget.
    Returns nil when no eligible rule fits."
@@ -479,6 +485,11 @@
         (common/ok-result "taste_profile"
                           (assoc preview :context context :output (if (seq context) context "(empty)"))))
 
+      "explain"
+      (with-edit-result
+        #(let [report (explain-recall (:query args) args)]
+           (common/ok-result "taste_profile" (assoc report :output (pr-str report)))))
+
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
@@ -496,5 +507,6 @@
       "score-for" (println (pr-str (score-output (str/join " " (rest more))
                                                 {:query (or (first more) "")})))
       "pack" (println (or (pack-context arg {}) "(empty)"))
+      "explain" (println (pr-str (explain-recall arg {})))
       "forget" (println (pr-str (forget! arg {:force? true})))
       (println (format-report)))))

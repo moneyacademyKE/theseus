@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Learning Taste — Explain why a preference did or didn't enter task context.** Run `bb taste explain 'build widget'` or use `taste_profile` with `action: "explain"` and a task query. The report distinguishes exclusions, missing requirements, no match and budget skips without returning full rule text or examples. See ADR 0182.
+
+  **Release receipt:** In persistent nREPL, the installed `taste_profile` handler on `build widget` went from **0/10 decisions** (`:error`, unknown action) to **10/10 correct against the fixture** (`:ok`: 5 packed, 2 over budget, 1 excluded, 1 missing required, 1 no match). The same pack was byte-for-byte unchanged at **764/900 characters** (5 selected of 7 eligible); the CLI emitted the same diagnosis. `bb-agent.taste-test/explain-recall-traces-the-wired-packer` failed on baseline (exit **1**, 10 failures, 0 errors) and passed on the candidate (exit **0**, 1 test / 14 assertions); the full taste suite passed (exit **0**, 14 tests / 200 assertions). The `bb -e` commands and synthetic input are in ADR 0182. Bare lint, roster, anti-slop, and empty-home CLI smoke exited **0**. The host runtime was healthy; a disposable goal fixture reproduced the warning shape, not an active regression.
+
 ## v1.179.0 - 2026-12-18
 
 - **RDD — Discover and run focused tests in the live REPL.** Use `repl_eval` with `action: "inspect"`, `kind: "tests"`, and a target namespace or file. Filter the live test names with `query`, then pass the returned `test/run` map to the same session for an exact, journaled verdict without reloading. Empty or truncated results never offer a runnable selection. See ADR 0181.

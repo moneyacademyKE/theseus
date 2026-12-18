@@ -274,10 +274,10 @@
    {:type "function"
     :function
     {:name "taste_profile"
-     :description "Manage learned operator taste rules (record, revise, list, score, pack, forget). For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
+     :description "Manage learned operator taste rules (record, revise, list, score, pack, explain, forget). For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: record, revise, list, score, pack, forget"}
+      :properties {"action" {:type "string" :description "One of: record, revise, list, score, pack, explain, forget"}
                    "rule" {:type "string" :description "Taste rule statement (for record or revise)"}
                    "polarity" {:type "string" :description "prefer | avoid (for record)"}
                    "domain" {:type "string" :description "code | prose | ui | ops | general"}
@@ -289,8 +289,8 @@
                    "good_example" {:type "string" :description "Positive exemplar snippet"}
                    "bad_example" {:type "string" :description "Negative exemplar snippet"}
                    "text" {:type "string" :description "Candidate output to score (for score)"}
-                   "query" {:type "string" :description "Original task, not the candidate text. For pack, previews bounded context. For score, restricts grading to recall-eligible rules and returns match reasons; omit for the full rubric. Blank queries are invalid for score."}
-                   "id" {:type "string" :description "Rule ID (for revise or forget)"}
+                   "query" {:type "string" :description "Original task, not the candidate text. For pack, previews bounded context. For explain, shows what packed or why rules were skipped, without rule text and at most 20 decision rows. For score, restricts grading to recall-eligible rules and returns match reasons; omit for the full rubric. Blank queries are invalid for score."}
+                   "id" {:type "string" :description "Rule ID (required for revise or forget; optional for explain to show only this rule's decision)"}
                    "pinned" {:type "boolean" :description "Pin high-priority taste rule"}}
       :required ["action"]}}}
    {:type "function"

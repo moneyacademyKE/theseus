@@ -3,6 +3,7 @@
             [bb-agent.autonomy-wiring :as wiring]
             [bb-agent.config :as config]
             [bb-agent.taste :as taste]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -399,3 +400,47 @@
                (:selected (pack "Review the RELEASE"))))
         (doseq [query ["Review the prerelease" "Release for INTERNAL REVIEW"]]
           (is (empty? (:selected (pack query)))))))))
+
+(deftest explain-recall-traces-the-wired-packer
+  (with-tmp-home
+    (fn [_]
+      (let [rules (concat [{:rule "Use sealed widgets" :recall-terms ["widget"] :require-terms ["build"]}
+                           {:rule "Use legacy widgets" :recall-terms ["widget"] :exclude-terms ["build"]}
+                           {:rule "Prefer working widgets" :recall-terms ["widget"]}
+                           {:rule "Use sorted imports" :recall-terms ["imports"]}
+                           {:rule "Use hardened widgets" :recall-terms ["widget"] :require-terms ["audit"]}
+                           {:rule (str "Oversize " (apply str (repeat 895 "x"))) :pinned? true}]
+                          (for [letter ["a" "b" "c" "d"]]
+                            {:rule (str "Pinned " (apply str (repeat 240 letter))) :pinned? true}))
+            ids (mapv #(:id (taste/record! (assoc % :source :explicit))) rules)
+            tool (get (wiring/tool-handlers) "taste_profile")
+            query "build widget"
+            pack (tool {:action "pack" :query query})
+            args {:action "explain" :query query}
+            report (tool args)
+            rows (into {} (map (juxt :rule-id identity)) (:decisions report))]
+        (is (= :ok (:status report)))
+        (is (= {:packed 5 :over-budget 2 :excluded 1 :missing-required 1 :no-match 1}
+               (:decision-counts report)))
+        (is (= 10 (:considered-count report) (count rows)))
+        (is (= 764 (:context-chars report) (count (:context pack))))
+        (is (= (mapv :rule-id (:selected pack))
+               (mapv :rule-id (filter #(= :packed (:decision %)) (:decisions report)))))
+        (is (= [:packed :excluded :packed :no-match :missing-required]
+               (mapv #(get-in rows [% :decision]) (take 5 ids))))
+        (is (= ["build" "audit"] (mapv #(get-in rows [% :term]) [(nth ids 1) (nth ids 4)])))
+        (is (not (str/includes? (str (:output report)) "Use sealed widgets")))
+        (is (= (edn/read-string (:output report))
+               (edn/read-string (with-out-str (taste/-main "explain" query)))))
+        (is (= :error (:status (tool (assoc args :query " ")))))
+        (testing "a focused lookup can reach past the displayed decisions"
+          (let [more (mapv #(taste/record! {:rule (str "Only for migration " %) :source :explicit
+                                          :recall-terms ["migration"]})
+                           (range 23))
+                summary (tool args)
+                unseen (first (remove (into #{} (map :rule-id) (:decisions summary)) (map :id more)))
+                focused (tool (assoc args :id unseen))]
+            (is (some? unseen))
+            (is (= [33 20 13] ((juxt :considered-count (comp count :decisions) :omitted-count) summary)))
+            (is (= [{:rule-id unseen :decision :no-match}] (:decisions focused)))
+            (is (= (:decision-counts summary) (:decision-counts focused)))))))))

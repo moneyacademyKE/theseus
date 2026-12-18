@@ -46,9 +46,11 @@
        (remove #(some (fn [word] (or (< (count word) 2) (recall-filler word))) %))
        (map vec)))
 
-(defn- in-scope? [rule query]
-  (and (not-any? #(term-present? query %) (:exclude-terms rule))
-       (every? #(term-present? query %) (:require-terms rule))))
+(defn- scope-problem [rule query]
+  (if-let [term (first (filter #(term-present? query %) (:exclude-terms rule)))]
+    {:decision :excluded :term term}
+    (when-let [term (first (remove #(term-present? query %) (:require-terms rule)))]
+      {:decision :missing-required :term term})))
 
 (defn- recall-evidence [rule query query-phrases]
   (let [terms (distinct (concat (:prefer-terms rule) (:avoid-terms rule)))]
@@ -84,27 +86,33 @@
              [taste-heading remaining]
              lines))))
 
+(defn- assess [active query]
+  (let [query (str query)
+        query-phrases (set (topical-phrases query))]
+    (map (fn [r]
+           (let [evidence (or (scope-problem r query)
+                              (when-let [match (recall-evidence r query query-phrases)]
+                                (cond-> match
+                                  (seq (:require-terms r))
+                                  (assoc :required-matches (:require-terms r))))
+                              {:decision :no-match})]
+             [r (assoc evidence :rule-id (:id r))]))
+         active)))
+
+(defn- ranked-matches [assessed]
+  (->> assessed
+       (filter (comp :reason second))
+       (sort-by (fn [[r {:keys [reason matches]}]]
+                  [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
+                   (- (count matches)) (- (:confidence r)) (:id r)]))))
+
 (defn rank-eligible
   "Return [rule evidence] pairs in recall order, before context budgeting."
   [active query]
-  (let [query (str query)
-        query-phrases (set (topical-phrases query))]
-    (->> active
-         (keep (fn [r]
-                 (when (in-scope? r query)
-                   (when-let [evidence (recall-evidence r query query-phrases)]
-                     [r (cond-> (assoc evidence :rule-id (:id r))
-                          (seq (:require-terms r))
-                          (assoc :required-matches (:require-terms r)))]))))
-         (sort-by (fn [[r {:keys [reason matches]}]]
-                    [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
-                     (- (count matches)) (- (:confidence r)) (:id r)])))))
+  (ranked-matches (assess active query)))
 
-(defn preview
-  "Rank active rules against the query and pack them within the character budget."
-  [active query budget-chars]
-  (let [ranked (rank-eligible active query)
-        {:keys [lines]} (reduce (fn [{:keys [size] :as acc} [r evidence]]
+(defn- pack-ranked [ranked budget-chars]
+  (let [{:keys [lines]} (reduce (fn [{:keys [size] :as acc} [r evidence]]
                                   (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))
                                         next-size (+ size (count line))]
                                     (if (<= next-size budget-chars)
@@ -116,3 +124,28 @@
     {:context (when (seq lines) (pack-exemplars lines budget-chars))
      :selected (mapv :evidence lines)
      :eligible-count (count ranked)}))
+
+(defn preview
+  "Rank active rules against the query and pack them within the character budget."
+  [active query budget-chars]
+  (pack-ranked (rank-eligible active query) budget-chars))
+
+(defn explain
+  "Diagnose the same recall and packing decision without returning rule text or examples."
+  [active query budget-chars rule-id]
+  (let [assessed (vec (assess active query))
+        ranked (ranked-matches assessed)
+        {:keys [context selected]} (pack-ranked ranked budget-chars)
+        packed-ids (into #{} (map :rule-id) selected)
+        decisions (concat (map (fn [[_ e]]
+                                 (assoc e :decision (if (packed-ids (:rule-id e)) :packed :over-budget)))
+                               ranked)
+                          (->> assessed (map second) (filter :decision) (sort-by :rule-id)))
+        visible (if rule-id (filter #(= rule-id (:rule-id %)) decisions) decisions)
+        rows (vec (take 20 visible))]
+    {:context-chars (count context)
+     :budget-chars budget-chars
+     :considered-count (count assessed)
+     :decision-counts (frequencies (map :decision decisions))
+     :decisions rows
+     :omitted-count (- (count visible) (count rows))}))

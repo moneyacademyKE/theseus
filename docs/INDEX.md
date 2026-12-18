@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0182 — Explain taste recall decisions (v1.180.0)](adr/0182-v1-180-0-taste-recall-explain.md)
+
 - [ADR 0181 — Discover focused tests in the live REPL (v1.179.0)](adr/0181-v1-179-0-live-test-discovery.md)
 
 - [ADR 0180 — Continue bounded workspace searches (v1.178.0)](adr/0180-v1-178-0-search-continuation.md)
