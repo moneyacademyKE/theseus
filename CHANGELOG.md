@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.175.0 - 2026-12-18
+
 - **RDD — Exact live test replay.** Use `repl_eval` with `{"action":"test","run-id":"<test/run-id>"}` to repeat a retained test selection and its reload mode in the same workspace and session, even after another test runs. Get the ID from the verdict or `{"action":"history","kind":"test"}`. Replay uses current code and keeps passing controls; the failure-only rerun is still available separately. [ADR 0177](docs/adr/0177-v1-175-0-exact-live-test-replay.md).
 
   **Release receipt:** In the persistent REPL, test `user/z-failure` and `user/a-control` together with `reload?` false, run the passing control alone, then fetch test history and replay the first run by ID. Baseline: 0/2 history rows had IDs and 0/2 tests replayed; candidate: 2/2 rows had IDs and 2/2 tests replayed (1 pass, 1 fail, no errors). A foreign session ran zero tests. The same `bb-agent.rdd-journal-test/retained-test-run-replays-exact-selection` test via `bb -cp "$CP" -e` and `clojure.test/test-vars` failed on the isolated baseline overlay (exit 1, 6 failures from absent replay) and passed on the candidate (exit 0, 21 assertions). Focused `clojure.test/run-tests` for `rdd-journal-test`, `v1109-full-rdd-test`, and `repl-test`: 19 tests, 179 assertions, exit 0. The ADR has the exact commands and disposable-home setup.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1137, :assertions 6859, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.174.0 - 2026-12-18
 
