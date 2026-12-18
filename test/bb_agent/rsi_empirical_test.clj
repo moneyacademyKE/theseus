@@ -331,3 +331,32 @@
           (is (= [:attribution-mismatch :attribution-mismatch :matched]
                  (mapv #(get-in cov [% :after :status]) ["shell" "read_file" "repo_map"])))
           (is (str/includes? daily "receipt coverage: 2/5 tools matched")))))))
+
+(deftest activation-series-shows-repeatability-and-missing-exposure
+  (with-tmp-home
+    (fn [tmp]
+      (let [cut "2026-01-02T12:00:00Z"
+            now (Instant/parse "2026-01-05T12:00:00Z")
+            report rsi/activation-series]
+        (write-cli-evidence-fixture! tmp "2026-01-01T12:00:00Z" cut "2026-01-03T12:00:00Z")
+        (doseq [at ["2025-12-31T12:00:00Z" "2026-01-03T12:00:00Z"]]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
+                                :tool/name "shell" :tool/status :ok :ok true}))
+        (let [result (with-redefs [rsi/activation-series #(report %1 %2 now)]
+                       (edn/read-string (with-out-str (cli/-main "rsi" "evidence" cut "--days" "4"))))
+              [first-day second-day empty-day pending-day] (:pairs result)
+              shell (fn [pair] (select-keys (get-in pair [:comparison :tool-deltas "shell"])
+                                             [:before-calls :after-calls :delta-fail-rate]))]
+          (is (= [4 3] ((juxt :requested-pairs :completed-pairs) result)))
+          (is (= {:before-calls 2 :after-calls 2 :delta-fail-rate -0.5} (shell first-day)))
+          (is (= {:before-calls 1 :after-calls 2 :delta-fail-rate 0.5} (shell second-day)))
+          (is (= {:improved 1 :regressed 1 :not-measured 1 :pending 1}
+                 (get-in result [:by-tool "shell"])))
+          (is (= :complete (:status empty-day)))
+          (is (empty? (shell empty-day)))
+          (is (= {:day 4 :status :pending :ready-at "2026-01-06T12:00:00Z"} pending-day))
+          (is (not (fs/exists? (fs/path tmp "state" "rsi")))))
+        (with-redefs-fn {#'cli/usage! (fn [_ code] code)}
+          #(doseq [args [["--days"] ["--days" "0"] ["--days" "8"] ["--days" "x"]
+                         ["--days" "2" "extra"] ["--day" "2"]]]
+             (is (= 2 (apply cli/-main "rsi" "evidence" cut args)))))))))

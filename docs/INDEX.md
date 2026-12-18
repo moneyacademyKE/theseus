@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0179 — Compare RSI activation across matched days (v1.177.0)](adr/0179-v1-177-0-rsi-activation-series.md)
+
 - [ADR 0178 — Grade drafts against task-relevant preferences (v1.176.0)](adr/0178-v1-176-0-task-scoped-taste-scoring.md)
 
 - [ADR 0177 — Replay an exact live test selection](adr/0177-v1-175-0-exact-live-test-replay.md)

@@ -302,13 +302,15 @@
 
       (usage! "Usage: bb config doctor | bb config apply <file> | bb config restore-last-good" 2))))
 
-(defn- handle-rsi-evidence [[activation & extra]]
-  (if (or (nil? activation) (seq extra))
-    (usage! "Usage: bb rsi evidence <activation-time-ISO-8601>" 2)
+(defn- handle-rsi-evidence [[activation flag n & extra]]
+  (if-not (and activation (or (nil? flag) (and (= "--days" flag) n (empty? extra))))
+    (usage! "Usage: bb rsi evidence <activation-time-ISO-8601> [--days <1-7>]" 2)
     (try
-      (println (pr-str (rsi/activation-report activation)))
+      (println (pr-str (if flag
+                         (rsi/activation-series activation (parse-long n))
+                         (rsi/activation-report activation))))
       (catch clojure.lang.ExceptionInfo e
-        (if (:invalid-activation? (ex-data e))
+        (if (some (ex-data e) [:invalid-activation? :invalid-days?])
           (usage! (ex-message e) 2)
           (throw e))))))
 
@@ -439,7 +441,7 @@
 
       "learn" (handle-rsi-learn rest-args)
 
-      (usage! "Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run] | bb rsi evidence <activation-time-ISO-8601> | bb rsi track-fix <id> <activation-time-ISO-8601> | bb rsi learn fetch|propose [--dry-run]" 2))))
+      (usage! "Usage: bb rsi digest | bb rsi analyze | bb rsi propose | bb rsi cycle [--dry-run] | bb rsi evidence <activation-time-ISO-8601> [--days <1-7>] | bb rsi track-fix <id> <activation-time-ISO-8601> | bb rsi learn fetch|propose [--dry-run]" 2))))
 
 
 (defn- handle-datalog-command [args]

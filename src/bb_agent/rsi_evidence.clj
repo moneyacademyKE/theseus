@@ -176,10 +176,13 @@
     :tool-sample-complete? complete-tools?
     :signature-sample (assoc sample :coverage (reconcile-receipts sample window-tools window-receipts))}))
 
-(defn- compare-windows [^Instant cut snapshot]
-  (let [before (snapshot (.minus cut 1 ChronoUnit/DAYS) cut)
-        after (snapshot cut (.plus cut 1 ChronoUnit/DAYS))]
+(defn- compare-day-pair [^Instant before-end ^Instant after-start snapshot]
+  (let [before (snapshot (.minus before-end 1 ChronoUnit/DAYS) before-end)
+        after (snapshot after-start (.plus after-start 1 ChronoUnit/DAYS))]
     {:before before :after after :comparison (compare-digests before after)}))
+
+(defn- compare-windows [cut snapshot]
+  (compare-day-pair cut cut snapshot))
 
 (defn- evidence-dir [state-dir]
   (fs/path state-dir "evidence"))
@@ -227,17 +230,58 @@
         receipt-rows (time-index receipt-time (:rows receipt-sample))]
     #(measure %1 %2 tools receipt-rows (:complete? receipt-sample) aggregate-tools)))
 
+(defn- activation-cut [activation]
+  (or (parse-instant activation)
+      (throw (ex-info "Expected an ISO-8601 instant" {:invalid-activation? true}))))
+
 (defn activation-report
   "Read-only matched 24-hour windows around a caller-supplied activation."
   [activation {:keys [^Instant now] :as inputs}]
-  (let [cut (or (parse-instant activation)
-                (throw (ex-info "Expected an ISO-8601 instant" {:invalid-activation? true})))
+  (let [^Instant cut (activation-cut activation)
         ready (.plus cut 1 ChronoUnit/DAYS)]
     (if (.isBefore now ready)
       {:status :pending :ready-at (str ready)}
       (assoc (compare-windows cut (snapshot-fn inputs))
              :status :measured-window
              :interpretation "Observational only; receipt counts are not usage counts or proof of causation."))))
+
+(defn activation-series
+  "Compare up to seven non-overlapping pairs of 24-hour windows, at equal
+   distances from activation. Keep unmeasured and pending pairs visible."
+  [activation days {:keys [^Instant now] :as inputs}]
+  (when-not (and (integer? days) (<= 1 days 7))
+    (throw (ex-info "--days must be an integer from 1 to 7" {:invalid-days? true})))
+  (let [^Instant cut (activation-cut activation)
+        snapshot (delay (snapshot-fn inputs))
+        pairs (mapv (fn [offset]
+                      (let [before-end (.minus cut offset ChronoUnit/DAYS)
+                            after-start (.plus cut offset ChronoUnit/DAYS)
+                            end (.plus after-start 1 ChronoUnit/DAYS)
+                            pair {:day (inc offset) :ready-at (str end)}]
+                        (if (.isBefore now end)
+                          (assoc pair :status :pending)
+                          (merge pair {:status :complete}
+                                 (compare-day-pair before-end after-start @snapshot)))))
+                    (range days))
+        deltas (map #(get-in % [:comparison :tool-deltas]) pairs)
+        tools (into (sorted-set) (mapcat keys) deltas)]
+    {:activation (str cut)
+     :requested-pairs days
+     :completed-pairs (count (filter #(= :complete (:status %)) pairs))
+     :pairs pairs
+     :by-tool (into (sorted-map)
+                    (for [tool tools]
+                      [tool (frequencies
+                             (map (fn [pair day-deltas]
+                                    (let [{:keys [delta-fail-rate improved? regressed?]} (get day-deltas tool)]
+                                      (cond
+                                        (= :pending (:status pair)) :pending
+                                        (nil? delta-fail-rate) :not-measured
+                                        improved? :improved
+                                        regressed? :regressed
+                                        :else :unchanged)))
+                                  pairs deltas))]))
+     :interpretation "Equal-distance day pairs, not matched weekdays or proof of causation; tallies count pairs, not calls."}))
 
 (defn collect!
   "Compare the last two complete Nairobi days plus any registered fix windows.

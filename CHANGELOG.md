@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **RSI — Matched activation-day comparisons.** `bb rsi evidence <activation-ISO-8601> --days <1-7>` shows whether tool failure rates improve or reverse over successive matched days, with call counts, receipt coverage, and separate unmeasured and pending days. Omit `--days` for the original single-pair report. See ADR 0179.
+
+  **Release receipt:** In persistent nREPL, dispatch `rsi evidence 2026-01-02T12:00:00Z --days 4` through `bb-agent.cli/-main` with the regression fixture and clock fixed at `2026-01-05T12:00:00Z`. The old dispatcher rejects the flag (exit **2**, **0/4** requested pairs); the legacy report only shows pair 1. The candidate shows **3/4 complete, 1/4 pending**: shell failures improve from **1/2 to 0/2** on pair 1 and reverse from **0/1 to 1/2** on pair 2. Pair 3 has no shell comparison; pair 4 is pending until `2026-01-06T12:00:00Z`. Shell rollup: **1 improved, 1 regressed, 1 unmeasured, 1 pending**. Bare `bb rsi evidence 2026-01-02T12:00:00Z --days 2` exits **0** with an empty disposable home and no invented tool exposure.
+
+  **Regression:** `bb-agent.rsi-empirical-test/activation-series-shows-repeatability-and-missing-exposure`; run `clojure.test/run-tests` on `bb-agent.rsi-empirical-test` via `bb -e` with disposable homes (full command in ADR 0179). Exit **0**, **11 tests / 103 assertions**. `bb lint`, `bb test-roster`, and four-file `bb anti-slop` exit **0**. The host runtime was healthy; only the archival goal-workspace warning class reproduced in a disposable fixture, not an active failure.
+
 ## v1.176.0 - 2026-12-18
 
 - **Learning Taste — Task-scoped draft grading.** `taste_profile` grades candidate text against the original task's eligible preferences, shows why rules matched, and abstains when no rule applies; `bb -m bb-agent.taste score-for TASK TEXT` exposes the same rubric. Omit the query to keep full-profile grading. See ADR 0178.

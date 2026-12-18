@@ -405,6 +405,11 @@
   ([activation now]
    (evidence/activation-report activation (evidence-inputs (usage/load-events) now))))
 
+(defn activation-series
+  ([activation days] (activation-series activation days (java.time.Instant/now)))
+  ([activation days now]
+   (evidence/activation-series activation days (evidence-inputs (usage/load-events) now))))
+
 (defn cycle!
   "Digest, analyze, report evidence, and optionally record proposals."
   [{:keys [min-events propose? now] :or {propose? true}}]
