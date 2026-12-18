@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+## v1.168.0 - 2026-12-18
+
 - **Learning Taste — Scope a learned preference to the tasks where it applies.** Set `recall_terms` when recording or revising a preference; `taste_profile pack` explains which cue matched. Revise the cues without changing rubric scores or examples, or clear them to restore inferred recall. Private turns use the same selector; shared turns still get no taste context.
   - **Release receipt ([ADR 0170](docs/adr/0170-v1-168-0-task-scoped-taste-recall.md)):** In the isolated nREPL, the sentence-case rule began reaching both intended private drafting queries (0/2 → 2/2) and stopped reaching the four distractors (2/4 → 0/4). The same 304 characters of packed taste context moved from distractors to intended tasks; the three scores stayed `[100 79 100]`. Cue-only revision redirected recall on the same record; clearing restored legacy recall. The registered `explicit-taste-cues-control-private-recall-without-changing-scoring` replay (`bb -cp src:test:resources -e` with `clojure.test/test-vars`, exact command in ADR) exited 1 on the isolated baseline (15 assertion failures, no errors) and 0 on the candidate (24/24); `clojure.test/run-tests` for `bb-agent.taste-test` exited 0 (11 tests, 133 assertions). Supplied health was green; only the goal-workspace warning class reproduced in isolation, not an active runtime defect. Bare `bb lint` passed and scoped anti-slop passed; mandatory bare `bb anti-slop` exited 1 on both the archived baseline and candidate with identical reports (196 findings across 534 files), so the release handoff is blocked. A subsequent bare replay with disposable in-worktree cache and temp roots reached the scanner on both trees and reproduced byte-identical reports (`cmp` exit 0), so pod startup is no longer the blocker. Direct roster inspection confirmed 312 registered namespaces, zero ghosts, and the taste suite's registration; the isolated focused suite again passed 11 tests / 133 assertions. Bare `bb test-roster` also passed (zero never-run, zero ghosts). Untruncated scanner diagnostics sized the separate repair at 145 blocking rule hits across 68 `src`/`test` files; those classifications do not confirm defects or exposures, and the bare report's 100/100 score does not override exit 1. Bare `bb test:e2e:tool-advertisement` passed in disposable homes with canned provider replies (4 tests, 27 assertions, zero failures or errors). Bare `bb test:e2e:provider-wire` also exited 0 in disposable homes with a temporary pod cache (9 tests, 48 assertions, zero failures or errors); bare `bb anti-slop` in that setup still reached the audit and exited 1 on the candidate. Bare `bb test:e2e:telegram` exited 0 in disposable homes (76 tests, 386 assertions, zero failures or errors); this is not a live binary check. The subsequent bare anti-slop run still exited 1 (196 findings across 534 files).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1134, :assertions 6798, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 124, :restart? true, :operator-surfaces? true, :failures 0, :assertions 612}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.167.0 - 2026-12-17
 
