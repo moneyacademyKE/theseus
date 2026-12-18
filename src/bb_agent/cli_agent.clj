@@ -11,6 +11,35 @@
   (when (and (string? thread-name) (re-matches #"[a-z0-9][a-z0-9-]{0,63}" thread-name))
     (str "cli-thread-" thread-name)))
 
+(defn- history-options [args]
+  (when (even? (count args))
+    (reduce (fn [opts [flag value]]
+              (let [n (when (re-matches #"[0-9]+" value) (parse-long value))]
+                (cond
+                  (and (= "--from" flag) n (not (contains? opts :from)))
+                  (assoc opts :from n)
+                  (and (= "--limit" flag) n (<= 1 n 100) (not (contains? opts :limit)))
+                  (assoc opts :limit n)
+                  (and (= "--query" flag) (not (str/blank? value)) (not (contains? opts :query)))
+                  (assoc opts :query value)
+                  :else (reduced nil))))
+            {} (partition 2 args))))
+
+(defn show-history!
+  "Print saved CLI thread dialogue without starting a turn."
+  [args usage!]
+  (let [[thread & flags] args
+        id (thread-session-id thread)
+        opts (history-options flags)]
+    (if (and id opts)
+      (try
+        (if-let [page (session/dialogue-page id (merge {:limit 20} opts))]
+          (println (pr-str (assoc page :thread thread)))
+          (usage! "No saved history for that CLI thread." 1))
+        (catch Exception _
+          (usage! "Could not read saved CLI thread history; no repair attempted." 1)))
+      (usage! "Usage: bb session history THREAD [--from INDEX] [--limit 1-100] [--query TEXT]" 2))))
+
 (defn run-prompt!
   "Run the prompt command, reporting usage and execution errors through `usage!`."
   [args load-config usage!]

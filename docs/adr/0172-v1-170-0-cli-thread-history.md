@@ -43,3 +43,11 @@ HOME="$d" USERPROFILE="$d" THESEUS_HOME="$d" bb -cp src:test:resources -e '
 ```
 
 For the absence check, extract `git archive ed9cd25` into a disposable directory, copy only the candidate `test/e2e/cli_agent_test.clj` into it, and run the focused command there. Baseline: exit 1, 16 failures and 0 errors (valid calls exit 2). Candidate: exit 0, 23 assertions passed, 0 failures/errors. `bb test:e2e:cli-agent` in a disposable home passed 10 tests / 81 assertions.
+
+### Runner repair: CLI file size
+
+The runner rejected one finding despite exit 0: `file-loc-ceiling` in `cli.clj` (517 lines, limit 500). Move only the history argument parser and handler into the existing `cli-agent` namespace, alongside thread ID validation; keep dispatch and the usage/exit callback in `cli.clj` (now 490 lines). No gate or release stamp changes.
+
+Persistent nREPL replayed the three commands above against the same 24-turn fixture before and after the move: 3/3 exited 0 in both runs, with the same 20, 12, and 2 row indices. With fresh disposable homes, run `bb anti-slop src/bb_agent/cli.clj src/bb_agent/cli_agent.clj src/bb_agent/session.clj test/e2e/cli_agent_test.clj` against an archive of the pre-repair candidate (`3fe22bc`) and then the repaired worktree: 1 → 0 findings across 4 files (score 8 → 0, exit 0 both times).
+
+The isolated `named-cli-history-inspects-saved-dialogue-offline` ratchet was rerun with the command above: the feature-absent archive (`ed9cd25`) still exits 1 (16 assertion failures, valid calls exit 2); the repaired candidate exits 0 (23 passing assertions). `bb test:e2e:cli-agent` again exits 0 (10 tests / 81 assertions); the focused `bb-agent.session-test` and `e2e.session-persistence-test` suites also pass.
