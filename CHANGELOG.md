@@ -2,11 +2,25 @@
 
 ## Unreleased
 
+## v1.178.0 - 2026-12-18
+
 - **Agent Effectiveness — Continue bounded workspace searches.** When `search` returns `:next-offset`, pass it as `offset` with the same query and filters to get the next page. Use `max_results` to choose 1–50 results per page (default 50). Both line and files-only pages are ordered consistently while the files are unchanged. See ADR 0180.
 
   **Release receipt:** Persistent nREPL dispatched `search` via `bb-agent.tool/execute-tool-request` on 57 mixed-case context matches and 54 reverse-created matching files, using offsets 0 and 50. The old tool returned `:ok` twice per mode but repeated the first 50 with no cursor (**50/57 unique lines, 50/54 unique files**). The candidate returned `:ok` on all four calls, with **50+7 lines, 50+4 files**, and continuation offsets `[50 nil]` (**57/57 lines, 54/54 files**). Regex + case-insensitive `max_results=2, offset=2` went from 50 rows to lines `[8 11]` with `:next-offset 4`; negative offset and zero limit went from accepted to **2/2 rejected**.
 
   **Regression:** `bb-agent.v174-multi-edit-and-search-context-test/search-continuation-covers-the-result-set` exits **1** against the baseline source overlay (19 failed assertions, no errors, including missing continuation) and passes on the candidate. Run `clojure.test/run-tests` for `bb-agent.v174-multi-edit-and-search-context-test` and `bb-agent.chaos-certification-test` via `bb -e` with disposable homes (exact commands in ADR 0180): exit **0**, **7 tests / 68 assertions**, including **220/220** deterministic chaos probes. Host runtime was healthy; a disposable fixture reproduced only the missing-Git goal-workspace advisory, not an active failure.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1140, :assertions 6928, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.177.0 - 2026-12-18
 
