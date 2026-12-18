@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.176.0 - 2026-12-18
+
 - **Learning Taste — Task-scoped draft grading.** `taste_profile` grades candidate text against the original task's eligible preferences, shows why rules matched, and abstains when no rule applies; `bb -m bb-agent.taste score-for TASK TEXT` exposes the same rubric. Omit the query to keep full-profile grading. See ADR 0178.
 
   **Release receipt:** In persistent nREPL, seed a pinned `hype` rule requiring `release notes` and excluding `quotation`, and a `slang` rule cued by `incident report`. Call the wired `taste_profile` handler with `action: score`, text `hype and slang`, and queries `Draft release notes`, `Draft release notes with quotation`, `Draft incident report`, and `Draft onboarding guide`. Checked rules: **2/2/2/2 → 1/0/1/0**; fixture violation precision: **2/8 → 2/2**, retaining both relevant violations; both unmatched tasks now abstain. `pack` stays at **67/0/75/0** characters. The one CLI probe previously listed the profile and now returns a scoped report; no-query scoring still checks both rules.
@@ -9,6 +11,18 @@
   **Regression:** `bb-agent.taste-test/scoped-rubric-grades-only-eligible-preferences`. With disposable homes and `TMPDIR`, run `clojure.test/test-vars` via `bb -cp src:test -e`: candidate exit **0**, 31/31 passed. Overlay `taste.clj` and `taste_recall.clj` from `ed0abf5` before `src:test` and run the same var: exit **1**, 23/31 failed with zero errors, including the unrelated `slang` penalty for release notes. `clojure.test/run-tests` on `bb-agent.taste-test` and `bb-agent.chaos-certification-test`: exit **0**, 15 tests and 196 assertions.
 
   **Gate repair:** Persistent nREPL reproduced a LOC finding (503 vs. 500) and a token-shaped test name finding, then confirmed both cleared after compacting the rubric and renaming the test without changing assertions or gates. The four-file `bb anti-slop` command in ADR 0178 went from exit **1** (score 48, two findings) to **0** (score 0, no findings); the focused certification suite passed. `bb test:bb-agent` with the runner's three sandbox brain policy fixtures in the disposable home went from exit **1** (four certification failures) to **0** (1,138 tests, 6,890 assertions, zero failures or errors). Host runtime was healthy; a disposable goal workspace reproduced the archival doctor warning class, not an active regression.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1138, :assertions 6890, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.175.0 - 2026-12-18
 
