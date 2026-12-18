@@ -78,6 +78,51 @@
       (finally
         (fs/delete-tree home)))))
 
+(deftest named-cli-history-inspects-saved-dialogue-offline
+  (let [home (fs/create-temp-dir {:prefix "theseus-cli-history-"})
+        sessions (fs/create-dirs (fs/path home "state" "sessions"))
+        history (str (fs/path sessions "cli-thread-review.edn"))
+        raw (pr-str (mapv (fn [i] {:user/input (str (if (odd? i) "NeEdLe" "routine") " " i)
+                                  :assistant/final (if (zero? i) "assistant-only" "ack")
+                                  :tool/results ["hidden-tool-marker"]}) (range 24)))
+        run #(apply shell! home "session" "history" %&)
+        page (fn [& args]
+               (let [{:keys [exit out]} (apply run "review" args)]
+                 (is (= 0 exit))
+                 (when (zero? exit) (edn/read-string out))))
+        indices #(mapv :turn/index (:turns %))]
+    (try
+      (spit (str (fs/path home "config.edn"))
+            (pr-str {:provider :fake :outbox-root (str (fs/path home "outbox"))}))
+      (spit history raw)
+      (spit (str (fs/path sessions "cli-thread-other.edn")) "[{:user/input \"needle other thread\"}]")
+      (let [tail (page)
+            first-match (page "--query" "needle" "--limit" "2")
+            rest-match (page "--query" "needle" "--from" "4")
+            first-turn (page "--from" "0" "--limit" "1")]
+        (is (= {:thread "review" :total-turns 24} (select-keys tail [:thread :total-turns])))
+        (is (= (vec (range 4 24)) (indices tail)))
+        (is (= [[1 3] 4] [(indices first-match) (:next-from first-match)]))
+        (is (= (vec (range 5 24 2)) (indices rest-match)))
+        (is (not (contains? rest-match :next-from)))
+        (is (= 1 (:next-from first-turn)))
+        (is (= [{:turn/index 0 :user/input "routine 0" :assistant/final "assistant-only"}]
+               (:turns first-turn)))
+        (is (= [0] (indices (page "--query" "ASSISTANT-ONLY"))))
+        (is (= [] (indices (page "--query" "hidden-tool-marker"))))
+        (is (= [] (indices (page "--from" "9223372036854775807")))))
+      (is (= [1 2 2 2] (mapv (comp :exit #(apply run %))
+                              [["missing"] ["not/a/thread"] ["review" "--limit" "0"]
+                               ["review" "--from" "0" "--from" "1"]])))
+      (is (= raw (slurp history)))
+      (spit history "[{:user/input")
+      (is (= 1 (:exit (run "review"))))
+      (is (= "[{:user/input" (slurp history)))
+      (is (= #{"cli-thread-review.edn" "cli-thread-other.edn"}
+             (set (map fs/file-name (fs/list-dir sessions)))))
+      (is (not (fs/exists? (fs/path home "outbox"))))
+      (finally (fs/delete-tree home)))))
+
 (deftest fake-provider-persists-session-turn
   (let [home (fs/create-temp-dir {:prefix "theseus-e2e-"})
         result (run-agent home "say pong")

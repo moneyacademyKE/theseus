@@ -327,13 +327,8 @@
       (mapv (fn [idx] (assoc (nth turns idx) :turn/index idx))
             (range start (inc end))))))
 
-(defn search-turns
-  "Return up to limit persisted dialogue matches in ascending turn order,
-   plus the next inclusive index if another match exists. Does not search
-   tool results or separate offload files."
-  [session-id query from to limit]
-  (let [turns (load-turns session-id)
-        end (min (dec (count turns)) (or to Long/MAX_VALUE))
+(defn- search-dialogue [turns query from to limit]
+  (let [end (min (dec (count turns)) (or to Long/MAX_VALUE))
         lower #(.toLowerCase (str %) java.util.Locale/ROOT)
         needle (lower query)
         matches (into []
@@ -346,6 +341,33 @@
     (if (> (count matches) limit)
       {:turns (pop matches) :next-from (inc (:turn/index (nth matches (dec limit))))}
       {:turns matches})))
+
+(defn search-turns
+  "Return up to limit persisted dialogue matches in ascending turn order,
+   plus the next inclusive index if another match exists. Does not search
+   tool results or separate offload files."
+  [session-id query from to limit]
+  (search-dialogue (load-turns session-id) query from to limit))
+
+(defn dialogue-page
+  "Inspect persisted dialogue without recovering or writing session state.
+   Missing files yield nil. A nil offset selects the tail (or starts search at 0)."
+  [session-id {:keys [from limit query]}]
+  (let [path (session-file session-id)]
+    (when (fs/regular-file? path)
+      (let [turns (edn/read-string (slurp (str path)))
+            _ (when-not (and (vector? turns) (every? map? turns))
+                (throw (ex-info "Invalid session history" {})))
+            n (count turns)
+            start (or from (if query 0 (max 0 (- n limit))))
+            end (min n (+' start limit))
+            page (if query
+                   (search-dialogue turns query start nil limit)
+                   (cond-> {:turns (mapv #(assoc (nth turns %) :turn/index %) (range start end))}
+                     (< end n) (assoc :next-from end)))]
+        (assoc page :total-turns n
+               :turns (mapv #(select-keys % [:turn/index :user/input :assistant/final])
+                            (:turns page)))))))
 
 (defn reset!
   "Archive the session's turn history: the file moves aside with a

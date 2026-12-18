@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Agent Effectiveness — Recover context from a named CLI thread without starting another turn.** `bb session history THREAD` shows recent dialogue and supports literal search and paging. See [ADR 0172](docs/adr/0172-v1-170-0-cli-thread-history.md).
+  - Release receipt: In the ADR's 24-turn fixture, `bb session history review`, `--query needle`, and `--query needle --from 20` went from 0/3 successful calls (all exit 2) to 3/3 (all exit 0), returning 20/24 recent rows, 12/12 matches, and 2/2 matches from index 20 respectively. The isolated `named-cli-history-inspects-saved-dialogue-offline` ratchet (command in ADR) exited 1 on the archived baseline with 16 failures, then 0 on the candidate with 23 passing assertions; `bb test:e2e:cli-agent` passed 10 tests / 81 assertions. No confirmed live defect or pillar override.
+
 ## v1.169.0 - 2026-12-18
 
 - **RSI — Verify corrections across matched runs.** `bb eval correction-cohort` checks reproductions and passing controls together, reports every pair and its denominator, and rejects regressions even when the total pass count improves. See [ADR 0171 for operator instructions](docs/adr/0171-v1-169-0-matched-correction-cohorts.md#check-several-reproductions-and-controls-together).
