@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **RDD — Discover and run focused tests in the live REPL.** Use `repl_eval` with `action: "inspect"`, `kind: "tests"`, and a target namespace or file. Filter the live test names with `query`, then pass the returned `test/run` map to the same session for an exact, journaled verdict without reloading. Empty or truncated results never offer a runnable selection. See ADR 0181.
+
+  **Release receipt:** In persistent nREPL, five discovery requests previously returned invalid inspect. In the candidate, `FAST` found **2/3** live tests, excluded the non-test helper, and ran **0** fixtures or bodies during discovery. Sending the returned arguments to `repl_eval` ran exactly **2 tests / 2 passes**, with **4** combined fixture/body calls and a new run ID. `bb-agent.v1110-rdd-bottlenecks-test/live-test-discovery-to-focused-verdict` ratchets the workflow. Running that namespace and `bb-agent.rdd-journal-test` with `bb -e` and disposable homes exited **0** (**13 tests / 134 assertions**, no failures or errors); exact command and fixture in ADR 0181. `bb lint`, `bb test-roster`, and the four-file `bb anti-slop` check also exited **0**. Host runtime was healthy; disposable fixtures reproduced warning shapes but not an active live regression.
+
 ## v1.178.0 - 2026-12-18
 
 - **Agent Effectiveness — Continue bounded workspace searches.** When `search` returns `:next-offset`, pass it as `offset` with the same query and filters to get the next page. Use `max_results` to choose 1–50 results per page (default 50). Both line and files-only pages are ordered consistently while the files are unchanged. See ADR 0180.

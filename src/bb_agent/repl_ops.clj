@@ -15,7 +15,7 @@
 
 (def ^:private valid-sym-re #"^[A-Za-z_*+!\-?'<>=][A-Za-z0-9_.*+!\-?'<>=/]*$")
 
-(defn- valid-sym-str? [s]
+(defn valid-sym-str? [s]
   (and (string? s)
        (not (str/blank? s))
        (boolean (re-matches valid-sym-re (str/trim s)))))
@@ -122,7 +122,7 @@
           (str (second ns-form))))
       (catch Exception _e nil))))
 
-(defn- resolve-test-ns-from-file [file cwd]
+(defn resolve-test-ns-from-file [file cwd]
   (when (and (string? file) (not (str/blank? file)))
     (let [p (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
               file
@@ -132,7 +132,7 @@
           declared
           (str declared "-test"))))))
 
-(defn- selected-test-vars [vars var ns-s]
+(defn selected-test-vars [vars var ns-s]
   (cond
     (nil? vars) nil
     (some? var) {:error "Choose either :var or :vars, not both"}

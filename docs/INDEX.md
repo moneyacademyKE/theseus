@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0181 — Discover focused tests in the live REPL (v1.179.0)](adr/0181-v1-179-0-live-test-discovery.md)
+
 - [ADR 0180 — Continue bounded workspace searches (v1.178.0)](adr/0180-v1-178-0-search-continuation.md)
 
 - [ADR 0179 — Compare RSI activation across matched days (v1.177.0)](adr/0179-v1-177-0-rsi-activation-series.md)

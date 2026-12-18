@@ -18,6 +18,7 @@
             [bb-agent.repl-session :as repl-session]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.process :as process]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [edamame.core :as edamame]))
 
@@ -215,12 +216,54 @@
             (run! selection)
             (error "Test run not found in this workspace and session's retained history")))))))
 
+(defn- inspect-tests!
+  "Discover live test vars and offer an exact, no-reload test selection."
+  [{:keys [target file query limit cwd] :as opts}]
+  (let [ns-s (if file (repl-ops/resolve-test-ns-from-file file cwd) (when (string? target) (str/trim target)))
+        err #(hash-map :ok? false :action :inspect :inspect/kind :tests :error %)]
+    (cond
+      (or (and target file) (not (repl-ops/valid-sym-str? ns-s)) (str/includes? ns-s "/"))
+      (err "inspect tests requires a namespace in :target or one Clojure :file, not both")
+
+      (not (and (or (nil? query) (string? query))
+                (or (nil? limit) (and (integer? limit) (<= 1 limit 32)))))
+      (err "inspect tests accepts a string :query and :limit from 1 to 32")
+
+      :else
+      (let [code (str "(do (require 'clojure.string) "
+                      "(let [n '" ns-s "] "
+                      "(when-not (find-ns n) (require n)) "
+                      "(let [tests (sort (keep (fn [[s v]] (when (:test (meta v)) (str n \"/\" s))) (ns-interns n))) "
+                      "      matches (filter #(clojure.string/includes? (clojure.string/lower-case %) "
+                      (pr-str (str/lower-case (or query ""))) ") tests) "
+                      "      shown (->> matches (take " (or limit 20) ") "
+                      "                 (reductions (fn [[used _] s] [(+ used (count (pr-str s)) 1) s]) [0 nil]) "
+                      "                 rest (take-while #(<= (first %) 3500)) (mapv second))] "
+                      "  (pr-str {:test/count (count tests) :test/matches (count matches) :test/vars shown}))))")
+            res (repl-session/eval-in-session! (assoc opts :code code))
+            inventory (when (:ok? res)
+                        (try (edn/read-string (edn/read-string (:value res)))
+                             (catch Exception e {:decode-error (ex-message e)})))
+            tags {:action :inspect :inspect/kind :tests :test/ns ns-s}]
+        (cond
+          (not (:ok? res)) (merge res tags)
+          (not (vector? (:test/vars inventory)))
+          (merge (err "No readable test inventory returned by nREPL") tags
+                 (select-keys inventory [:decode-error]))
+          :else (let [names (:test/vars inventory)
+                      truncated? (< (count names) (:test/matches inventory))
+                      selection (when (and (seq names) (not truncated?))
+                                  (repl-ops/selected-test-vars names nil ns-s))]
+                  (cond-> (merge (dissoc res :value) tags inventory {:test/truncated? truncated?})
+                    (:qualified selection)
+                    (assoc :test/run {:action "test" :vars names :reload? false}))))))))
+
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:
    - `eval` (default): evaluate `:code` in persistent nREPL session
    - `reload`: `(require 'ns :reload)` in live session
    - `test`: run `:var`, same-namespace `:vars`, or `:ns` in live session, or replay an exact selection by `:run-id`
-   - `inspect`: live `doc` / `source` / `dir` / `apropos` / `meta` / `last-error`
+   - `inspect`: live introspection, including focused test discovery (`kind=tests`)
    - `history`: read the journal (kind test selects this session's workspace test runs)
    - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
    - `status` / `restart`: inspect or restart the managed nREPL server"
@@ -249,8 +292,13 @@
                                              :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "test" (test-request args scope {:cwd cwd :session-id sid
                                                 :timeout-ms (or t-ms 15000) :nrepl-port port})
-              "inspect" (repl-ops/inspect! {:kind (arg args :kind) :target (arg args :target) :ns (arg args :ns)
-                                            :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
+              "inspect" (let [kind (arg args :kind)
+                              opts {:kind kind :target (arg args :target) :ns (arg args :ns)
+                                    :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
+                          (if (= "tests" (some-> kind str/lower-case))
+                            (inspect-tests! (assoc opts :file (arg args :file)
+                                                          :query (arg args :query) :limit (arg args :limit)))
+                            (repl-ops/inspect! opts)))
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
               "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
               "history" (repl-ops/read-journal
@@ -271,7 +319,7 @@
                   :code (or (arg args :code)
                             (case action
                               "test" (or (some-> (:test/vars res) pr-str) (get-in res [:test/selection :var]) (:test/ns res))
-                              "inspect" (str (arg args :kind) " " (arg args :target))
+                              "inspect" (str (arg args :kind) " " (or (arg args :target) (arg args :file)))
                               "reload" (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))
                               nil))
                   :value (if run-id (pr-str (:test/summary res)) (:value res))

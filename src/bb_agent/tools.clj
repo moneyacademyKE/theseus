@@ -99,7 +99,7 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), inspect (doc/source/dir/apropos/meta/last-error via Throwable->map), taps, clear-taps, history (search saved REPL journal), status, restart."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
       :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, history, status, restart"}
@@ -108,13 +108,13 @@
                    "var" {:type "string" :description "Single test var name or ns/var (for action=test)"}
                    "vars" {:type "array" :items {:type "string"} :minItems 1 :maxItems 32
                            :description "Run only these test vars together with shared fixtures (action=test). Use one namespace, inferred from a qualified name or supplied via ns/file. Mutually exclusive with var."}
-                   "file" {:type "string" :description "Source or test Clojure file path (for action=reload or action=test; auto-discovers namespace / *-test)"}
+                   "file" {:type "string" :description "Clojure file path for reload, test, or inspect kind=tests; test operations resolve the associated *-test namespace"}
                    "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
                    "run-id" {:type "string" :description "For action=test, replay the exact selection and reload mode of a retained test run in this workspace/session. Use test/run-id from the verdict or test history. Mutually exclusive with ns, file, var, vars and reload?."}
-                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), macroexpand-1, macroexpand, apropos, meta, last-error. For action=history, use test to retrieve completed test runs, exact replay IDs, and failure-only rerun arguments scoped to the current workspace and session."}
-                   "target" {:type "string" :description "Symbol or pattern to inspect (for action=inspect)"}
-                   "query" {:type "string" :description "Optional case-insensitive substring filter (for action=history)"}
-                   "limit" {:type "integer" :description "Max entries to return (for action=taps or action=history, default 20)"}
+                   "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), tests (discover live clojure.test vars by target namespace or file; use returned test/run to run a complete selection without reloading), macroexpand-1, macroexpand, apropos, meta, last-error. For action=history, use test to retrieve completed test runs, exact replay IDs, and failure-only rerun arguments scoped to the current workspace and session."}
+                   "target" {:type "string" :description "Symbol or pattern to inspect; for kind=tests use a namespace or supply file instead"}
+                   "query" {:type "string" :description "Optional case-insensitive substring filter for history or inspect kind=tests"}
+                   "limit" {:type "integer" :description "Max entries for taps, history, or inspect kind=tests (default 20; tests accepts 1–32)"}
                    "reload?" {:type "boolean" :description "Reload test namespace before running (for action=test, default true)"}
                    "cwd" {:type "string" :description "Optional working directory"}
                    "timeout-ms" {:type "integer" :description "Optional timeout in ms (500-30000, default 10000)"}}

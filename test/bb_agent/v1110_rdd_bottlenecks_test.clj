@@ -68,6 +68,55 @@
         (repl-session/stop-server! tmp)
         (fs/delete-tree tmp)))))
 
+(deftest live-test-discovery-to-focused-verdict
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-test-discovery-"}))
+        cfg {:cwd tmp :session/id "discovery" :approval/mode :auto-all
+             :outbox-root (str (fs/path tmp "outbox"))}
+        call #(tool/handle-tool-request {:tool/name "repl_eval" :tool/args %} cfg)
+        target {:target "inventory.demo-test"}
+        discover #(call (merge {:action "inspect" :kind "tests"} %))
+        calls #(-> (call {:code "@inventory.demo-test/calls"}) :value parse-long)
+        focused ["inventory.demo-test/a-fast" "inventory.demo-test/m-fast"]]
+    (try
+      (fs/create-dirs (fs/path tmp "inventory"))
+      (spit (str (fs/path tmp "bb.edn")) "{:paths [\".\"]}")
+      (spit (str (fs/path tmp "inventory/demo_test.clj"))
+            (str "(ns inventory.demo-test (:require [clojure.test :as t]))\n"
+                 "(def calls (atom 0))\n"
+                 "(t/use-fixtures :each (fn [f] (swap! calls inc) (f)))\n"
+                 "(t/deftest z-other (swap! calls inc) (t/is true))\n"
+                 "(t/deftest a-fast (swap! calls inc) (t/is true))\n"
+                 "(t/deftest m-fast (swap! calls inc) (t/is true))\n"
+                 "(defn fast-helper [] nil)\n"))
+      (let [all (discover target)
+            page (discover {:file "inventory/demo_test.clj" :query "FAST" :limit 1})
+            none (discover (assoc target :query "missing"))
+            missing (discover {:target "inventory.missing"})
+            exact (discover (assoc target :query "FAST"))]
+        (is (= [:ok 3 3 (conj focused "inventory.demo-test/z-other") false]
+               ((juxt :status :test/count :test/matches :test/vars :test/truncated?) all)))
+        (is (= [:ok 3 2 [(first focused)] true nil]
+               ((juxt :status :test/count :test/matches :test/vars :test/truncated? :test/run) page)))
+        (is (= [:ok 3 0 [] false nil]
+               ((juxt :status :test/count :test/matches :test/vars :test/truncated? :test/run) none)))
+        (is (= :error (:status missing)))
+        (is (nil? (:test/run missing)))
+        (is (= :error (:status (discover (assoc target :limit 33)))))
+        (is (= :error (:status (discover (assoc target :file "inventory/demo_test.clj")))))
+        (is (= 0 (calls)))
+        (is (= {:action "test" :vars focused :reload? false} (:test/run exact)))
+        (when-let [args (:test/run exact)]
+          ;; A reload would replace the live counter and erase the sentinel.
+          (is (= :ok (:status (call {:code "(reset! inventory.demo-test/calls 10)"}))))
+          (let [verdict (call args)]
+            (is (= [:ok {:test 2 :pass 2 :fail 0 :error 0}]
+                   ((juxt :status :test/summary) verdict)))
+            (is (string? (:test/run-id verdict)))
+            (is (= 14 (calls))))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
 (deftest live-test-diagnostics-survive-noisy-output
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-test-diagnostics-"}))
         cfg {:cwd tmp :session/id "test-diagnostics" :approval/mode :auto-all
