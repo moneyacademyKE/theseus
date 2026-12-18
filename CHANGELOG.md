@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Learning Taste — Task-scoped draft grading.** `taste_profile` grades candidate text against the original task's eligible preferences, shows why rules matched, and abstains when no rule applies; `bb -m bb-agent.taste score-for TASK TEXT` exposes the same rubric. Omit the query to keep full-profile grading. See ADR 0178.
+
+  **Release receipt:** In persistent nREPL, seed a pinned `hype` rule requiring `release notes` and excluding `quotation`, and a `slang` rule cued by `incident report`. Call the wired `taste_profile` handler with `action: score`, text `hype and slang`, and queries `Draft release notes`, `Draft release notes with quotation`, `Draft incident report`, and `Draft onboarding guide`. Checked rules: **2/2/2/2 → 1/0/1/0**; fixture violation precision: **2/8 → 2/2**, retaining both relevant violations; both unmatched tasks now abstain. `pack` stays at **67/0/75/0** characters. The one CLI probe previously listed the profile and now returns a scoped report; no-query scoring still checks both rules.
+
+  **Regression:** `bb-agent.taste-test/task-scoped-rubric-grades-only-eligible-preferences`. With disposable homes, `bb -cp src:test -e` running `clojure.test/run-tests` on `bb-agent.taste-test` exited **0** (13 tests, 186 assertions). Overlay the two `HEAD` taste source files ahead of `src:test` and run `clojure.test/test-vars` on that test alone: exit **1** (23/31 failed, zero errors), including the unrelated `slang` penalty for release notes. Host runtime was healthy; a disposable goal workspace reproduced the archival doctor warning class, not an active regression.
+
 ## v1.175.0 - 2026-12-18
 
 - **RDD — Exact live test replay.** Use `repl_eval` with `{"action":"test","run-id":"<test/run-id>"}` to repeat a retained test selection and its reload mode in the same workspace and session, even after another test runs. Get the ID from the verdict or `{"action":"history","kind":"test"}`. Replay uses current code and keeps passing controls; the failure-only rerun is still available separately. [ADR 0177](docs/adr/0177-v1-175-0-exact-live-test-replay.md).

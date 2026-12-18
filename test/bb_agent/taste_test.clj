@@ -14,6 +14,40 @@
       (finally
         (fs/delete-tree tmp)))))
 
+(deftest task-scoped-rubric-grades-only-eligible-preferences
+  (with-tmp-home
+    (fn [_]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            score #(tool (merge {:action "score" :text "hype and slang"} %))
+            release (taste/record! {:rule "Avoid hype in release notes"
+                                    :avoid-terms ["hype"] :require-terms ["release notes"]
+                                    :exclude-terms ["quotation"] :pinned? true})
+            incident (taste/record! {:rule "Avoid slang in incident reports" :domain :prose
+                                     :avoid-terms ["slang"] :recall-terms ["incident report"]})]
+        (doseq [[query ids terms] [["Draft release notes" [(:id release)] ["hype"]]
+                                  ["Draft release notes with quotation" [] []]
+                                  ["Draft incident report" [(:id incident)] ["slang"]]
+                                  ["Draft onboarding guide" [] []]]]
+          (testing query
+            (let [report (:result (score {:query query}))]
+              (is (= ids (mapv :rule-id (:eligible report))))
+              (is (= (count ids) (:checked-rules report)))
+              (is (= terms (mapv :term (:violations report))))
+              (is (= (when (seq ids) false) (:passed? report)))
+              (is (= (boolean (seq ids)) (number? (:score report))))
+              (is (= (:selected (tool {:action "pack" :query query})) (:eligible report))))))
+        (testing "prompt budget does not hide an eligible rule from grading"
+          (is (nil? (taste/pack-context "Draft incident report" {:budget-chars 1})))
+          (is (= 1 (get-in (score {:query "Draft incident report"}) [:result :checked-rules]))))
+        (is (true? (get-in (score {:query "Draft release notes" :text "slang"}) [:result :passed?])))
+        (is (nil? (get-in (score {:query "Draft incident report" :domain "code"}) [:result :score])))
+        (is (= :error (:status (score {:query " "}))))
+        (is (= ["hype" "slang"] (mapv :term (get-in (score {}) [:result :violations]))))
+        (testing "the operator CLI uses the same scoped score"
+          (let [query "Draft incident report"
+                cli (with-out-str (taste/-main "score-for" query "hype and slang"))]
+            (is (= (pr-str (:result (score {:query query}))) (str/trim cli)))))))))
+
 (deftest extract-taste-signals-captures-corrections-and-rejects-noise
   (testing "positive and negative preference forms"
     (let [s1 (taste/extract-taste-signals "Prefer Babashka over Python for scripting.")

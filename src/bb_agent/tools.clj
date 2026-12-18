@@ -283,13 +283,13 @@
                    "domain" {:type "string" :description "code | prose | ui | ops | general"}
                    "prefer_terms" {:type "array" :items {:type "string"} :description "Preferred terms/idioms"}
                    "avoid_terms" {:type "array" :items {:type "string"} :description "Avoided terms/anti-patterns"}
-                   "recall_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "Task words or phrases for record/revise (e.g. 'release notes'). Nonempty cues replace inferred recall for unpinned rules without changing scoring; [] restores inferred recall."}
-                   "require_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise: every listed task word or phrase must occur for recall, even for pinned rules. [] clears this condition. Does not affect scoring."}
-                   "exclude_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise: any listed task word or phrase vetoes recall, even for pinned rules. [] clears this condition. Does not affect scoring."}
+                   "recall_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "Task words or phrases for record/revise (e.g. 'release notes'). Nonempty cues replace inferred recall for unpinned rules; [] restores inferred recall. Scoped scoring uses the same recall cues."}
+                   "require_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise: every listed task word or phrase must occur for recall, even for pinned rules. [] clears this condition. Applies to scoped scoring, not unscoped scoring."}
+                   "exclude_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise: any listed task word or phrase vetoes recall, even for pinned rules. [] clears this condition. Applies to scoped scoring, not unscoped scoring."}
                    "good_example" {:type "string" :description "Positive exemplar snippet"}
                    "bad_example" {:type "string" :description "Negative exemplar snippet"}
                    "text" {:type "string" :description "Candidate output to score (for score)"}
-                   "query" {:type "string" :description "Task query to preview recalled rule IDs, match reasons, and bounded context (for pack)"}
+                   "query" {:type "string" :description "Original task, not the candidate text. For pack, previews bounded context. For score, restricts grading to recall-eligible rules and returns match reasons; omit for the full rubric. Blank queries are invalid for score."}
                    "id" {:type "string" :description "Rule ID (for revise or forget)"}
                    "pinned" {:type "boolean" :description "Pin high-priority taste rule"}}
       :required ["action"]}}}

@@ -347,11 +347,16 @@
 ;; ── Mechanical Rubric Scoring & Bounded Context Packing ──────────────────────
 
 (defn score-output
-  "Score candidate text/code against active learned taste rules.
-   Returns `{:score 0..100 :passed? bool :violations [...] :matched-prefers [...] :checked-rules N}`."
+  "Score candidate text/code against active learned taste rules. With a task
+   query, score recall-eligible rules before packing; no match means no score."
   ([text] (score-output text {}))
-  ([text {:keys [domain min-confidence] :or {min-confidence default-min-confidence}}]
-   (let [rules (list-rules {:domain domain :min-confidence min-confidence})
+  ([text {:keys [domain min-confidence query] :or {min-confidence default-min-confidence}}]
+   (when (and (some? query) (str/blank? query))
+     (edit-error "Supply a nonblank task query for scoped scoring"))
+   (let [active (list-rules {:domain domain :min-confidence min-confidence})
+         eligible (when (some? query) (recall/rank-eligible active query))
+         rules (if (some? query) (mapv first eligible) active)
+         scored? (or (nil? query) (seq rules))
          body (str (or text ""))
          violations (vec (for [r rules
                                t (:avoid-terms r)
@@ -369,11 +374,12 @@
                                     (long (Math/round (* 25.0 (double (or confidence 0.7))))))
                                   violations))
          score (max 0 (- 100 penalty))]
-     {:score score
-      :passed? (empty? violations)
-      :violations violations
-      :matched-prefers matched-prefers
-      :checked-rules (count rules)})))
+     (cond-> {:score (when scored? score)
+              :passed? (when scored? (empty? violations))
+              :violations violations
+              :matched-prefers matched-prefers
+              :checked-rules (count rules)}
+       (some? query) (assoc :scope :task :eligible (mapv second eligible))))))
 
 (defn- recall-preview
   [query {:keys [budget-chars min-confidence domain]
@@ -461,9 +467,14 @@
         (common/ok-result "taste_profile" {:rules rs :output (format-report)}))
 
       "score"
-      (let [res (score-output (str (or (:text args) "")) {:domain (:domain args)})]
-        (common/ok-result "taste_profile" {:result res
-                                           :output (str "Taste score: " (:score res) "/100 (violations=" (count (:violations res)) ")")}))
+      (with-edit-result
+        #(let [res (score-output (:text args) (select-keys args [:domain :query]))]
+           (common/ok-result "taste_profile"
+                             {:result res
+                              :output (if (nil? (:score res))
+                                        "Taste score unavailable: no rules matched the task."
+                                        (str "Taste score: " (:score res) "/100 (rules=" (:checked-rules res)
+                                             ", violations=" (count (:violations res)) ")"))})))
 
       "pack"
       (let [preview (recall-preview (:query args) {:domain (:domain args)})
@@ -485,6 +496,8 @@
       "stats" (println (pr-str (stats)))
       "record" (println (pr-str (record! {:rule arg :source :explicit})))
       "score" (println (pr-str (score-output arg {})))
+      "score-for" (println (pr-str (score-output (str/join " " (rest more))
+                                                {:query (or (first more) "")})))
       "pack" (println (or (pack-context arg {}) "(empty)"))
       "forget" (println (pr-str (forget! arg {:force? true})))
       (println (format-report)))))

@@ -84,21 +84,26 @@
              [taste-heading remaining]
              lines))))
 
+(defn rank-eligible
+  "Return [rule evidence] pairs in recall order, before context budgeting."
+  [active query]
+  (let [query (str query)
+        query-phrases (set (topical-phrases query))]
+    (->> active
+         (keep (fn [r]
+                 (when (in-scope? r query)
+                   (when-let [evidence (recall-evidence r query query-phrases)]
+                     [r (cond-> (assoc evidence :rule-id (:id r))
+                          (seq (:require-terms r))
+                          (assoc :required-matches (:require-terms r)))]))))
+         (sort-by (fn [[r {:keys [reason matches]}]]
+                    [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
+                     (- (count matches)) (- (:confidence r)) (:id r)])))))
+
 (defn preview
   "Rank active rules against the query and pack them within the character budget."
   [active query budget-chars]
-  (let [query (str query)
-        query-phrases (set (topical-phrases query))
-        ranked (->> active
-                    (keep (fn [r]
-                            (when (in-scope? r query)
-                              (when-let [evidence (recall-evidence r query query-phrases)]
-                                [r (cond-> (assoc evidence :rule-id (:id r))
-                                     (seq (:require-terms r))
-                                     (assoc :required-matches (:require-terms r)))]))))
-                    (sort-by (fn [[r {:keys [reason matches]}]]
-                               [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
-                                (- (count matches)) (- (:confidence r)) (:id r)])))
+  (let [ranked (rank-eligible active query)
         {:keys [lines]} (reduce (fn [{:keys [size] :as acc} [r evidence]]
                                   (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))
                                         next-size (+ size (count line))]
