@@ -2,7 +2,21 @@
 
 ## Unreleased
 
+## v1.174.0 - 2026-12-18
+
 - **Agent Effectiveness — Offline CLI thread discovery.** `bb session find QUERY` locates saved named threads and turn indexes without knowing the thread name, starting an agent turn, or printing transcript text. Persistent nREPL replay through `bb-agent.cli/-main`: on disposable transcripts containing `Needle` in alpha assistant turn 1 and `NEEDLE` in beta user turn 0, with corrupt, tool-only and Telegram files present, `session find needle --limit 1` and `session find needle --limit 1 --after alpha` went from 0/2 (exit 2 each) to 2/2 (alpha turn 1 and beta turn 0); known-name `session history alpha --query needle` remained 1/1. Regression: `e2e.cli-agent-test/named-cli-find-recovers-unknown-threads-offline`; `bb test:e2e:cli-agent` (11 tests, 96 assertions) and `bb test:e2e:session-persistence` (4 tests, 19 assertions) both exited 0 with disposable homes and the discovery fixture's explicit temporary outbox. `bb lint` and changed-file anti-slop exited 0. See [ADR 0176](docs/adr/0176-v1-174-0-offline-cli-thread-discovery.md).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1136, :assertions 6838, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.173.0 - 2026-12-18
 
