@@ -322,6 +322,79 @@
                       (read-correction-input "baseline trajectory" before (* 8 1024 1024))
                       (read-correction-input "candidate trajectory" after (* 8 1024 1024))))
 
+(defn- cohort-filename? [x]
+  (and (string? x) (re-matches #"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,139}\.edn" x)))
+
+(defn- validate-cohort! [pairs]
+  (when-not (and (vector? pairs)
+                 (<= 2 (count pairs) 16)
+                 (every? (fn [{:keys [id expect-before before after] :as row}]
+                           (and (map? row)
+                                (= #{:id :expect-before :before :after} (set (keys row)))
+                                (correction-name? id)
+                                (#{:pass :fail} expect-before)
+                                (cohort-filename? before)
+                                (cohort-filename? after)))
+                         pairs)
+                 (= #{:pass :fail} (set (map :expect-before pairs)))
+                 (apply distinct? (map :id pairs))
+                 (apply distinct? (mapcat (juxt :before :after) pairs)))
+    (throw (ex-info "Expected 2–16 pairs with unique IDs and sibling EDN filenames, including both :fail and :pass baselines."
+                    {:type :eval/invalid-correction})))
+  pairs)
+
+(defn- check-cohort-pair [fixture parent {:keys [id expect-before before after]}]
+  (let [load-trace (fn [label filename]
+                     (let [path (fs/path parent filename)]
+                       (when (fs/sym-link? path)
+                         (throw (ex-info "Cohort trajectory files cannot be symlinks."
+                                         {:type :eval/invalid-correction})))
+                       (read-correction-input label (str path) (* 8 1024 1024))))
+        {:keys [baseline candidate]}
+        (compare-correction fixture (load-trace "baseline trajectory" before)
+                            (load-trace "candidate trajectory" after))]
+    {:id id :expect-before expect-before
+     :before (if (pos? (:passed baseline)) :pass :fail)
+     :after (if (pos? (:passed candidate)) :pass :fail)}))
+
+(defn- correction-cohort [fixture manifest]
+  (let [rule (validate-correction! (read-correction-input "correction fixture" fixture (* 16 1024)))
+        pairs (validate-cohort! (read-correction-input "cohort manifest" manifest (* 16 1024)))
+        rows (mapv #(check-cohort-pair rule (fs/parent (fs/absolutize manifest)) %) pairs)
+        baseline-matches (count (filter #(= (:expect-before %) (:before %)) rows))
+        passed (fn [k] (count (filter #(= :pass (k %)) rows)))
+        protections (filter #(= :pass (:expect-before %)) rows)]
+    {:status (cond
+               (not= baseline-matches (count rows)) :baseline-mismatch
+               (not= (passed :after) (count rows)) :candidate-failed
+               :else :ready-for-review)
+     :rows rows
+     :baseline-matches baseline-matches
+     :baseline-passed (passed :before)
+     :candidate-passed (passed :after)
+     :control-count (count protections)}))
+
+(defn- print-correction-cohort! [fixture manifest]
+  (let [{:keys [status rows baseline-matches baseline-passed candidate-passed control-count]}
+        (correction-cohort fixture manifest)
+        total (count rows)]
+    (printf "Pairs: %d (%d reproductions, %d controls)%n" total (- total control-count) control-count)
+    (printf "Baseline expectations matched: %d/%d; passed before: %d/%d; passed after: %d/%d%n"
+            baseline-matches total baseline-passed total candidate-passed total)
+    (doseq [{:keys [id expect-before before after]} rows]
+      (printf "%s: expected %s; %s -> %s%n" id (name expect-before) (name before) (name after)))
+    (println "Correction cohort:" (name status))
+    status))
+
+(defn- correction-command! [report]
+  (try
+    (when-not (= :ready-for-review (report)) (System/exit 1))
+    (catch clojure.lang.ExceptionInfo e
+      (if (= :eval/invalid-correction (:type (ex-data e)))
+        (do (binding [*out* *err*] (println (ex-message e)))
+            (System/exit 2))
+        (throw e)))))
+
 (defn- smoke! []
   (let [smoke [{:id "smoke-clean"
                 :assertions {:max-steps 2 :max-tokens 200 :anti-slop-clean? true}
@@ -333,17 +406,15 @@
   (cond
     (empty? args) (smoke!)
     (and (= 4 (count args)) (= "correction" (first args)))
-    (try
-      (let [{:keys [status baseline candidate]} (apply compare-correction-files (rest args))]
-        (println "Baseline:" (format-eval-report baseline))
-        (println "Candidate:" (format-eval-report candidate))
-        (println "Correction:" (name status))
-        (when-not (= :ready-for-review status) (System/exit 1)))
-      (catch clojure.lang.ExceptionInfo e
-        (if (= :eval/invalid-correction (:type (ex-data e)))
-          (do (binding [*out* *err*] (println (ex-message e)))
-              (System/exit 2))
-          (throw e))))
+    (correction-command!
+     (fn []
+       (let [{:keys [status baseline candidate]} (apply compare-correction-files (rest args))]
+         (println "Baseline:" (format-eval-report baseline))
+         (println "Candidate:" (format-eval-report candidate))
+         (println "Correction:" (name status))
+         status)))
+    (and (= 3 (count args)) (= "correction-cohort" (first args)))
+    (correction-command! #(apply print-correction-cohort! (rest args)))
     :else (do (binding [*out* *err*]
-                (println "Usage: bb eval [correction <fixture.edn> <before.traj.edn> <after.traj.edn>]"))
+                (println "Usage: bb eval [correction <fixture.edn> <before.traj.edn> <after.traj.edn> | correction-cohort <fixture.edn> <pairs.edn>]"))
               (System/exit 2))))

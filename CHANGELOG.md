@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **RSI — Verify corrections across matched runs.** `bb eval correction-cohort` checks reproductions and passing controls together, reports every pair and its denominator, and rejects regressions even when the total pass count improves. See [ADR 0171 for operator instructions](docs/adr/0171-v1-169-0-matched-correction-cohorts.md#check-several-reproductions-and-controls-together).
+  - Release receipt: On three paired tool traces requiring `read_file` and forbidding `shell`, the old CLI had no cohort verdict (exit 2); the new CLI reports 3/3 expectations matched and 1/3 → 3/3 passing (exit 0). A regressed control gives 1/3 → 2/3 (exit 1); an already-passing reproduction gives 2/3 expectations matched despite 3/3 candidates passing (exit 1); omitting the control yields no partial report (exit 2). Reproduce with `bb eval correction-cohort fixture.edn pairs.edn` and the inputs in the ADR. `correction-cohort-protects-controls-and-verifies-baselines`, run alone via the ADR's `bb -cp src:test:resources -e` command, exited 1 on archived v1.168.0 (12 failures, unknown command), then 0 on the candidate (23 assertions). `bb test:operator-surfaces` (7 tests / 59 assertions) and the focused correction and eval-harness suites (7 tests / 56 assertions) exited 0. No confirmed live defect or pillar override.
+
 ## v1.168.0 - 2026-12-18
 
 - **Learning Taste — Scope a learned preference to the tasks where it applies.** Set `recall_terms` when recording or revising a preference; `taste_profile pack` explains which cue matched. Revise the cues without changing rubric scores or examples, or clear them to restore inferred recall. Private turns use the same selector; shared turns still get no taste context.

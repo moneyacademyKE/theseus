@@ -1,5 +1,6 @@
 (ns bb-agent.correction-eval-test
   (:require [babashka.fs :as fs]
+            [babashka.process :as process]
             [bb-agent.eval-harness :as eval]
             [clojure.test :refer [deftest is testing]]))
 
@@ -47,3 +48,58 @@
         (spit (first paths) "[private-session #broken private-session]")
         (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Cannot read the correction fixture"
                               (apply eval/compare-correction-files paths)))))))
+
+(defn- cohort-cli [dir fixture-file manifest-file]
+  (let [home (str (fs/create-dirs (fs/path dir "home")))
+        data (str (fs/create-dirs (fs/path dir "data")))]
+    (process/shell {:extra-env {"HOME" home "USERPROFILE" home "THESEUS_HOME" data}
+                    :continue true :out :string :err :string}
+                   "bb" "eval" "correction-cohort" fixture-file manifest-file)))
+
+(deftest correction-cohort-protects-controls-and-verifies-baselines
+  (fs/with-temp-dir [dir {}]
+    (let [fixture-file (str (fs/path dir "fixture.edn"))
+          manifest (str (fs/path dir "pairs.edn"))
+          pairs [{:id "repro-a" :expect-before :fail :before "a0.edn" :after "a1.edn"}
+                 {:id "repro-b" :expect-before :fail :before "b0.edn" :after "b1.edn"}
+                 {:id "control" :expect-before :pass :before "c0.edn" :after "c1.edn"}]
+          save! (fn [file value] (spit (str (fs/path dir file)) (pr-str value)))
+          run! (fn [] (cohort-cli dir fixture-file manifest))]
+      (save! "fixture.edn" fixture)
+      (save! "pairs.edn" pairs)
+      (doseq [[file tools] {"a0.edn" ["shell"] "a1.edn" ["read_file"]
+                            "b0.edn" ["search" "shell"] "b1.edn" ["search" "read_file"]
+                            "c0.edn" ["read_file"] "c1.edn" ["read_file"]}]
+        (save! file (apply trajectory tools)))
+      (testing "two reproductions flip and the passing control stays green"
+        (let [{:keys [exit out err]} (run!)]
+          (is (= 0 exit))
+          (is (= "" err))
+          (is (re-find #"matched: 3/3; passed before: 1/3; passed after: 3/3" out))
+          (is (re-find #"control: expected pass; pass -> pass" out))
+          (is (re-find #"Correction cohort: ready-for-review" out))
+          (is (not (.contains out "private-session")))))
+      (testing "a rising aggregate cannot hide a control regression"
+        (save! "c1.edn" (trajectory "read_file" "shell"))
+        (let [{:keys [exit out]} (run!)]
+          (is (= 1 exit))
+          (is (re-find #"passed before: 1/3; passed after: 2/3" out))
+          (is (re-find #"control: expected pass; pass -> fail" out))
+          (is (re-find #"Correction cohort: candidate-failed" out))))
+      (testing "a green candidate cannot make up for a non-reproducing baseline"
+        (save! "c1.edn" (trajectory "read_file"))
+        (save! "a0.edn" (trajectory "read_file"))
+        (let [{:keys [exit out]} (run!)]
+          (is (= 1 exit))
+          (is (re-find #"matched: 2/3; passed before: 2/3; passed after: 3/3" out))
+          (is (re-find #"Correction cohort: baseline-mismatch" out))))
+      (testing "invalid cohorts never report partial evidence"
+        (doseq [invalid [(pop pairs)
+                         (assoc-in pairs [1 :id] "repro-a")
+                         (assoc-in pairs [1 :after] "a1.edn")
+                         (assoc-in pairs [1 :before] "../b0.edn")
+                         (assoc-in pairs [1 :before] "missing.edn")]]
+          (save! "pairs.edn" invalid)
+          (let [{:keys [exit out]} (run!)]
+            (is (= 2 exit))
+            (is (= "" out))))))))
