@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+## v1.172.0 - 2026-12-18
+
 - **Learning Taste — Apply a learned preference only to the tasks it was meant for.** `taste_profile` can require task phrases and veto others, even for pinned rules, without changing rubric scores. Conditions can be inspected, revised, or cleared. See [ADR 0174](docs/adr/0174-v1-172-0-conditional-taste-recall.md).
   - Release receipt: On the ADR's eight private-turn prompts, persistent nREPL replay of `taste_profile` and `enrich-turn-context` kept 2/2 intended injections, reduced distractor injections from 4/6 to 0/6, and reduced packed taste text from 912 to 304 characters. Clearing exclusions restored just 2 matches and left the three rubric scores `[100 79 100]` unchanged. The isolated `conditional-taste-recall-scopes-private-turns-without-changing-scores` ratchet (`bb -cp … -e` with the ADR's baseline overlay) exited 1 on `b0bba557` (15 assertion failures, no errors) and 0 on the candidate (22 assertions). The registered taste suite passed 12 tests / 155 assertions, tool advertisement passed 4 tests / 27 assertions, and scoped lint and anti-slop had no findings. No confirmed live defect or pillar override.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1136, :assertions 6838, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 125, :restart? true, :operator-surfaces? true, :failures 0, :assertions 635}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.171.0 - 2026-12-18
 
