@@ -51,30 +51,18 @@
         bs (.digest md (.getBytes (str (or s "")) StandardCharsets/UTF_8))]
     (apply str (map #(format "%02x" (bit-and 0xff (long %))) (take 4 bs)))))
 
-(defn- norm-term [s]
-  (let [t (-> (str (or s ""))
-              str/trim
-              (str/replace #"^[`'\"(\[]+|[`'\".,;:!?)\]]+$" "")
-              str/lower-case
-              str/trim)]
-    (when (and (not (str/blank? t))
-               (>= (count t) 2)
-               (<= (count t) 48)
-               (not (contains? recall/stopword-terms t)))
-      t)))
-
-(defn- normalize-terms [xs]
-  (->> (cond
-         (nil? xs) []
-         (string? xs) (str/split xs #"[,;]+")
-         (sequential? xs) xs
-         :else [xs])
-       (keep norm-term)
-       distinct
-       vec))
-
 (defn- normalize-recall-terms [xs]
-  (into [] (take 8) (normalize-terms xs)))
+  (into [] (take 8) (recall/normalize-terms xs)))
+
+(defn- edit-error [message]
+  (throw (ex-info message {::edit-error true})))
+
+(defn- normalize-conditions [field terms]
+  (let [hint (str (name field) " must be a list of up to 8 usable words or phrases")]
+    (when-not (and (sequential? terms) (<= (count terms) 8)
+                   (every? #(and (string? %) (recall/norm-term %)) terms))
+      (edit-error hint))
+    (recall/normalize-terms terms)))
 
 (defn- canonical-key [polarity rule]
   (let [slug (-> (str (or rule ""))
@@ -120,7 +108,7 @@
                     (str/replace #"^(?:the|a|an)\s+" ""))
         parts (str/split trimmed #"\s+")]
     (when (seq parts)
-      (norm-term (first parts)))))
+      (recall/norm-term (first parts)))))
 
 (defn- extract-line-signal [line]
   (let [clean (str/trim (str/replace (str (or line "")) #"^[-*•>\s]+" ""))]
@@ -200,12 +188,18 @@
    Repeated keys reinforce `:confidence` asymptotically up to 0.99.
    Opposite-polarity rules overlapping primary terms supersede the older rule."
   [{:keys [rule polarity domain prefer-terms avoid-terms recall-terms examples source pinned? confidence now-ms]
-    :or {polarity :prefer source :explicit pinned? false now-ms (System/currentTimeMillis)}}]
+    :or {polarity :prefer source :explicit pinned? false now-ms (System/currentTimeMillis)}
+    :as args}]
   (let [r-text (clip-str rule 200)
         pol (let [k (keyword (or polarity :prefer))] (if (contains? valid-polarities k) k :prefer))
         dom (let [k (keyword (or domain (infer-domain r-text)))] (if (contains? valid-domains k) k :general))
-        p-terms (normalize-terms prefer-terms)
-        a-terms (normalize-terms avoid-terms)
+        p-terms (recall/normalize-terms prefer-terms)
+        a-terms (recall/normalize-terms avoid-terms)
+        scope (reduce (fn [acc field]
+                        (if (contains? args field)
+                          (assoc acc field (normalize-conditions field (get args field)))
+                          acc))
+                      {} [:require-terms :exclude-terms])
         cues (when (some? recall-terms) (normalize-recall-terms recall-terms))
         k (canonical-key pol r-text)
         init-conf (double (or confidence (if (= :distilled source) 0.65 0.85)))
@@ -226,6 +220,7 @@
                                    :prefer-terms (vec (distinct (concat (:prefer-terms ex) p-terms)))
                                    :avoid-terms (vec (distinct (concat (:avoid-terms ex) a-terms)))
                                    :examples (merge-examples (:examples ex) examples))
+                            (merge scope)
                             (cond-> cues (assoc :recall-terms cues))
                             (update :reinforcements (fnil inc 1)))]
              (vreset! out merged)
@@ -247,7 +242,8 @@
                              :superseded-by nil
                              :created/at-ms (long now-ms)
                              :updated/at-ms (long now-ms)}
-                     cues (assoc :recall-terms cues))
+                     cues (assoc :recall-terms cues)
+                     (seq scope) (merge scope))
                st* (reduce-kv
                     (fn [acc rid existing]
                       (if (and (not= rid id)
@@ -262,29 +258,26 @@
                (assoc-in [:by-key k] id))))))
     @out))
 
-(defn- revision-error [message]
-  (throw (ex-info message {::revision-error true})))
-
 (defn- revise-rule [st id patch]
   (let [r (get-in st [:rules id])]
     (when-not (and r (nil? (:superseded-by r)))
-      (revision-error "Revision requires an active taste rule ID"))
+      (edit-error "Revision requires an active taste rule ID"))
     (let [updated (-> r
                       (merge (dissoc patch :examples))
                       (update :examples merge (:examples patch)))
           k (canonical-key (:polarity r) (:rule updated))
           owner (get-in st [:by-key k])]
       (when (str/blank? (:rule updated))
-        (revision-error "Taste rule text cannot be blank"))
+        (edit-error "Taste rule text cannot be blank"))
       (when (and owner (not= owner id))
-        (revision-error "Another taste rule already has that statement and polarity"))
+        (edit-error "Another taste rule already has that statement and polarity"))
       ;; Unlike record, revision must not supersede another rule.
       (when (and (some #(contains? patch %) [:prefer-terms :avoid-terms])
                  (some #(opposite-primary-conflict? % (:polarity r)
                                                    (:prefer-terms updated)
                                                    (:avoid-terms updated))
                        (vals (:rules st))))
-        (revision-error "Revised terms conflict with an opposite-polarity active rule"))
+        (edit-error "Revised terms conflict with an opposite-polarity active rule"))
       (-> st
           (update :by-key dissoc (:key r))
           (assoc-in [:by-key k] id)
@@ -293,9 +286,11 @@
 
 (defn- tool-revision [args]
   (let [fields {:rule [:rule #(clip-str % 200)]
-                :prefer_terms [:prefer-terms normalize-terms]
-                :avoid_terms [:avoid-terms normalize-terms]
-                :recall_terms [:recall-terms normalize-recall-terms]}
+                :prefer_terms [:prefer-terms recall/normalize-terms]
+                :avoid_terms [:avoid-terms recall/normalize-terms]
+                :recall_terms [:recall-terms normalize-recall-terms]
+                :require_terms [:require-terms #(normalize-conditions :require-terms %)]
+                :exclude_terms [:exclude-terms #(normalize-conditions :exclude-terms %)]}
         patch (reduce-kv (fn [acc field [k normalize]]
                            (if (contains? args field)
                              (assoc acc k (normalize (get args field)))
@@ -414,10 +409,21 @@
                                     (:id r) (name (:domain r)) (name (:polarity r))
                                     (double (:confidence r)) (long (:reinforcements r))
                                     (if (:pinned? r) " PIN" "")
-                                    (:rule r)))
+                                    (str (:rule r)
+                                         (when (seq (:require-terms r))
+                                           (str " | recall requires " (pr-str (:require-terms r))))
+                                         (when (seq (:exclude-terms r))
+                                           (str " | recall excludes " (pr-str (:exclude-terms r)))))))
                           rules))))))
 
 ;; ── Native Agent Tool Handler & CLI ──────────────────────────────────────────
+
+(defn- with-edit-result [f]
+  (try (f)
+       (catch clojure.lang.ExceptionInfo ex
+         (if (::edit-error (ex-data ex))
+           (common/error-result "taste_profile" (ex-message ex) {})
+           (throw ex)))))
 
 (defn handle-tool
   "Native `taste_profile` tool handler wired into `autonomy-wiring/tool-handlers`."
@@ -425,30 +431,30 @@
   (let [act (str (or (:action args) "list"))]
     (case act
       "record"
-      (let [r (record! {:rule (:rule args)
-                        :polarity (keyword (or (:polarity args) "prefer"))
-                        :domain (when (:domain args) (keyword (:domain args)))
-                        :prefer-terms (:prefer_terms args)
-                        :avoid-terms (:avoid_terms args)
-                        :examples {:good (when (:good_example args) [(:good_example args)])
-                                   :bad (when (:bad_example args) [(:bad_example args)])}
-                        :recall-terms (:recall_terms args)
-                        :pinned? (boolean (:pinned args))
-                        :source :explicit})]
-        (common/ok-result "taste_profile" {:rule r :output (str "Recorded taste rule " (:id r))}))
+      (with-edit-result
+        #(let [r (record! (cond-> {:rule (:rule args)
+                                   :polarity (keyword (or (:polarity args) "prefer"))
+                                   :domain (when (:domain args) (keyword (:domain args)))
+                                   :prefer-terms (:prefer_terms args)
+                                   :avoid-terms (:avoid_terms args)
+                                   :examples {:good (when (:good_example args) [(:good_example args)])
+                                              :bad (when (:bad_example args) [(:bad_example args)])}
+                                   :recall-terms (:recall_terms args)
+                                   :pinned? (boolean (:pinned args))
+                                   :source :explicit}
+                            (contains? args :require_terms) (assoc :require-terms (:require_terms args))
+                            (contains? args :exclude_terms) (assoc :exclude-terms (:exclude_terms args))))]
+           (common/ok-result "taste_profile" {:rule r :output (str "Recorded taste rule " (:id r))})))
 
       "revise"
-      (try
-        (let [id (:id args)
-              patch (tool-revision args)]
-          (when (empty? patch)
-            (revision-error "Supply at least one field to revise"))
-          (let [r (get-in (mutate! #(revise-rule % id patch)) [:rules id])]
-            (common/ok-result "taste_profile" {:rule r :output (str "Revised taste rule " id)})))
-        (catch clojure.lang.ExceptionInfo ex
-          (if (::revision-error (ex-data ex))
-            (common/error-result "taste_profile" (ex-message ex) {})
-            (throw ex))))
+      (with-edit-result
+        (fn []
+          (let [id (:id args)
+                patch (tool-revision args)]
+            (when (empty? patch)
+              (edit-error "Supply at least one field to revise"))
+            (let [r (get-in (mutate! #(revise-rule % id patch)) [:rules id])]
+              (common/ok-result "taste_profile" {:rule r :output (str "Revised taste rule " id)})))))
 
       "list"
       (let [rs (list-rules {:domain (:domain args)})]

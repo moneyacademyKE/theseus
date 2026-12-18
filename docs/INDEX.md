@@ -3,6 +3,7 @@
 Only active, factually accurate documentation for the current codebase is indexed here.
 
 ## Architecture & Decisions
+- [ADR 0174 — Conditional taste recall (`v1.172.0`)](adr/0174-v1-172-0-conditional-taste-recall.md)
 - [ADR 0173 — Scoped REPL test history (`v1.171.0`)](adr/0173-v1-171-0-scoped-repl-test-history.md)
 - [ADR 0172 — Offline CLI thread history (`v1.170.0`)](adr/0172-v1-170-0-cli-thread-history.md)
 - [ADR 0171 — Matched correction cohorts (`v1.169.0`)](adr/0171-v1-169-0-matched-correction-cohorts.md)

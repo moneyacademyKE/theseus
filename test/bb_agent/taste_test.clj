@@ -303,3 +303,65 @@
           (is (= {:good [] :bad ["- Shipped"]} (:examples cleared)))
           (is (= ["table"] (:prefer-terms cleared)))
           (is (= [] (:avoid-terms cleared))))))))
+
+(deftest conditional-taste-recall-scopes-private-turns-without-changing-scores
+  (with-tmp-home
+    (fn [tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            cfg {:cwd tmp :hooks/enabled? false :outbox-root (str (fs/path tmp "outbox"))}
+            args {:action "record" :rule "Use sentence case headings" :domain "prose"
+                  :prefer_terms ["sentence case"] :avoid_terms ["title case"]
+                  :good_example "Fix backup retries" :bad_example "Fix Backup Retries"
+                  :recall_terms ["release notes" "changelog entry"]
+                  :require_terms [" Customer-facing " "Draft" "draft"]
+                  :exclude_terms ["internal review" "incident drill"]}
+            id (get-in (tool args) [:rule :id])
+            revise #(tool (merge {:action "revise" :id id} %))
+            pack #(tool {:action "pack" :query %})
+            injected? (fn [query shared?]
+                        (str/includes?
+                         (str (:extra-system (wiring/enrich-turn-context
+                                              (assoc cfg :session/shared? shared?) query []
+                                              {:skip-telemetry? true})))
+                         "Learned Taste Profile"))
+            queries ["Draft customer-facing release notes"
+                     "Draft a customer-facing changelog entry"
+                     "Draft release notes for operators"
+                     "Review customer-facing release notes"
+                     "Draft customer-facing release notes for internal review"
+                     "Draft a customer-facing changelog entry for an incident drill"
+                     "Draft a customer-facing FAQ"
+                     "Draft customer-facing prerelease notes"]
+            costs #(mapv (fn [q] (count (:context (pack q)))) queries)
+            scores #(mapv (fn [text] (get-in (tool {:action "score" :domain "prose" :text text})
+                                             [:result :score]))
+                          ["sentence case" "title case" "release notes"])]
+        (is (= {:require-terms ["customer-facing" "draft"]
+                :exclude-terms ["internal review" "incident drill"]}
+               (select-keys (get-in (taste/load-store) [:rules id]) [:require-terms :exclude-terms])))
+        (is (str/includes? (:output (tool {:action "list"})) "recall excludes"))
+        (is (= [152 152 0 0 0 0 0 0] (costs)))
+        (is (= [true true false false false false false false] (mapv #(injected? % false) queries)))
+        (is (not (injected? (first queries) true)))
+        (is (= [{:rule-id id :reason :cue :matches ["release notes"]
+                 :required-matches ["customer-facing" "draft"]}]
+               (:selected (pack (first queries)))))
+        (is (= [100 79 100] (scores)))
+        (let [stored (taste/load-store)]
+          (is (= :error (:status (revise {:require_terms [""]}))))
+          (is (= :error (:status (tool (assoc args :exclude_terms (vec (repeat 9 "review")))))))
+          (is (= stored (taste/load-store))))
+        (is (= id (get-in (tool (dissoc args :require_terms :exclude_terms)) [:rule :id])))
+        (is (empty? (:selected (pack (nth queries 4)))))
+        (let [before (scores)]
+          (is (= :ok (:status (revise {:exclude_terms []}))))
+          (is (= [152 152 0 0 152 152 0 0] (costs)))
+          (is (= before (scores))))
+        (is (= :ok (:status (revise {:require_terms []}))))
+        (is (= [152 152 152 152 152 152 0 0] (costs)))
+        (is (true? (get-in (tool (assoc args :pinned true)) [:rule :pinned?])))
+        (is (= :ok (:status (revise {:require_terms ["release"] :exclude_terms ["internal review"]}))))
+        (is (= [{:rule-id id :reason :pinned :required-matches ["release"]}]
+               (:selected (pack "Review the RELEASE"))))
+        (doseq [query ["Review the prerelease" "Release for INTERNAL REVIEW"]]
+          (is (empty? (:selected (pack query)))))))))

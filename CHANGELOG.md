@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Learning Taste — Apply a learned preference only to the tasks it was meant for.** `taste_profile` can require task phrases and veto others, even for pinned rules, without changing rubric scores. Conditions can be inspected, revised, or cleared. See [ADR 0174](docs/adr/0174-v1-172-0-conditional-taste-recall.md).
+  - Release receipt: On the ADR's eight private-turn prompts, persistent nREPL replay of `taste_profile` and `enrich-turn-context` kept 2/2 intended injections, reduced distractor injections from 4/6 to 0/6, and reduced packed taste text from 912 to 304 characters. Clearing exclusions restored just 2 matches and left the three rubric scores `[100 79 100]` unchanged. The isolated `conditional-taste-recall-scopes-private-turns-without-changing-scores` ratchet (`bb -cp … -e` with the ADR's baseline overlay) exited 1 on `b0bba557` (15 assertion failures, no errors) and 0 on the candidate (22 assertions). The registered taste suite passed 12 tests / 155 assertions, tool advertisement passed 4 tests / 27 assertions, and scoped lint and anti-slop had no findings. No confirmed live defect or pillar override.
+
 ## v1.171.0 - 2026-12-18
 
 - **RDD — Recover and rerun completed live tests after losing REPL state.** `repl_eval` with `action=history`, `kind=test` returns this workspace and session's test counters and available failure rerun arguments. See [ADR 0173](docs/adr/0173-v1-171-0-scoped-repl-test-history.md).

@@ -8,6 +8,28 @@
     "something" "anything" "nothing" "everything" "stuff" "things"
     "one" "ones" "way" "now" "then" "just" "really" "very"})
 
+(defn norm-term [s]
+  (let [t (-> (str (or s ""))
+              str/trim
+              (str/replace #"^[`'\"(\[]+|[`'\".,;:!?)\]]+$" "")
+              str/lower-case
+              str/trim)]
+    (when (and (not (str/blank? t))
+               (>= (count t) 2)
+               (<= (count t) 48)
+               (not (contains? stopword-terms t)))
+      t)))
+
+(defn normalize-terms [xs]
+  (->> (cond
+         (nil? xs) []
+         (string? xs) (str/split xs #"[,;]+")
+         (sequential? xs) xs
+         :else [xs])
+       (keep norm-term)
+       distinct
+       vec))
+
 (defn term-present? [text term]
   (let [q (Pattern/quote (str term))
         re (re-pattern (str "(?i)(?<![A-Za-z0-9_])" q "(?![A-Za-z0-9_])"))]
@@ -23,6 +45,10 @@
        (partition 2 1)
        (remove #(some (fn [word] (or (< (count word) 2) (recall-filler word))) %))
        (map vec)))
+
+(defn- in-scope? [rule query]
+  (and (not-any? #(term-present? query %) (:exclude-terms rule))
+       (every? #(term-present? query %) (:require-terms rule))))
 
 (defn- recall-evidence [rule query query-phrases]
   (let [terms (distinct (concat (:prefer-terms rule) (:avoid-terms rule)))]
@@ -64,8 +90,12 @@
   (let [query (str query)
         query-phrases (set (topical-phrases query))
         ranked (->> active
-                    (keep (fn [r] (when-let [evidence (recall-evidence r query query-phrases)]
-                                    [r (assoc evidence :rule-id (:id r))])))
+                    (keep (fn [r]
+                            (when (in-scope? r query)
+                              (when-let [evidence (recall-evidence r query query-phrases)]
+                                [r (cond-> (assoc evidence :rule-id (:id r))
+                                     (seq (:require-terms r))
+                                     (assoc :required-matches (:require-terms r)))]))))
                     (sort-by (fn [[r {:keys [reason matches]}]]
                                [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
                                 (- (count matches)) (- (:confidence r)) (:id r)])))
