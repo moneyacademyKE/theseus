@@ -282,6 +282,7 @@
                    "domain" {:type "string" :description "code | prose | ui | ops | general"}
                    "prefer_terms" {:type "array" :items {:type "string"} :description "Preferred terms/idioms"}
                    "avoid_terms" {:type "array" :items {:type "string"} :description "Avoided terms/anti-patterns"}
+                   "recall_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "Task words or phrases for record/revise (e.g. 'release notes'). Nonempty cues replace inferred recall for unpinned rules without changing scoring; [] restores inferred recall."}
                    "good_example" {:type "string" :description "Positive exemplar snippet"}
                    "bad_example" {:type "string" :description "Negative exemplar snippet"}
                    "text" {:type "string" :description "Candidate output to score (for score)"}

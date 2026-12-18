@@ -28,6 +28,8 @@
   (let [terms (distinct (concat (:prefer-terms rule) (:avoid-terms rule)))]
     (cond
       (:pinned? rule) {:reason :pinned}
+      (seq (:recall-terms rule)) (when-let [matches (seq (filter #(term-present? query %) (:recall-terms rule)))]
+                                 {:reason :cue :matches (vec matches)})
       (seq terms) (when-let [matches (seq (filter #(term-present? query %) terms))]
                     {:reason :term :matches (vec matches)})
       :else (when-let [matches (seq (distinct (filter query-phrases (topical-phrases (:rule rule)))))]
@@ -65,7 +67,7 @@
                     (keep (fn [r] (when-let [evidence (recall-evidence r query query-phrases)]
                                     [r (assoc evidence :rule-id (:id r))])))
                     (sort-by (fn [[r {:keys [reason matches]}]]
-                               [({:pinned 0 :term 1 :phrase 2} reason)
+                               [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
                                 (- (count matches)) (- (:confidence r)) (:id r)])))
         {:keys [lines]} (reduce (fn [{:keys [size] :as acc} [r evidence]]
                                   (let [line (str "\n- [" (name (:domain r)) "/" (name (:polarity r)) "] " (:rule r))

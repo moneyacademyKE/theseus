@@ -3,6 +3,7 @@
 Only active, factually accurate documentation for the current codebase is indexed here.
 
 ## Architecture & Decisions
+- [ADR 0170 — Task-scoped taste recall (`v1.168.0`)](adr/0170-v1-168-0-task-scoped-taste-recall.md)
 - [ADR 0169 — Live test diagnostics (`v1.167.0`)](adr/0169-v1-167-0-live-test-diagnostics.md)
 - [ADR 0168 — Named CLI threads (`v1.166.0`)](adr/0168-v1-166-0-named-cli-threads.md)
 - [ADR 0167 — Reconcile RSI receipt attribution (`v1.165.0`)](adr/0167-v1-165-0-reconcile-rsi-receipts.md)

@@ -73,6 +73,9 @@
        distinct
        vec))
 
+(defn- normalize-recall-terms [xs]
+  (into [] (take 8) (normalize-terms xs)))
+
 (defn- canonical-key [polarity rule]
   (let [slug (-> (str (or rule ""))
                  str/lower-case
@@ -196,13 +199,14 @@
   "Record or reinforce a taste rule in `<home>/state/taste.edn`.
    Repeated keys reinforce `:confidence` asymptotically up to 0.99.
    Opposite-polarity rules overlapping primary terms supersede the older rule."
-  [{:keys [rule polarity domain prefer-terms avoid-terms examples source pinned? confidence now-ms]
+  [{:keys [rule polarity domain prefer-terms avoid-terms recall-terms examples source pinned? confidence now-ms]
     :or {polarity :prefer source :explicit pinned? false now-ms (System/currentTimeMillis)}}]
   (let [r-text (clip-str rule 200)
         pol (let [k (keyword (or polarity :prefer))] (if (contains? valid-polarities k) k :prefer))
         dom (let [k (keyword (or domain (infer-domain r-text)))] (if (contains? valid-domains k) k :general))
         p-terms (normalize-terms prefer-terms)
         a-terms (normalize-terms avoid-terms)
+        cues (when (some? recall-terms) (normalize-recall-terms recall-terms))
         k (canonical-key pol r-text)
         init-conf (double (or confidence (if (= :distilled source) 0.65 0.85)))
         out (volatile! nil)]
@@ -222,26 +226,28 @@
                                    :prefer-terms (vec (distinct (concat (:prefer-terms ex) p-terms)))
                                    :avoid-terms (vec (distinct (concat (:avoid-terms ex) a-terms)))
                                    :examples (merge-examples (:examples ex) examples))
+                            (cond-> cues (assoc :recall-terms cues))
                             (update :reinforcements (fnil inc 1)))]
              (vreset! out merged)
              (assoc-in st [:rules existing-id] merged))
            st)
          (let [id (free-rule-id (:rules st) k)
-               rec {:id id
-                    :key k
-                    :polarity pol
-                    :domain dom
-                    :rule r-text
-                    :prefer-terms p-terms
-                    :avoid-terms a-terms
-                    :examples (merge-examples {:good [] :bad []} examples)
-                    :confidence (min 0.99 (max 0.1 init-conf))
-                    :reinforcements 1
-                    :source (keyword (or source :explicit))
-                    :pinned? (boolean pinned?)
-                    :superseded-by nil
-                    :created/at-ms (long now-ms)
-                    :updated/at-ms (long now-ms)}
+               rec (cond-> {:id id
+                             :key k
+                             :polarity pol
+                             :domain dom
+                             :rule r-text
+                             :prefer-terms p-terms
+                             :avoid-terms a-terms
+                             :examples (merge-examples {:good [] :bad []} examples)
+                             :confidence (min 0.99 (max 0.1 init-conf))
+                             :reinforcements 1
+                             :source (keyword (or source :explicit))
+                             :pinned? (boolean pinned?)
+                             :superseded-by nil
+                             :created/at-ms (long now-ms)
+                             :updated/at-ms (long now-ms)}
+                     cues (assoc :recall-terms cues))
                st* (reduce-kv
                     (fn [acc rid existing]
                       (if (and (not= rid id)
@@ -288,7 +294,8 @@
 (defn- tool-revision [args]
   (let [fields {:rule [:rule #(clip-str % 200)]
                 :prefer_terms [:prefer-terms normalize-terms]
-                :avoid_terms [:avoid-terms normalize-terms]}
+                :avoid_terms [:avoid-terms normalize-terms]
+                :recall_terms [:recall-terms normalize-recall-terms]}
         patch (reduce-kv (fn [acc field [k normalize]]
                            (if (contains? args field)
                              (assoc acc k (normalize (get args field)))
@@ -425,6 +432,7 @@
                         :avoid-terms (:avoid_terms args)
                         :examples {:good (when (:good_example args) [(:good_example args)])
                                    :bad (when (:bad_example args) [(:bad_example args)])}
+                        :recall-terms (:recall_terms args)
                         :pinned? (boolean (:pinned args))
                         :source :explicit})]
         (common/ok-result "taste_profile" {:rule r :output (str "Recorded taste rule " (:id r))}))

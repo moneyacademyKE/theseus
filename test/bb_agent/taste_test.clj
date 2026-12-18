@@ -223,6 +223,47 @@
           (is (str/includes? packed (:rule other)))
           (is (not (str/includes? packed "Preferred example"))))))))
 
+(deftest explicit-taste-cues-control-private-recall-without-changing-scoring
+  (with-tmp-home
+    (fn [tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            cfg {:cwd tmp :hooks/enabled? false :outbox-root (str (fs/path tmp "outbox"))}
+            turn (fn [query shared?]
+                   (str (:extra-system (wiring/enrich-turn-context
+                                        (assoc cfg :session/shared? shared?) query [] {:skip-telemetry? true}))))
+            args {:action "record" :rule "Use sentence case headings" :domain "prose"
+                  :prefer_terms ["sentence case"] :avoid_terms ["title case"]
+                  :good_example "Fix backup retries" :bad_example "Fix Backup Retries"}
+            rec (:rule (tool (assoc args :recall_terms [" Release notes " "changelog entry" ""])))
+            id (:id rec)
+            pack #(tool {:action "pack" :query %})
+            revise #(tool {:action "revise" :id id :recall_terms %})
+            scores #(mapv (fn [text] (get-in (tool {:action "score" :text text :domain "prose"}) [:result :score]))
+                          ["sentence case" "title case" "release notes"])]
+        (is (= ["release notes" "changelog entry"] (:recall-terms (taste/get-rule id))))
+        (doseq [[query match] [["Draft release notes" "release notes"] ["Write a changelog entry" "changelog entry"]]]
+          (let [{:keys [context selected]} (pack query)]
+            (is (= [{:rule-id id :reason :cue :matches [match]}] selected))
+            (is (= 152 (count context)))
+            (is (str/includes? (turn query false) "Fix backup retries"))))
+        (doseq [query ["Explain sentence case" "Compare title case fonts" "Draft prerelease notes" "Check the weather"]]
+          (is (empty? (:context (pack query))))
+          (is (not (str/includes? (turn query false) "Learned Taste Profile"))))
+        (is (not (str/includes? (turn "Draft release notes" true) "Learned Taste Profile")))
+        (is (= [100 79 100] (scores)))
+        (is (= ["release notes" "changelog entry"] (:recall-terms (:rule (tool args)))))
+        (let [before (scores)
+              result (revise ["incident recap"])]
+          (is (= [:ok id ["incident recap"]]
+                 [(:status result) (:id (:rule result)) (:recall-terms (taste/get-rule id))]))
+          (is (= before (scores))))
+        (is (empty? (:context (pack "Draft release notes"))))
+        (is (= [{:rule-id id :reason :cue :matches ["incident recap"]}]
+               (:selected (pack "Write an incident recap"))))
+        (is (= :ok (:status (revise []))))
+        (is (= [{:rule-id id :reason :term :matches ["sentence case"]}]
+               (:selected (pack "Explain sentence case"))))))))
+
 (deftest active-taste-revision-updates-scoring-and-private-recall
   (with-tmp-home
     (fn [tmp]
