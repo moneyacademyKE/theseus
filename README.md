@@ -53,6 +53,7 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 ## Commands
 
 - `bb agent [--ask] <prompt>` runs one agent turn (defaults `:cwd` to caller's `user.dir`).
+- `bb agent --thread NAME <prompt>` creates or continues a named conversation across separate CLI processes. A thread keeps its own history and original workspace, so you can alternate between jobs (`--thread review`, `--thread notes`) without copying transcripts. Names match `[a-z0-9][a-z0-9-]{0,63}`.
 - `bb archetypes` lists the 9 talk-grounded agent archetypes (`bb-agent.archetypes`), read-only flags, and primary lineages.
 - `bb repl:eval '<expr>'` evaluates Clojure/Babashka via the persistent managed nREPL (`repl_eval` + structural `clj_edit` inside turns).
 - `bb certify` runs the Rich Hickey release-certification scorecard (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
@@ -60,6 +61,8 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 - `bb skill list` lists validated `skills/<name>/SKILL.md` workflows.
 - `bb skill run <name> [input...]` runs a skill through the existing agent loop. A skill can declare `requires-bins: cmd, node` and/or `requires-env: SERVICE_TOKEN` in its `SKILL.md` front matter as comma-separated names. Missing executables on the process `PATH` or blank environment variables stop the run before prompt expansion. This doesn't install anything, verify credentials, or grant permissions. Skills without declarations work as before.
 - `bb eval correction <fixture.edn> <before.traj.edn> <after.traj.edn>` [checks an explicitly selected correction offline](docs/correction-evals.md).
+- `bb eval correction-cohort <fixture.edn> <pairs.edn>` checks matched failures and passing controls together, reports every pair, and rejects a regression even when more runs pass overall. A reproduction can pin *why* the baseline must fail with `:expect-failures`, so an unrelated failure cannot stand in for the one under review.
+- `bb taste [list|stats|record|score|pack|forget]` manages the structured taste profile (see [Learned taste](#learned-taste)).
 - `bb skill-economy` renders a claims-vs-reads ledger over goal workspaces and names prune candidates.
 - `bb memory add <text>` stores memory.
 - `bb memory search <query>` searches memory.
@@ -69,6 +72,8 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 - `bb session list` lists session metadata.
 - `bb session current` prints current session metadata.
 - `bb session set-cwd <session-id> <cwd>` updates session working directory.
+- `bb session history THREAD [--from INDEX] [--limit 1-100] [--query TEXT]` reads a named CLI thread's saved dialogue offline, without starting a turn.
+- `bb session find QUERY [--limit N] [--after THREAD]` finds saved CLI threads by remembered dialogue and returns the thread and turn; page with the returned `:next-after`.
 - `bb schedule add/list/remove/run ...` manages scheduled prompts; scheduled turns run under a constant approver (the cron lane has no human).
 - `bb daemon start [--once] [--max-runs n] [--interval-ms n]` runs schedules.
 - `bb telegram poll` runs the long-polling service (one instance at a time — `state/poller.pid` lock). `bb telegram poll-once` polls once. Replies use bounded 429 retry and HTML-to-plain fallback; authorized inbound files persist inertly under `channel_attachments/telegram/`. Every outbound message persists in the outbox before the send attempt.
@@ -81,9 +86,24 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 
 ### RSI measurements
 
+`bb rsi evidence <activation-time-ISO-8601> [--days 1-7]` is read-only. It compares matched 24-hour windows around a fix and, with `--days`, up to seven matched days, using each tool's own exposure as the denominator. Missing receipt coverage is reported as **not measured**, separate from a failure that was simply not seen again. It never changes RSI state.
+
 `bb rsi cycle --dry-run` previews the last two complete EAT days without writing state or proposals. The scheduled cycle saves those aggregate snapshots under `state/rsi/evidence/daily/` and puts the comparison in `state/rsi/digest.md`.
 
 To follow a shipped fix, run `bb rsi track-fix <id> <activation-time-ISO-8601>` using the time it actually started serving traffic, not its commit time. After 24 hours the next cycle compares the 24 hours on either side of that timestamp and saves the result under `state/rsi/evidence/results/`. Missing calls or incomplete evidence are **not measured**. A signature not seen after activation is an observation, not proof the fix caused it.
+
+## Agent behaviors worth knowing
+
+These are tool-level behaviors the agent uses inside turns. Each has a regression test and an ADR in [`docs/INDEX.md`](docs/INDEX.md).
+
+- **Recovering dialogue after compaction.** `read_session_turns` with a literal, case-insensitive `query` searches the current session's dialogue; follow `next-from` to page, or pass `from`/`to` for an exact range ([ADR 0160](docs/adr/0160-v1-158-0-search-compacted-session-history.md)).
+- **Capped workspace search continues.** `search` returns `next-offset` when a result is capped; pass it back as `offset` to get the remaining lines or files without changing the query. A negative offset or zero limit is an explicit error ([ADR 0180](docs/adr/0180-v1-178-0-search-continuation.md)).
+- **Shell batches report per-command outcomes.** A command that timed out is distinguishable from one that exited with the same code ([ADR 0156](docs/adr/0156-v1-154-0-shell-batch-outcomes.md)).
+- **Live REPL tests.** `repl_eval` with `inspect` and `kind: "tests"` (plus a `target` namespace or `file`) lists the real `clojure.test` vars; send the returned `test/run` map back to run exactly those vars without reloading. A resolved var that is not a test is an error, not a pass. Completed runs return replayable arguments for rerunning only the failures, and a run can be replayed by ID later in the same workspace and session ([ADR 0157](docs/adr/0157-v1-155-0-repl-test-var-validation.md), [0165](docs/adr/0165-v1-163-0-repl-failure-reruns.md), [0177](docs/adr/0177-v1-175-0-exact-live-test-replay.md), [0181](docs/adr/0181-v1-179-0-live-test-discovery.md)).
+
+### Learned taste
+
+Preferences learned from your corrections live in an inspectable profile (`bb taste`, or the `taste_profile` tool). On private turns only pinned or task-relevant rules are recalled, and `pack` shows why each rule was selected. `record` and `revise` accept up to eight `recall_terms` (task words or phrases, stored apart from the rubric) so a rule applies only to the tasks you name; `revise` keeps the rule's ID while updating its rubric and examples; revising with `[]` restores inferred recall. Shared (group) turns receive no learned-taste context ([ADR 0158](docs/adr/0158-v1-156-0-task-scoped-taste-recall.md), [0166](docs/adr/0166-v1-164-0-revise-learned-taste.md), [0170](docs/adr/0170-v1-168-0-task-scoped-taste-recall.md)).
 
 ## Telegram command reference
 

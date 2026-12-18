@@ -178,6 +178,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [Telegram Userbot Gap Analysis & Solutions (2026-12-14)](audits/theseus-telegram-userbot-gap-analysis-2026-12-14.md) — Bot API 9.x vs. OpenCrabs `grammers` spike vs. Hybrid `grammers 0.12` JSON sidecar architecture.
 - [Code Mode Toolcalls Gap Analysis (2026-12-14)](audits/theseus-codemode-toolcalls-gap-analysis-2026-12-14.md) — 32-tool schema bloat (~6,881 tok/turn) vs. Cloudflare/Anthropic Code Mode vs. Theseus auto-generated `t/*` SCI SDK & `/codemode` modes.
 - [Tool-Call Reduction & Harness Effectiveness Gap Analysis (2026-12-14)](audits/theseus-toolcall-reduction-effectiveness-gap-analysis-2026-12-14.md) — empirical audit of 15,850 live tool calls + 7 compound ACI & prefetching interventions.
+- [Frictionless High-Utility Archetypes Gap Analysis (2026-12-15)](audits/archetypes-frictionless-utility-gap-analysis-2026-12-15.md) — why archetypes complected lens, persona, and permissions; 4-way scoring that selected the decomplected silent cognitive lens (ADR 0154).
 - [RSI Knowledge Repair Risks](rsi-knowledge-repair-risks.md) — guardrails and failure modes for automated knowledge-corpus curation.
 - [Hot-Code Reload](hot-reload.md) — opt-in launchd development supervisor (`THESEUS_HOT_RELOAD=1`).
 - [Goal Runner × OpenCode Dogfood Ladder](opencode-dogfood.md) — dogfood contract pinned by `test/bb_agent/goal/phase9_opencode_dogfood_test.clj`.
