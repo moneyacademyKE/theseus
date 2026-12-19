@@ -393,6 +393,43 @@
                   {:day 4 :status :pending}]
                  (:after-days old)))
           (is (= {:activation cut :requested-pairs 4 :completed-pairs 3
-                  :signature "shell:old" :follow-through old} focused))
+                  :signature "shell:old" :follow-through old}
+                 (update focused :follow-through dissoc :matched-days :matched-summary)))
           (is (< (count (pr-str focused)) (count (pr-str series))))
           (is (= {:status :not-in-sample} (:follow-through (run "--signature" "shell")))))))))
+
+(deftest focused-signature-compares-matched-exposure
+  (with-tmp-home
+    (fn [tmp]
+      (let [cut "2026-01-04T12:00:00Z"
+            now (Instant/parse "2026-01-07T12:00:00Z")
+            sig "shell:fixture"
+            ledger (fs/path tmp "state" "receipts" "2026-01.jsonl")
+            report rsi/activation-series
+            ;; [timestamp usage calls, exact failures, receipts]; the second
+            ;; post day is clean, the third has a missing success receipt.
+            daily [["2026-01-03T12:00:00Z" 2 2 2] [cut 8 7 8]
+                   ["2026-01-02T12:00:00Z" 8 2 8] ["2026-01-05T12:00:00Z" 2 0 2]
+                   ["2026-01-01T12:00:00Z" 2 2 2] ["2026-01-06T12:00:00Z" 2 0 1]]]
+        (fs/create-dirs (fs/parent ledger))
+        (doseq [[at calls failures received] daily
+                i (range calls)
+                :let [bad? (< i failures)]]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
+                                :tool/name "shell" :ok (not bad?) :tool/status (if bad? :error :ok)})
+          (when (< i received)
+            (spit (str ledger) (str (json/generate-string (receipt-at at (when bad? sig))) "\n") :append true)))
+        (let [{:keys [matched-summary matched-days]}
+              (with-redefs [rsi/activation-series #(report %1 %2 now)]
+                (:follow-through
+                 (edn/read-string (with-out-str
+                                    (cli/-main "rsi" "evidence" cut "--days" "4" "--signature" sig)))))]
+          (is (= {:pair-statuses {:matched 2 :not-measured 1 :pending 1}
+                  :before-count 4 :before-calls 10 :after-count 7 :after-calls 10
+                  :mean-paired-rate-delta -0.1875 :pair-directions {:lower 2}}
+                 matched-summary))
+          (is (= [{:day 1 :status :matched :before-count 2 :before-calls 2 :after-count 7 :after-calls 8}
+                  {:day 2 :status :matched :before-count 2 :before-calls 8 :after-count 0 :after-calls 2}
+                  {:day 3 :status :not-measured :before-coverage :matched :after-coverage :count-mismatch}
+                  {:day 4 :status :pending}]
+                 matched-days)))))))

@@ -413,7 +413,9 @@
 (defn focus-signature [series signature]
   (assoc (select-keys series [:activation :requested-pairs :completed-pairs])
          :signature signature
-         :follow-through (get-in series [:by-signature signature] {:status :not-in-sample})))
+         :follow-through (if-let [observed (get-in series [:by-signature signature])]
+                           (merge observed (evidence/matched-signature-evidence (:pairs series) signature (:tool observed)))
+                           {:status :not-in-sample})))
 
 (defn cycle!
   "Digest, analyze, report evidence, and optionally record proposals."

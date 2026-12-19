@@ -19,7 +19,12 @@
                                                                           (string? (:failure/key %))
                                                                           (not (str/blank? (:failure/key %)))))
                                                                rs))}]))
-   :counts (into {} (map (juxt :failure/key identity)) (receipts/cluster-failures rows))})
+   :counts (into {} (map (juxt :failure/key identity)) (receipts/cluster-failures rows))
+   :signature-owners (reduce (fn [owners {:keys [tool ok?] signature :failure/key}]
+                               (if (and (false? ok?) (string? signature))
+                                 (update owners signature (fnil conj (sorted-set)) tool)
+                                 owners))
+                             (sorted-map) rows)})
 
 (defn- coverage-for [{:keys [tools usage-calls receipt-source-complete?]} tool]
   (let [{:keys [calls incomplete-receipts]} (get tools tool)
@@ -245,13 +250,56 @@
              :status :measured-window
              :interpretation "Observational only; receipt counts are not usage counts or proof of causation."))))
 
+(defn- signature-coverage [sample tool]
+  (or (get-in sample [:coverage tool]) (coverage-for sample tool)))
+
+(defn- matched-signature-day [signature tool {:keys [day status before after]}]
+  (let [base {:day day}]
+    (cond
+      (= :pending status) (assoc base :status :pending)
+      (nil? tool) (assoc base :status :not-measured :reason :ambiguous-tool)
+      :else
+      (let [b (:signature-sample before)
+            a (:signature-sample after)
+            bc (signature-coverage b tool)
+            ac (signature-coverage a tool)]
+        (if (= :matched (:status bc) (:status ac))
+          (assoc base :status :matched
+                 :before-count (get-in b [:counts signature :count] 0)
+                 :before-calls (:usage-calls bc)
+                 :after-count (get-in a [:counts signature :count] 0)
+                 :after-calls (:usage-calls ac))
+          (assoc base :status :not-measured
+                 :before-coverage (:status bc) :after-coverage (:status ac)))))))
+
+(defn- matched-signature-summary [days]
+  (let [matched (filterv #(= :matched (:status %)) days)
+        n (count matched)
+        total (fn [k] (transduce (map k) + matched))
+        ;; Equal weight per matched day on both sides, not independent pooled
+        ;; rates: a shift in which day gets the calls must not create a win.
+        deltas (mapv (fn [{:keys [before-count before-calls after-count after-calls]}]
+                       (- (/ after-count after-calls) (/ before-count before-calls)))
+                     matched)]
+    {:pair-statuses (frequencies (map :status days))
+     :before-count (total :before-count) :before-calls (total :before-calls)
+     :after-count (total :after-count) :after-calls (total :after-calls)
+     :mean-paired-rate-delta (when (pos? n) (double (/ (reduce + deltas) n)))
+     :pair-directions (frequencies (map #(cond (neg? %) :lower
+                                              (pos? %) :higher
+                                              :else :equal)
+                                       deltas))}))
+
+(defn matched-signature-evidence
+  "Pairwise evidence for one observed signature; unmeasured pairs contribute no calls."
+  [pairs signature tool]
+  (let [days (mapv #(matched-signature-day signature tool %) pairs)]
+    {:matched-days days :matched-summary (matched-signature-summary days)}))
+
 (defn- signature-follow-through [pairs]
-  (let [samples (mapcat (juxt #(get-in % [:before :signature-sample :counts])
-                             #(get-in % [:after :signature-sample :counts])) pairs)
-        owners (reduce (fn [m sample]
-                         (reduce-kv (fn [m k row] (update m k (fnil conj #{}) (:tool row)))
-                                    m sample))
-                       (sorted-map) samples)]
+  (let [samples (mapcat (juxt #(get-in % [:before :signature-sample :signature-owners])
+                             #(get-in % [:after :signature-sample :signature-owners])) pairs)
+        owners (reduce #(merge-with into %1 %2) (sorted-map) samples)]
     (into (sorted-map)
           (for [[k tools] owners
                 :let [tool (first tools)

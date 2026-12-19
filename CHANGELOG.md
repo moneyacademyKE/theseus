@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **RSI — Compare matched exposure for an exact failure signature.** `bb rsi evidence ACTIVATION --days N --signature KEY` now reports paired call and failure counts, marks unmeasured days, and shows whether the signature rate moved consistently without letting traffic shifts dominate the comparison. See [ADR 0187](docs/adr/0187-v1-185-0-matched-rsi-signature-exposure.md).
+
+  **Release receipt:** Persistent nREPL replayed the active CLI with activation `2026-01-04T12:00:00Z`, four requested days, fixed clock `2026-01-07T12:00:00Z`, and the `shell:fixture` ledgers from `focused-signature-compares-matched-exposure`. Baseline had no matched summary or matched-day rows; candidate returned 4/4 pair statuses (2 matched, 1 missing a success receipt, 1 pending). Both matched rates fell (2/2 → 7/8, 2/8 → 0/2; mean −18.75 percentage points), though the pooled counts alone would suggest the opposite (4/10 → 7/10). `bb-agent.rsi-empirical-test/focused-signature-compares-matched-exposure` via `bb -e` and `clojure.test/test-vars` failed both assertions against the isolated HEAD overlay (exit 1, zero errors) and passed both on the candidate (exit 0). The focused RSI suite and `bb lint` exited 0. The earlier nonzero combined run did not reproduce in fresh disposable homes: RSI plus chaos certification passed on the baseline (15 tests / 126 assertions, excluding the new test) and candidate (16 tests / 128 assertions, including it), with zero failures and errors. The goal-health warning shape was reproducible in disposable fixtures, not established as a new live defect. ADR 0187 records the commands and inputs.
+
 ## v1.184.0 - 2026-12-19
 
 - **Learning Taste — Compare a preference revision before saving.** Use `taste_profile` with `action: "compare"`, a rule ID, the same fields as `revise`, and 1–8 representative task queries to see target inclusion, rules entering or leaving the pack, and context cost without changing the store. See [ADR 0186](docs/adr/0186-v1-184-0-taste-revision-comparison.md).
