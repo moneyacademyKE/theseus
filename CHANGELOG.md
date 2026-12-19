@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.184.0 - 2026-12-19
+
 - **Learning Taste — Compare a preference revision before saving.** Use `taste_profile` with `action: "compare"`, a rule ID, the same fields as `revise`, and 1–8 representative task queries to see target inclusion, rules entering or leaving the pack, and context cost without changing the store. See [ADR 0186](docs/adr/0186-v1-184-0-taste-revision-comparison.md).
 
   **Release receipt:** Persistent nREPL through the active tool handler went from unknown action to `:ok` with 3/3 paired reports. With one widget rule and four build fillers, requiring `widget` and excluding `quotation` kept the target on `build widget`, removed it on `build widget quotation`, and left it absent on `build dashboard`: precision 1/2 → 1/1, recall 1/1 → 1/1, and false positives 1/2 → 0/2 negatives. Packing stayed 884 characters per query (2,652 total); compare did not save, and a subsequent explicit revise/pack replay matched all three draft rows. `bb-agent.taste-test/compare-taste-revision-before-saving`, run via `bb -cp src:test:resources -e` with `clojure.test/test-vars`, failed against the isolated candidate baseline source overlay (exit 1, 14 failures, 0 errors) and passed in the candidate Taste suite (exit 0, 15 tests / 218 assertions). Chaos certification: 3 tests / 13 assertions, exit 0. Lint reported zero errors and warnings. Disposable fixtures reproduced the goal warning shapes, not a confirmed live regression. ADR 0186 records the inputs and commands.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1148, :assertions 7010, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.183.0 - 2026-12-19
 
