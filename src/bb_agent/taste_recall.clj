@@ -157,6 +157,26 @@
   [active query budget-chars]
   (pack-ranked (rank-eligible active query) budget-chars))
 
+(defn comparison-queries? [queries]
+  (and (vector? queries) (<= 1 (count queries) 8)
+       (every? #(and (string? %) (<= (count %) 2000) (not (str/blank? %))) queries)))
+
+(defn compare-packing
+  "Measure a draft against the same task queries and budget, without echoing task or rule text."
+  [before after queries budget rule-id]
+  (mapv (fn [i query]
+          (let [summary (fn [rules]
+                          (let [{:keys [context selected eligible-count]} (preview rules query budget)
+                                ids (into #{} (map :rule-id) selected)]
+                            [{:context-chars (count context) :eligible-count eligible-count
+                              :packed-count (count ids) :target-packed? (contains? ids rule-id)} ids]))
+                [old old-ids] (summary before)
+                [draft draft-ids] (summary after)]
+            {:query-index (inc i) :before old :draft draft
+             :entered-count (count (remove old-ids draft-ids))
+             :exited-count (count (remove draft-ids old-ids))}))
+        (range) queries))
+
 (defn explain
   "Diagnose the same recall and packing decision without returning rule text or examples."
   [active query budget-chars rule-id]

@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0186 — Compare a Taste revision before saving (v1.184.0)](adr/0186-v1-184-0-taste-revision-comparison.md)
+
 - [ADR 0185 — Compare retained REPL test runs (v1.183.0)](adr/0185-v1-183-0-repl-test-run-comparison.md)
 
 - [ADR 0184 — Continue bounded file reads without losing edit anchors (v1.182.0)](adr/0184-v1-182-0-bounded-file-read-continuation.md)

@@ -276,23 +276,24 @@
    {:type "function"
     :function
     {:name "taste_profile"
-     :description "Manage learned operator taste rules (record, revise, list, score, pack, explain, forget). For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
+     :description "Manage learned operator taste rules (record, revise, compare, list, score, pack, explain, forget). Compare dry-runs the same revision fields on 1–8 task queries and reports recall and context cost without saving. For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: record, revise, list, score, pack, explain, forget"}
-                   "rule" {:type "string" :description "Taste rule statement (for record or revise)"}
+      :properties {"action" {:type "string" :description "One of: record, revise, compare, list, score, pack, explain, forget"}
+                   "rule" {:type "string" :description "Taste rule statement (for record, revise or compare)"}
                    "polarity" {:type "string" :description "prefer | avoid (for record)"}
                    "domain" {:type "string" :description "code | prose | ui | ops | general"}
                    "prefer_terms" {:type "array" :items {:type "string"} :description "Preferred terms/idioms"}
                    "avoid_terms" {:type "array" :items {:type "string"} :description "Avoided terms/anti-patterns"}
-                   "recall_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "Task words or phrases for record/revise (e.g. 'release notes'). Nonempty cues replace inferred recall for unpinned rules; [] restores inferred recall. Scoped scoring uses the same recall cues."}
-                   "require_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise: every listed task word or phrase must occur for recall, even for pinned rules. [] clears this condition. Applies to scoped scoring, not unscoped scoring."}
-                   "exclude_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise: any listed task word or phrase vetoes recall, even for pinned rules. [] clears this condition. Applies to scoped scoring, not unscoped scoring."}
+                   "recall_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "Task words or phrases for record/revise/compare (e.g. 'release notes'). Nonempty cues replace inferred recall for unpinned rules; [] restores inferred recall. Scoped scoring uses the same recall cues."}
+                   "require_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise/compare: every listed task word or phrase must occur for recall, even for pinned rules. [] clears this condition. Applies to scoped scoring, not unscoped scoring."}
+                   "exclude_terms" {:type "array" :items {:type "string"} :maxItems 8 :description "For record/revise/compare: any listed task word or phrase vetoes recall, even for pinned rules. [] clears this condition. Applies to scoped scoring, not unscoped scoring."}
                    "good_example" {:type "string" :description "Positive exemplar snippet"}
                    "bad_example" {:type "string" :description "Negative exemplar snippet"}
                    "text" {:type "string" :description "Candidate output to score (for score)"}
                    "query" {:type "string" :description "Original task, not the candidate text. For pack, previews bounded context. For explain, shows what packed or why rules were skipped, without rule text and at most 20 decision rows. For score, restricts grading to recall-eligible rules and returns match reasons; omit for the full rubric. Blank queries are invalid for score."}
-                   "id" {:type "string" :description "Rule ID (required for revise or forget; optional for explain to show only this rule's decision)"}
+                   "queries" {:type "array" :minItems 1 :maxItems 8 :items {:type "string" :maxLength 2000} :description "For compare: representative tasks in order, including tasks where the draft rule should not pack. Rows use 1-based query indexes."}
+                   "id" {:type "string" :description "Rule ID (required for revise, compare or forget; optional for explain to show only this rule's decision)"}
                    "pinned" {:type "boolean" :description "Pin high-priority taste rule"}}
       :required ["action"]}}}
    {:type "function"

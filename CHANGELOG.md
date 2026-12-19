@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Learning Taste — Compare a preference revision before saving.** Use `taste_profile` with `action: "compare"`, a rule ID, the same fields as `revise`, and 1–8 representative task queries to see target inclusion, rules entering or leaving the pack, and context cost without changing the store. See [ADR 0186](docs/adr/0186-v1-184-0-taste-revision-comparison.md).
+
+  **Release receipt:** Persistent nREPL through the active tool handler went from unknown action to `:ok` with 3/3 paired reports. With one widget rule and four build fillers, requiring `widget` and excluding `quotation` kept the target on `build widget`, removed it on `build widget quotation`, and left it absent on `build dashboard`: precision 1/2 → 1/1, recall 1/1 → 1/1, and false positives 1/2 → 0/2 negatives. Packing stayed 884 characters per query (2,652 total); compare did not save, and a subsequent explicit revise/pack replay matched all three draft rows. `bb-agent.taste-test/compare-taste-revision-before-saving`, run via `bb -cp src:test:resources -e` with `clojure.test/test-vars`, failed against the isolated candidate baseline source overlay (exit 1, 14 failures, 0 errors) and passed in the candidate Taste suite (exit 0, 15 tests / 218 assertions). Chaos certification: 3 tests / 13 assertions, exit 0. Lint reported zero errors and warnings. Disposable fixtures reproduced the goal warning shapes, not a confirmed live regression. ADR 0186 records the inputs and commands.
+
 ## v1.183.0 - 2026-12-19
 
 - **RDD — Compare matched live REPL test runs without reexecuting them.** Use `repl_eval` with `action: "compare-tests"`, `before-id`, and `after-id` to see which vars recovered, started failing, or kept their verdict. Both runs must have the same explicit selection and complete attribution. See [ADR 0185](docs/adr/0185-v1-183-0-repl-test-run-comparison.md).

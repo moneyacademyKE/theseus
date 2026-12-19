@@ -6,8 +6,7 @@
    mechanical terms (`:prefer-terms`, `:avoid-terms`), bounded exemplars (`:good`/`:bad`),
    asymptotic confidence reinforcement, and opposite-polarity supersession.
 
-   Pure functions (`extract-taste-signals`, `score-output`, `pack-context`)
-   are separated from atomic I/O (`record!`, `distill-turn!`, `forget!`)."
+   Recall evaluation is separate from atomic store mutations."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
@@ -311,21 +310,21 @@
     []
     (mapv record! (extract-taste-signals input))))
 
+(defn- select-rules [st {:keys [domain min-confidence include-superseded?]
+                         :or {min-confidence 0.0 include-superseded? false}}]
+  (let [dom (when domain (keyword domain))]
+    (->> (vals (:rules st))
+         (filter (fn [r]
+                   (and (or include-superseded? (nil? (:superseded-by r)))
+                        (or (nil? dom) (= dom (:domain r)) (= :general (:domain r)))
+                        (>= (double (or (:confidence r) 0.0)) (double min-confidence)))))
+         (sort-by (juxt (comp not boolean :pinned?) #(- (double (or (:confidence %) 0.0))) :id))
+         vec)))
+
 (defn list-rules
   "List taste rules sorted by pinned-first, then confidence descending."
   ([] (list-rules {}))
-  ([{:keys [domain min-confidence include-superseded?]
-     :or {min-confidence 0.0 include-superseded? false}}]
-   (let [dom (when domain (keyword domain))]
-     (->> (vals (:rules (load-store)))
-          (filter (fn [r]
-                    (and (or include-superseded? (nil? (:superseded-by r)))
-                         (or (nil? dom) (= dom (:domain r)) (= :general (:domain r)))
-                         (>= (double (or (:confidence r) 0.0)) (double min-confidence)))))
-          (sort-by (juxt (comp not boolean :pinned?)
-                         (comp - #(double (or (:confidence %) 0.0)))
-                         :id))
-          vec))))
+  ([opts] (select-rules (load-store) opts)))
 
 (defn forget!
   "Delete a taste rule by ID. Pinned rules require `{:force? true}`."
@@ -434,15 +433,25 @@
                             (contains? args :exclude_terms) (assoc :exclude-terms (:exclude_terms args))))]
            (common/ok-result "taste_profile" {:rule r :output (str "Recorded taste rule " (:id r))})))
 
-      "revise"
+      ("revise" "compare")
       (with-edit-result
         (fn []
           (let [id (:id args)
                 patch (tool-revision args)]
             (when (empty? patch)
               (edit-error "Supply at least one field to revise"))
-            (let [r (get-in (mutate! #(revise-rule % id patch)) [:rules id])]
-              (common/ok-result "taste_profile" {:rule r :output (str "Revised taste rule " id)})))))
+            (if (= act "compare")
+              (let [queries (:queries args)
+                    _ (when-not (recall/comparison-queries? queries)
+                        (edit-error "Supply 1–8 nonblank task queries of at most 2000 characters each"))
+                    st (load-store)
+                    opts {:domain (:domain args) :min-confidence default-min-confidence}
+                    rows (recall/compare-packing (select-rules st opts)
+                                                 (select-rules (revise-rule st id patch) opts)
+                                                 queries default-pack-budget id)]
+                (common/ok-result "taste_profile" {:rows rows :output (pr-str rows)}))
+              (let [r (get-in (mutate! #(revise-rule % id patch)) [:rules id])]
+                (common/ok-result "taste_profile" {:rule r :output (str "Revised taste rule " id)}))))))
 
       "list"
       (let [rs (list-rules {:domain (:domain args)})]

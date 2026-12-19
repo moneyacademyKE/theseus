@@ -401,6 +401,41 @@
         (doseq [query ["Review the prerelease" "Release for INTERNAL REVIEW"]]
           (is (empty? (:selected (pack query)))))))))
 
+(deftest compare-taste-revision-before-saving
+  (with-tmp-home
+    (fn [_]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")
+            target (taste/record! {:rule (str "Summarize widget changes " (apply str (repeat 170 "w")))
+                                  :recall-terms ["widget"] :confidence 0.99})
+            _ (doseq [n (range 4)]
+                (taste/record! {:rule (str "Summarize build detail " n " " (apply str (repeat 170 "b")))
+                                :recall-terms ["build"] :confidence 0.8}))
+            queries ["build widget" "build widget quotation" "build dashboard"]
+            args {:action "compare" :id (:id target) :queries queries
+                  :exclude_terms ["quotation"] :require_terms ["widget"]}
+            store (taste/load-store)
+            report (tool args)
+            rows (:rows report)
+            pack-summary (fn [query]
+                           (let [{:keys [context selected eligible-count]} (tool {:action "pack" :query query})]
+                             {:context-chars (count context) :eligible-count eligible-count
+                              :packed-count (count selected)
+                              :target-packed? (boolean (some #(= (:id target) (:rule-id %)) selected))}))]
+        (is (= :ok (:status report)))
+        (is (= [1 2 3] (mapv :query-index rows)))
+        (is (= (mapv pack-summary queries) (mapv :before rows)))
+        (is (= [true true false] (mapv #(get-in % [:before :target-packed?]) rows)))
+        (is (= [true false false] (mapv #(get-in % [:draft :target-packed?]) rows)))
+        (is (= [884 884 884] (mapv #(get-in % [:draft :context-chars]) rows)))
+        (is (= [[0 0] [1 1] [0 0]] (mapv (juxt :entered-count :exited-count) rows)))
+        (is (not-any? #(str/includes? (str (:output report)) %) (conj queries (:rule target))))
+        (doseq [bad [nil [] [" "] [1] (vec (repeat 9 "widget")) [(apply str (repeat 2001 "x"))]]]
+          (is (str/includes? (str (:error/message (tool (assoc args :queries bad)))) "1–8")))
+        (is (= :error (:status (tool (assoc args :id "missing")))))
+        (is (= store (taste/load-store)))
+        (is (= :ok (:status (tool (assoc (dissoc args :queries) :action "revise")))))
+        (is (= (mapv pack-summary queries) (mapv :draft rows)))))))
+
 (deftest explain-recall-traces-the-wired-packer
   (with-tmp-home
     (fn [_]
