@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.182.0 - 2026-12-19
+
 - **Agent Effectiveness — Continue large file reads with bounded pages and reliable edit anchors.** Pass `pagination/next` back to `read_file`; it preserves explicit range ends and hashline mode, including for batched reads. Oversized-line previews have no edit anchor and do not count as complete reads. See [ADR 0184](docs/adr/0184-v1-182-0-bounded-file-read-continuation.md).
 
   **Release receipt:** Persistent nREPL `read_file` dispatch on a synthetic 6,500-line file: the continuation at line 2001 went from 4,500 to 2,000 lines and the hashed batch item went from 94,499 to 41,999 content bytes; four candidate pages recovered 6,500/6,500 lines in order. On a two-line fixture with a 70,000-character first line, the clipped preview stopped claiming an anchor and reading the tail no longer granted full-read credit. The same two tests, `read-file-continuations-keep-complete-lines-and-anchors-bounded` and `oversized-line-preview-never-grants-a-complete-read`, failed against an isolated baseline archive (exit 1, no test errors) and passed on the candidate (exit 0); focused suites passed 7 tests / 71 assertions. ADR 0184 has the commands and inputs. Host runtime and heal were healthy; the disposable goal fixture reproduced the missing-Git warning class, not a confirmed live regression.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1146, :assertions 6984, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.181.0 - 2026-12-19
 
