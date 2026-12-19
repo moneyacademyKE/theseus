@@ -2,9 +2,23 @@
 
 ## Unreleased
 
+## v1.181.0 - 2026-12-19
+
 - **RSI — Follow an exact failure signature across matched days, with call counts and explicit gaps.** Use `bb rsi evidence <activation-time-ISO-8601> --days <1-7> [--signature <exact-key>]`. See [ADR 0183](docs/adr/0183-v1-181-0-rsi-signature-follow-through.md).
 
   **Release receipt:** Persistent nREPL at `2026-01-02T12:00:00Z` with synthetic shell calls (five pairs requested, four complete) went from **0/1 explicit returns** to **1/1**, on day 2 after **0/1 calls → 1/1**, with day 4 unmeasured and day 5 pending. The exact-key CLI command went from **usage exit 2 → report** (**391 vs 6,446 characters** for focused vs full candidate EDN); absent exact keys report `:not-in-sample`. `bb-agent.rsi-empirical-test/activation-series-follows-exact-signatures` ran against an isolated baseline archive (exit **1**, 6 failures / 7 assertions, no errors; missing timeline and selector) and on the candidate (focused suite exit **0**, 12 tests / 113 assertions). Its fixture distinguishes mismatched coverage, no exposure, pending windows and first sightings from returns. ADR 0183 has the commands and inputs. Host runtime was healthy; a disposable goal fixture exercised the warning class, not a confirmed live regression.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1144, :assertions 6968, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.180.0 - 2026-12-19
 
