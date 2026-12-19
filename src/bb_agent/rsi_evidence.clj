@@ -245,6 +245,45 @@
              :status :measured-window
              :interpretation "Observational only; receipt counts are not usage counts or proof of causation."))))
 
+(defn- signature-follow-through [pairs]
+  (let [samples (mapcat (juxt #(get-in % [:before :signature-sample :counts])
+                             #(get-in % [:after :signature-sample :counts])) pairs)
+        owners (reduce (fn [m sample]
+                         (reduce-kv (fn [m k row] (update m k (fnil conj #{}) (:tool row)))
+                                    m sample))
+                       (sorted-map) samples)]
+    (into (sorted-map)
+          (for [[k tools] owners
+                :let [tool (first tools)
+                      seen-before? (and (= 1 (count tools))
+                                        (some (fn [pair]
+                                                (let [sample (get-in pair [:before :signature-sample])]
+                                                  (and (= :matched (get-in sample [:coverage tool :status]))
+                                                       (contains? (:counts sample) k))))
+                                              pairs))
+                      days (mapv (fn [{:keys [day status after]}]
+                                   (let [sample (:signature-sample after)
+                                         {:keys [usage-calls] coverage :status}
+                                         (get-in sample [:coverage tool] (coverage-for sample tool))
+                                         n (get-in sample [:counts k :count] 0)]
+                                     (cond
+                                       (= :pending status) {:day day :status :pending}
+                                       (< 1 (count tools)) {:day day :status :not-measured :reason :ambiguous-tool}
+                                       (not= :matched coverage) {:day day :status :not-measured :reason coverage}
+                                       :else {:day day :status (if (pos? n) :observed :not-seen)
+                                              :count n :calls usage-calls})))
+                                 pairs)]]
+            [k {:tool (when (= 1 (count tools)) tool)
+                :after-days days
+                :return-days (:returns
+                              (reduce (fn [{:keys [seen? quiet?] :as acc} {:keys [day status]}]
+                                        (case status
+                                          :not-seen (assoc acc :quiet? seen?)
+                                          :observed (cond-> (assoc acc :seen? true :quiet? false)
+                                                      quiet? (update :returns conj day))
+                                          acc))
+                                      {:seen? (boolean seen-before?) :returns []} days))}]))))
+
 (defn activation-series
   "Compare up to seven non-overlapping pairs of 24-hour windows, at equal
    distances from activation. Keep unmeasured and pending pairs visible."
@@ -281,7 +320,8 @@
                                         regressed? :regressed
                                         :else :unchanged)))
                                   pairs deltas))]))
-     :interpretation "Equal-distance day pairs, not matched weekdays or proof of causation; tallies count pairs, not calls."}))
+     :by-signature (signature-follow-through pairs)
+     :interpretation "Equal-distance day pairs, not matched weekdays or proof of causation; tool tallies count pairs. A signature return requires a covered sighting, a covered zero, then another covered sighting; intervening unmeasured days are not evidence of absence."}))
 
 (defn collect!
   "Compare the last two complete Nairobi days plus any registered fix windows.

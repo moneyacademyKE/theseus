@@ -302,12 +302,16 @@
 
       (usage! "Usage: bb config doctor | bb config apply <file> | bb config restore-last-good" 2))))
 
-(defn- handle-rsi-evidence [[activation flag n & extra]]
-  (if-not (and activation (or (nil? flag) (and (= "--days" flag) n (empty? extra))))
-    (usage! "Usage: bb rsi evidence <activation-time-ISO-8601> [--days <1-7>]" 2)
+(defn- handle-rsi-evidence [[activation flag n selector signature & extra]]
+  (if-not (and activation (or (nil? flag)
+                              (and (= "--days" flag) n (empty? extra)
+                                   (or (nil? selector)
+                                       (and (= "--signature" selector) (not (str/blank? signature)))))))
+    (usage! "Usage: bb rsi evidence <activation-time-ISO-8601> [--days <1-7> [--signature <exact-key>]]" 2)
     (try
       (println (pr-str (if flag
-                         (rsi/activation-series activation (parse-long n))
+                         (cond-> (rsi/activation-series activation (parse-long n))
+                           selector (rsi/focus-signature signature))
                          (rsi/activation-report activation))))
       (catch clojure.lang.ExceptionInfo e
         (if (some (ex-data e) [:invalid-activation? :invalid-days?])

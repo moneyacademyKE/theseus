@@ -410,6 +410,11 @@
   ([activation days now]
    (evidence/activation-series activation days (evidence-inputs (usage/load-events) now))))
 
+(defn focus-signature [series signature]
+  (assoc (select-keys series [:activation :requested-pairs :completed-pairs])
+         :signature signature
+         :follow-through (get-in series [:by-signature signature] {:status :not-in-sample})))
+
 (defn cycle!
   "Digest, analyze, report evidence, and optionally record proposals."
   [{:keys [min-events propose? now] :or {propose? true}}]

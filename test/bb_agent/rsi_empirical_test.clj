@@ -358,5 +358,41 @@
           (is (not (fs/exists? (fs/path tmp "state" "rsi")))))
         (with-redefs-fn {#'cli/usage! (fn [_ code] code)}
           #(doseq [args [["--days"] ["--days" "0"] ["--days" "8"] ["--days" "x"]
-                         ["--days" "2" "extra"] ["--day" "2"]]]
+                         ["--days" "2" "extra"] ["--day" "2"]
+                         ["--days" "2" "--signature"] ["--days" "2" "--signature" ""]
+                         ["--days" "2" "--signature" "shell:old" "extra"]]]
              (is (= 2 (apply cli/-main "rsi" "evidence" cut args)))))))))
+
+(deftest activation-series-follows-exact-signatures
+  (with-tmp-home
+    (fn [tmp]
+      (let [cut "2026-01-02T12:00:00Z"
+            now (Instant/parse "2026-01-05T12:00:00Z")
+            ledger (fs/path tmp "state" "receipts" "2026-01.jsonl")
+            report rsi/activation-series]
+        (write-cli-evidence-fixture! tmp "2026-01-01T12:00:00Z" cut "2026-01-03T12:00:00Z")
+        ;; The fixture's end-boundary shell failure is a first sighting on day 2.
+        (let [at "2026-01-03T12:00:00Z"]
+          (usage/append-event! {:usage/event :tool :created/at at :session/id "evidence-test"
+                                :tool/name "shell" :tool/status :error :ok false})
+          (spit (str ledger) (str (json/generate-string (receipt-at at "shell:old")) "\n") :append true))
+        (let [run (fn [& args]
+                    (with-redefs [rsi/activation-series #(report %1 %2 now)]
+                      (with-redefs-fn {#'cli/usage! (fn [_ code] (println code))}
+                        #(edn/read-string
+                          (with-out-str (apply cli/-main "rsi" "evidence" cut "--days" "4" args))))))
+              series (run)
+              focused (run "--signature" "shell:old")
+              old (get-in series [:by-signature "shell:old"])]
+          (is (= [2] (:return-days old)))
+          (is (= [] (get-in series [:by-signature "shell:outside" :return-days])))
+          (is (= :count-mismatch (get-in series [:by-signature "read_file:old" :after-days 0 :reason])))
+          (is (= [{:day 1 :status :not-seen :count 0 :calls 2}
+                  {:day 2 :status :observed :count 1 :calls 2}
+                  {:day 3 :status :not-measured :reason :no-exposure}
+                  {:day 4 :status :pending}]
+                 (:after-days old)))
+          (is (= {:activation cut :requested-pairs 4 :completed-pairs 3
+                  :signature "shell:old" :follow-through old} focused))
+          (is (< (count (pr-str focused)) (count (pr-str series))))
+          (is (= {:status :not-in-sample} (:follow-through (run "--signature" "shell")))))))))
