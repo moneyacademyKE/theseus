@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **RDD — Compare matched live REPL test runs without reexecuting them.** Use `repl_eval` with `action: "compare-tests"`, `before-id`, and `after-id` to see which vars recovered, started failing, or kept their verdict. Both runs must have the same explicit selection and complete attribution. See [ADR 0185](docs/adr/0185-v1-183-0-repl-test-run-comparison.md).
+
+  **Release receipt:** Persistent nREPL dispatched `test` with `:vars ["user/a" "b" "c" "d"] :reload? false`, flipped the synthetic fixture phase, and replayed the first `run-id`. Both runs returned 4 tests / 2 passing assertions / 2 failing assertions / 0 errors. `compare-tests` went from unknown action (0/4 transitions) to success (4/4: `a` recovered, `b` newly failing, `c` still passing, `d` still failing); the execution counter stayed 26 → 26. `compare-retained-test-runs-without-reexecution` in `bb-agent.v1110-rdd-bottlenecks-test`, run via `bb -cp src:test:resources -e` with `clojure.test/test-vars`, failed against an isolated baseline archive (exit 1, 4 assertion failures, 0 errors) and passed on the candidate (exit 0, 8/8 assertions). Focused suites: 27 tests / 259 assertions, exit 0. `bb lint` exited 0. Host runtime was healthy; disposable fixtures reproduced warning shapes, not a confirmed live regression. ADR 0185 records the commands and inputs.
+
 ## v1.182.0 - 2026-12-19
 
 - **Agent Effectiveness — Continue large file reads with bounded pages and reliable edit anchors.** Pass `pagination/next` back to `read_file`; it preserves explicit range ends and hashline mode, including for batched reads. Oversized-line previews have no edit anchor and do not count as complete reads. See [ADR 0184](docs/adr/0184-v1-182-0-bounded-file-read-continuation.md).

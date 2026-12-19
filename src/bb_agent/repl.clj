@@ -196,6 +196,9 @@
 (defn- arg [m k]
   (get m k (get m (name k))))
 
+(defn- run-id? [id]
+  (and (string? id) (re-matches #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" id)))
+
 (defn- test-request [args scope transport]
   (let [keys* [:ns :var :vars :file :reload?]
         selectors (into {} (keep (fn [k] (when-some [v (arg args k)] [k v]))) keys*)
@@ -208,13 +211,49 @@
           (seq selectors)
           (error "test :run-id cannot be combined with :ns, :var, :vars, :file, or :reload?")
 
-          (not (and (string? id) (re-matches #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" id)))
+          (not (run-id? id))
           (error "test :run-id must be a journal run ID")
 
           :else
           (if-let [selection (repl-ops/find-test-selection scope id)]
             (run! selection)
             (error "Test run not found in this workspace and session's retained history")))))))
+
+(defn- compare-test-request [args scope]
+  (let [before-id (arg args :before-id)
+        after-id (arg args :after-id)
+        tags {:action :compare-tests :test/before-id before-id :test/after-id after-id}
+        error #(assoc tags :ok? false :error %)]
+    (if-not (and (run-id? before-id) (run-id? after-id) (not= before-id after-id))
+      {:ok? false :action :compare-tests :error "compare-tests needs two distinct journal run IDs: :before-id and :after-id"}
+      (let [runs (repl-ops/find-test-runs scope #{before-id after-id})
+            before (get runs before-id)
+            after (get runs after-id)
+            selection (:test/selection before)
+            comparable? #(and (:test/selection-complete? %) (:test/failures-complete? %))]
+        (cond
+          (not (and before after))
+          (error "Both test runs must be in this workspace and session's retained history")
+
+          (not (and (seq (:vars selection)) (= selection (:test/selection after))))
+          (error "Compare identical explicit :vars selections (including order and reload mode); replay the first run by ID")
+
+          (not (and (comparable? before) (comparable? after)))
+          (error "Both runs need complete selection and failure attribution; older, skipped, or clipped runs cannot be compared")
+
+          :else
+          (let [failed-before (set (:test/failing-vars before))
+                failed-after (set (:test/failing-vars after))
+                transitions (group-by (fn [v] [(contains? failed-before v) (contains? failed-after v)])
+                                      (:vars selection))]
+            (assoc tags :ok? true
+                   :test/before-summary (:test/summary before)
+                   :test/after-summary (:test/summary after)
+                   :test/compared (count (:vars selection))
+                   :test/newly-failing (get transitions [false true] [])
+                   :test/recovered (get transitions [true false] [])
+                   :test/still-failing (get transitions [true true] [])
+                   :test/still-passing (get transitions [false false] []))))))))
 
 (defn- inspect-tests!
   "Discover live test vars and offer an exact, no-reload test selection."
@@ -263,6 +302,7 @@
    - `eval` (default): evaluate `:code` in persistent nREPL session
    - `reload`: `(require 'ns :reload)` in live session
    - `test`: run `:var`, same-namespace `:vars`, or `:ns` in live session, or replay an exact selection by `:run-id`
+   - `compare-tests`: compare two retained explicit selections without executing tests
    - `inspect`: live introspection, including focused test discovery (`kind=tests`)
    - `history`: read the journal (kind test selects this session's workspace test runs)
    - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
@@ -273,7 +313,7 @@
         sid (or (:session/id args) "default")
         t-ms (arg args :timeout-ms)
         port (arg args :nrepl-port)
-        scope (when (or (= action "test") (and (= action "history") (= "test" (arg args :kind))))
+        scope (when (or (#{"test" "compare-tests"} action) (and (= action "history") (= "test" (arg args :kind))))
                 {:cwd (repl-session/canon-dir cwd) :session/id sid})
         res (case action
               "eval" (let [code-s (arg args :code)
@@ -292,6 +332,7 @@
                                              :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "test" (test-request args scope {:cwd cwd :session-id sid
                                                 :timeout-ms (or t-ms 15000) :nrepl-port port})
+              "compare-tests" (compare-test-request args scope)
               "inspect" (let [kind (arg args :kind)
                               opts {:kind kind :target (arg args :target) :ns (arg args :ns)
                                     :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
@@ -325,7 +366,8 @@
                   :value (if run-id (pr-str (:test/summary res)) (:value res))
                   :ms (:ms res)
                   :test-run (when run-id
-                              (assoc (select-keys res [:test/summary :test/rerun :test/selection])
+                              (assoc (select-keys res [:test/summary :test/rerun :test/selection
+                                                       :test/selection-complete? :test/failures-complete? :test/failing-vars])
                                      :scope scope :test/run-id run-id))}))
         res (cond-> res (and run-id saved) (assoc :test/run-id run-id))]
     (if (:ok? res)

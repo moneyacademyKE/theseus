@@ -99,10 +99,10 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), compare-tests (classify changes between two retained explicit selections without rerunning), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, inspect, taps, clear-taps, history, status, restart"}
+      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, compare-tests, inspect, taps, clear-taps, history, status, restart"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
                    "var" {:type "string" :description "Single test var name or ns/var (for action=test)"}
@@ -111,6 +111,8 @@
                    "file" {:type "string" :description "Clojure file path for reload, test, or inspect kind=tests; test operations resolve the associated *-test namespace"}
                    "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
                    "run-id" {:type "string" :description "For action=test, replay the exact selection and reload mode of a retained test run in this workspace/session. Use test/run-id from the verdict or test history. Mutually exclusive with ns, file, var, vars and reload?."}
+                   "before-id" {:type "string" :description "Baseline test/run-id for compare-tests; the run must use an explicit :vars selection."}
+                   "after-id" {:type "string" :description "Candidate test/run-id for compare-tests. Replay the baseline selection to match order and reload mode."}
                    "kind" {:type "string" :description "Introspection kind for action=inspect: doc, source, dir, ns-vars (ghost-state inventory), sample (bounded live value/atom deref), tests (discover live clojure.test vars by target namespace or file; use returned test/run to run a complete selection without reloading), macroexpand-1, macroexpand, apropos, meta, last-error. For action=history, use test to retrieve completed test runs, exact replay IDs, and failure-only rerun arguments scoped to the current workspace and session."}
                    "target" {:type "string" :description "Symbol or pattern to inspect; for kind=tests use a namespace or supply file instead"}
                    "query" {:type "string" :description "Optional case-insensitive substring filter for history or inspect kind=tests"}

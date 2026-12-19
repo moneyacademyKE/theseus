@@ -157,10 +157,12 @@
             {:ns target :qualified qualified}
             {:error ":vars contains duplicate test names"}))))))
 
-(defn- report-test-form [run-form]
+(defn- report-test-form [run-form qualified]
   ;; Capture report events inside the remote session. Delegating to the original
   ;; reporter preserves assertion counts, human output, and custom reporting.
   (str "(let [seen (volatile! [])"
+       "      pending (volatile! '" (pr-str (when qualified (set qualified))) ")"
+       "      ended (volatile! 0)"
        "      id-budget (volatile! 6000)"
        "      diagnostics (volatile! [])"
        ;; The summary is nested EDN. Budget for escaped text as well as plain text.
@@ -179,6 +181,8 @@
        ;; Send text over stdout, not in the verdict value that nREPL can clip.
        "      result (binding [clojure.test/*test-out* *out* clojure.test/report"
        "               (fn [event]"
+       "                 (when (and (some? @pending) (= :end-test-var (:type event)))"
+       "                   (vswap! ended inc) (vswap! pending disj (str (symbol (:var event)))))"
        "                 (when (#{:fail :error} (:type event))"
        "                   (vswap! events inc)"
        "                   (when (< (count @diagnostics) 4)"
@@ -203,6 +207,7 @@
        "                     (vreset! clipped? true)))"
        "                 (report event))] " run-form ")]"
        " (assoc result :diagnostics @diagnostics"
+       "        :selection-complete? (and (some? @pending) (empty? @pending) (= @ended (:test result)))"
        "        :failure-events @events :failing-vars @seen :failures-clipped? @clipped?))"))
 
 (defn- rerun-data [summary ns-s qualified full-var reload?]
@@ -283,7 +288,7 @@
                             "   (clojure.test/test-var v)"
                             "   (assoc @clojure.test/*report-counters* :test 1))))")
                        :else (str "(clojure.test/run-tests '" ns-s ")"))
-            code (str "(do " req-form " (pr-str " (report-test-form run-form) "))")
+            code (str "(do " req-form " (pr-str " (report-test-form run-form qualified) "))")
             res (rs/eval-in-session! {:code code
                                       :cwd cwd
                                       :session-id session-id
@@ -307,7 +312,8 @@
                             valid-counts? (str "Tests failed: fail=" (:fail summary) " error=" (:error summary))
                             (string? (:error summary)) (:error summary)
                             :else "No readable test verdict returned by nREPL"))
-              qualified (assoc :test/vars qualified)
+              qualified (assoc :test/vars qualified
+                               :test/selection-complete? (and (:selection-complete? summary) (= (count qualified) (:test summary))))
               valid-counts? (assoc :test/selection (cond-> {:reload? reload?}
                                                      qualified (assoc :vars qualified)
                                                      full-var (assoc :var full-var)
@@ -456,7 +462,8 @@
   (when (= scope (:scope test-run))
     (-> entry
         (dissoc :test-run)
-        (merge scope (select-keys test-run [:test/summary :test/rerun :test/run-id :test/selection])))))
+        (merge scope (select-keys test-run [:test/summary :test/rerun :test/run-id :test/selection
+                                           :test/selection-complete? :test/failures-complete? :test/failing-vars])))))
 
 (defn- legacy-entry [{:keys [test-run] :as entry}]
   (let [{:keys [fail error]} (:test/summary test-run)]
@@ -483,9 +490,11 @@
      :count (count entries)
      :entries entries}))
 
-(defn find-test-selection
-  "Resolve an exact replay from retained journal rows in the caller's test scope."
-  [scope run-id]
-  (some (fn [{id :test/run-id selection :test/selection}]
-          (when (= id run-id) selection))
+(defn find-test-runs
+  [scope ids]
+  (into {} (keep (fn [{id :test/run-id :as entry}] (when (contains? ids id) [id entry])))
         (:entries (read-journal {:test-scope scope :limit max-journal-entries}))))
+
+(defn find-test-selection
+  [scope run-id]
+  (get-in (find-test-runs scope #{run-id}) [run-id :test/selection]))

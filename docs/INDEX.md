@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0185 — Compare retained REPL test runs (v1.183.0)](adr/0185-v1-183-0-repl-test-run-comparison.md)
+
 - [ADR 0184 — Continue bounded file reads without losing edit anchors (v1.182.0)](adr/0184-v1-182-0-bounded-file-read-continuation.md)
 
 - [ADR 0183 — Follow exact RSI failure signatures across days (v1.181.0)](adr/0183-v1-181-0-rsi-signature-follow-through.md)

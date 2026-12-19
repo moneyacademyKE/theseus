@@ -204,6 +204,43 @@
         (repl-session/stop-server! tmp)
         (fs/delete-tree tmp)))))
 
+(deftest compare-retained-test-runs-without-reexecution
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-test-compare-"}))
+        cfg {:cwd tmp :session/id "test-compare" :approval/mode :auto-all
+             :outbox-root (str (fs/path tmp "outbox"))}
+        call #(tool/handle-tool-request {:tool/name "repl_eval" :tool/args %} cfg)]
+    (try
+      (is (= :ok (:status (call {:code (str "(require '[clojure.test :as t]) "
+                                           "(def phase (atom :before)) (def hits (atom 0)) "
+                                           "(defn check [expected] (swap! hits inc) (t/is (not= expected @phase))) "
+                                           "(t/deftest a (check :before)) (t/deftest b (check :after)) "
+                                           "(t/deftest c (check :never)) (t/deftest d (check @phase))")}))))
+      (let [selection {:action "test" :vars ["user/a" "b" "c" "d"] :reload? false}
+            before (call selection)
+            _ (call {:code "(reset! phase :after)"})
+            after (call {:action "test" :run-id (:test/run-id before)})
+            args {:action "compare-tests" :before-id (:test/run-id before) :after-id (:test/run-id after)}
+            delta (call args)]
+        (is (= {:test 4 :pass 2 :fail 2 :error 0} (:test/summary before) (:test/summary after)))
+        (is (= {:status :ok :test/compared 4 :test/recovered ["user/a"]
+                :test/newly-failing ["user/b"] :test/still-passing ["user/c"] :test/still-failing ["user/d"]}
+               (select-keys delta [:status :test/compared :test/recovered :test/newly-failing
+                                   :test/still-passing :test/still-failing])))
+        (is (= "8" (:value (call {:code "@hits"}))))
+        (let [foreign (tool/handle-tool-request {:tool/name "repl_eval" :tool/args args}
+                                                (assoc cfg :session/id "another-session"))
+              different (call (assoc selection :vars ["user/b" "a" "c" "d"]))]
+          (is (re-find #"workspace and session" (or (:error/message foreign) "")))
+          (is (re-find #"identical explicit" (or (:error/message (call (assoc args :after-id (:test/run-id different)))) ""))))
+        (call {:code (str "(t/use-fixtures :each (fn [f] (when-not (= 1 (swap! hits inc)) (f)))) "
+                          "(reset! hits 0)")})
+        (let [skipped (call selection)]
+          (is (= 3 (get-in skipped [:test/summary :test])))
+          (is (re-find #"complete selection" (or (:error/message (call (assoc args :after-id (:test/run-id skipped)))) "")))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)))))
+
 (deftest repl-gate-requires-substantive-rdd-action-not-status
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v1110-gate-"}))
         f (fs/path tmp "x.clj")
