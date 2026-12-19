@@ -136,7 +136,7 @@
                                               :end_anchor end_anchor
                                               :new_text new-s})
 
-      (or (= ::common/invalid s-line) (= ::common/invalid e-line))
+      (or (= :bb-agent.tool.common/invalid s-line) (= :bb-agent.tool.common/invalid e-line))
       {:error "start_line and end_line must be positive integers"}
 
       (and s-line e-line)
@@ -251,7 +251,24 @@
            :replacements (:replacements res)
            :edits-applied (count edits)})))))
 
-(defn edit-file! [{:keys [path] :as args}]
+(defn- preview-diff [original updated]
+  (let [lines #(if (empty? %) [] (str/split % #"(?<=\n)"))
+        before (lines original)
+        after (lines updated)
+        common-lines (fn [a b] (count (take-while true? (map = a b))))
+        prefix (common-lines before after)
+        suffix (common-lines (rseq (subvec before prefix))
+                             (rseq (subvec after prefix)))
+        excerpt (fn [v]
+                  (let [span (subvec v prefix (- (count v) suffix))
+                        text (apply str span)
+                        limit 2000]
+                    {:lines (count span)
+                     :text (subs text 0 (min limit (count text)))
+                     :truncated? (> (count text) limit)}))]
+    {:start-line (inc prefix) :before (excerpt before) :after (excerpt after)}))
+
+(defn edit-file! [{:keys [path preview] :as args}]
   (let [sid (:session/id args)
         target (path/checked-write-path "edit_file" path)]
     (cond
@@ -331,12 +348,27 @@
                                    {:path path :executed? false})
 
               :else
-              (let [guard (knowledge/guard-write! path)]
-                (if (= :refused (:verdict guard))
+              (let [guard (if (true? preview)
+                            (knowledge/write-verdict path)
+                            (knowledge/guard-write! path))
+                    result (cond-> {:path (str target)
+                                    :bytes bytes
+                                    :mode (:mode tx)
+                                    :replacements (:replacements tx)
+                                    :changed? (not= original updated)}
+                             (:edits-applied tx) (assoc :edits-applied (:edits-applied tx)))]
+                (cond
+                  (= :refused (:verdict guard))
                   (common/error-result "edit_file"
                                        (str "edit refused by protection tier ("
                                             (name (:tier guard)) "): " path)
                                        {:path path :tier (:tier guard)})
+
+                  (true? preview)
+                  (common/ok-result "edit_file" (assoc result :preview? true
+                                                             :diff (preview-diff original updated)))
+
+                  :else
                   (do
                     (path-lock/with-path-lock
                       (str target)
@@ -351,12 +383,7 @@
                                              vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))]
                                          (run-v! verify-cmd vcwd 30000)))]
                       (merge (common/ok-result "edit_file"
-                                               (merge (cond-> {:path (str target)
-                                                               :bytes bytes
-                                                               :mode (:mode tx)
-                                                               :replacements (:replacements tx)
-                                                               :changed? (not= original updated)}
-                                                        (:edits-applied tx) (assoc :edits-applied (:edits-applied tx))
+                                               (merge (cond-> result
                                                         verify-res (assoc :verify verify-res))
                                                       (when (repl/clojure-file? target)
                                                         (repl-ops/try-reload-file-ns!

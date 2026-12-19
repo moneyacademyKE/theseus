@@ -3,6 +3,7 @@
             [bb-agent.config :as config]
             [bb-agent.security :as sec]
             [bb-agent.tool :as tool]
+            [bb-agent.tool.process :as process]
             [bb-agent.turn-integrity :as ti]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -14,6 +15,64 @@
         (f dir))
       (finally
         (fs/delete-tree dir)))))
+
+(deftest edit-preview-validates-without-writing-or-verifying
+  (with-tmp-dir
+    (fn [dir]
+      (let [f (str (fs/path dir "workflow.txt"))
+            original "title\n  mode=old\nfooter\n"
+            updated "title\n  mode=new\nend\n"
+            calls (atom 0)
+            cfg {:cwd (str dir) :outbox-root (str (fs/path dir "outbox"))
+                 :approval/ask (constantly :approved)}
+            args {:path "workflow.txt"
+                  :edits [{:old_text "mode=old" :new_text "mode=new"}
+                          {:old_text "footer" :new_text "end"}]
+                  :verify_cmd "printf fixture"}
+            request #(tool/handle-tool-request {:tool/name "edit_file" :tool/args %} cfg)]
+        (spit f original)
+        (with-redefs [process/run-verify-cmd! (fn [& _] (swap! calls inc) {:exit 0})]
+          (let [preview (request (assoc args :preview true))]
+            (is (= :ok (:status preview)))
+            (is (true? (:preview? preview)))
+            (is (= {:start-line 2
+                    :before {:lines 2 :text "  mode=old\nfooter\n" :truncated? false}
+                    :after {:lines 2 :text "  mode=new\nend\n" :truncated? false}}
+                   (:diff preview)))
+            (is (= original (slurp f)))
+            (is (zero? @calls)))
+          (let [applied (request args)]
+            (is (= :ok (:status applied)))
+            (is (= {:exit 0} (:verify applied)))
+            (is (= updated (slurp f)))
+            (is (= 1 @calls))))))))
+
+(deftest edit-preview-bounds-excerpts-and-does-not-snapshot
+  (with-tmp-dir
+    (fn [dir]
+      (let [f (fs/path dir "brain" "sample.txt")
+            original (apply str (repeat 2100 "a"))
+            cfg {:cwd (str dir) :outbox-root (str (fs/path dir "outbox"))
+                 :approval/ask (constantly :approved)}
+            request #(tool/handle-tool-request
+                      {:tool/name "edit_file"
+                       :tool/args (merge {:path (str f) :preview true} %)} cfg)]
+        (fs/create-dirs (fs/parent f))
+        (spit (str f) original)
+        (testing "failed batch reports the failing edit without applying the prefix"
+          (let [bad (request {:edits [{:start_line 1 :end_line 1 :new_text "new"}
+                                      {:old_text "missing" :new_text "x"}]})]
+            (is (= :error (:status bad)))
+            (is (= 1 (:edit-index bad)))
+            (is (= original (slurp (str f))))))
+        (testing "valid preview on a strict file does not produce a backup"
+          (let [result (request {:start_line 1 :end_line 1 :new_text "new"})
+                before (get-in result [:diff :before])]
+            (is (= :ok (:status result)))
+            (is (= {:lines 1 :text (subs original 0 2000) :truncated? true} before))
+            (is (nil? (:snapshot result)))
+            (is (= ["sample.txt"] (mapv fs/file-name (fs/list-dir (fs/parent f)))))
+            (is (= original (slurp (str f))))))))))
 
 (deftest read-file-supports-line-ranges
   (with-tmp-dir

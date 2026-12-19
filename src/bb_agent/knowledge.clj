@@ -463,6 +463,19 @@
       bak
       (snapshot! path))))
 
+(defn write-verdict
+  "Classify a target without taking a pre-write snapshot."
+  [path]
+  (let [home (fs/path (config/home))
+        target (fs/normalize (fs/absolutize (fs/path path)))
+        rel (when (fs/starts-with? target home)
+              (str (fs/relativize home target)))
+        tier (if rel (tier-of rel) :unclassified)]
+    {:path (str target)
+     :relative rel
+     :tier tier
+     :verdict (if (= tier :forbidden) :refused :allowed)}))
+
 (defn guard-write!
   "The write seam: classify a path against `protection-tiers`, refuse
    `:forbidden`, and snapshot `:strict` files before the bytes move.
@@ -506,25 +519,13 @@
      resolves symlinks against the real disk and returns `/private/...` on macOS,
      which would make every prefix comparison against `$THESEUS_HOME` fail open."
   [path]
-  (let [home (fs/path (config/home))
-        target (fs/normalize (fs/absolutize (fs/path path)))
-        inside? (fs/starts-with? target home)
-        rel (when inside? (str (fs/relativize home target)))
-        tier (if inside? (tier-of rel) :unclassified)
-        verdict (if (= tier :forbidden) :refused :allowed)
-        ;; :strict and :instrument are both snapshotted. An instrument is not
-        ;; blocked (a human turn fixes a misjudging grader by hand) but its
-        ;; pre-write bytes are kept, so a verdict measured under the old bytes
-        ;; stays attributable to them.
+  (let [{:keys [path tier verdict] :as result} (write-verdict path)
+        ;; Keep the pre-write bytes for strict and instrument paths.
         snapshot (when (and (= verdict :allowed)
                             (contains? #{:strict :instrument} tier)
-                            (fs/regular-file? target))
-                   (snapshot-unless-same-second! (str target)))]
-    {:path (str target)
-     :relative rel
-     :tier tier
-     :verdict verdict
-     :snapshot snapshot}))
+                            (fs/regular-file? path))
+                   (snapshot-unless-same-second! path))]
+    (assoc result :snapshot snapshot)))
 
 ;; ----------------------------------------------------------------- curator
 

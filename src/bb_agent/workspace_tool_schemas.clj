@@ -40,6 +40,7 @@
                    "start_line" {:type "integer" :description "1-based start line (inclusive, for line-range mode)"}
                    "end_line" {:type "integer" :description "1-based end line (inclusive, for line-range mode)"}
                    "edits" {:type "array" :description "Optional non-empty list of edit objects ({old_text, new_text, replace_all?} or {start_line, end_line, new_text}) applied atomically in one write"}
+                   "preview" {:type "boolean" :description "Validate the edit and return a bounded before/after diff without writing, running verify_cmd or reloading. To apply, send the same edit without preview; the file is checked again."}
                    "verify_cmd" {:type "string" :description "Optional verification shell command run inline right after writing (saves a follow-up shell round-trip)"}}
       :required ["path"]}}}
    {:type "function"
