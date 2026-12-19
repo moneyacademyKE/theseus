@@ -51,3 +51,11 @@ bb lint
 ```
 
 The new dispatcher tests pass an explicit fixture outbox path and use a local approval stub; no external sends are needed.
+
+### Runner repair receipt
+
+The original candidate pulled `knowledge.clj` into the diff for a read-only guard helper. On the four candidate files the bare task exited 0, but the runner rejected two findings in that file (the existing long `-main` and file length; score 16). The repair leaves `knowledge.clj` byte-for-byte at `31245bd`. Preview uses the existing `knowledge/tier-of` classifier without calling the snapshotting guard; apply still uses the unchanged guard. The small preview adapter mirrors the guard's lexical home lookup, so a future change to that lookup should be checked against both paths.
+
+- Persistent nREPL `(repair-probe)` replayed `old` → `new` via `handle-tool-request` before and after the repair, with a disposable home and outbox. In both runs, 1/1 protected-but-editable `brain/sample.txt` previews preserved the bytes and 1/1 applies wrote `new` with a snapshot; 2/2 requests (preview and apply) against the synthetic forbidden `brain/approval-baseline.edn` returned `:error` / `:forbidden` and left `old` unchanged. `edit-preview-and-apply-refuse-forbidden-target` ratchets the forbidden case in the registered surgical I/O suite alongside the original batch and snapshot tests. This is parity coverage, not another product outcome.
+- The same original batch test still failed on the `31245bd` overlay (6/9 failures, exit 1: it wrote and verified instead of previewing) and passed on the repaired candidate (9/9, exit 0). Re-running `$focused` above: 70 tests, 462 assertions, zero failures/errors, exit 0; `bb lint` and `git diff --check 31245bd` exited 0.
+- With the disposable environment above, `bb anti-slop $(git diff --name-only 31245bd -- src test)` on the repaired release scanned 3 files, score 0, zero findings, exit 0. To reproduce the original failure, extract the same three files plus `src/bb_agent/knowledge.clj` with `git show 549023a:<path>` into a disposable directory and pass those four copies to the same `bb anti-slop` task: 4 files, score 16, two findings, exit 0.

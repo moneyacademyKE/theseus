@@ -24,6 +24,8 @@
 - `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
 - `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
+**Runner repair receipt:** The original bare anti-slop run exited 0 but the runner rejected 2 findings in the touched `knowledge.clj` (score 16, 4 files). The repair leaves that file unchanged from the release base and reuses its tier classifier without snapshotting in preview. `bb anti-slop $(git diff --name-only 31245bd -- src test)` now exits 0 with score 0 and zero findings across 3 files. Persistent nREPL `(repair-probe)` preserved the same behavior before and after: 1/1 strict previews left bytes unchanged, 1/1 applies wrote with a snapshot, and preview and apply both refused the same synthetic forbidden target (2/2). `edit-preview-and-apply-refuse-forbidden-target` covers the refusal in the registered surgical I/O suite. The original batch regression still failed against `31245bd` (6/9 failures, exit 1) and passed on the repair (9/9, exit 0); `$focused` now passes 70 tests and 462 assertions, exit 0. Lint and `git diff --check 31245bd` also passed. See the [repair replay](docs/adr/0188-v1-186-0-edit-preview.md#runner-repair-receipt).
+
 ## v1.185.0 - 2026-12-19
 
 - **RSI — Compare matched exposure for an exact failure signature.** `bb rsi evidence ACTIVATION --days N --signature KEY` now reports paired call and failure counts, marks unmeasured days, and shows whether the signature rate moved consistently without letting traffic shifts dominate the comparison. See [ADR 0187](docs/adr/0187-v1-185-0-matched-rsi-signature-exposure.md).

@@ -1,6 +1,7 @@
 (ns bb-agent.tool.file-edit
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.config :as config]
             [bb-agent.hashline :as hashline]
             [bb-agent.knowledge :as knowledge]
             [bb-agent.path-lock :as path-lock]
@@ -268,6 +269,15 @@
                      :truncated? (> (count text) limit)}))]
     {:start-line (inc prefix) :before (excerpt before) :after (excerpt after)}))
 
+(defn- preview-write-verdict [path]
+  ;; Match guard-write!'s lexical home lookup without calling its snapshot seam.
+  (let [home (fs/path (config/home))
+        target (fs/normalize (fs/absolutize (fs/path path)))]
+    (when (fs/starts-with? target home)
+      (let [tier (knowledge/tier-of (str (fs/relativize home target)))]
+        (when (= :forbidden tier)
+          {:tier tier :verdict :refused})))))
+
 (defn edit-file! [{:keys [path preview] :as args}]
   (let [sid (:session/id args)
         target (path/checked-write-path "edit_file" path)]
@@ -349,7 +359,7 @@
 
               :else
               (let [guard (if (true? preview)
-                            (knowledge/write-verdict path)
+                            (preview-write-verdict path)
                             (knowledge/guard-write! path))
                     result (cond-> {:path (str target)
                                     :bytes bytes

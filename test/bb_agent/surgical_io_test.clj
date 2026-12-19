@@ -74,6 +74,26 @@
             (is (= ["sample.txt"] (mapv fs/file-name (fs/list-dir (fs/parent f)))))
             (is (= original (slurp (str f))))))))))
 
+(deftest edit-preview-and-apply-refuse-forbidden-target
+  (with-tmp-dir
+    (fn [dir]
+      (let [f (fs/path dir "brain" "approval-baseline.edn")
+            cfg {:cwd (str dir) :outbox-root (str (fs/path dir "outbox"))
+                 :approval/ask (constantly :approved)}]
+        (fs/create-dirs (fs/parent f))
+        (spit (str f) "old\n")
+        (doseq [preview [true false]]
+          (let [result (tool/handle-tool-request
+                        {:tool/name "edit_file"
+                         :tool/args {:path (str f) :old_text "old"
+                                     :new_text "new" :preview preview}}
+                        cfg)]
+            (is (= {:status :error :tier :forbidden}
+                   (select-keys result [:status :tier]))))
+          (is (= "old\n" (slurp (str f))))
+          (is (= ["approval-baseline.edn"]
+                 (mapv fs/file-name (fs/list-dir (fs/parent f))))))))))
+
 (deftest read-file-supports-line-ranges
   (with-tmp-dir
     (fn [dir]
