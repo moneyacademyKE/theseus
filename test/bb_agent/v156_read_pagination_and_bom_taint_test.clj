@@ -53,6 +53,56 @@
             (is (= "hello\nworld\n" (:content r-small)))
             (is (true? (tool-file/was-fully-read? sid small)))))))))
 
+(deftest read-file-continuations-keep-complete-lines-and-anchors-bounded
+  (with-temp-home
+    (fn [tmp]
+      (let [path (str (fs/path tmp "big.log"))
+            lines (mapv #(format "line-%04d" %) (range 1 6501))
+            sid (str (random-uuid))
+            cfg {:cwd (str tmp) :session/id sid :approval/mode :auto-all
+                 :hooks/enabled? false :repl/enforce false :outbox-root (str (fs/path tmp "outbox"))}
+            read! #(tool/handle-tool-request {:tool/name "read_file" :tool/args %} cfg)]
+        (spit path (str/join "\n" lines))
+        (let [first-page (read! {:path path})
+              second-page (read! {:path path :start_line 2001})
+              third-page (read! {:path path :start_line 4001})
+              last-page (read! {:path path :start_line 6001})
+              pages [first-page second-page third-page last-page]
+              item (first (:files (read! {:paths [{:path path :start_line 2001
+                                                   :end_line 4250 :hashlines true}]})))]
+          (is (= [2000 4000 6000 6500] (mapv :end-line pages)))
+          (is (= [2001 4001 6001 nil] (mapv #(get-in % [:pagination/next :start_line]) pages)))
+          (is (= lines (vec (mapcat #(str/split-lines (:content %)) pages))))
+          (is (tool-file/was-fully-read? sid path))
+          (is (= 41999 (:bytes item)))
+          (is (re-find #"^2001:[0-9a-f]{4}\| line-2001" (:content item)))
+          (is (= {:path path :start_line 4001 :end_line 4250 :hashlines true}
+                 (:pagination/next item)))
+          (when-let [args (:pagination/next item)]
+            (let [tail (read! args)]
+              (is (= 4250 (:end-line tail)))
+              (is (nil? (:pagination/next tail))))))))))
+
+(deftest oversized-line-preview-never-grants-a-complete-read
+  (with-temp-home
+    (fn [tmp]
+      (let [path (str (fs/path tmp "dense.log"))
+            sid (str (random-uuid))
+            cfg {:cwd (str tmp) :session/id sid :approval/mode :auto-all
+                 :hooks/enabled? false :repl/enforce false :outbox-root (str (fs/path tmp "outbox"))}
+            read! #(tool/handle-tool-request {:tool/name "read_file" :tool/args %} cfg)
+            wide (str (apply str (repeat 22000 "€")) "\ntail")]
+        (spit path wide)
+        (let [preview (read! {:path path :hashlines true})
+              tail (read! {:path path :start_line 2 :hashlines true})]
+          (is (= 65535 (:bytes preview)))
+          (is (= (apply str (repeat 21845 "€")) (:content preview)))
+          (is (= [1 0] ((juxt :pagination/partial-line :end-line) preview)))
+          (is (not (:hashlines? preview)))
+          (is (= {:path path :start_line 2 :hashlines true} (:pagination/next preview)))
+          (is (re-find #"^2:[0-9a-f]{4}\| tail$" (:content tail)))
+          (is (not (tool-file/was-fully-read? sid path))))))))
+
 (deftest security-allows-leading-utf8-bom-and-flags-midtext-zero-width-test
   (testing "Byte-0 UTF-8 BOM does not false-trigger :zero-width-chars, while mid-text BOM and ZWSP still do"
     (let [clean-bom (sec/scan-injection "\uFEFF(ns win.bom)\n(def x 1)\n")

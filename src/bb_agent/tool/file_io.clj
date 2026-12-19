@@ -130,43 +130,66 @@
             (let [current (file-sha256 path)]
               (and (string? current) (not= recorded current))))))))
 
-(def ^:private default-max-read-lines 2000)
-(def ^:private default-max-read-chars 65536)
+(def ^:private max-page-lines 2000)
+(def ^:private max-page-bytes 65536)
 
-(defn- auto-paginate-full-read
-  "Bound range-less read_file output to default-max-read-lines / default-max-read-chars
-   so giant logs or lockfiles never blow up turn context in one call (ADR 0072)."
-  [full]
-  (let [lines (str/split-lines full)
+(defn- utf8-size [s]
+  (alength (.getBytes ^String s "UTF-8")))
+
+(defn- utf8-preview [s]
+  (let [bs (.getBytes ^String s "UTF-8")]
+    (if (<= (alength bs) max-page-bytes)
+      s
+      (loop [end max-page-bytes]
+        (if (= 0x80 (bit-and 0xc0 (aget bs end)))
+          (recur (dec end))
+          (String. bs 0 end "UTF-8"))))))
+
+(defn- read-page [lines from through hashlines?]
+  (loop [n from, kept [], bytes 0]
+    (if (or (> n through) (= max-page-lines (count kept)))
+      {:content (str/join "\n" kept) :end-line (dec n) :resume n}
+      (let [raw (nth lines (dec n))
+            rendered (if hashlines? (str n ":" (hashline/line-hash raw) "| " raw) raw)
+            total (+ bytes (utf8-size rendered) (if (seq kept) 1 0))]
+        (cond
+          (<= total max-page-bytes)
+          (recur (inc n) (conj kept rendered) total)
+
+          (empty? kept)
+          {:content (utf8-preview raw) :end-line (dec n) :resume (inc n) :partial-line n}
+
+          :else
+          {:content (str/join "\n" kept) :end-line (dec n) :resume n})))))
+
+(defn- paged-read [full target sid from requested-end hashlines? explicit-range?]
+  (let [lines (vec (str/split-lines full))
         total (count lines)
-        over-lines? (> total default-max-read-lines)
-        over-chars? (> (count full) default-max-read-chars)]
-    (if-not (or over-lines? over-chars?)
-      {:truncated? false :content full}
-      (let [capped-lines (subvec (vec lines) 0 (min total default-max-read-lines))
-            [kept end-line]
-            (loop [idx 0 acc [] chars 0]
-              (if (>= idx (count capped-lines))
-                [(str/join "\n" acc) idx]
-                (let [ln (nth capped-lines idx)
-                      add-len (+ (count ln) (if (pos? idx) 1 0))]
-                  (cond
-                    (and (zero? idx) (> (count ln) default-max-read-chars))
-                    [(subs ln 0 default-max-read-chars) 1]
-
-                    (> (+ chars add-len) default-max-read-chars)
-                    [(str/join "\n" acc) idx]
-
-                    :else
-                    (recur (inc idx) (conj acc ln) (+ chars add-len))))))]
-        {:truncated? true
-         :content kept
-         :start-line 1
-         :end-line end-line
-         :total-lines total
-         :hint (str "File truncated at line " end-line " of " total
-                    " (default cap: " default-max-read-lines " lines / " default-max-read-chars
-                    " chars). Pass start_line=" (inc end-line) " and end_line to continue reading.")}))))
+        through (min total (or requested-end total))
+        {:keys [content end-line resume partial-line]} (read-page lines from through hashlines?)
+        whole? (and (= 1 from) (= total end-line) (nil? partial-line))
+        content (if (and whole? (not explicit-range?) (not hashlines?)
+                         (<= (utf8-size full) max-page-bytes)) full content)
+        next-args (when (<= resume through)
+                    (cond-> {:path (str target) :start_line resume}
+                      requested-end (assoc :end_line requested-end)
+                      hashlines? (assoc :hashlines true)))]
+    (if whole?
+      (mark-fully-read! sid target full)
+      (record-read-range! sid target from end-line total full))
+    (cond-> {:path (str target) :content content :bytes (utf8-size content)}
+      (or (not whole?) explicit-range?)
+      (assoc :start-line from :end-line end-line :total-lines total :truncated? (not whole?))
+      (and hashlines? (not partial-line)) (assoc :hashlines? true)
+      next-args (assoc :pagination/next next-args)
+      (or partial-line next-args)
+      (assoc :pagination/hint
+             (str (when partial-line
+                    (str "Line " partial-line " exceeds the page budget; preview only, with no edit anchor. "
+                         "Use a targeted local command if you need the full line."))
+                  (when next-args
+                    (str (when partial-line " ") "Pass pagination/next to read_file to continue."))))
+      partial-line (assoc :pagination/partial-line partial-line))))
 
 (declare read-file!)
 
@@ -177,7 +200,8 @@
                         (let [m (if (string? item) {:path item} item)
                               r (read-file! (assoc m :session/id sid))]
                           (if (= :ok (:status r))
-                            (select-keys r [:path :content :bytes :start-line :end-line :total-lines :truncated?])
+                            (select-keys r [:path :content :bytes :start-line :end-line :total-lines :truncated?
+                                            :hashlines? :pagination/next :pagination/hint :pagination/partial-line])
                             {:path (:path m) :status :error :error/message (:error/message r)})))
                       items)]
     (common/ok-result "read_file"
@@ -200,7 +224,7 @@
     (cond
       (= :error (:status target)) target
 
-      (or (= ::common/invalid s-line) (= ::common/invalid e-line) (= ::common/invalid lim))
+      (or (= :bb-agent.tool.common/invalid s-line) (= :bb-agent.tool.common/invalid e-line) (= :bb-agent.tool.common/invalid lim))
       (common/error-result "read_file" "start_line, end_line, offset, and limit must be positive integers" {:path path})
 
       (and lim (< lim 1))
@@ -248,47 +272,10 @@
                              :session-id sid}))
             conflicts (when (str/includes? full "<<<<<<<")
                         (not-empty (conflict-blocks/extract-blocks tstr full)))]
-        (if (or s-line e-line)
-          (let [lines (str/split-lines full)
-                total (count lines)
-                from-i (max 1 (or s-line 1))
-                to-i (min total (or e-line total))
-                truncated? (or (> from-i 1) (< to-i total))
-                sliced (if (or (zero? total) (> from-i total) (> from-i to-i))
-                         ""
-                         (str/join "\n" (subvec (vec lines) (dec from-i) to-i)))]
-            (if (and sid (not truncated?))
-              (mark-fully-read! sid target full)
-              (record-read-range! sid target from-i to-i total full))
-            (let [out-str (if hashlines (hashline/annotate-lines sliced from-i) sliced)]
-              (common/ok-result "read_file"
-                                (cond-> {:path tstr
-                                         :content out-str
-                                         :bytes (count (.getBytes out-str "UTF-8"))
-                                         :start-line from-i
-                                         :end-line (max (dec from-i) to-i)
-                                         :total-lines total
-                                         :truncated? truncated?}
-                                  hashlines (assoc :hashlines? true)
-                                  conflicts (assoc :conflict/blocks conflicts)))))
-          (let [{:keys [truncated? content start-line end-line total-lines hint]}
-                (auto-paginate-full-read full)]
-            (if (and sid (not truncated?))
-              (mark-fully-read! sid target full)
-              (when (and sid end-line total-lines (< end-line total-lines))
-                (record-read-range! sid target 1 end-line total-lines full)))
-            (let [out-str (if hashlines (hashline/annotate-lines content 1) content)]
-              (common/ok-result "read_file"
-                                (cond-> {:path tstr
-                                         :content out-str
-                                         :bytes (count (.getBytes out-str "UTF-8"))}
-                                  truncated? (assoc :truncated? true
-                                                    :start-line start-line
-                                                    :end-line end-line
-                                                    :total-lines total-lines
-                                                    :pagination/hint hint)
-                                  hashlines (assoc :hashlines? true)
-                                  conflicts (assoc :conflict/blocks conflicts)))))))))) )
+        (common/ok-result "read_file"
+                          (cond-> (paged-read full target sid (or s-line 1) e-line hashlines
+                                              (or s-line e-line))
+                            conflicts (assoc :conflict/blocks conflicts))))))))
 (defn- write-file-unguarded
   [target content bytes append? create-dirs? snapshot]
   (path-lock/with-path-lock

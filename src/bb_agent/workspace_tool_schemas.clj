@@ -5,7 +5,7 @@
   [{:type "function"
     :function
     {:name "read_file"
-     :description "Read a text file (or batch up to 12 files via `paths`) from disk with optional 1-based inclusive line ranges and hashlines=true."
+     :description "Read a text file or up to 12 files via `paths`. Each file page is capped at 2,000 lines and 64 KiB of content (including hashlines). Pass the returned pagination/next object as read_file arguments to continue. A preview of an oversized line has no edit anchor."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Single file path to read"}

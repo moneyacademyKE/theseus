@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Agent Effectiveness — Continue large file reads with bounded pages and reliable edit anchors.** Pass `pagination/next` back to `read_file`; it preserves explicit range ends and hashline mode, including for batched reads. Oversized-line previews have no edit anchor and do not count as complete reads. See [ADR 0184](docs/adr/0184-v1-182-0-bounded-file-read-continuation.md).
+
+  **Release receipt:** Persistent nREPL `read_file` dispatch on a synthetic 6,500-line file: the continuation at line 2001 went from 4,500 to 2,000 lines and the hashed batch item went from 94,499 to 41,999 content bytes; four candidate pages recovered 6,500/6,500 lines in order. On a two-line fixture with a 70,000-character first line, the clipped preview stopped claiming an anchor and reading the tail no longer granted full-read credit. The same two tests, `read-file-continuations-keep-complete-lines-and-anchors-bounded` and `oversized-line-preview-never-grants-a-complete-read`, failed against an isolated baseline archive (exit 1, no test errors) and passed on the candidate (exit 0); focused suites passed 7 tests / 71 assertions. ADR 0184 has the commands and inputs. Host runtime and heal were healthy; the disposable goal fixture reproduced the missing-Git warning class, not a confirmed live regression.
+
 ## v1.181.0 - 2026-12-19
 
 - **RSI — Follow an exact failure signature across matched days, with call counts and explicit gaps.** Use `bb rsi evidence <activation-time-ISO-8601> --days <1-7> [--signature <exact-key>]`. See [ADR 0183](docs/adr/0183-v1-181-0-rsi-signature-follow-through.md).

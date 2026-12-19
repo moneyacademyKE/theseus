@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0184 — Continue bounded file reads without losing edit anchors (v1.182.0)](adr/0184-v1-182-0-bounded-file-read-continuation.md)
+
 - [ADR 0183 — Follow exact RSI failure signatures across days (v1.181.0)](adr/0183-v1-181-0-rsi-signature-follow-through.md)
 
 - [ADR 0182 — Explain taste recall decisions (v1.180.0)](adr/0182-v1-180-0-taste-recall-explain.md)
