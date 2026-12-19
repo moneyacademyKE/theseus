@@ -17,7 +17,7 @@
         (testing "canon is owner-stamped and carries the hard rules"
           (is (str/includes? body "conf: high"))
           (is (str/includes? body "Python is never invoked"))
-          (is (str/includes? body "Red/green TDD"))
+          (is (str/includes? body "RDD-first"))
           (is (str/includes? body "YAGNI"))
           (is (str/includes? body "Complexity vs utility"))
           (is (str/includes? body "certification")))))))
