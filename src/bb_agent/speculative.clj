@@ -36,7 +36,7 @@
   (let [s (str (or s ""))]
     (if (> (count s) n) (str (subs s 0 n) "…") s)))
 
-(defn- eval-branch [base-ctx {:keys [id code]} verify-code]
+(defn- eval-branch [base-ctx sandbox-ns {:keys [id code]} verify-code]
   (let [t0 (System/nanoTime)
         forked (sci/fork base-ctx)
         fork-us (quot (- (System/nanoTime) t0) 1000)
@@ -45,9 +45,9 @@
         virt? (.isVirtual (Thread/currentThread))]
     (try
       (binding [*out* out-w *err* err-w]
-        (let [val (sci/eval-string* forked code)
+        (let [{val :val ns1 :ns} (sci/eval-string+ forked code {:ns sandbox-ns})
               has-verify? (and (string? verify-code) (not (str/blank? verify-code)))
-              v-res (if has-verify? (sci/eval-string* forked verify-code) true)
+              v-res (if has-verify? (:val (sci/eval-string+ forked verify-code {:ns ns1})) true)
               verified? (boolean v-res)
               us (quot (- (System/nanoTime) t0) 1000)]
           {:id id
@@ -89,15 +89,18 @@
       :else
       (let [t0 (System/nanoTime)
             base-ctx (safe-base-ctx)
-            setup-err (when (and (string? setup) (not (str/blank? setup)))
-                        (try (sci/eval-string* base-ctx setup) nil
-                             (catch Throwable t (or (.getMessage t) (str (class t))))))]
-        (if setup-err
-          {:ok? false :action :speculate :error (str "speculate :setup failed: " setup-err)}
-          (let [exec (Executors/newVirtualThreadPerTaskExecutor)]
+            sandbox-ns (sci/create-ns 'spec.sandbox)
+            setup-res (if (and (string? setup) (not (str/blank? setup)))
+                        (try {:ok? true :ns (:ns (sci/eval-string+ base-ctx setup {:ns sandbox-ns}))}
+                             (catch Throwable t {:ok? false :error (or (.getMessage t) (str (class t)))}))
+                        {:ok? true :ns sandbox-ns})]
+        (if-not (:ok? setup-res)
+          {:ok? false :action :speculate :error (str "speculate :setup failed: " (:error setup-res))}
+          (let [exec (Executors/newVirtualThreadPerTaskExecutor)
+                branch-ns (:ns setup-res)]
             (try
               (let [futs (mapv (fn [c]
-                                 [c (.submit exec ^Callable #(eval-branch base-ctx c verify))])
+                                 [c (.submit exec ^Callable #(eval-branch base-ctx branch-ns c verify))])
                                cands)
                     deadline (+ (System/nanoTime) (* t-ms 1000000))
                     results (mapv (fn [[c fut]]

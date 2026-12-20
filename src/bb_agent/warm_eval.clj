@@ -23,7 +23,7 @@
   (let [ctx (sci/init {:namespaces (into {} (map (fn [s] [s (copy-public-ns s)])
                                                  '[clojure.string clojure.set clojure.walk clojure.edn
                                                    clojure.math cheshire.core babashka.fs]))})]
-    {:ctx ctx :ns nil :last-used-ms (System/currentTimeMillis) :evals 0}))
+    {:ctx ctx :ns (sci/create-ns 'warm.sandbox) :last-used-ms (System/currentTimeMillis) :evals 0}))
 
 (defn- prune-sessions [m]
   (if (<= (count m) max-sessions)
