@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.27.0 - 2026-12-20
+
+### Added — Portable Session Teleport (`bb sessions export` & `bb sessions import`, Pillar 4 — Cloudroom Steal, ADR 0228)
+
+- **SHA-256-Verified `.edn.gz` Session Bundles (`src/bb_agent/session_search.clj` `export-session!`, `import-session!`, ADR 0228):** Freezes any session's turns (secret-redacted by default) and optional `session-metadata` into a single GZIP `.edn.gz` bundle with a SHA-256 integrity envelope (`bb sessions export <id> <out.edn.gz>`). Importing (`bb sessions import <file.edn.gz> [--as <new-id>] [--overwrite]`) verifies SHA-256 fail-closed and atomically restores turns + metadata (`0600`).
+- **Tests & Chaos:** Added `session-teleport-exports-verifies-sha256-and-imports-cleanly` in `test/bb_agent/session_search_test.clj` and deterministic chaos probe `:session-teleport-exports-verifies-sha256-and-imports-cleanly` in `src/bb_agent/chaos_probes_v196.clj` (`262/262`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 288, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/session_search.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 262, :total 262, :score 100, :grade "A+", :certified true, :exit 0}`
+- `session-search-test`: `{:tests 3, :assertions 30, :failures 0, :errors 0, :exit 0}`
+
 ## v2.26.0 - 2026-12-20
 
 ### Added — Fail-Closed Placeholder-Witness Guard on Beads Completion (Pillar 3/4 — Rex-Harness Steal #2, ADR 0227)
