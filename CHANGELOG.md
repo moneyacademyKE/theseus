@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.26.0 - 2026-12-20
+
+### Added — Fail-Closed Placeholder-Witness Guard on Beads Completion (Pillar 3/4 — Rex-Harness Steal #2, ADR 0227)
+
+- **Placeholder-Witness Rejection (`src/bb_agent/beads.clj` `placeholder-witness-text?`, `valid-witness?`, `close-bead!`, `src/bb_agent/tool/beads.clj`, ADR 0227):** Rejects blank or non-evidential placeholder witnesses (`TODO`, `TBD`, `TBA`, `WIP`, `placeholder`, `pending`, `FIXME`, `N/A`, `none`, `done`, `ok`) fail-closed (`:reason :placeholder-witness`) while preserving omitted-witness `:downgrade`/`:strict` semantics and accepting concrete receipts.
+- **Tests & Chaos:** Added `beads-close-rejects-placeholder-witnesses-and-accepts-real-receipts` in `test/bb_agent/beads_test.clj` and deterministic chaos probe `:beads-close-rejects-placeholder-witnesses-and-accepts-real-receipts` in `src/bb_agent/chaos_probes_v196.clj` (`261/261`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 288, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/beads.clj src/bb_agent/tool/beads.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 261, :total 261, :score 100, :grade "A+", :certified true, :exit 0}`
+- `beads-test`: `{:tests 8, :assertions 89, :failures 0, :errors 0, :exit 0}`
+
 ## v2.25.0 - 2026-12-20
 
 ### Added — Native OSC 7501 Program Status Protocol Emitter (`osc7501`, Pillar 4 — Rex Steal #1, ADR 0226)
