@@ -17,6 +17,7 @@
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
             [bb-agent.tool.process :as process]
+            [bb-agent.warm-eval :as warm-eval]
             [clojure.string :as str]))
 
 (def ^:private max-output-chars 16000)
@@ -51,14 +52,37 @@
          nil)))
 
 (defn run-bb-eval!
-  "Write `code` to a temp .clj file and run it with `bb`. No shell, no quoting."
+  "Write `code` to a temp .clj file and run it with `bb` (default), or execute
+   in-process inside the persistent per-session SCI sandbox when `:warm true`."
   [args]
   (let [code (str (or (arg args :code) ""))
+        warm? (boolean (arg args :warm))
+        reset? (boolean (arg args :reset))
         timeout-ms (common/safe-timeout-ms (or (arg args :timeout-ms) default-timeout-ms))
         dir (resolve-dir (arg args :cwd))]
     (cond
+      (and warm? reset? (str/blank? code))
+      (common/ok-result "bb_eval" (warm-eval/reset-session! (:session/id args)))
+
       (str/blank? code)
       (common/error-result "bb_eval" "bb_eval requires non-blank :code" {:executed? false})
+
+      warm?
+      (let [res (warm-eval/eval-warm! {:session-id (:session/id args)
+                                       :code code
+                                       :timeout-ms timeout-ms
+                                       :reset? reset?})
+            body {:stdout (bounded (:stdout res))
+                  :stderr (bounded (:stderr res))
+                  :value (bounded (str (or (:value res) "")))
+                  :exit/code (:exit/code res)
+                  :warm? true
+                  :eval-count (:eval-count res)
+                  :us (:us res)
+                  :ms (:ms res)}]
+        (if (:ok? res)
+          (common/ok-result "bb_eval" body)
+          (common/error-result "bb_eval" (str "warm bb_eval error: " (:error res)) body)))
 
       (= :error (:status dir))
       dir

@@ -23,6 +23,9 @@
      crystallize {:doc "Inspect or sync crystallized episodic recovery playbooks (ADR 0200). Usage: bb crystallize [status|sync|clear]"
                   :requires ([bb-agent.crystallizer :as cryst])
                   :task (apply cryst/-main *command-line-args*)}
+     speculate {:doc "Run parallel JDK 25 Virtual Thread sci/fork speculative universe verification (ADR 0201). Usage: bb speculate [edn-spec]"
+                :requires ([bb-agent.speculative :as spec])
+                :task (apply spec/-main *command-line-args*)}
      anti-slop {:doc "Scan files/dirs for AI slop (stubs, empty catches, TODOs, unsafe sinks, unbalanced delims). Usage: bb anti-slop [paths...]"
                 :requires ([bb-agent.anti-slop :as anti-slop])
                 :task (apply anti-slop/-main *command-line-args*)}
@@ -224,6 +227,7 @@
                               [bb-agent.v1117-precision-rce-exfil-hardening-test]
                               [bb-agent.v1118-rdd-introspection-reload-test]
                               [bb-agent.v1199-sensor-crystallizer-test]
+                              [bb-agent.v200-ultraflagship-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -432,6 +436,7 @@
                                             'bb-agent.v1117-precision-rce-exfil-hardening-test
                                             'bb-agent.v1118-rdd-introspection-reload-test
                                             'bb-agent.v1199-sensor-crystallizer-test
+                                            'bb-agent.v200-ultraflagship-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test

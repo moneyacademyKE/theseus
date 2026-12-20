@@ -59,10 +59,12 @@
    {:type "function"
     :function
     {:name "bb_eval"
-     :description "Run a ONE-SHOT Babashka (Clojure) script in a cold stateless process (no shell quoting). For iterative multi-step Clojure exploration/testing, prefer repl_eval instead so namespaces and vars stay loaded across calls."
+     :description "Run Babashka (Clojure) code without shell quoting. Pass warm=true for sub-millisecond persistent per-session in-process SCI evaluation (preserves defs across calls); omit warm for a clean cold subprocess."
      :parameters
      {:type "object"
       :properties {"code" {:type "string" :description "Babashka code to run, exactly as you would write it in a .clj file"}
+                   "warm" {:type "boolean" :description "Execute in the persistent per-session in-process SCI sandbox (<1ms, preserves bindings across calls; default false)"}
+                   "reset" {:type "boolean" :description "Reset the session's warm SCI sandbox before evaluating (requires warm=true)"}
                    "cwd" {:type "string" :description "Working directory for the script (optional, defaults to the data home)"}
                    "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional, default 60000)"}}
       :required ["code"]}}}

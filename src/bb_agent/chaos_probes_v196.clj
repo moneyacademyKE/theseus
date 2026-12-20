@@ -1182,4 +1182,49 @@
                             (str/includes? (:hint f2) "repl_eval"))))
                    (finally
                      (clr!)
-                     (fs/delete-tree home)))))])
+                     (fs/delete-tree home)))))
+   (run-probe :v200-speculative-sci-fork-virtual-threads-and-isolation
+              #(let [spec! (requiring-resolve 'bb-agent.speculative/speculate!)
+                     res (spec! {:setup "(def k 10)"
+                                 :candidates [{:id "bad" :code "(def leak 1) (+ k 1)"}
+                                              {:id "good" :code "(if (resolve 'leak) -1 (* k 5))"}]
+                                 :verify "(= 50 (if (resolve 'leak) -1 (* k 5)))"})]
+                 (and (true? (:ok? res))
+                      (true? (:virtual-threads? res))
+                      (= "good" (:winner res)))))
+   (run-probe :v200-ast-tx-aborts-atomically-zero-bytes-written
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-asttx-"}))
+                     f1 (str (fs/path tmp "a.clj"))
+                     f2 (str (fs/path tmp "b.clj"))
+                     orig1 "(ns a)\n(defn f [x] x)\n"
+                     orig2 "(ns b)\n(defn g [y] y)\n"]
+                 (try
+                   (spit f1 orig1)
+                   (spit f2 orig2)
+                   (let [res (clj-edit/clj-edit!
+                              {:op "tx" :cwd tmp :reload? false :run-kondo? false
+                               :edits [{:path f1 :op "replace_form" :symbol "f" :form "(defn f [x] (+ x 1))"}
+                                       {:path f2 :op "replace_form" :symbol "missing-sym" :form "(defn g [y] y)"}]})]
+                     (and (= :error (:status res))
+                          (false? (:committed? res))
+                          (= orig1 (slurp f1))
+                          (= orig2 (slurp f2))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :v200-warm-sci-bb-eval-preserves-defs-and-isolates-sessions
+              #(let [eval! (requiring-resolve 'bb-agent.warm-eval/eval-warm!)
+                     rst! (requiring-resolve 'bb-agent.warm-eval/reset-session!)]
+                 (try
+                   (rst! "ch-w1") (rst! "ch-w2")
+                   (eval! {:session-id "ch-w1" :code "(def v 7)"})
+                   (let [r1 (eval! {:session-id "ch-w1" :code "(* v 6)"})
+                         r2 (eval! {:session-id "ch-w2" :code "(boolean (resolve 'v))"})]
+                     (and (true? (:ok? r1)) (= "42" (:value r1)) (= "false" (:value r2))))
+                   (finally (rst! "ch-w1") (rst! "ch-w2")))))
+   (run-probe :v200-compaction-probe-self-heals-dropped-anchors
+              #(let [heal (requiring-resolve 'bb-agent.compression/validate-and-heal-compaction)
+                     {:keys [message healed-anchors]}
+                     (heal {:role :system :content "summary only"}
+                           {:files ["src/a.clj"] :failed ["shell (error): fail"]})]
+                 (and (= 2 (count healed-anchors))
+                      (str/includes? (:content message) "src/a.clj")
+                      (str/includes? (:content message) "shell (error): fail"))))])

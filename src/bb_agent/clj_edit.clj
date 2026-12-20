@@ -9,7 +9,8 @@
    form and the full resulting file via `edamame`, writes atomically under
    `path-lock`, and automatically reloads the namespace if a live nREPL server
    is active for `cwd`."
-  (:require [bb-agent.atomic-io :as aio]
+  (:require [bb-agent.ast-tx :as ast-tx]
+            [bb-agent.atomic-io :as aio]
             [bb-agent.knowledge :as knowledge]
             [bb-agent.path-lock :as path-lock]
             [bb-agent.repl-ops :as repl-ops]
@@ -166,7 +167,8 @@
   (or (get args k) (get args (name k))))
 
 (defn clj-edit!
-  "Tool handler for `clj_edit`: structural top-level Clojure form inspection & editing."
+  "Tool handler for `clj_edit`: structural top-level Clojure form inspection,
+   editing, and atomic multi-file AST transactions (`op: \"tx\"`)."
   [args]
   (let [raw-path (arg args :path)
         op (or (arg args :op) "list_forms")
@@ -175,63 +177,74 @@
         form (arg args :form)
         occ (arg args :occurrence)
         cwd (or (:cwd args) (System/getProperty "user.dir"))
-        sid (:session/id args)
-        target (path/checked-read-path "clj_edit" raw-path)]
-    (cond
-      (= :error (:status target))
-      target
+        sid (:session/id args)]
+    (if (= :tx op-kw)
+      (let [res (ast-tx/apply-tx! apply-structural-edit
+                                  {:edits (arg args :edits)
+                                   :dry-run? (boolean (or (arg args :dry-run?) (arg args :dry_run)))
+                                   :run-kondo? (not (false? (arg args :run-kondo?)))
+                                   :cwd cwd
+                                   :session-id sid
+                                   :reload? (not (false? (arg args :reload?)))})]
+        (if (:ok? res)
+          (common/ok-result "clj_edit" (assoc (dissoc res :ok?) :op :tx))
+          (common/error-result "clj_edit" (:error res) (assoc (dissoc res :ok? :error) :op :tx :executed? false))))
+      (let [target (path/checked-read-path "clj_edit" raw-path)]
+        (cond
+          (= :error (:status target))
+          target
 
-      (and (not (#{:list-forms :read-form} op-kw)) (path/protected-write-path? target))
-      (common/error-result "clj_edit"
-                           (str "Refused: protected secret path: " raw-path)
-                           {:path raw-path :executed? false})
+          (and (not (#{:list-forms :read-form} op-kw)) (path/protected-write-path? target))
+          (common/error-result "clj_edit"
+                               (str "Refused: protected secret path: " raw-path)
+                               {:path raw-path :executed? false})
 
-      (path/binary-file? target)
-      (common/error-result "clj_edit"
-                           (str "Refused: binary file: " raw-path)
-                           {:path raw-path :executed? false})
+          (path/binary-file? target)
+          (common/error-result "clj_edit"
+                               (str "Refused: binary file: " raw-path)
+                               {:path raw-path :executed? false})
 
-      :else
-      (let [original (slurp (str target))
-            res (apply-structural-edit original {:op op-kw :symbol sym :form form :occurrence occ})]
-        (if-not (:ok? res)
-          (common/error-result "clj_edit" (:error res) {:path (str target) :executed? false})
-          (cond
-            (= :list-forms op-kw)
-            (common/ok-result "clj_edit" {:path (str target)
-                                          :op :list-forms
-                                          :forms (:forms res)
-                                          :count (count (:forms res))})
+          :else
+          (let [original (slurp (str target))
+                res (apply-structural-edit original {:op op-kw :symbol sym :form form :occurrence occ})]
+            (if-not (:ok? res)
+              (common/error-result "clj_edit" (:error res) {:path (str target) :executed? false})
+              (cond
+                (= :list-forms op-kw)
+                (common/ok-result "clj_edit" {:path (str target)
+                                              :op :list-forms
+                                              :forms (:forms res)
+                                              :count (count (:forms res))})
 
-            (= :read-form op-kw)
-            (common/ok-result "clj_edit" {:path (str target)
-                                          :op :read-form
-                                          :target (:target res)
-                                          :form (:form res)})
-
-            :else
-            (let [guard (knowledge/guard-write! (str target))]
-              (if (= :refused (:verdict guard))
-                (common/error-result "clj_edit"
-                                     (str "edit refused by protection tier (" (name (:tier guard)) "): " raw-path)
-                                     {:path (str target) :tier (:tier guard) :executed? false})
-                (let [updated (:content res)
-                      bytes (count (.getBytes ^String updated "UTF-8"))]
-                  (path-lock/with-path-lock
-                    (str target)
-                    (fn [_] (aio/write-atomic-file! target updated)))
-                  (tool-file/evict-search-text-cache! target)
-                  (when sid
-                    (tool-file/mark-fully-read! sid target updated))
-                  (let [reload-info (when-not (false? (arg args :reload?))
-                                      (repl-ops/try-reload-file-ns! target cwd sid))]
-                    (common/ok-result "clj_edit"
-                                      (merge {:path (str target)
-                                              :op op-kw
+                (= :read-form op-kw)
+                (common/ok-result "clj_edit" {:path (str target)
+                                              :op :read-form
                                               :target (:target res)
-                                              :bytes bytes
-                                              :forms-count (:forms-count res)}
-                                             reload-info))))))))))))
+                                              :form (:form res)})
+
+                :else
+                (let [guard (knowledge/guard-write! (str target))]
+                  (if (= :refused (:verdict guard))
+                    (common/error-result "clj_edit"
+                                         (str "edit refused by protection tier (" (name (:tier guard)) "): " raw-path)
+                                         {:path (str target) :tier (:tier guard) :executed? false})
+                    (let [updated (:content res)
+                          bytes (count (.getBytes ^String updated "UTF-8"))]
+                      (path-lock/with-path-lock
+                        (str target)
+                        (fn [_] (aio/write-atomic-file! target updated)))
+                      (tool-file/evict-search-text-cache! target)
+                      (when sid
+                        (tool-file/mark-fully-read! sid target updated))
+                      (let [reload-info (when-not (false? (arg args :reload?))
+                                          (repl-ops/try-reload-file-ns! target cwd sid))]
+                        (common/ok-result "clj_edit"
+                                          (merge {:path (str target)
+                                                  :op op-kw
+                                                  :target (:target res)
+                                                  :bytes bytes
+                                                  :forms-count (:forms-count res)}
+                                                 reload-info))))))))))))))
 
 (def handlers
   {"clj_edit" clj-edit!})

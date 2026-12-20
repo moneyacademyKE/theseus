@@ -102,8 +102,11 @@
      :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), compare-tests (classify changes between two retained explicit selections without rerunning), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, compare-tests, inspect, taps, clear-taps, history, status, restart"}
+      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, compare-tests, inspect, speculate (parallel virtual-thread sci/fork verifier), taps, clear-taps, history, status, restart"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
+                   "setup" {:type "string" :description "Shared Clojure prelude evaluated once before forking universes (for action=speculate)"}
+                   "candidates" {:type "array" :description "Competing candidate code strings or {:id :code} maps evaluated in parallel isolated sci/fork universes (for action=speculate)"}
+                   "verify" {:type "string" :description "Deterministic Clojure verification predicate evaluated in each fork (for action=speculate)"}
                    "ns" {:type "string" :description "Namespace symbol (for eval, reload, test, inspect)"}
                    "var" {:type "string" :description "Single test var name or ns/var (for action=test)"}
                    "vars" {:type "array" :items {:type "string"} :minItems 1 :maxItems 32
@@ -128,13 +131,15 @@
      :description "Structural top-level Clojure form inspector and editor powered by edamame (no paren drift, preserves all comments/formatting, auto-reloads namespace if a live REPL is active). Ops: list_forms, read_form, replace_form, insert_after, insert_before, delete_form."
      :parameters
      {:type "object"
-      :properties {"path" {:type "string" :description "Path to a Clojure/Babashka file (.clj/.cljc/.cljs/.bb)"}
-                   "op" {:type "string" :description "One of: list_forms (default), read_form, replace_form, insert_after, insert_before, delete_form"}
+      :properties {"path" {:type "string" :description "Path to a Clojure/Babashka file (.clj/.cljc/.cljs/.bb) (not required for op=tx)"}
+                   "op" {:type "string" :description "One of: list_forms (default), read_form, replace_form, insert_after, insert_before, delete_form, tx (atomic multi-file AST transaction with pre-commit lint gate)"}
+                   "edits" {:type "array" :description "Vector of {:path :op :symbol :form} structural edits applied atomically (for op=tx)"}
+                   "dry_run" {:type "boolean" :description "Validate multi-file AST transaction without writing to disk (for op=tx, default false)"}
                    "symbol" {:type "string" :description "Target top-level form symbol name (required for mutating ops)"}
                    "form" {:type "string" :description "Valid Clojure form text (for replace_form, insert_after, insert_before)"}
                    "occurrence" {:type "integer" :description "Optional 1-based occurrence index when multiple top-level forms share :symbol"}
                    "reload?" {:type "boolean" :description "Auto-reload namespace in active REPL after edit (default true)"}}
-      :required ["path"]}}}
+      :required []}}}
    {:type "function"
     :function
     {:name "plan"

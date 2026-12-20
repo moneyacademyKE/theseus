@@ -302,6 +302,28 @@
     {:files (->> (concat req-files prose-files) distinct (take default-max-structured-items) vec)
      :failed (->> failed-ops distinct (take 8) vec)}))
 
+(defn validate-and-heal-compaction
+  "Self-Healing Compaction Probe (ADR 0201 / Cutting-Room Gem #7):
+   verifies that critical pre-compaction anchors (mutated files + failed ops)
+   appear in the rendered compaction message; appends a compact `[Anchor Self-Heal]`
+   footer for any dropped anchors so compaction never induces silent amnesia."
+  [compaction-msg memory]
+  (let [content (str (or (:content compaction-msg) ""))
+        anchors (->> (concat (:files memory) (:failed memory))
+                     (filter string?)
+                     (remove str/blank?)
+                     distinct)
+        missing (->> anchors
+                     (remove #(str/includes? content %))
+                     (take 6)
+                     vec)]
+    (if (empty? missing)
+      {:message compaction-msg :healed-anchors []}
+      {:message (assoc compaction-msg
+                       :content (str content "\n\n[Anchor Self-Heal — preserved from pre-compaction turns]\n"
+                                     (str/join "\n" (map #(str "- " %) missing))))
+       :healed-anchors missing})))
+
 (defn compress-session-turns!
   "Incrementally compact persisted session turns using a durable EDN checkpoint.
    Only turns strictly after :last-summarized-turn and before the verbatim tail
@@ -348,8 +370,9 @@
                     (save-checkpoint! session-id next-cp)
                     next-cp))]
         (if (seq (:tiers cp'))
-          (into [(format-compaction-message (:tiers cp') (:memory cp'))]
-                tail-messages)
+          (let [raw-msg (format-compaction-message (:tiers cp') (:memory cp'))
+                {:keys [message]} (validate-and-heal-compaction raw-msg (:memory cp'))]
+            (into [message] tail-messages))
           tail-messages)))))
 
 ;; --- Deterministic token-budget handoff compressor (Rahuletto/agent-collector) ---

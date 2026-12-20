@@ -16,6 +16,7 @@
             [bb-agent.config :as config]
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-session :as repl-session]
+            [bb-agent.speculative :as speculative]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.process :as process]
             [clojure.edn :as edn]
@@ -462,6 +463,8 @@
                            (= "test" (arg args :kind))
                            (assoc :test-scope scope)))
               "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
+              "speculate" (speculative/speculate! {:setup (arg args :setup) :candidates (arg args :candidates)
+                                                   :verify (arg args :verify) :timeout-ms t-ms})
               "restart" (if-let [info (repl-session/restart-server! cwd)]
                           (assoc info :ok? true :action :restart)
                           {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
