@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.18.0 - 2026-12-20
+
+### Added — Subagent Git Worktree Diff Capture, Branch Retention & Pruning (Pillar 4 — Orca Steal #2, ADR 0219)
+
+- **Worktree Diff Capture & Branch Retention (`src/bb_agent/subagent.clj` `capture-worktree-diff`, `prune-worktrees!`, `run-subagent!`, `src/bb_agent/tools.clj`, ADR 0219):** Worktree-isolated `spawn_subagent {:worktree true}` now captures `:worktree/changed-files`, `:worktree/diff-stat`, and bounded `:worktree/diff` (`<= 8000` chars) before cleanup so edits are never silently discarded. Adding `:keep_worktree true` creates a named branch `theseus/wt-<id>` and retains `:worktree/path` + `:worktree/branch` for coordinator inspection/merge, paired with `prune-worktrees!` for clean teardown.
+- **Tests & Chaos:** Added `subagent-worktree-captures-diff-and-supports-keep-worktree-branch` in `test/bb_agent/plan_and_subagent_test.clj` and deterministic chaos probe `:subagent-worktree-captures-diff-and-supports-keep-worktree-branch` in `src/bb_agent/chaos_probes_v196.clj` (`253/253`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 284, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/subagent.clj src/bb_agent/tools.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 253, :total 253, :score 100, :grade "A+", :certified true, :exit 0}`
+- `plan-and-subagent-test`: `{:tests 5, :assertions 42, :failures 0, :errors 0, :exit 0}`
+
 ## v2.17.0 - 2026-12-20
 
 ### Added — Cross-Session Transcript Search (`session_search` Tool & `bb sessions`, Pillar 3/4 — Orca Steal #1, ADR 0218)
