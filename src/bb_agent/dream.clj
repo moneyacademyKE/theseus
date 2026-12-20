@@ -9,6 +9,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.crystallizer :as cryst]
+            [bb-agent.session-search :as ssearch]
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as taste-loop]
             [clojure.edn :as edn]
@@ -77,6 +78,7 @@
                  (mapv #(taste/record! (assoc % :provenance :dream)) t-sigs))
          t-pruned (taste-loop/prune-stale! {:dry-run? (boolean dry-run?) :now-ms now})
          c-pruned (cryst/prune-low-efficacy! {:dry-run? (boolean dry-run?)})
+         s-compact (ssearch/compact-sessions! {:sessions-dir sdir :dry-run? (boolean dry-run?) :now-ms now})
          t-sync (when-not dry-run? (taste-loop/sync-knowledge! {:now-ms now}))
          c-sync (when-not dry-run? (cryst/sync-knowledge!))
          summary {:dream/at-ms now
@@ -88,6 +90,7 @@
                   :dream/taste-recorded (count t-rec)
                   :dream/taste-pruned (:stale-count t-pruned)
                   :dream/cryst-pruned (:low-efficacy-count c-pruned)
+                  :dream/sessions-compacted (:compacted s-compact)
                   :dream/taste-synced? (boolean t-sync)
                   :dream/cryst-synced? (boolean c-sync)}]
      (when-not dry-run?

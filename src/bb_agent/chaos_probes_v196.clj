@@ -1561,4 +1561,19 @@
                  (and (false? (safe? "http://127.0.0.1/x"))
                       (false? (safe? "http://localhost:8080"))
                       (= ["https://github.com/stablyai/orca"] @seen)
-                      (str/includes? (str b) "<untrusted_tool_output tool=\"link_preview\">"))))])
+                      (str/includes? (str b) "<untrusted_tool_output tool=\"link_preview\">"))))
+   (run-probe :session-compaction-archives-gz-and-retains-newest-tail-turns
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2230-cmp-"}))
+                     sdir (fs/path home "state" "sessions")
+                     f (fs/path sdir "tg-big.edn")
+                     cmp! (requiring-resolve 'bb-agent.session-search/compact-sessions!)]
+                 (try
+                   (fs/create-dirs sdir)
+                   (spit (str f) (pr-str (mapv (fn [i] {:turn/index i :user/input (str "msg-" i " xxxxxxxxxx")}) (range 8))))
+                   (with-redefs [config/home (constantly home)]
+                     (let [r (cmp! {:max-file-bytes 80 :keep-turns 2 :now-ms 999})
+                           tail ((requiring-resolve 'clojure.edn/read-string) (slurp (str f)))]
+                       (and (= 1 (:compacted r))
+                            (fs/regular-file? (first (:archives r)))
+                            (= [6 7] (mapv :turn/index tail)))))
+                   (finally (fs/delete-tree home)))))])
