@@ -30,6 +30,7 @@
             [bb-agent.sensor-loop :as sensor-loop]
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.taste :as taste]
+            [bb-agent.taste-loop :as taste-loop]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.tool-efficiency :as tool-efficiency]
@@ -453,18 +454,22 @@
           (eval-harness/save-trajectory! fin))
         (catch Throwable t (log-err "eval-traj" t)))
       (try
-        (when-not (:session/shared? cfg)
+        (when-not (or (:session/shared? cfg) (taste-loop/automated-session? sid))
           (doseq [fact (episodic/distill-turn completed)]
             (episodic/remember! fact {:session-id sid :source :distill}))
           (taste/distill-turn! {:user/input prompt}))
         (catch Throwable t (log-err "episodic-distill" t))))
-    (let [unbacked (try
+    (let [taste-comp (taste-loop/maybe-observe-output! prompt (:assistant/final completed) cfg record?)
+          unbacked (try
                      (action-receipts/unbacked-claims (:assistant/final completed)
                                                        (:tool/results completed))
                      (catch Throwable t (log-err "unbacked-claims" t) []))]
+      (when (seq (:violations taste-comp))
+        (log-err "taste-compliance" (ex-info (str "Taste violations in reply: " (pr-str (mapv :term (:violations taste-comp)))) {})))
       (when (seq unbacked)
         (log-err "unbacked-claims" (ex-info (str "Unbacked claim kinds in reply: " (pr-str unbacked)) {})))
-      {:unbacked-claims unbacked})))
+      (cond-> {:unbacked-claims unbacked}
+        (:scored? taste-comp) (assoc :taste/compliance taste-comp)))))
 
 (defn boot-self-heal!
   "Safe startup auto-repair for corrupt EDN schemas, expired leases, and stale locks."

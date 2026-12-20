@@ -6,7 +6,12 @@
 (def stopword-terms
   #{"it" "this" "that" "these" "those" "here" "there" "them" "they"
     "something" "anything" "nothing" "everything" "stuff" "things"
-    "one" "ones" "way" "now" "then" "just" "really" "very"})
+    "one" "ones" "way" "now" "then" "just" "really" "very"
+    "any" "all" "some" "no" "none" "more" "less" "most" "other" "another"
+    "such" "your" "my" "our" "their" "its" "each" "every" "both" "either"
+    "neither" "much" "many" "few" "several" "first" "last" "next" "new"
+    "old" "own" "same" "too" "also" "only" "still" "already" "till" "until"
+    "using" "doing" "being" "having" "not" "dont" "don't"})
 
 (defn norm-term [s]
   (let [t (-> (str (or s ""))
@@ -19,6 +24,64 @@
                (<= (count t) 48)
                (not (contains? stopword-terms t)))
       t)))
+
+(defn strip-group-history
+  "Strip injected Telegram group-history wrapper before extracting user taste."
+  [text]
+  (str/trim (str/replace (str (or text "")) #"(?s)\A\[Recent group history.*?--- end history ---\]\s*" "")))
+
+(defn first-target-term
+  "Extract the first normalized non-stopword target term from a clause."
+  [clause]
+  (let [trimmed (-> (str (or clause ""))
+                    str/trim
+                    (str/replace #"^(?:the|a|an|my|your|our)\s+" ""))
+        parts (str/split trimmed #"\s+")]
+    (when (seq parts)
+      (norm-term (first parts)))))
+
+(defn extract-natural-line-signal
+  "Pure extractor for natural-language operator corrections beyond rigid
+   `always/never use` templates (ADR 0203):
+   - `i hate <X>` / `hate <X>`
+   - `stop <X>` (e.g. `stop truncating`; ignores bare `stop` or `dont stop`)
+   - `don't <verb> <X>` / `never <verb> <X>`
+   - `always <verb> <X>`"
+  [sentence domain-fn]
+  (cond
+    (re-find #"(?i)^(?:i\s+)?hate\s+(.+)$" sentence)
+    (let [[_ raw-a] (re-find #"(?i)^(?:i\s+)?hate\s+(.+)$" sentence)
+          at (first-target-term raw-a)]
+      (when at
+        {:polarity :avoid :domain (domain-fn sentence) :rule sentence
+         :prefer-terms [] :avoid-terms [at] :source :distilled}))
+
+    (re-find #"(?i)^(?:please\s+)?stop\s+([a-z][a-z0-9_-]{3,}(?:\s+.+)?)$" sentence)
+    (let [[_ raw-a] (re-find #"(?i)^(?:please\s+)?stop\s+([a-z][a-z0-9_-]{3,}(?:\s+.+)?)$" sentence)
+          at (first-target-term raw-a)]
+      (when at
+        {:polarity :avoid :domain (domain-fn sentence) :rule sentence
+         :prefer-terms [] :avoid-terms [at] :source :distilled}))
+
+    (re-find #"(?i)^(?:please\s+)?(?:don'?t|do\s+not|never)\s+([a-z][a-z0-9_-]{3,})(?:\s+(.+))?$" sentence)
+    (let [[_ verb rest-s] (re-find #"(?i)^(?:please\s+)?(?:don'?t|do\s+not|never)\s+([a-z][a-z0-9_-]{3,})(?:\s+(.+))?$" sentence)
+          v-low (str/lower-case (str verb))
+          at (when-not (contains? #{"stop" "forget" "worry" "mind" "hesitate" "use"} v-low)
+               (or (when rest-s (first-target-term rest-s)) (norm-term v-low)))]
+      (when at
+        {:polarity :avoid :domain (domain-fn sentence) :rule sentence
+         :prefer-terms [] :avoid-terms [at] :source :distilled}))
+
+    (re-find #"(?i)^(?:please\s+)?always\s+([a-z][a-z0-9_-]{3,})(?:\s+(.+))?$" sentence)
+    (let [[_ verb rest-s] (re-find #"(?i)^(?:please\s+)?always\s+([a-z][a-z0-9_-]{3,})(?:\s+(.+))?$" sentence)
+          v-low (str/lower-case (str verb))
+          pt (when-not (= "use" v-low)
+               (or (when rest-s (first-target-term rest-s)) (norm-term v-low)))]
+      (when pt
+        {:polarity :prefer :domain (domain-fn sentence) :rule sentence
+         :prefer-terms [pt] :avoid-terms [] :source :distilled}))
+
+    :else nil))
 
 (defn normalize-terms [xs]
   (->> (cond

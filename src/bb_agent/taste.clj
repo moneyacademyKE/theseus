@@ -101,69 +101,50 @@
 (defn- strip-fenced-code [text]
   (str/replace (str (or text "")) #"(?s)```.*?```" ""))
 
-(defn- first-target-token [clause]
-  (let [trimmed (-> (str (or clause ""))
-                    str/trim
-                    (str/replace #"^(?:the|a|an)\s+" ""))
-        parts (str/split trimmed #"\s+")]
-    (when (seq parts)
-      (recall/norm-term (first parts)))))
-
 (defn- extract-line-signal [line]
   (let [clean (str/trim (str/replace (str (or line "")) #"^[-*•>\s]+" ""))]
     (when (and (not (str/blank? clean))
                (<= (count clean) max-signal-clause-chars)
+               (not (str/starts-with? clean "/"))
                (not (str/ends-with? clean "?")))
       (let [sentence (str/trim (str/replace clean #"[.!;]+$" ""))]
         (cond
-          ;; "Prefer X over Y ..." / "Use X instead of Y ..."
           (re-find #"(?i)^(?:please\s+)?(?:prefer|use)\s+([^,.;!?]+?)\s+(?:over|instead of)\s+([^,.;!?]+)$" sentence)
           (let [[_ raw-p raw-a] (re-find #"(?i)^(?:please\s+)?(?:prefer|use)\s+([^,.;!?]+?)\s+(?:over|instead of)\s+([^,.;!?]+)$" sentence)
-                pt (first-target-token raw-p)
-                at (first-target-token raw-a)]
+                pt (recall/first-target-term raw-p)
+                at (recall/first-target-term raw-a)]
             (when (and pt at (not= pt at))
-              {:polarity :prefer
-               :domain (infer-domain sentence)
-               :rule sentence
-               :prefer-terms [pt]
-               :avoid-terms [at]
-               :source :distilled}))
+              {:polarity :prefer :domain (infer-domain sentence) :rule sentence
+               :prefer-terms [pt] :avoid-terms [at] :source :distilled}))
 
-          ;; "Never use X ..." / "Don't use X ..." / "Avoid X ..." / "Stop using X ..."
           (re-find #"(?i)^(?:please\s+)?(?:never\s+use|don'?t\s+use|do\s+not\s+use|avoid\s+using|avoid|stop\s+using)\s+(.+)$" sentence)
           (let [[_ raw-a] (re-find #"(?i)^(?:please\s+)?(?:never\s+use|don'?t\s+use|do\s+not\s+use|avoid\s+using|avoid|stop\s+using)\s+(.+)$" sentence)
-                at (first-target-token raw-a)]
+                at (recall/first-target-term raw-a)]
             (when at
-              {:polarity :avoid
-               :domain (infer-domain sentence)
-               :rule sentence
-               :prefer-terms []
-               :avoid-terms [at]
-               :source :distilled}))
+              {:polarity :avoid :domain (infer-domain sentence) :rule sentence
+               :prefer-terms [] :avoid-terms [at] :source :distilled}))
 
-          ;; "Always use X ..."
           (re-find #"(?i)^(?:please\s+)?always\s+use\s+(.+)$" sentence)
           (let [[_ raw-p] (re-find #"(?i)^(?:please\s+)?always\s+use\s+(.+)$" sentence)
-                pt (first-target-token raw-p)]
+                pt (recall/first-target-term raw-p)]
             (when pt
-              {:polarity :prefer
-               :domain (infer-domain sentence)
-               :rule sentence
-               :prefer-terms [pt]
-               :avoid-terms []
-               :source :distilled}))
+              {:polarity :prefer :domain (infer-domain sentence) :rule sentence
+               :prefer-terms [pt] :avoid-terms [] :source :distilled}))
 
-          :else nil)))))
+          :else (recall/extract-natural-line-signal sentence infer-domain))))))
 
 (defn extract-taste-signals
   "Pure deterministic extractor for explicit user preference/correction statements.
-   Strips fenced code blocks and rejects questions, stopwords, and long rambles."
+   Strips group-history wrappers and fenced code blocks; rejects slash commands,
+   oversized pasted prompts (> 1200 chars), questions, stopwords, and long rambles."
   [text]
-  (let [stripped (strip-fenced-code text)]
-    (->> (str/split stripped #"[\r\n]+|(?<=[.!])\s+")
-         (keep extract-line-signal)
-         distinct
-         vec)))
+  (let [cleaned (recall/strip-group-history (strip-fenced-code text))]
+    (if (or (str/blank? cleaned) (> (count cleaned) 1200))
+      []
+      (->> (str/split cleaned #"[\r\n]+|(?<=[.!])\s+")
+           (keep extract-line-signal)
+           distinct
+           vec))))
 
 ;; ── Durable Store Operations ─────────────────────────────────────────────────
 
@@ -478,6 +459,9 @@
                _ (when (and (contains? args :query) (or (not (string? q)) (str/blank? q))) (edit-error "Query cannot be blank"))
                res (recall/rank-outputs cands (select-rules (load-store) {:domain (:domain args) :min-confidence default-min-confidence}) q)]
            (common/ok-result "taste_profile" (assoc res :output (pr-str res)))))
+      "compliance"
+      (let [rep ((requiring-resolve 'bb-agent.taste-loop/compliance-report))]
+        (common/ok-result "taste_profile" (assoc rep :output ((requiring-resolve 'bb-agent.taste-loop/format-compliance)))))
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
@@ -494,5 +478,8 @@
       "pack" (println (or (pack-context arg {}) "(empty)"))
       "explain" (println (pr-str (explain-recall arg {})))
       "audit" (println (pr-str (recall/audit-rules (select-rules (load-store) {:min-confidence 0.0}))))
+      "compliance" (println ((requiring-resolve 'bb-agent.taste-loop/format-compliance)))
+      "backfill" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/backfill-from-sessions!)
+                                   {:dry-run? (boolean (some #{"--dry-run"} more))})))
       "forget" (println (pr-str (forget! arg {:force? true})))
       (println (format-report)))))

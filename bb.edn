@@ -265,6 +265,7 @@
                                [bb-agent.time-travel-test]
                                [bb-agent.episodic-test]
                               [bb-agent.taste-test]
+                              [bb-agent.taste-loop-test]
                               [bb-agent.rsi-empirical-test]
                               [bb-agent.compaction-effectiveness-test]
                               [bb-agent.rdd-macroexpand-read-form-test]
@@ -474,6 +475,7 @@
                                              'bb-agent.time-travel-test
                                              'bb-agent.episodic-test
                                             'bb-agent.taste-test
+                                            'bb-agent.taste-loop-test
                                             'bb-agent.rsi-empirical-test
                                             'bb-agent.compaction-effectiveness-test
                                             'bb-agent.rdd-macroexpand-read-form-test

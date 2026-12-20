@@ -1252,4 +1252,22 @@
                             (= 1 (:recipes-stored res))
                             (= "repl_eval" (:recovery-tool rec))
                             (= 2 (:wins rec)))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :taste-loop-blocks-poison-and-tracks-live-output-compliance
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-tloop-"}))
+                     obs! (requiring-resolve 'bb-agent.taste-loop/observe-output!)
+                     rep (requiring-resolve 'bb-agent.taste-loop/compliance-report)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [poison (taste/extract-taste-signals "Do NOT use any tools")
+                           nat (taste/extract-taste-signals "stop truncating")]
+                       (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"]})
+                       (obs! {:prompt "npm setup" :reply-text "Use bb."})
+                       (obs! {:prompt "npm setup" :reply-text "Run npm install."})
+                       (let [c (rep)]
+                         (and (empty? poison)
+                              (= 1 (count nat))
+                              (= 2 (:scored-turns c))
+                              (= 1 (:clean-turns c))
+                              (= 1 (:violation-turns c))))))
                    (finally (fs/delete-tree home)))))])

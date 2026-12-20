@@ -283,10 +283,10 @@
    {:type "function"
     :function
     {:name "taste_profile"
-     :description "Manage learned operator taste rules (record, revise, compare, list, score, rank, pack, explain, audit, forget). Rank deterministically orders 2–8 candidate drafts against active or task-scoped rules (penalizing verbatim bad exemplars and breaking ties by matched prefer terms). Audit detects contradicting terms, same-domain redundant term sets, and unreachable rules. Compare dry-runs the same revision fields on 1–8 task queries and reports recall and context cost without saving. For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
+     :description "Manage learned operator taste rules (record, revise, compare, list, score, rank, pack, explain, audit, compliance, forget). Rank deterministically orders 2–8 candidate drafts against active or task-scoped rules (penalizing verbatim bad exemplars and breaking ties by matched prefer terms). Audit detects contradicting terms, same-domain redundant term sets, and unreachable rules. Compliance reports live post-turn reply adherence and top violated rules. Compare dry-runs the same revision fields on 1–8 task queries and reports recall and context cost without saving. For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: record, revise, compare, list, score, rank, pack, explain, audit, forget"}
+      :properties {"action" {:type "string" :description "One of: record, revise, compare, list, score, rank, pack, explain, audit, compliance, forget"}
                    "candidates" {:type "array" :minItems 2 :maxItems 8 :items {:type "string" :maxLength 8000} :description "For rank: 2–8 candidate output drafts to rank deterministically against learned taste rules"}
                    "rule" {:type "string" :description "Taste rule statement (for record, revise or compare)"}
                    "polarity" {:type "string" :description "prefer | avoid (for record)"}

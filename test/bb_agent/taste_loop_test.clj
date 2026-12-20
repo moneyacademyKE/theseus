@@ -1,0 +1,97 @@
+(ns bb-agent.taste-loop-test
+  "Verification suite for v2.2.0 (ADR 0203):
+   1. Poison-immune taste extraction (determiner stopwords, slash commands,
+      oversized prompts, group-history stripping, automated-session filtering)
+   2. Natural-language operator corrections (`stop truncating`, `i hate X`, etc.)
+   3. Closed-loop post-turn taste compliance telemetry wired into `on-turn-finished!`
+   4. Safe human-session-only `backfill-from-sessions!` with `--dry-run`"
+  (:require [babashka.fs :as fs]
+            [bb-agent.autonomy-wiring :as aw]
+            [bb-agent.config :as config]
+            [bb-agent.taste :as taste]
+            [bb-agent.taste-loop :as tl]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- with-tmp-home [f]
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v220-taste-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (f home))
+      (finally
+        (fs/delete-tree home)))))
+
+(deftest poison-immunity-and-natural-language-corrections
+  (testing "poison prompts, determiners, slash commands, and oversized dumps extract nothing"
+    (is (empty? (taste/extract-taste-signals "Do NOT use any tools")))
+    (is (empty? (taste/extract-taste-signals "Never use all options")))
+    (is (empty? (taste/extract-taste-signals "/stop")))
+    (is (empty? (taste/extract-taste-signals "stop")))
+    (is (empty? (taste/extract-taste-signals "dont stop till we ship")))
+    (is (empty? (taste/extract-taste-signals (str "Never use npm. " (apply str (repeat 1300 "x")))))))
+  (testing "natural-language operator corrections extract cleanly even behind group history"
+    (let [s1 (taste/extract-taste-signals "stop truncating")
+          s2 (taste/extract-taste-signals "[Recent group history (1):\nbot: hi\n--- end history ---]\ni hate truncation")
+          s3 (taste/extract-taste-signals "always verify bare")]
+      (is (= 1 (count s1)))
+      (is (= :avoid (:polarity (first s1))))
+      (is (= ["truncating"] (:avoid-terms (first s1))))
+      (is (= 1 (count s2)))
+      (is (= :avoid (:polarity (first s2))))
+      (is (= ["truncation"] (:avoid-terms (first s2))))
+      (is (= 1 (count s3)))
+      (is (= :prefer (:polarity (first s3))))
+      (is (= ["bare"] (:prefer-terms (first s3))))))
+  (testing "automated session classification"
+    (is (true? (tl/automated-session? "rsi-learn-daily")))
+    (is (true? (tl/automated-session? "subagent-sub-123")))
+    (is (true? (tl/automated-session? "cron-hourly")))
+    (is (false? (tl/automated-session? "telegram-1608111860")))))
+
+(deftest closed-loop-compliance-wired-into-on-turn-finished
+  (with-tmp-home
+    (fn [_home]
+      (let [r (taste/record! {:rule "Never use npm" :polarity :avoid :domain :code
+                              :avoid-terms ["npm"] :prefer-terms ["bb"]})
+            cfg {:session/id "telegram-1608111860" :autonomy/record-in-tests? true :hooks/enabled? false}]
+        ;; Turn 1: clean reply obeying learned taste rule
+        (let [res1 (aw/on-turn-finished! cfg "Install deps with npm or bb"
+                                         {:assistant/final "Use bb tasks directly." :tool/results [] :turn/ok true})]
+          (is (true? (get-in res1 [:taste/compliance :passed?])))
+          (is (= 100 (get-in res1 [:taste/compliance :score]))))
+        ;; Turn 2: violating reply mentioning avoided term `npm`
+        (let [res2 (aw/on-turn-finished! cfg "Install deps with npm or bb"
+                                         {:assistant/final "Run npm install first." :tool/results [] :turn/ok true})
+              rep (tl/compliance-report)
+              tool-res (taste/handle-tool {:action "compliance"})]
+          (is (false? (get-in res2 [:taste/compliance :passed?])))
+          (is (= 2 (:scored-turns rep)))
+          (is (= 1 (:clean-turns rep)))
+          (is (= 1 (:violation-turns rep)))
+          (is (== 0.5 (:compliance-rate rep)))
+          (is (= (:id r) (:rule-id (first (:worst-violated rep)))))
+          (is (= :ok (:status tool-res)))
+          (is (str/includes? (:output tool-res) "50.0%")))))))
+
+(deftest human-session-backfill-skips-automated-sessions-and-respects-dry-run
+  (with-tmp-home
+    (fn [home]
+      (let [sdir (str (fs/path home "state" "sessions"))]
+        (fs/create-dirs sdir)
+        (spit (str (fs/path sdir "rsi-report-daily.edn"))
+              (pr-str [{:user/input "Do NOT use any tools. Avoid jargon." :assistant/final "ok"}]))
+        (spit (str (fs/path sdir "subagent-abc.edn"))
+              (pr-str [{:user/input "Never use foo." :assistant/final "ok"}]))
+        (spit (str (fs/path sdir "telegram-1608111860.edn"))
+              (pr-str [{:user/input "stop truncating" :assistant/final "Done."}
+                       {:user/input "Do NOT use any tools" :assistant/final "Done."}]))
+        (let [dry (tl/backfill-from-sessions! {:dry-run? true})]
+          (is (true? (:dry-run? dry)))
+          (is (= 1 (:files-scanned dry)))
+          (is (= 1 (:signals-extracted dry)))
+          (is (empty? (taste/list-rules {}))))
+        (let [live (tl/backfill-from-sessions! {})
+              rules (taste/list-rules {})]
+          (is (false? (:dry-run? live)))
+          (is (= 1 (count rules)))
+          (is (= "stop truncating" (:rule (first rules)))))))))
