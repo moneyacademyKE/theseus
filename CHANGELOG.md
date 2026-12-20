@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.14.0 - 2026-12-20
+
+### Added — Automatic Contrastive `:good` Exemplar Capture & Exemplar Coverage Telemetry (Pillar 2 — Learning Taste Effectively, ADR 0215)
+
+- **Symmetric Contrastive Exemplar Capture (`src/bb_agent/taste_loop.clj` `attach-exemplars`, `persist-compliance!`, ADR 0215):** Whenever a live reply cleanly passes (`:passed? true`) and matches a learned rule's `:prefer-terms`, automatically extracts the secret-redacted matching sentence (`6..140` chars) and appends it (deduped, max 3/rule) to `[:rules id :examples :good]` — never polluting `:good` on violated turns, and immediately feeding paired `Preferred example:` + `Avoid example:` calibration samples into `taste/pack-context` and `taste_recall/rank-outputs` at zero LLM cost.
+- **Positive Match & Exemplar Coverage Telemetry (`src/bb_agent/taste_loop.clj` `update-compliance-map`, `compliance-report`, `format-compliance`, ADR 0215):** Tracks per-rule `:matched` hits and surfaces `:exemplar-coverage` (`:rules-with-good`, `:rules-with-bad`, `:contrastive-pairs`) in `bb taste compliance` and `brain/knowledge/learned-taste-profile.md`.
+- **Tests & Chaos:** Added `clean-turn-captures-secret-redacted-good-exemplar-and-contrastive-coverage` in `test/bb_agent/taste_loop_test.clj` and deterministic chaos probe `:taste-loop-captures-contrastive-good-and-bad-exemplars` in `src/bb_agent/chaos_probes_v196.clj` (`249/249`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 283, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/taste_loop.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 249, :total 249, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `taste-test` + `taste-loop-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 56, :assertions 472, :failures 0, :errors 0, :exit 0}`
+
 ## v2.13.0 - 2026-12-20
 
 ### Added — Readable PII-Free Failure-Signature Labels (`:failure/label`) & Probe-Clean RSI Clustering (Pillar 3 — RSI, ADR 0214)
