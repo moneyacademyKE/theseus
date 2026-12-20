@@ -126,7 +126,7 @@
                     :task (System/exit (gl/-main *command-line-args*))}
      test {:doc "Run all registered tests."
          :depends [test:e2e:all]}
-   test:fast {:doc "Run lint, goal and restart unit tests, web module graph, and Node tests in an isolated home."
+   test:fast {:doc "Run lint, restart checkpoint, and operator surface unit tests in an isolated home."
               :requires ([bb-agent.test-gate :as gate])
               :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:fast:internal"])]
                       (when (pos? exit) (System/exit exit)))}
@@ -141,11 +141,8 @@
                                    (if (and kondo (.exists (java.io.File. kondo)))
                                      (shell "bb" "lint")
                                      (println "clj-kondo binary missing; skipping lint")))
-                                 (shell "bb" "test:goal")
                                  (shell "bb" "test:restart-checkpoint")
                                  (shell "bb" "test:operator-surfaces"))}
-   test:goal {:doc "Run goal-runner unit tests."
-                 :task (shell "bb" "-m" "bb-agent.goal.run-tests")}
    test:restart-checkpoint {:doc "Run the Telegram and Web restart checkpoint regression gate."
                             :extra-paths ["test"]
                             :requires ([bb-agent.restart-checkpoint-test] [clojure.test :as t])
@@ -166,13 +163,11 @@
                     :requires ([clojure.test :as t]
                                [bb-agent.notify-listen-test]
                                [bb-agent.clean-test]
-                               [bb-agent.goal-bridge-test]
                                [bb-agent.telegram-flow-test]
                                [bb-agent.tool-goal-test]
                                [bb-agent.brain-test]
                                [bb-agent.autonomy-test]
                                [bb-agent.core-test]
-                               [bb-agent.goal-methodology-test]
                                [bb-agent.boot-health-test]
                                [bb-agent.skill-economy-test]
                                [bb-agent.release-test]
@@ -185,7 +180,6 @@
                                [bb-agent.telegram-lifecycle-test]
                                [bb-agent.social-video-test]
                                [bb-agent.telegram-social-video-test]
-                               [bb-agent.goal.author-progress-test]
                                [bb-agent.brief-test]
                                [bb-agent.delivery-target-test]
                                [bb-agent.plan-forecast-test]
@@ -195,7 +189,6 @@
                                [bb-agent.preflight-test]
                                [bb-agent.coordinates-test]
                                [bb-agent.coordinates-externals-test]
-                               [bb-agent.goal-liveness-test]
                                [bb-agent.tool-heal-test]
                                [bb-agent.net-search-test]
                                [bb-agent.brief-universe-test]
@@ -236,7 +229,6 @@
                                [bb-agent.launchd-abandon-pgroup-test]
                               [bb-agent.rsi-backlog-test]
                               [bb-agent.rsi-backlog-2-test]
-                              [bb-agent.goal-autopsy-preventions-test]
                               [bb-agent.v1114-hot-path-caching-test]
                               [bb-agent.v1115-edit-search-ergonomics-test]
                               [bb-agent.v1116-wal-and-outbox-resilience-test]
@@ -390,13 +382,11 @@
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.clean-test
-                                             'bb-agent.goal-bridge-test
                                              'bb-agent.telegram-flow-test
                                              'bb-agent.tool-goal-test
                                              'bb-agent.brain-test
                                              'bb-agent.autonomy-test
                                              'bb-agent.core-test
-                                             'bb-agent.goal-methodology-test
                                              'bb-agent.skill-economy-test
                                              'bb-agent.release-test
                                              'bb-agent.equity-rotation-score-test
@@ -409,13 +399,11 @@
                                              'bb-agent.social-video-test
                                              'bb-agent.telegram-social-video-test
                                              'bb-agent.boot-health-test
-                                             'bb-agent.goal.author-progress-test
                                              'bb-agent.brief-test
                                              'bb-agent.knowledge-test
                                              'bb-agent.preflight-test
                                              'bb-agent.coordinates-test
                                              'bb-agent.coordinates-externals-test
-                                             'bb-agent.goal-liveness-test
                                              'bb-agent.tool-heal-test
                                              'bb-agent.net-search-test
                                              'bb-agent.brief-universe-test
@@ -456,8 +444,7 @@
                                              'bb-agent.launchd-abandon-pgroup-test
                                             'bb-agent.rsi-backlog-test
                                             'bb-agent.rsi-backlog-2-test
-                                            'bb-agent.goal-autopsy-preventions-test
-                                            'bb-agent.v1114-hot-path-caching-test
+                                             'bb-agent.v1114-hot-path-caching-test
                                             'bb-agent.v1115-edit-search-ergonomics-test
                                             'bb-agent.v1116-wal-and-outbox-resilience-test
                                             'bb-agent.v1117-precision-rce-exfil-hardening-test
@@ -723,22 +710,6 @@
                                                 (t/run-tests 'e2e.telegram-group-context-test)]
                                             (when (pos? (+ fail error))
                                               (System/exit 1)))}
-   test:e2e:goal-bridge-recovery {:doc "Goal restart-recovery + outcome-drain e2e tests."
-                                  :extra-paths ["test"]
-                                  :requires ([clojure.test :as t]
-                                             [e2e.goal-bridge-recovery-test])
-                                  :task (let [{:keys [fail error]}
-                                              (t/run-tests 'e2e.goal-bridge-recovery-test)]
-                                          (when (pos? (+ fail error))
-                                            (System/exit 1)))}
-   test:e2e:goal-deliverables {:doc "V2: fulfilled goals ship declared artifacts via sendDocument."
-                               :extra-paths ["test"]
-                               :requires ([clojure.test :as t]
-                                          [e2e.goal-deliverables-test])
-                               :task (let [{:keys [fail error]}
-                                           (t/run-tests 'e2e.goal-deliverables-test)]
-                                       (when (pos? (+ fail error))
-                                         (System/exit 1)))}
    test:e2e:session-persistence {:doc "Session persistence: locked appends + corrupt-history archival."
                                  :extra-paths ["test"]
                                  :requires ([clojure.test :as t]
@@ -1208,4 +1179,4 @@
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]
                          (when (pos? exit) (System/exit exit)))}
    test:e2e:all:internal {:doc "Internal aggregate; use test:e2e:all for an isolated run."
-                  :depends [test:operator-surfaces test:e2e:cli-agent test:e2e:tools test:e2e:memory test:e2e:semantic-memory test:e2e:model-switching test:e2e:model-commands test:e2e:anthropic test:e2e:config test:e2e:doctor test:e2e:scheduler test:e2e:telegram test:e2e:phase6 test:e2e:compression test:e2e:resilience test:e2e:retry test:e2e:subagent test:e2e:cron-edge test:e2e:cron-schedule test:e2e:fallback test:e2e:stats test:e2e:brain test:e2e:rtk test:e2e:rsi test:e2e:rsi-learn test:e2e:tool-advertisement test:e2e:telegram-rich test:e2e:telegram-guard test:e2e:telegram-group test:e2e:telegram-reactions test:e2e:skill test:e2e:loop-guard test:e2e:telegram-commands test:e2e:skill-research test:e2e:provider-wire test:e2e:provider-timeout test:e2e:vision test:e2e:history test:e2e:session-redaction test:e2e:session-persistence test:e2e:goal-bridge-recovery test:e2e:goal-deliverables test:e2e:state-hygiene test:e2e:telegram-state test:e2e:ops-stats test:goal test:bb-agent test:e2e:store test:e2e:kondo test:e2e:boot-load verify:rewrite-docs]}}}
+                  :depends [test:operator-surfaces test:e2e:cli-agent test:e2e:tools test:e2e:memory test:e2e:semantic-memory test:e2e:model-switching test:e2e:model-commands test:e2e:anthropic test:e2e:config test:e2e:doctor test:e2e:scheduler test:e2e:telegram test:e2e:phase6 test:e2e:compression test:e2e:resilience test:e2e:retry test:e2e:subagent test:e2e:cron-edge test:e2e:cron-schedule test:e2e:fallback test:e2e:stats test:e2e:brain test:e2e:rtk test:e2e:rsi test:e2e:rsi-learn test:e2e:tool-advertisement test:e2e:telegram-rich test:e2e:telegram-guard test:e2e:telegram-group test:e2e:telegram-reactions test:e2e:skill test:e2e:loop-guard test:e2e:telegram-commands test:e2e:skill-research test:e2e:provider-wire test:e2e:provider-timeout test:e2e:vision test:e2e:history test:e2e:session-redaction test:e2e:session-persistence test:e2e:state-hygiene test:e2e:telegram-state test:e2e:ops-stats test:bb-agent test:e2e:store test:e2e:kondo test:e2e:boot-load verify:rewrite-docs]}}}

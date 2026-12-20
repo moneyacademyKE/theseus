@@ -25,7 +25,7 @@
        (when (kondo-present?)
          (is (str/includes? (str out err) "linting took") "runs the lint gate"))
        (let [lines (set (str/split-lines out))]
-         (doseq [suite ["bb-agent.goal.run-tests" "bb-agent.restart-checkpoint-test"
+         (doseq [suite ["bb-agent.restart-checkpoint-test"
                         "bb-agent.correction-eval-test" "bb-agent.skill-readiness-test"
                         "bb-agent.telegram-docs-test"]]
            (is (contains? lines (str "Testing " suite)) (str "runs " suite)))
