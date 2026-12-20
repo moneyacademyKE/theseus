@@ -216,6 +216,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0222 — Watermarked Background "Dreaming" Consolidation (`bb dream`, `v2.21.0`)](adr/0222-v2-21-0-watermarked-background-dreaming.md)
 - [ADR 0223 — SSRF-Safe URL Metadata Pre-Fetch (`link-preview`, `v2.22.0`)](adr/0223-v2-22-0-ssrf-safe-url-metadata-prefetch.md)
 - [ADR 0224 — Session Retention, GZIP Archival & Storage Budgeting (`bb sessions compact`, `v2.23.0`)](adr/0224-v2-23-0-session-retention-and-compaction.md)
+- [ADR 0225 — Taint-Gated Self-Authoring `skill_manage` Tool (`v2.24.0`)](adr/0225-v2-24-0-taint-gated-skill-manage.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

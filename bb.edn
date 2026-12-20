@@ -200,6 +200,7 @@
                               [bb-agent.session-search-test]
                               [bb-agent.dream-test]
                               [bb-agent.link-preview-test]
+                              [bb-agent.skill-manage-test]
                                [bb-agent.a2a-client-test]
                                [bb-agent.test-fast-test]
                                [bb-agent.test-gate-test]
@@ -417,6 +418,7 @@
                                             'bb-agent.session-search-test
                                             'bb-agent.dream-test
                                             'bb-agent.link-preview-test
+                                            'bb-agent.skill-manage-test
                                              'bb-agent.a2a-client-test
                                              'bb-agent.test-fast-test
                                              'bb-agent.test-gate-test

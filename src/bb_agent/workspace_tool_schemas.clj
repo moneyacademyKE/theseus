@@ -158,4 +158,15 @@
                    "session_prefix" {:type "string" :description "Optional session-id prefix filter (e.g. 'telegram-', 'cli-')"}
                    "role" {:type "string" :description "Optional role filter: user | assistant | any (default any)"}
                    "limit" {:type "integer" :description "Max matching turns to return (1..50, default 10)"}}
-      :required ["query"]}}}])
+      :required ["query"]}}}
+   {:type "function"
+    :function
+    {:name "skill_manage"
+     :description "Create, update, read, list, or delete portable SKILL.md skills under <home>/skills/<name>/SKILL.md (taint- and prompt-injection-gated)."
+     :parameters
+     {:type "object"
+      :properties {"action" {:type "string" :description "One of: list, read, save, delete"}
+                   "name" {:type "string" :description "Skill slug (2-49 lowercase alphanumeric/hyphen chars)"}
+                   "description" {:type "string" :description "Concise trigger description (for save, <=240 chars)"}
+                   "body" {:type "string" :description "Markdown skill instructions (for save, <=12000 chars)"}}
+      :required ["action"]}}}])

@@ -26,6 +26,7 @@
             [bb-agent.sensor-loop :as sensor-loop]
             [bb-agent.session-search :as session-search]
             [bb-agent.shell-lexer :as shell-lexer]
+            [bb-agent.skill-manage :as skill-manage]
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as taste-loop]
             [bb-agent.time-travel :as time-travel]
@@ -361,7 +362,8 @@
    "run_recipe" handle-recipe-tool
    "episodic_memory" handle-episodic-tool
    "taste_profile" taste/handle-tool
-   "session_search" session-search/handle-tool})
+   "session_search" session-search/handle-tool
+   "skill_manage" skill-manage/handle-tool})
 
 ;; ── Turn Context Enrichment, Completion & Daemon Boot Helpers ────────────────
 
