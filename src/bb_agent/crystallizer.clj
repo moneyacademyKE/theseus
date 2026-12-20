@@ -65,18 +65,46 @@
       (str (subs clean 0 120) "…")
       clean)))
 
+(def ^:private min-efficacy-shows 5)
+(def ^:private min-efficacy-hit-rate 0.2)
+
+(defn hint-effective?
+  "True when `recipe` is still eligible for live hint injection: either fewer
+   than 5 shows observed, or empirical recovery hit-rate >= 20% (ADR 0210)."
+  ([recipe] (hint-effective? recipe min-efficacy-shows min-efficacy-hit-rate))
+  ([recipe min-shows min-rate]
+   (let [shown (long (or (:hints-shown recipe) 0))
+         helped (long (or (:hints-helped recipe) 0))]
+     (or (< shown (long min-shows))
+         (>= (/ (double helped) (double shown)) (double min-rate))))))
+
 (defn lookup-hint
-  "Pure/read: if a crystallized recovery exists for `failure-key`, return a
-   concise, actionable hint string; else nil."
+  "Pure/read: if an effective crystallized recovery exists for `failure-key`,
+   return a concise, actionable hint string; else nil."
   ([fkey] (lookup-hint (load-recipes) fkey))
   ([recipes fkey]
-   (when-let [{:keys [recovery-tool recovery-hint wins]} (get recipes fkey)]
-     (str "Past verified recovery (" wins " win" (when (not= 1 wins) "s")
-          ") for " fkey ": try `" recovery-tool "` (" recovery-hint ")."))))
+   (when-let [{:keys [recovery-tool recovery-hint wins] :as rec} (get recipes fkey)]
+     (when (hint-effective? rec)
+       (str "Past verified recovery (" wins " win" (when (not= 1 wins) "s")
+            ") for " fkey ": try `" recovery-tool "` (" recovery-hint ").")))))
+
+(defn- record-hint-shown! [fkey now-ms]
+  (when (and (string? fkey) (not (str/blank? fkey)))
+    (let [p (store-path)]
+      (fs/create-dirs (fs/parent p))
+      (aio/with-file-lock (str p ".lock")
+        (fn []
+          (let [recipes (load-recipes)]
+            (when-let [prev (get recipes fkey)]
+              (let [nxt (-> prev
+                            (update :hints-shown (fnil inc 0))
+                            (assoc :last-shown-ms (long now-ms)))]
+                (save-recipes! (assoc recipes fkey nxt))
+                nxt))))))))
 
 (defn record-recovery!
   "Persist a verified `[failure-key -> recovery]` win into the durable store."
-  [{:keys [failed-tool recovery-tool recovery-hint now-ms] fkey :failure/key}]
+  [{:keys [failed-tool recovery-tool recovery-hint now-ms hint-helped?] fkey :failure/key}]
   (when (and (string? fkey) (not (str/blank? fkey)) (string? recovery-tool)
              (not (contains? retired-recovery-tools recovery-tool)))
     (let [now (long (or now-ms (System/currentTimeMillis)))
@@ -87,23 +115,28 @@
         (fn []
           (let [recipes (load-recipes)
                 prev (get recipes fkey)
-                next-rec {:failure/key fkey
-                          :failed-tool (str failed-tool)
-                          :recovery-tool (str recovery-tool)
-                          :recovery-hint (str recovery-hint)
-                          :wins (inc (long (or (:wins prev) 0)))
-                          :first-win-ms (long (or (:first-win-ms prev) now))
-                          :last-win-ms now}
+                next-rec (cond-> {:failure/key fkey
+                                  :failed-tool (str failed-tool)
+                                  :recovery-tool (str recovery-tool)
+                                  :recovery-hint (str recovery-hint)
+                                  :wins (inc (long (or (:wins prev) 0)))
+                                  :hints-shown (long (or (:hints-shown prev) 0))
+                                  :hints-helped (+ (long (or (:hints-helped prev) 0)) (if hint-helped? 1 0))
+                                  :first-win-ms (long (or (:first-win-ms prev) now))
+                                  :last-win-ms now}
+                           (:last-shown-ms prev) (assoc :last-shown-ms (:last-shown-ms prev))
+                           hint-helped? (assoc :last-helped-ms now))
                 updated (assoc recipes fkey next-rec)]
             (save-recipes! updated)
             next-rec))))))
 
 (defn observe-outcome!
   "Live hook called from `post-tool-pipeline`.
-   - On failure: records pending failure for `session-id` and returns any
-     existing verified recovery hint string (`:crystallizer/recovery-hint`).
+   - On failure: records pending failure for `session-id`, increments `:hints-shown`
+     when an effective hint is injected, and returns `:crystallizer/recovery-hint`.
    - On success after a recent failure in the same session: crystallizes the
-     recovery recipe and clears the pending failure slot.
+     recovery recipe (crediting `:hints-helped` when a hint was shown) and clears
+     the pending failure slot.
    Returns {:hint s-or-nil :crystallized recipe-or-nil}."
   [{:keys [session-id tool args ok? error now-ms persist?]
     :or {persist? true}}]
@@ -120,13 +153,18 @@
                                            :failed-tool (:tool prev)
                                            :recovery-tool (str tool)
                                            :recovery-hint hint
+                                           :hint-helped? (boolean (:hint-shown? prev))
                                            :now-ms now}))]
               {:hint nil :crystallized rec})
             {:hint nil :crystallized nil}))
         {:hint nil :crystallized nil})
-      (let [fkey (receipts/failure-key tool error)]
-        (swap! pending-failures assoc sid {:tool (str tool) :failure/key fkey :at-ms now})
-        {:hint (lookup-hint fkey)
+      (let [fkey (receipts/failure-key tool error)
+            hint (lookup-hint fkey)]
+        (when (and hint persist?)
+          (record-hint-shown! fkey now))
+        (swap! pending-failures assoc sid {:tool (str tool) :failure/key fkey
+                                           :at-ms now :hint-shown? (boolean hint)})
+        {:hint hint
          :crystallized nil}))))
 
 (defn clear-pending! []
@@ -283,6 +321,57 @@
       :high-confidence (count (filter #(>= (long (:wins %)) 2) (vals recipes)))
       :dry-run? (boolean dry-run?)})))
 
+(defn efficacy-report
+  "Empirical intervention efficacy report across stored recovery recipes (ADR 0210)."
+  ([] (efficacy-report {}))
+  ([{:keys [min-shows min-hit-rate]
+     :or {min-shows min-efficacy-shows min-hit-rate min-efficacy-hit-rate}}]
+   (let [recipes (vals (load-recipes))
+         measured (filter #(pos? (long (or (:hints-shown %) 0))) recipes)
+         shown (reduce + 0 (map #(long (or (:hints-shown %) 0)) measured))
+         helped (reduce + 0 (map #(long (or (:hints-helped %) 0)) measured))
+         low (->> measured
+                  (remove #(hint-effective? % min-shows min-hit-rate))
+                  (sort-by :failure/key)
+                  (mapv (fn [{:keys [recovery-tool hints-shown hints-helped] fkey :failure/key}]
+                          {:failure/key fkey :recovery-tool recovery-tool
+                           :hints-shown (long (or hints-shown 0))
+                           :hints-helped (long (or hints-helped 0))})))]
+     {:total-recipes (count recipes)
+      :measured-recipes (count measured)
+      :hints-shown shown
+      :hints-helped helped
+      :overall-hit-rate (when (pos? shown) (/ (double helped) (double shown)))
+      :low-efficacy low})))
+
+(defn prune-low-efficacy!
+  "Prune recipes whose live hint hit-rate fell below `min-hit-rate` (default 20%)
+   after at least `min-shows` (default 5) injections. Supports `:dry-run? true`."
+  ([] (prune-low-efficacy! {}))
+  ([{:keys [min-shows min-hit-rate dry-run?]
+     :or {min-shows min-efficacy-shows min-hit-rate min-efficacy-hit-rate}}]
+   (let [recipes (load-recipes)
+         drop-keys (->> (vals recipes)
+                        (remove #(hint-effective? % min-shows min-hit-rate))
+                        (map :failure/key)
+                        sort
+                        vec)]
+     (when (and (not dry-run?) (seq drop-keys))
+       (save-recipes! (apply dissoc recipes drop-keys)))
+     {:checked (count recipes)
+      :low-efficacy-count (count drop-keys)
+      :pruned-count (if dry-run? 0 (count drop-keys))
+      :pruned-keys drop-keys
+      :dry-run? (boolean dry-run?)})))
+
+(defn format-efficacy []
+  (let [{:keys [total-recipes measured-recipes hints-shown hints-helped overall-hit-rate low-efficacy]}
+        (efficacy-report)]
+    (if (zero? hints-shown)
+      (str "Crystallizer Efficacy: " total-recipes " recipes stored, 0 live hints shown yet.")
+      (format "Crystallizer Efficacy: %.1f%% hit-rate (%d/%d helped across %d/%d recipes; %d low-efficacy)"
+              (* 100.0 (double overall-hit-rate)) hints-helped hints-shown measured-recipes total-recipes (count low-efficacy)))))
+
 (defn -main [& [cmd flag]]
   (case (or cmd "status")
     "backfill" (let [dry? (= "--dry-run" flag)
@@ -293,6 +382,8 @@
                                (:pairs-extracted res) " pairs -> "
                                (:recipes-stored res) " recipes ("
                                (:high-confidence res) " with >=2 wins)")))
+    "efficacy" (println (format-efficacy))
+    "prune" (println (pr-str (prune-low-efficacy! {:dry-run? (= "--dry-run" flag)})))
     "sync" (let [{:keys [path count]} (sync-knowledge!)]
              (println (str "Synced " count " crystallized playbook(s) -> " path)))
     "clear" (do (save-recipes! {}) (clear-pending!) (println "Cleared crystallized recipes."))

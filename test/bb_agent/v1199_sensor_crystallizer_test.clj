@@ -165,3 +165,27 @@
                                        {:tool/name "launch_goal" :status :ok}]})))
           (is (nil? (cryst/record-recovery! {:failure/key "read_file:abc" :failed-tool "read_file"
                                              :recovery-tool "launch_goal" :recovery-hint "launch_goal"}))))))))
+
+(deftest hint-efficacy-tracks-shown-helped-auto-suppresses-and-prunes
+  (with-tmp-home
+    (fn [_home]
+      ;; Seed one recipe via a real failure -> recovery
+      (cryst/observe-outcome! {:session-id "s-eff" :tool "shell" :args {:cmd "bad"} :ok? false :error "boom-99"})
+      (cryst/observe-outcome! {:session-id "s-eff" :tool "repl_eval" :args {:action "eval"} :ok? true})
+      ;; 5 consecutive failures where the hint is shown and NEVER followed by recovery
+      (dotimes [_ 5]
+        (let [r (cryst/observe-outcome! {:session-id "s-eff" :tool "shell" :args {:cmd "bad"} :ok? false :error "boom-99"})]
+          (is (string? (:hint r)))))
+      ;; 6th failure: hit-rate is 0/5 (< 20%) => hint is auto-suppressed!
+      (let [suppressed (cryst/observe-outcome! {:session-id "s-eff" :tool "shell" :args {:cmd "bad"} :ok? false :error "boom-99"})
+            rep (cryst/efficacy-report)
+            dry (cryst/prune-low-efficacy! {:dry-run? true})
+            pruned (cryst/prune-low-efficacy! {})]
+        (is (nil? (:hint suppressed)) "ineffective hint auto-suppressed after 5 misses")
+        (is (= 5 (:hints-shown rep)))
+        (is (= 0 (:hints-helped rep)))
+        (is (= 1 (count (:low-efficacy rep))))
+        (is (= 1 (:low-efficacy-count dry)))
+        (is (= 0 (:pruned-count dry)))
+        (is (= 1 (:pruned-count pruned)))
+        (is (empty? (cryst/load-recipes)))))))

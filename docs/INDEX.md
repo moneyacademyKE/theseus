@@ -201,6 +201,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0207 — Tiered Half-Life Temporal Decay & Stale-Rule Pruning for Learned Taste (`v2.6.0`)](adr/0207-v2-6-0-taste-temporal-decay-and-stale-pruning.md)
 - [ADR 0208 — Structured Shell Failure Classification & Actionable Recovery Hints (`v2.7.0`)](adr/0208-v2-7-0-structured-shell-failure-classification.md)
 - [ADR 0209 — Lexical Clojure Delimiter Diagnostics & Caret Context (`v2.8.0`)](adr/0209-v2-8-0-clojure-delimiter-diagnostics.md)
+- [ADR 0210 — Crystallizer Intervention Efficacy Tracking, Auto-Suppression & Pruning (`v2.9.0`)](adr/0210-v2-9-0-crystallizer-hint-efficacy-and-pruning.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

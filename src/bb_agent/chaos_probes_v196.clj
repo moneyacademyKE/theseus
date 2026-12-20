@@ -1347,4 +1347,22 @@
                      r2 (repl/parse-check-clojure "(defn f [x] (+ x 1])")]
                  (and (false? (:ok? r1)) (= :extra-close (:kind r1)) (= 2 (:line r1)) (= 11 (:col r1))
                       (str/includes? (str (:context r1)) "^")
-                      (false? (:ok? r2)) (= :mismatch (:kind r2)) (= 19 (:col r2)))))])
+                      (false? (:ok? r2)) (= :mismatch (:kind r2)) (= 19 (:col r2)))))
+   (run-probe :crystallizer-tracks-hint-efficacy-suppresses-and-prunes-useless-hints
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v290-eff-"}))
+                     obs! (requiring-resolve 'bb-agent.crystallizer/observe-outcome!)
+                     clr! (requiring-resolve 'bb-agent.crystallizer/clear-pending!)
+                     prune! (requiring-resolve 'bb-agent.crystallizer/prune-low-efficacy!)]
+                 (try
+                   (clr!)
+                   (with-redefs [config/home (constantly home)]
+                     (obs! {:session-id "c-e" :tool "shell" :args {:cmd "x"} :ok? false :error "e-99"})
+                     (obs! {:session-id "c-e" :tool "repl_eval" :args {:action "eval"} :ok? true})
+                     (dotimes [_ 5] (obs! {:session-id "c-e" :tool "shell" :args {:cmd "x"} :ok? false :error "e-99"}))
+                     (let [sup (obs! {:session-id "c-e" :tool "shell" :args {:cmd "x"} :ok? false :error "e-99"})
+                           prn-res (prune! {})]
+                       (and (nil? (:hint sup))
+                            (= 1 (:pruned-count prn-res)))))
+                   (finally
+                     (clr!)
+                     (fs/delete-tree home)))))])
