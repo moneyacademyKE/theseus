@@ -207,6 +207,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0213 — Built-In Live RDD Micro-Benchmark (`repl_eval` `inspect` `kind: "bench"`, `v2.12.0`)](adr/0213-v2-12-0-repl-inspect-bench.md)
 - [ADR 0214 — Readable PII-Free Failure-Signature Labels (`:failure/label`) & Probe-Clean RSI Clustering (`v2.13.0`)](adr/0214-v2-13-0-rsi-readable-failure-labels.md)
 - [ADR 0215 — Automatic Contrastive `:good` Exemplar Capture & Exemplar Coverage Telemetry (`v2.14.0`)](adr/0215-v2-14-0-taste-contrastive-good-exemplars.md)
+- [ADR 0216 — `search` Zero-Match Recovery Diagnostics (`v2.15.0`)](adr/0216-v2-15-0-search-zero-match-diagnostics.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

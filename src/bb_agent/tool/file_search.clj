@@ -275,6 +275,45 @@
       {result-key (pop page) :truncated? true :next-offset (+ offset limit)}
       {result-key page})))
 
+(def ^:private regex-meta-re
+  #"\||\\\w|\.\*|\.\+|\[[^\]]+\]|\([^)]+\)|\^|\$")
+
+(defn- flip-ident-sep [q]
+  (cond
+    (and (str/includes? q "_") (not (str/includes? q "-"))) (str/replace q "_" "-")
+    (and (str/includes? q "-") (not (str/includes? q "_"))) (str/replace q "-" "_")
+    :else nil))
+
+(defn- zero-match-hint [query ci? regex matching-paths]
+  (when-not regex
+    (or (when-not ci?
+          (let [ql (str/lower-case query)
+                hits (vec (take 3 (matching-paths query ql nil #(str/includes? (str/lower-case %) ql))))]
+            (when (seq hits)
+              {:case-insensitive-files hits
+               :hint (str "0 exact matches, but case-insensitive matches exist in "
+                          (str/join ", " hits) " — retry with case_insensitive=true")})))
+        (when (re-find regex-meta-re query)
+          (let [re (try (if ci?
+                          (java.util.regex.Pattern/compile query java.util.regex.Pattern/CASE_INSENSITIVE)
+                          (re-pattern query))
+                        (catch java.util.regex.PatternSyntaxException _ ::invalid-regex))]
+            (when (instance? java.util.regex.Pattern re)
+              (let [hits (vec (take 3 (matching-paths query nil re #(boolean (re-find re %)))))]
+                (when (seq hits)
+                  {:regex-files hits
+                   :hint (str "0 literal matches, but regex=true matches in "
+                              (str/join ", " hits) " — retry with regex=true")})))))
+        (when-let [alt (flip-ident-sep query)]
+          (let [al (when ci? (str/lower-case alt))
+                m (if al #(str/includes? (str/lower-case %) al) #(str/includes? % alt))
+                hits (vec (take 3 (matching-paths alt al nil m)))]
+            (when (seq hits)
+              {:alternate-identifier-files hits
+               :alternate-query alt
+               :hint (str "0 exact matches for \"" query "\", but \"" alt "\" matches in "
+                          (str/join ", " hits))}))))))
+
 (defn search! [{:keys [path query regex glob context_lines case_insensitive files_only
                        offset max_results]}]
   (let [base (path/checked-read-path "search" path)
@@ -328,32 +367,28 @@
                     (if (searchable-file? nil base)
                       [{:file base :mtime nil :size nil}]
                       []))
-            matching-paths (fn [q-lower compiled-re matcher]
+            matching-paths (fn [q q-lower compiled-re matcher]
                              (keep (fn [{:keys [file mtime size]}]
-                                     (when (file-matches? file mtime size query q-lower compiled-re matcher)
+                                     (when (file-matches? file mtime size q q-lower compiled-re matcher)
                                        (str file)))
                                    files))
             page (if fo?
-                   (assoc (search-page (matching-paths q-lower compiled-re matcher) offset limit :files)
+                   (assoc (search-page (matching-paths query q-lower compiled-re matcher) offset limit :files)
                           :files-only true)
                    (search-page (mapcat (fn [{:keys [file mtime size]}]
                                           (map #(assoc % :path (str file))
                                                (search-file file mtime size query q-lower compiled-re matcher ctx-lines)))
                                         files)
                                 offset limit :matches))
-            ci-files (when (and (not fo?) (zero? offset) (empty? (:matches page)) (not ci?) (not regex))
-                       (let [ql (str/lower-case query)]
-                         (vec (take 3 (matching-paths ql nil #(str/includes? (str/lower-case %) ql))))))]
+            empty-page? (empty? (if fo? (:files page) (:matches page)))
+            zm-hint (when (and (zero? offset) empty-page?)
+                      (zero-match-hint query ci? regex matching-paths))]
         (common/ok-result "search" (cond-> (assoc page :path (str base) :query query)
                                     regex (assoc :regex true)
                                     ci? (assoc :case-insensitive true)
                                     (and (not fo?) (pos? ctx-lines)) (assoc :context-lines ctx-lines)
                                     glob (assoc :glob glob)
-                                    (seq ci-files)
-                                    (assoc :case-insensitive-files ci-files
-                                           :hint (str "0 exact matches, but case-insensitive matches exist in "
-                                                      (str/join ", " ci-files)
-                                                      " — retry with case_insensitive=true"))))))))
+                                    zm-hint (merge zm-hint)))))))
 
 ;; ---------- list_files (depth/glob/ignore-pruned discovery) ----------
 

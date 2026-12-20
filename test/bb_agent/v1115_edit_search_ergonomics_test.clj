@@ -82,3 +82,20 @@
           (is (= :ok (:status res-hit)))
           (is (= 1 (count (:matches res-hit))))
           (is (nil? (:hint res-hit))))))))
+
+(deftest search-zero-match-detects-regex-identifier-and-files-only-misses
+  (with-tmp "theseus-v2150-search-"
+    (fn [dir]
+      (let [f (str (fs/path dir "sample.clj"))
+            search-fn (get tf/handlers "search")]
+        (spit f "(ns demo.taste-loop)\n(defn AlphaBeta [] :ok)\n")
+        (let [r-re (search-fn {:path dir :query "Alpha|Gamma"})
+              r-id (search-fn {:path dir :query "taste_loop"})
+              r-fo (search-fn {:path dir :query "alphabeta" :files_only true})]
+          (is (= [f] (:regex-files r-re)))
+          (is (str/includes? (:hint r-re) "regex=true"))
+          (is (= "taste-loop" (:alternate-query r-id)))
+          (is (= [f] (:alternate-identifier-files r-id)))
+          (is (str/includes? (:hint r-id) "taste-loop"))
+          (is (= [f] (:case-insensitive-files r-fo)))
+          (is (str/includes? (:hint r-fo) "case_insensitive=true")))))))

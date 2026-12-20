@@ -1439,4 +1439,18 @@
                               (= 1 (count (:bad ex)))
                               (not (str/includes? (first (:good ex)) "sk-1234567890"))
                               (= 1 (:contrastive-pairs cov))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :search-zero-match-diagnostics-detect-regex-identifier-and-case-misses
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-v2150-srch-"}))
+                     f (str (fs/path tmp "a.clj"))
+                     search! (requiring-resolve 'bb-agent.tool.file-search/search!)]
+                 (try
+                   (spit f "(ns demo.taste-loop)\n(defn AlphaBeta [] :ok)\n")
+                   (let [r-re (search! {:path tmp :query "Alpha|Zeta"})
+                         r-id (search! {:path tmp :query "taste_loop"})
+                         r-fo (search! {:path tmp :query "alphabeta" :files_only true})]
+                     (and (= [f] (:regex-files r-re))
+                          (= "taste-loop" (:alternate-query r-id))
+                          (= [f] (:alternate-identifier-files r-id))
+                          (= [f] (:case-insensitive-files r-fo))))
+                   (finally (fs/delete-tree tmp)))))])
