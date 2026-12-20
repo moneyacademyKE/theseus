@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.21.0 - 2026-12-20
+
+### Added — Watermarked Background "Dreaming" Consolidation (`bb dream`, Pillar 2/3 — OpenClaw Steal #2, ADR 0222)
+
+- **Incremental Zero-LLM Consolidation (`src/bb_agent/dream.clj`, `bb.edn`, ADR 0222):** Adds `bb dream [--dry-run] [--force]` — an idempotent consolidation pass watermarked in `state/dream-state.edn` that scans only newly modified human sessions (`<= 12 MB`, skipping automated cron/RSI logs), distills taste signals with `:provenance :dream`, prunes stale taste rules and low-efficacy crystallizer hints, and syncs both `brain/knowledge/learned-taste-profile.md` and `brain/knowledge/crystallized-recoveries.md`.
+- **Tests & Chaos:** Added `test/bb_agent/dream_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:dream-consolidates-recent-human-sessions-and-advances-watermark` in `src/bb_agent/chaos_probes_v196.clj` (`256/256`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 285, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/dream.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 256, :total 256, :score 100, :grade "A+", :certified true, :exit 0}`
+- `dream-test`: `{:tests 1, :assertions 15, :failures 0, :errors 0, :exit 0}`
+
 ## v2.20.0 - 2026-12-20
 
 ### Added — Provenance & Taint-Gated Memory and Taste Writes (Pillar 2/4 — OpenClaw Steal #1, ADR 0221)
