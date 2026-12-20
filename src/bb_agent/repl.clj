@@ -297,6 +297,56 @@
                     (:qualified selection)
                     (assoc :test/run {:action "test" :vars names :reload? false}))))))))
 
+(defn- inspect-ns-deps!
+  "Live runtime namespace dependency & reverse-dependent introspection (ADR 0191).
+   Returns exact lexical `:ns/aliases`, non-core `:ns/refers`, and currently loaded
+   `:ns/dependents` in the active nREPL session. Accepts `:target` ns or `:file`."
+  [{:keys [target file cwd] :as opts}]
+  (let [file-path (when (and (string? file) (not (str/blank? file)))
+                    (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
+                      file
+                      (str (fs/path (or cwd ".") file))))
+        ns-s (if file (repl-ops/extract-file-ns file-path) (when (string? target) (str/trim target)))
+        err #(hash-map :ok? false :action :inspect :inspect/kind :ns-deps :error %)]
+    (if (or (and target file) (not (repl-ops/valid-sym-str? ns-s)) (str/includes? ns-s "/"))
+      (err "inspect ns-deps requires a namespace in :target or one Clojure :file, not both")
+      (let [code (str "(let [n '" ns-s " "
+                      "      already? (boolean (find-ns n))] "
+                      "  (when-not already? (require n)) "
+                      "  (let [tns (find-ns n) "
+                      "        aliases (into (sorted-map) (map (fn [[k v]] [(name k) (str (ns-name v))]) (ns-aliases tns))) "
+                      "        refers (->> (ns-refers tns) "
+                      "                    (keep (fn [[sym v]] "
+                      "                            (let [src (some-> v meta :ns ns-name str)] "
+                      "                              (when (and src (not= src \"clojure.core\")) [src (name sym)])))) "
+                      "                    (reduce (fn [acc [src s]] (update acc src (fnil conj []) s)) (sorted-map)) "
+                      "                    (into (sorted-map) (map (fn [[k vs]] [k (vec (sort vs))]))) "
+                      "                    (take 64) (into (sorted-map))) "
+                      "        deps (->> (all-ns) "
+                      "                  (keep (fn [other] "
+                      "                          (when (not= (ns-name other) n) "
+                      "                            (let [via-alias (some #(= n (ns-name %)) (vals (ns-aliases other))) "
+                      "                                  via-refer (some #(= tns (:ns (meta %))) (vals (ns-refers other)))] "
+                      "                              (when (or via-alias via-refer) (str (ns-name other))))))) "
+                      "                  sort vec)] "
+                      "    (pr-str {:ns/name (str n) :ns/loaded-before? already? "
+                      "             :ns/aliases aliases :ns/refers refers "
+                      "             :ns/dependents (vec (take 64 deps)) "
+                      "             :ns/dependent-count (count deps) "
+                      "             :ns/truncated? (> (count deps) 64) "
+                      "             :ns/dependents-scope :loaded-nrepl})))")
+            res (repl-session/eval-in-session! (assoc opts :code code))
+            parsed (when (:ok? res)
+                     (try (edn/read-string (edn/read-string (:value res)))
+                          (catch Exception e {:decode-error (ex-message e)})))
+            tags {:action :inspect :inspect/kind :ns-deps :inspect/target ns-s}]
+        (cond
+          (not (:ok? res)) (merge res tags)
+          (not (map? (:ns/aliases parsed)))
+          (merge (err "No readable ns-deps map returned by nREPL") tags
+                 (select-keys parsed [:decode-error]))
+          :else (merge (dissoc res :value) tags parsed))))))
+
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:
    - `eval` (default): evaluate `:code` in persistent nREPL session
@@ -334,11 +384,13 @@
                                                 :timeout-ms (or t-ms 15000) :nrepl-port port})
               "compare-tests" (compare-test-request args scope)
               "inspect" (let [kind (arg args :kind)
+                              k-norm (some-> kind str/lower-case (str/replace "_" "-"))
                               opts {:kind kind :target (arg args :target) :ns (arg args :ns)
                                     :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
-                          (if (= "tests" (some-> kind str/lower-case))
-                            (inspect-tests! (assoc opts :file (arg args :file)
-                                                          :query (arg args :query) :limit (arg args :limit)))
+                          (case k-norm
+                            "tests" (inspect-tests! (assoc opts :file (arg args :file)
+                                                           :query (arg args :query) :limit (arg args :limit)))
+                            "ns-deps" (inspect-ns-deps! (assoc opts :file (arg args :file)))
                             (repl-ops/inspect! opts)))
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
               "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})

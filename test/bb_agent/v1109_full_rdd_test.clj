@@ -1,6 +1,7 @@
 (ns bb-agent.v1109-full-rdd-test
   (:require [babashka.fs :as fs]
             [bb-agent.clj-edit :as clj-edit]
+            [bb-agent.config :as config]
             [bb-agent.repl :as repl]
             [bb-agent.repl-session :as repl-session]
             [bb-agent.tool :as tool]
@@ -199,3 +200,36 @@
       (finally
         (repl-session/stop-server! tmp)
         (fs/delete-tree tmp)))))
+
+(deftest inspect-ns-deps-returns-aliases-refers-and-live-dependents
+  ;; ADR 0191: live namespace aliases, non-core refers, and loaded reverse dependents
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-ns-deps-test-"}))
+        home (str (fs/create-temp-dir {:prefix "theseus-ns-deps-home-"}))
+        sid "rdd-ns-deps-1"]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (fs/create-dirs (fs/path tmp "src" "demo"))
+        (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+        (spit (str (fs/path tmp "src" "demo" "core.clj"))
+              "(ns demo.core (:require [clojure.string :as s] [clojure.set :refer [union]])) (defn hi [x] (s/upper-case x))")
+        (spit (str (fs/path tmp "src" "demo" "app.clj"))
+              "(ns demo.app (:require [demo.core :as dc])) (defn run [] (dc/hi \"ok\"))")
+        (repl/run-repl-tool! {:action "eval" :code "(require (quote demo.app))" :cwd tmp :session/id sid})
+        (let [by-ns (repl/run-repl-tool! {:action "inspect" :kind "ns-deps" :target "demo.core" :cwd tmp :session/id sid})
+              by-file (repl/run-repl-tool! {:action "inspect" :kind "ns_deps" :file "src/demo/core.clj" :cwd tmp :session/id sid})
+              bad (repl/run-repl-tool! {:action "inspect" :kind "ns-deps" :target "demo.core" :file "src/demo/core.clj" :cwd tmp :session/id sid})]
+          (is (= :ok (:status by-ns)) (pr-str by-ns))
+          (is (= "demo.core" (:ns/name by-ns)))
+          (is (= {"s" "clojure.string"} (:ns/aliases by-ns)))
+          (is (= {"clojure.set" ["union"]} (:ns/refers by-ns)))
+          (is (= ["demo.app"] (:ns/dependents by-ns)))
+          (is (= 1 (:ns/dependent-count by-ns)))
+          (is (= :loaded-nrepl (:ns/dependents-scope by-ns)))
+          (is (= :ok (:status by-file)) (pr-str by-file))
+          (is (= (:ns/aliases by-ns) (:ns/aliases by-file)))
+          (is (= (:ns/dependents by-ns) (:ns/dependents by-file)))
+          (is (= :error (:status bad)))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)
+        (fs/delete-tree home)))))

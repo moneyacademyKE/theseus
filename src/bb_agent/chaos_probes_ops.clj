@@ -12,6 +12,8 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.platform :as platform]
             [bb-agent.provider :as prov]
+            [bb-agent.repl :as repl]
+            [bb-agent.repl-session :as rsession]
             [bb-agent.retry :as retry]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
@@ -412,4 +414,28 @@
                    (let [html (tflow/render-flow @f2)]
                      (and (= "Hello world.\n\nLive traffic. The router works.\n\nResumed cleanly." p1)
                           (< (count html) 4096)
-                          (str/starts-with? html "💬 streamingword"))))))])
+                          (str/starts-with? html "💬 streamingword"))))))
+   (run-probe :rdd-inspect-ns-deps-returns-aliases-refers-and-live-dependents
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-nsdeps-"}))
+                     home (str (fs/create-temp-dir {:prefix "theseus-chaos-nsdeps-home-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (fs/create-dirs (fs/path tmp "src" "demo"))
+                     (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+                     (spit (str (fs/path tmp "src" "demo" "core.clj"))
+                           "(ns demo.core (:require [clojure.string :as s] [clojure.set :refer [union]])) (defn hi [x] (s/upper-case x))")
+                     (spit (str (fs/path tmp "src" "demo" "app.clj"))
+                           "(ns demo.app (:require [demo.core :as dc])) (defn run [] (dc/hi \"ok\"))")
+                     (repl/run-repl-tool! {:action "eval" :code "(require (quote demo.app))" :cwd tmp :session/id "c-nsd"})
+                     (let [r1 (repl/run-repl-tool! {:action "inspect" :kind "ns-deps" :target "demo.core" :cwd tmp :session/id "c-nsd"})
+                           r2 (repl/run-repl-tool! {:action "inspect" :kind "ns_deps" :file "src/demo/core.clj" :cwd tmp :session/id "c-nsd"})]
+                       (and (= :ok (:status r1))
+                            (= {"s" "clojure.string"} (:ns/aliases r1))
+                            (= {"clojure.set" ["union"]} (:ns/refers r1))
+                            (= ["demo.app"] (:ns/dependents r1))
+                            (= :ok (:status r2))
+                            (= ["demo.app"] (:ns/dependents r2)))))
+                   (finally
+                     (rsession/stop-server! tmp)
+                     (fs/delete-tree tmp)
+                     (fs/delete-tree home)))))])
