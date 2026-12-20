@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.9.0 - 2026-12-20
+
+### Added — Crystallizer Intervention Efficacy Tracking, Auto-Suppression & Pruning (Pillar 3 — RSI, ADR 0210)
+
+- **Live Intervention Efficacy & Auto-Suppression (`src/bb_agent/crystallizer.clj` `hint-effective?`, `observe-outcome!`, `lookup-hint`, ADR 0210):** Tracks `:hints-shown` whenever a live `:crystallizer/recovery-hint` is injected and `:hints-helped` whenever the next call recovers within the recovery window. Automatically suppresses ineffective hints (`lookup-hint` returns `nil`) once `:hints-shown >= 5` and empirical hit-rate drops below `20%`, preventing stale recipes from wasting context tokens.
+- **Efficacy Audit & Low-Utility Pruning (`bb crystallize efficacy`, `bb crystallize prune [--dry-run]`, ADR 0210):** Reports aggregate hit-rate and low-efficacy recipes and prunes useless recipes cleanly with dry-run preview.
+- **Tests & Chaos:** Added `hint-efficacy-tracks-shown-helped-auto-suppresses-and-prunes` in `test/bb_agent/v1199_sensor_crystallizer_test.clj` and deterministic chaos probe `:crystallizer-tracks-hint-efficacy-suppresses-and-prunes-useless-hints` in `src/bb_agent/chaos_probes_v196.clj` (`244/244`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 282, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/crystallizer.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 244, :total 244, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `v1199-sensor-crystallizer-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 36, :assertions 209, :failures 0, :errors 0, :exit 0}`
+
 ## v2.8.0 - 2026-12-20
 
 ### Added — Lexical Clojure Delimiter Diagnostics & Caret Context (Pillar 1 — RDD, ADR 0209)
