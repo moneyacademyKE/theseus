@@ -13,6 +13,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.aci :as aci]
+            [bb-agent.clj-delims :as clj-delims]
             [bb-agent.config :as config]
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-retest :as repl-retest]
@@ -48,7 +49,7 @@
                   :readers (fn [_] identity)})]
       {:ok? true :forms (count forms)})
     (catch Exception e
-      {:ok? false :error (or (ex-message e) (.getName (class e)))})))
+      (clj-delims/enrich-parse-error source e))))
 
 (defn- bound-str [s]
   (:text (aci/bounded-with-offload! s max-output-chars

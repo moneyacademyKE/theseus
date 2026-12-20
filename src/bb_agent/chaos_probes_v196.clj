@@ -1341,4 +1341,10 @@
                  (and (= :command-not-found (:class (cls 127 "" "sh: nope: command not found" "nope")))
                       (= :not-executable (:class (cls 126 "" "Permission denied" "./x.sh")))
                       (= :bb-task-or-ns-missing (:class (cls 1 "" "No such task: foo" "bb foo")))
-                      (nil? (cls 1 "FAIL in (t)" "" "bb test")))))])
+                      (nil? (cls 1 "FAIL in (t)" "" "bb test")))))
+   (run-probe :clj-delims-pinpoints-extra-unclosed-and-mismatched-delimiters
+              #(let [r1 (repl/parse-check-clojure "(defn f [x]\n  (+ x 1)))")
+                     r2 (repl/parse-check-clojure "(defn f [x] (+ x 1])")]
+                 (and (false? (:ok? r1)) (= :extra-close (:kind r1)) (= 2 (:line r1)) (= 11 (:col r1))
+                      (str/includes? (str (:context r1)) "^")
+                      (false? (:ok? r2)) (= :mismatch (:kind r2)) (= 19 (:col r2)))))])
