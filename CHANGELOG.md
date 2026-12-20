@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Providers — Add the OpenCrabs service with a custom model list.** `:opencrabs` routes through the OpenAI-compatible chat path with the install identity as mandatory auth (a blank key fails closed with a structured `:config/key` error) and a provider-declared `:user-agent` that rides both blocking and streaming requests — the service answers `403 client not accepted` for any other client identity. `bb doctor` whitelists the `:opencrabs` provider keys and the runtime `:models` key, and `/models default opencrabs <model>` selects from the advertised catalog end to end. See [ADR 0188](docs/adr/0188-v1-187-0-opencrabs-provider-custom-model-list.md).
+
+  **Release receipt:** Live probe through the real `config.edn` and code path: `/models` answered 200 with `deepseek-v4.1-flash`, and `provider/complete :opencrabs` returned `:assistant` / "pong — ready when you are." (declared UA `opencrabs/0.6.2`, install identity mandatory). Gate matrix in one sequential run — lint, roster, anti-slop, chaos, `test:bb-agent`, `test:fast` and the three e2e suites — all exited 0 with zero failures and zero errors.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 100, :files 537, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1154, :assertions 7033, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 384, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.185.0 - 2026-12-19
 
 - **RSI — Compare matched exposure for an exact failure signature.** `bb rsi evidence ACTIVATION --days N --signature KEY` now reports paired call and failure counts, marks unmeasured days, and shows whether the signature rate moved consistently without letting traffic shifts dominate the comparison. See [ADR 0187](docs/adr/0187-v1-185-0-matched-rsi-signature-exposure.md).
