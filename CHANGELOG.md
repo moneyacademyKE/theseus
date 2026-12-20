@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v1.199.0 - 2026-12-20
+
+### Added — The Self-Verifying, Self-Crystallizing Harness: Post-Edit Sensor Loop + Episodic Recovery Crystallizer (ADR 0200)
+
+- **Live Post-Edit Sensor Loop (`src/bb_agent/sensor_loop.clj`, wired into `autonomy_wiring/post-tool-pipeline`, ADR 0200):** Every successful edit to a Clojure file (`.clj`/`.bb`/`.cljs`/`.cljc`) now runs a fast deterministic sensor check right inside the tool result: full-file `edamame` parse check + single-file `clj-kondo` lint (bounded 3s timeout, ~120ms typical) + automatic paired test namespace discovery (`src/foo/bar.clj` → `test/foo/bar_test.clj`). Broken syntax, unresolved symbols, wrong arities, and the exact paired test suite surface in the **same turn** with zero wasted LLM round-trips.
+- **Episodic Recovery Crystallizer (`src/bb_agent/crystallizer.clj`, wired into `autonomy_wiring/post-tool-pipeline`, `bb crystallize [status|sync|clear]`, ADR 0200):** Automatically captures verified `[failure/key → recovery-tool + pattern]` pairs whenever a session recovers from a tool failure within 5 minutes, persists PII-free secret-redacted recipes to `state/crystallized/recipes.edn` (whitelisted in `state_hygiene.clj`, bounded to top 100), and **injects `:crystallizer/recovery-hint` live into future matching tool errors**. High-confidence recipes (`wins >= 2`) sync to `brain/knowledge/crystallized-recoveries.md` via `bb crystallize sync`.
+- **Tests & Chaos:** Added `test/bb_agent/v1199_sensor_crystallizer_test.clj` (registered in `bb.edn`) and 2 deterministic chaos probes (`:post-edit-sensor-loop-catches-broken-clojure-and-discovers-paired-test`, `:episodic-crystallizer-captures-recovery-and-injects-live-hint`) in `src/bb_agent/chaos_probes_v196.clj` (`231/231`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 277, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/sensor_loop.clj src/bb_agent/crystallizer.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 231, :total 231, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `v1199-sensor-crystallizer-test` + 4 e2e suites: `{:tests 31, :assertions 165, :failures 0, :errors 0, :exit 0}`
+
 ## v1.198.0 - 2026-12-20
 
 ### Added — Structured Live `find-doc` Introspection in `repl_eval` (ADR 0199)
