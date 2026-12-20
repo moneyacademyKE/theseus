@@ -2,12 +2,25 @@
 
 ## Unreleased
 
+## v1.186.0 - 2026-12-20
+
 - **Agent Effectiveness — Preview an edit before writing.** Pass `preview: true` to `edit_file` to validate a proposed edit and inspect a bounded before/after excerpt without writing, snapshotting, running verification, or reloading code. Omit the flag to apply the edit normally. See [ADR 0189](docs/adr/0189-v1-186-0-edit-preview.md).
 
 **Release receipt:** `edit-preview-validates-without-writing-or-verifying` sent one two-edit batch through the active dispatcher on `title\n  mode=old\nfooter\n`, followed by the same apply with a stubbed verifier. The [ADR replay command](docs/adr/0189-v1-186-0-edit-preview.md#reproduce) ran the same var against a `31245bd` source overlay (`bb -cp "$D/base/src:src:test" -e "$probe"`) and the candidate (`bb -cp src:test -e "$probe"`). Baseline: 0/1 previews preserved the target, 0/1 returned a diff, 1/1 invoked verification early, and 0/1 subsequent applies succeeded (exit 1; 6/9 assertions failed). Candidate: 1/1 preserved the target, 1/1 returned the exact two-line excerpt, 0/1 invoked verification early, and 1/1 subsequent applies succeeded with exactly one verification (exit 0; 9/9 assertions). `edit-preview-bounds-excerpts-and-does-not-snapshot` additionally checked one failed batch (index 1, unchanged bytes) and one strict-path range preview (2,100 → 2,000 characters, truncation reported, no backup, unchanged bytes). `bb -cp src:test:resources -e "$focused"` covered surgical I/O, knowledge protection, and edit no-op suites: 69 tests, 456 assertions, 0 failures/errors, exit 0. `bb lint`: exit 0, zero errors/warnings. No confirmed live override.
 
 **Runner repair receipt:** The original bare anti-slop run exited 0 but the runner rejected 2 findings in the touched `knowledge.clj` (score 16, 4 files). The repair leaves that file unchanged from the release base and reuses its tier classifier without snapshotting in preview. `bb anti-slop $(git diff --name-only f368f42 -- src test)` now exits 0 with score 0 and zero findings across 3 files. Persistent nREPL `(repair-probe)` preserved the same behavior before and after: 1/1 strict previews left bytes unchanged, 1/1 applies wrote with a snapshot, and preview and apply both refused the same synthetic forbidden target (2/2). `edit-preview-and-apply-refuse-forbidden-target` covers the refusal in the registered surgical I/O suite. The original batch regression still failed against `31245bd` (6/9 failures, exit 1) and passed on the repair (9/9, exit 0); `$focused` now passes 70 tests and 462 assertions, exit 0. Lint and `git diff --check 31245bd` also passed. See the [repair replay](docs/adr/0189-v1-186-0-edit-preview.md#runner-repair-receipt).
 
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 220, :total 220, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1157, :assertions 7050, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:goal? true, :errors 0, :exit 0, :tests 126, :restart? true, :operator-surfaces? true, :failures 0, :assertions 661}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
 
 ## v1.187.0 - 2026-12-20
 
