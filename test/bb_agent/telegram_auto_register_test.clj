@@ -3,6 +3,8 @@
             [bb-agent.config :as config]
             [bb-agent.telegram-auto-register :as auto-reg]
             [bb-agent.telegram-group :as group]
+            [bb-agent.telegram-guard :as guard]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private base-cfg
@@ -99,3 +101,60 @@
           (is (some? (group/group-config (config/load-config) -100555444333)))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest channel-post-auto-registers-when-bot-and-operator-are-admins
+  (let [home (fs/create-temp-dir {:prefix "theseus-autoreg-chan-"})]
+    (try
+      (with-redefs [config/home (constantly (str home))]
+        (config/write-config! base-cfg)
+        (let [chan-msg {:chat {:id -100444333222 :type "channel" :title "Ops Feed"}
+                        :sender_chat {:id -100444333222 :type "channel" :title "Ops Feed"}
+                        :text "status check"}
+              res (auto-reg/maybe-register-on-message-detail!
+                   base-cfg
+                   {:id 8511646577 :username "sly_bot"}
+                   chan-msg
+                   (fn [_chat-id uid]
+                     (if (contains? #{8511646577 1608111860} uid)
+                       {:status "administrator"}
+                       {:status "left"})))
+              cfg* (:cfg res)]
+          (is (true? (:registered? res)))
+          (is (= "Ops Feed" (:chat-title res)))
+          (is (str/includes? (auto-reg/welcome-message res) "Ops Feed"))
+          (is (true? (guard/message-allowed? cfg* chan-msg))
+              "registered channel post (no :from) must pass guard")
+          (is (true? (group/should-respond? cfg* {:id 8511646577 :username "sly_bot"} chan-msg))
+              "registered channel post must trigger response")
+          (is (str/includes? (group/agent-input {:id 8511646577 :username "sly_bot"} chan-msg)
+                             "[Telegram channel \"Ops Feed\" — from Ops Feed]")))
+        ;; Stranger channel where bot is admin but NO configured operator is admin -> refused
+        (let [stranger-msg {:chat {:id -100888777666 :type "channel" :title "Stranger"}
+                            :sender_chat {:id -100888777666 :type "channel"}
+                            :text "hijack"}
+              res2 (auto-reg/maybe-register-on-message-detail!
+                    base-cfg
+                    {:id 8511646577}
+                    stranger-msg
+                    (fn [_chat-id uid]
+                      (if (= 8511646577 uid)
+                        {:status "administrator"}
+                        {:status "left"})))]
+          (is (false? (:registered? res2)))
+          (is (nil? (group/group-config (:cfg res2) -100888777666)))))
+      (finally
+        (fs/delete-tree home)))))
+
+(deftest anonymous-group-admin-passes-guard-and-should-respond
+  (let [anon-msg {:chat {:id -1003995594829 :type "supergroup" :title "HQ"}
+                  :sender_chat {:id -1003995594829 :type "supergroup" :title "HQ"}
+                  :from {:id 1087968824 :is_bot true :username "GroupAnonymousBot"}
+                  :text "hey sly"}
+        rogue-bot-msg {:chat {:id -1003995594829 :type "supergroup" :title "HQ"}
+                       :from {:id 777777 :is_bot true :username "other_bot"}
+                       :text "spam"}]
+    (is (true? (group/channel-or-anon-admin? anon-msg)))
+    (is (true? (guard/message-allowed? base-cfg anon-msg)))
+    (is (true? (group/should-respond? base-cfg {:id 8511646577 :username "sly_bot"} anon-msg)))
+    (is (false? (group/channel-or-anon-admin? rogue-bot-msg)))
+    (is (false? (guard/message-allowed? base-cfg rogue-bot-msg)))))

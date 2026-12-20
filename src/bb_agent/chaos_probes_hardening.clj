@@ -411,4 +411,29 @@
                       (str/includes? html "Checking the…")
                       (= "a.clj" (ctx-fn "read_file" {:path "a.clj"}))
                       (= :not-modified (:kind (classify-fn (ex-info "message is not modified" {}) 1)))
-                      (= 9000 (:backoff-ms (classify-fn (ex-info "429" {:status 429 :retry-after 9}) 1))))))])
+                      (= 9000 (:backoff-ms (classify-fn (ex-info "429" {:status 429 :retry-after 9}) 1))))))
+   (run-probe :telegram-admin-channel-and-anon-admin-auto-register
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-autoreg-"}))
+                     detail! (requiring-resolve 'bb-agent.telegram-auto-register/maybe-register-on-message-detail!)
+                     welcome (requiring-resolve 'bb-agent.telegram-auto-register/welcome-message)
+                     allowed? (requiring-resolve 'bb-agent.telegram-guard/message-allowed?)
+                     respond? (requiring-resolve 'bb-agent.telegram-group/should-respond?)]
+                 (try
+                   (with-redefs [config/home (constantly tmp)]
+                     (let [cfg {:telegram {:allowed-user-ids [42] :groups {}}}
+                           _ (config/write-config! cfg)
+                           ch {:chat {:id -10099 :type "channel" :title "Alerts"}
+                               :sender_chat {:id -10099 :type "channel" :title "Alerts"}
+                               :text "ping"}
+                           res (detail! cfg {:id 7 :username "sly_bot"} ch
+                                        (fn [_ uid] (if (contains? #{7 42} uid) {:status "administrator"} {:status "left"})))
+                           stranger (detail! cfg {:id 7} {:chat {:id -10088 :type "channel"}
+                                                          :sender_chat {:id -10088 :type "channel"}
+                                                          :text "bad"}
+                                             (fn [_ uid] (if (= 7 uid) {:status "administrator"} {:status "left"})))]
+                       (and (true? (:registered? res))
+                            (false? (:registered? stranger))
+                            (str/includes? (welcome res) "Alerts")
+                            (true? (allowed? (:cfg res) ch))
+                            (true? (respond? (:cfg res) {:id 7 :username "sly_bot"} ch)))))
+                   (finally (fs/delete-tree tmp)))))])

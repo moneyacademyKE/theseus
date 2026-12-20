@@ -54,12 +54,14 @@
   "Authorize the sender in context. Global users may use DMs and groups.
    Per-group users and open-group members gain access only in that group.
    Open mode is inert until at least one global operator is configured.
-   Messages from bots are never authorized."
+   Messages from third-party bots are never authorized; Telegram channel posts
+   and anonymous group admins posting as the chat itself are treated as non-bot."
   [cfg message]
   (authorize cfg
              {:user-id (get-in message [:from :id])
               :chat-id (get-in message [:chat :id])
-              :bot? (true? (get-in message [:from :is_bot]))
+              :bot? (and (true? (get-in message [:from :is_bot]))
+                         (not (group/channel-or-anon-admin? message)))
               :group? (group/group-chat? message)}))
 
 (defn callback-allowed?

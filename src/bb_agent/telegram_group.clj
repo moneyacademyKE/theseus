@@ -2,10 +2,28 @@
   "Pure Telegram chat, forum-topic, and group-addressing rules."
   (:require [clojure.string :as str]))
 
+(def ^:private group-anonymous-bot-id 1087968824)
+
 (defn group-chat?
   [message]
   (contains? #{"group" "supergroup" "channel"}
              (get-in message [:chat :type])))
+
+(defn channel-or-anon-admin?
+  "True when a message was posted by a Telegram channel (`:from` nil) or an
+   anonymous group admin (`GroupAnonymousBot`, ID 1087968824) whose
+   `:sender_chat` matches the chat itself. Never matches third-party bots."
+  [message]
+  (let [chat-id (get-in message [:chat :id])
+        chat-type (get-in message [:chat :type])
+        sender-chat-id (get-in message [:sender_chat :id])
+        from (:from message)]
+    (boolean
+     (and (some? chat-id)
+          (or (and (= "channel" chat-type) (nil? from))
+              (and (= (str chat-id) (str sender-chat-id))
+                   (or (nil? from)
+                       (= (str group-anonymous-bot-id) (str (:id from))))))))))
 
 (defn topic-id
   "A thread isolates a session only when Telegram marks it as a genuine
@@ -69,7 +87,8 @@
   (if-not (group-chat? message)
     true
     (let [text (:text message)
-          sender-bot? (true? (get-in message [:from :is_bot]))
+          sender-bot? (and (true? (get-in message [:from :is_bot]))
+                           (not (channel-or-anon-admin? message)))
           own-mention? (mentioned? bot text)
           reply-to-us? (replied-to-bot? bot message)
           addressed? (or own-mention?
@@ -96,12 +115,16 @@
 
 (defn- sender-label
   [message]
-  (let [{:keys [id first_name last_name username]} (:from message)
-        name (str/trim (str (or first_name "unknown")
-                            (when (seq last_name) (str " " last_name))))]
-    (str name
-         (when (seq username) (str " (@" username ")"))
-         ", ID " id)))
+  (if (and (nil? (:from message)) (channel-or-anon-admin? message))
+    (or (get-in message [:sender_chat :title])
+        (get-in message [:chat :title])
+        "channel")
+    (let [{:keys [id first_name last_name username]} (:from message)
+          name (str/trim (str (or first_name "unknown")
+                              (when (seq last_name) (str " " last_name))))]
+      (str name
+           (when (seq username) (str " (@" username ")"))
+           ", ID " id))))
 
 (defn- reply-label
   [bot reply]
@@ -128,7 +151,8 @@
           thread-id (topic-id message)
           reply (:reply_to_message message)
           reply-text (bounded (or (:text reply) (:caption reply)))
-          header (str "[Telegram group \"" chat-title "\""
+          chat-kind (if (= "channel" (get-in message [:chat :type])) "channel" "group")
+          header (str "[Telegram " chat-kind " \"" chat-title "\""
                       (when thread-id (str " — topic " thread-id))
                       " — from " (sender-label message) "]")
           context (when (seq reply-text)

@@ -208,9 +208,10 @@
                                    :size (or (:group-context-size telegram-cfg) 30)
                                    :thread-id (group/topic-id m))))))
              (let [first-msg (media/message (first (:updates batch)))
-                   cfg* (auto-reg/maybe-register-on-message!
-                         @live-cfg bot first-msg
-                         #(get-chat-member telegram-cfg %1 %2))
+                   reg-res (auto-reg/maybe-register-on-message-detail!
+                            @live-cfg bot first-msg
+                            #(get-chat-member telegram-cfg %1 %2))
+                   cfg* (:cfg reg-res)
                    lane-key [(get-in first-msg [:chat :id]) (group/topic-id first-msg)]
                    batch-ids (mapv :update_id (:updates batch))
                    first-text (group/normalize-command
@@ -219,6 +220,13 @@
                                      (or (some? (approval/telegram-approval-reply first-text))
                                          (stop-intent/stop-intent? first-text)))]
                (reset! live-cfg cfg*)
+               (when (:registered? reg-res)
+                 (println (str "telegram: auto-registered admin chat " (:chat-id reg-res)))
+                 (flush)
+                 (try
+                   (delivery/send-message! telegram-cfg (:chat-id reg-res)
+                                           (auto-reg/welcome-message reg-res))
+                   (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/poll-once! e))))
                (if lane-bypass?
                  ;; Typed approval replies and /stop signals resolve AHEAD of
                  ;; the per-session lane (exact parity with web_turn) so
@@ -282,7 +290,7 @@
                        (flush)
                        (try
                          (delivery/send-message! telegram-cfg (:chat-id res)
-                                                 "✅ Registered this group/channel — ready to respond.")
+                                                 (auto-reg/welcome-message res))
                          (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/poll-once! e)))))
                    (cond
                      (:poll_answer u)

@@ -65,34 +65,79 @@
        :chat-id chat-id
        :cfg (assoc-in cfg [:telegram :groups chat-id] entry)})))
 
+(defn welcome-message
+  "Whimsical, concise hello sent once when Theseus auto-registers a group,
+   supergroup, or channel where it was added as admin."
+  [{:keys [chat-title chat-type]}]
+  (let [kind (if (= "channel" chat-type) "channel" "group")
+        title (some-> chat-title str str/trim not-empty)]
+    (if title
+      (str "Hey — got the admin keys to " kind " \"" title "\". Registered and all ears; drop a note whenever you want me to jump in.")
+      (str "Hey — got the admin keys to this " kind ". Registered and all ears; drop a note whenever you want me to jump in."))))
+
+(defn- configured-operator-ids [cfg]
+  (->> (concat (get-in cfg [:telegram :allowed-user-ids])
+               (get-in cfg [:telegram :allowed-chat-ids]))
+       (filter some?)
+       distinct
+       vec))
+
+(defn- safe-get-chat-member [get-chat-member-fn chat-id user-id]
+  (try (get-chat-member-fn chat-id user-id)
+       (catch Exception e
+         (recovered/report! :bb-agent.telegram-auto-register/maybe-register-on-message! e)
+         nil)))
+
 (defn handle-my-chat-member!
   "Process a Telegram `my_chat_member` update. Auto-registers the chat when an
    existing authorized user adds/promotes the bot as admin."
   [cfg my-chat-member]
   (if-not (eligible-admin-event? cfg my-chat-member)
     {:registered? false :already-registered? false :cfg cfg}
-    (register-chat! cfg (get-in my-chat-member [:chat :id]))))
+    (assoc (register-chat! cfg (get-in my-chat-member [:chat :id]))
+           :chat-title (get-in my-chat-member [:chat :title])
+           :chat-type (get-in my-chat-member [:chat :type]))))
 
-(defn maybe-register-on-message!
+(defn maybe-register-on-message-detail!
   "Fallback for groups/channels where the bot was ALREADY added as admin before
-   `my_chat_member` tracking was enabled. When an existing authorized user sends
-   a message in an unregistered group/channel, verifies bot admin status via
-   `(get-chat-member-fn chat-id bot-id)` and auto-registers on the spot.
-   Returns the (possibly updated) cfg."
+   `my_chat_member` tracking was enabled. Covers:
+   1. Messages from an existing authorized user (verifies bot is admin).
+   2. Telegram channel posts (`channel_post`, `:from` nil) and anonymous group
+      admin posts (`sender_chat == chat.id`): verifies BOTH the bot AND at
+      least one configured operator are admins of the chat.
+   Returns {:registered? bool :chat-id id :chat-title s :chat-type s :cfg cfg*}."
   [cfg bot message get-chat-member-fn]
   (let [chat-id (get-in message [:chat :id])
+        chat-title (get-in message [:chat :title])
+        chat-type (get-in message [:chat :type])
         actor-id (get-in message [:from :id])
-        actor-bot? (true? (get-in message [:from :is_bot]))
-        bot-id (:id bot)]
-    (if (and chat-id
-             bot-id
-             (group/group-chat? message)
-             (nil? (group/group-config cfg chat-id))
-             (not actor-bot?)
-             (existing-user? cfg actor-id))
-      (let [member (try (get-chat-member-fn chat-id bot-id)
-                        (catch Exception e (recovered/report! :bb-agent.telegram-auto-register/maybe-register-on-message! e)))]
-        (if (admin-status? (:status member))
-          (:cfg (register-chat! cfg chat-id))
-          cfg))
-      cfg)))
+        anon-or-channel? (group/channel-or-anon-admin? message)
+        actor-bot? (and (true? (get-in message [:from :is_bot]))
+                        (not anon-or-channel?))
+        bot-id (:id bot)
+        unregistered? (and chat-id bot-id
+                           (group/group-chat? message)
+                           (nil? (group/group-config cfg chat-id))
+                           (not actor-bot?))
+        direct-user? (and unregistered? (existing-user? cfg actor-id))
+        channel-check? (and unregistered? anon-or-channel? (seq (configured-operator-ids cfg)))]
+    (if (or direct-user? channel-check?)
+      (let [bot-member (safe-get-chat-member get-chat-member-fn chat-id bot-id)
+            bot-admin? (admin-status? (:status bot-member))
+            op-verified? (or direct-user?
+                             (boolean
+                              (some #(admin-status?
+                                      (:status (safe-get-chat-member get-chat-member-fn chat-id %)))
+                                    (configured-operator-ids cfg))))]
+        (if (and bot-admin? op-verified?)
+          (assoc (register-chat! cfg chat-id)
+                 :chat-title chat-title
+                 :chat-type chat-type)
+          {:registered? false :already-registered? false :cfg cfg}))
+      {:registered? false :already-registered? false :cfg cfg})))
+
+(defn maybe-register-on-message!
+  "Backward-compatible wrapper around `maybe-register-on-message-detail!`
+   returning the (possibly updated) cfg."
+  [cfg bot message get-chat-member-fn]
+  (:cfg (maybe-register-on-message-detail! cfg bot message get-chat-member-fn)))
