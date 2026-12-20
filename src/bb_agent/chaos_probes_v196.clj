@@ -1402,4 +1402,24 @@
                           (number? (:bench/p50-ms r))))
                    (finally
                      (repl-session/stop-server! ws)
-                     (fs/delete-tree ws)))))])
+                     (fs/delete-tree ws)))))
+   (run-probe :rsi-receipts-persist-pii-free-readable-labels-and-exclude-probes
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2130-rsi-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (dotimes [_ 3]
+                       (receipts/append-receipt! {:session/id "chaos-fixture-1" :tool "shell" :ok? false :error "probe noise"}))
+                     (dotimes [_ 3]
+                       (receipts/append-receipt! {:session/id "tg-prod-1" :tool "edit_file" :ok? false
+                                                  :error "missing anchor at /Users/moe/a.clj token sk-1234567890abcdefghij123456"}))
+                     (let [d (rsi/digest [])
+                           c (first (:failure-clusters d))
+                           a (rsi/analyze {:min-events 0 :events [] :taste-compliance {:rules []}})
+                           opp (first (filter (fn [o] (= :failure-signature (:kind o))) (:opportunities a)))]
+                       (and (= 1 (count (:failure-clusters d)))
+                            (= "edit_file" (:tool c))
+                            (string? (:failure/label c))
+                            (not (str/includes? (:failure/label c) "/Users/moe"))
+                            (not (str/includes? (:failure/label c) "sk-1234567890"))
+                            (str/includes? (str (:suggestion opp)) (:failure/label c)))))
+                   (finally (fs/delete-tree home)))))])

@@ -162,10 +162,12 @@
       :tools (tools-aggregate events)
       :wins (wins-aggregate events)
       :knowledge-usage (try (ku/aggregate) (catch Exception _ {}))
-      :failure-clusters (try (receipts/failure-clusters {:limit 10})
+      :failure-clusters (try (let [prefixes (excluded-session-prefixes)
+                                   rows (remove #(probe-session? prefixes (:session/id %))
+                                                (:rows (receipts/read-receipt-sample)))]
+                               (vec (take 10 (receipts/cluster-failures rows))))
                              (catch Exception e
-                               (binding [*out* *err*]
-                                 (println (str "[rsi] failure-clusters read failed: " (.getMessage e))))
+                               (binding [*out* *err*] (println "[rsi] failure-clusters read failed:" (.getMessage e)))
                                []))
       :unverified-fallback-tags (- (count (filter :fallback/served turns))
                                    (count rescues))
@@ -206,11 +208,11 @@
                       "\n"))
                (when (seq failure-clusters)
                  (str "\n## Top Failure Signatures\n\n"
-                      "| failure-key | tool | count |\n"
-                      "|---|---|---|\n"
+                      "| failure-key | tool | count | label |\n"
+                      "|---|---|---|---|\n"
                       (str/join "\n"
-                                (map (fn [{:keys [tool count] fkey :failure/key}]
-                                       (format "| %s | %s | %s |" fkey tool count))
+                                (map (fn [{:keys [tool count] fkey :failure/key flabel :failure/label}]
+                                       (format "| %s | %s | %s | %s |" fkey tool count (or flabel "-")))
                                      failure-clusters))
                       "\n"))
                (when (seq evidence-lines)
@@ -332,14 +334,14 @@
                       (number? count) (>= count min-count))))
        (sort-by (juxt (comp - :count) :failure/key))
        (take 5)
-       (mapv (fn [{:keys [tool count] fkey :failure/key}]
-               {:kind :failure-signature
-                :tool tool
-                :signature fkey
-                :count count
-                :detail (format "%s hit failure signature %s %d times" (or tool "unknown") fkey count)
-                :suggestion (format "failure-signature: %s recurred %d times on %s — run `bb rsi evidence <activation> --signature %s` and fix the defect class"
-                                    fkey count (or tool "unknown") fkey)}))))
+       (mapv (fn [{:keys [tool count] fkey :failure/key flabel :failure/label}]
+               (let [t (or tool "unknown")
+                     tag (if flabel (str fkey " (\"" flabel "\")") fkey)]
+                 (cond-> {:kind :failure-signature :tool tool :signature fkey :count count
+                          :detail (format "%s hit failure signature %s %d times" t tag count)
+                          :suggestion (format "failure-signature: %s recurred %d times on %s — run `bb rsi evidence <activation> --signature %s` and fix the defect class"
+                                              tag count t fkey)}
+                   flabel (assoc :label flabel)))))))
 
 (defn evidence-regression-opportunities
   "Pure: convert measured post-fix regressions (`:status :measured-window` with

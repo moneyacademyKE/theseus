@@ -481,3 +481,34 @@
         (is (str/includes? (:suggestion (first reg-opps)) "v1.195.0-patch"))
         (is (= {:added 1 :skipped 0} first-prop))
         (is (= {:added 0 :skipped 1} second-prop))))))
+
+(deftest failure-labels-are-pii-free-readable-and-digest-excludes-probe-sessions
+  ;; ADR 0214: receipts persist secret-redacted, PII-free :failure/label alongside
+  ;; :failure/key; rsi/digest filters probe-session? rows and renders labels in
+  ;; digest.md and rsi/analyze opportunities.
+  (with-tmp-home
+    (fn [_tmp]
+      (let [lbl (receipts/failure-label
+                 "Auth error for moe@example.com at /Users/moe/x.clj token sk-1234567890abcdefghij123456 | line 7")]
+        (is (string? lbl))
+        (is (not (str/includes? lbl "moe@example.com")))
+        (is (not (str/includes? lbl "/Users/moe")))
+        (is (not (str/includes? lbl "sk-1234567890")))
+        (is (not (str/includes? lbl "|"))))
+      (dotimes [_ 4]
+        (receipts/append-receipt! {:session/id "chaos-v213-1" :tool "shell" :ok? false
+                                   :error "synthetic chaos fixture failure"}))
+      (dotimes [_ 3]
+        (receipts/append-receipt! {:session/id "tg-live-1" :tool "edit_file" :ok? false
+                                   :error "old_text not found in /Users/moe/repo/a.clj at line 42"}))
+      (let [d (rsi/digest [])
+            md (slurp (str (rsi/write-digest! d)))
+            a (rsi/analyze {:min-events 0 :events [] :taste-compliance {:rules []}})
+            sig-opp (first (filter #(= :failure-signature (:kind %)) (:opportunities a)))]
+        (is (= 1 (count (:failure-clusters d))))
+        (is (= "edit_file" (:tool (first (:failure-clusters d)))))
+        (is (= "old_text not found in <path> at line <n>" (:failure/label (first (:failure-clusters d)))))
+        (is (str/includes? md "| failure-key | tool | count | label |"))
+        (is (str/includes? md "old_text not found in <path> at line <n>"))
+        (is (= "old_text not found in <path> at line <n>" (:label sig-opp)))
+        (is (str/includes? (:suggestion sig-opp) "old_text not found in <path> at line <n>"))))))

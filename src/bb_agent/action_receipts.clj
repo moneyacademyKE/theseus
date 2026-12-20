@@ -4,6 +4,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.session :as session]
             [cheshire.core :as json]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
@@ -61,7 +62,7 @@
   (let [ev (tool-evidence tool-results)]
     (vec (remove ev (claimed-actions reply)))))
 
-(declare failure-key)
+(declare failure-key failure-label)
 
 (defn- receipts-dir []
   (fs/path (config/home) "state" "receipts"))
@@ -73,7 +74,8 @@
 (defn append-receipt!
   "Append one minimal tool-only receipt line (no payloads) to 0600 monthly JSONL.
    When `:ok?` is false and `:failure/key` or `:error` is present, persists only
-   the PII-free `:failure/key` hash (never raw error text)."
+   the PII-free `:failure/key` hash and secret-redacted normalized `:failure/label`
+   (never raw error text)."
   [entry]
   (let [p (receipts-file)
         fkey (or (:failure/key entry)
@@ -81,9 +83,16 @@
                             (not (str/blank? (str (or (:error entry) "")))))
                    (failure-key (keyword (str (or (:tool entry) "unknown")))
                                 (:error entry))))
+        flabel (or (when (string? (:failure/label entry))
+                     (failure-label (:failure/label entry)))
+                   (when (and (false? (:ok? entry))
+                              (not (str/blank? (str (or (:error entry) "")))))
+                     (failure-label (:error entry))))
         base (assoc (select-keys entry [:session/id :tool :kind :ok? :ms])
                     :at (System/currentTimeMillis))
-        payload (cond-> base fkey (assoc :failure/key fkey))
+        payload (cond-> base
+                  fkey (assoc :failure/key fkey)
+                  flabel (assoc :failure/label flabel))
         line (str (json/generate-string payload) "\n")]
     (fs/create-dirs (fs/parent p))
     (aio/ensure-private-file! p)
@@ -130,12 +139,17 @@
         (filter (fn [r] (and (false? (:ok? r)) (string? (:failure/key r)))))
         (group-by :failure/key)
         (map (fn [[fkey xs]]
-               (let [ts (keep #(when (integer? (:at %)) (:at %)) xs)]
-                 {:failure/key fkey
-                  :tool (str (or (:tool (last xs)) "unknown"))
-                  :count (count xs)
-                  :first-at (when (seq ts) (apply min ts))
-                  :last-at (when (seq ts) (apply max ts))})))
+               (let [ts (keep #(when (integer? (:at %)) (:at %)) xs)
+                     lbl (last (keep #(when (and (string? (:failure/label %))
+                                                 (not (str/blank? (:failure/label %))))
+                                        (:failure/label %))
+                                     xs))]
+                 (cond-> {:failure/key fkey
+                          :tool (str (or (:tool (last xs)) "unknown"))
+                          :count (count xs)
+                          :first-at (when (seq ts) (apply min ts))
+                          :last-at (when (seq ts) (apply max ts))}
+                   lbl (assoc :failure/label lbl)))))
        (sort-by (juxt (comp - :count) :failure/key))
        vec))
 
@@ -164,6 +178,22 @@
       (str/replace #"\b\d+\b" "<n>")
       (str/replace #"\s+" " ")
       str/trim))
+
+(def ^:private max-label-chars 96)
+
+(defn failure-label
+  "Bounded (<=96 chars), secret-redacted, PII-free normalized error shape for
+   human- and agent-readable RSI digests and proposals."
+  [text]
+  (let [s (-> (str (or text ""))
+              session/redact-secrets
+              normalize-signature-text
+              (str/replace #"\|" "/")
+              str/trim)]
+    (when-not (str/blank? s)
+      (if (> (count s) max-label-chars)
+        (str (subs s 0 (dec max-label-chars)) "…")
+        s))))
 
 (defn failure-key
   "Deterministic `kind:<16-hex>` key for PII-free RSI failure clustering."

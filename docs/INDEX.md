@@ -205,6 +205,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0211 — Automatic Negative Exemplar Capture & Inspectable Markdown Taste Profile Sync (`v2.10.0`)](adr/0211-v2-10-0-taste-negative-exemplars-and-markdown-sync.md)
 - [ADR 0212 — `edit_file` Ambiguous-Match Context Windows (`v2.11.0`)](adr/0212-v2-11-0-edit-file-ambiguous-match-context-windows.md)
 - [ADR 0213 — Built-In Live RDD Micro-Benchmark (`repl_eval` `inspect` `kind: "bench"`, `v2.12.0`)](adr/0213-v2-12-0-repl-inspect-bench.md)
+- [ADR 0214 — Readable PII-Free Failure-Signature Labels (`:failure/label`) & Probe-Clean RSI Clustering (`v2.13.0`)](adr/0214-v2-13-0-rsi-readable-failure-labels.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
