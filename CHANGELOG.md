@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## v1.191.0 - 2026-12-20
+
+### Added — Deterministic Taste Profile Hygiene Audit (`taste_profile` `action: "audit"`, ADR 0192)
+
+- **Learning Taste — `taste_profile` `action: "audit"` & `bb taste audit` (`src/bb_agent/taste_recall.clj`, `src/bb_agent/taste.clj`, `src/bb_agent/tools.clj`):** Deterministic, zero-LLM hygiene audit (`recall/audit-rules`) over active taste rules (optionally scoped by `:domain`) that flags:
+  - `:contradictions`: cross-rule and self term conflicts (`:prefer-terms` vs. `:avoid-terms`), while respecting mutually disjoint `:require-terms`/`:exclude-terms` scopes (`0` false positives).
+  - `:redundant`: same-domain active rules carrying identical non-empty `[prefer-terms avoid-terms]` sets.
+  - `:unreachable`: rules with conflicting `:require-terms` ∩ `:exclude-terms` (`:require-exclude-conflict`) or unpinned rules with no recall triggers (`:no-recall-trigger`).
+  See [ADR 0192](docs/adr/0192-v1-191-0-taste-profile-hygiene-audit.md).
+- **Before / After Receipt:** Baseline (`v1.190.0`) returned `:status :error` (`Unknown taste_profile action: audit`); `v1.191.0` returns `{:ok? true :issue-count 0}` on disjoint-scoped profiles and flags `2/2` term contradictions, `1/1` same-domain redundant pair, and `2/2` unreachable rules on a seeded fixture (`5` issues across `5` ops rules).
+- **Tests & Chaos:** Added `taste-profile-audit-detects-contradictions-redundancy-and-unreachable-rules` in `test/bb_agent/taste_test.clj` and deterministic chaos probe `:taste-profile-audit-detects-contradictions-redundancy-and-unreachable` in `src/bb_agent/chaos_probes_ops.clj` (`223/223`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 6, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 223, :total 223, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1160, :assertions 7086, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.190.0 - 2026-12-20
 
 ### Added — Live REPL Namespace Dependency & Dependent Introspection (`repl_eval` `inspect` `ns-deps`, ADR 0191)
