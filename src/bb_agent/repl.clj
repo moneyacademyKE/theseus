@@ -347,6 +347,66 @@
                  (select-keys parsed [:decode-error]))
           :else (merge (dissoc res :value) tags parsed))))))
 
+(defn- reload-with-dependents!
+  "Reload `ns` (or `:file`) and all transitive loaded reverse dependents in
+   topological BFS order (ADR 0195), preserving `defonce` state and stopping on
+   the first failing dependent."
+  [{:keys [ns file cwd] :as opts}]
+  (let [file-path (when (and (string? file) (not (str/blank? file)))
+                    (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
+                      file
+                      (str (fs/path (or cwd ".") file))))
+        ns-s (or (some-> ns str str/trim not-empty)
+                 (when file-path (repl-ops/extract-file-ns file-path)))
+        err #(hash-map :ok? false :action :reload :reload-mode :reload-dependents :error %)]
+    (if-not (repl-ops/valid-sym-str? ns-s)
+      (err "reload requires a valid namespace symbol in :ns or a Clojure :file")
+      (let [code (str "(let [root '" ns-s " "
+                      "      sys? (fn [nm] (let [s (str nm)] "
+                      "                      (or (= s \"user\") (clojure.string/starts-with? s \"clojure.\") "
+                      "                          (clojure.string/starts-with? s \"babashka.\") (clojure.string/starts-with? s \"sci.\")))) "
+                      "      direct-deps (fn [target] "
+                      "                    (let [tns (find-ns target)] "
+                      "                      (->> (all-ns) "
+                      "                           (keep (fn [other] "
+                      "                                   (let [onm (ns-name other)] "
+                      "                                     (when (and (not= onm target) (not (sys? onm)) "
+                      "                                                (or (some #(= target (ns-name %)) (vals (ns-aliases other))) "
+                      "                                                    (some #(= tns (:ns (meta %))) (vals (ns-refers other))))) "
+                      "                                       onm)))) "
+                      "                           sort vec))) "
+                      "      order (loop [q [root] seen #{root} acc []] "
+                      "              (if (or (empty? q) (>= (count acc) 32)) "
+                      "                acc "
+                      "                (let [cur (first q) "
+                      "                      nxt (remove seen (direct-deps cur))] "
+                      "                  (recur (into (subvec q 1) nxt) (into seen nxt) (into acc (take (- 32 (count acc)) nxt))))))] "
+                      "  (require root :reload) "
+                      "  (loop [rem order done []] "
+                      "    (if-let [d (first rem)] "
+                      "      (let [fail (try (require d :reload) nil (catch Exception e (or (ex-message e) (str e))))] "
+                      "        (if fail "
+                      "          (pr-str {:reloaded-ns (str root) :reloaded-dependents done :dependent-count (count done) "
+                      "                   :failed-dependent {:ns (str d) :error fail}}) "
+                      "          (recur (next rem) (conj done (str d))))) "
+                      "      (pr-str {:reloaded-ns (str root) :reloaded-dependents done :dependent-count (count done) "
+                      "               :failed-dependent nil}))))")
+            res (repl-session/eval-in-session! (assoc opts :code code))
+            parsed (when (:ok? res)
+                     (try (edn/read-string (edn/read-string (:value res)))
+                          (catch Exception e {:decode-error (ex-message e)})))
+            tags {:action :reload :reloaded-ns ns-s :reload-mode :reload-dependents}]
+        (cond
+          (not (:ok? res)) (merge res tags)
+          (not (vector? (:reloaded-dependents parsed)))
+          (merge (err "No readable reload-dependents receipt returned by nREPL") tags
+                 (select-keys parsed [:decode-error]))
+          (:failed-dependent parsed)
+          (merge (dissoc res :value) tags parsed
+                 {:ok? false :error (str "Dependent reload failed for " (get-in parsed [:failed-dependent :ns])
+                                         ": " (get-in parsed [:failed-dependent :error]))})
+          :else (merge (dissoc res :value) tags parsed))))))
+
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:
    - `eval` (default): evaluate `:code` in persistent nREPL session
@@ -378,8 +438,11 @@
                                     :timeout-ms t-ms
                                     :nrepl-port port
                                     :auto-start? auto?}))
-              "reload" (repl-ops/reload-ns! {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
-                                             :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
+              "reload" (let [opts {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
+                                   :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
+                         (if (boolean (arg args :dependents?))
+                           (reload-with-dependents! opts)
+                           (repl-ops/reload-ns! opts)))
               "test" (test-request args scope {:cwd cwd :session-id sid
                                                 :timeout-ms (or t-ms 15000) :nrepl-port port})
               "compare-tests" (compare-test-request args scope)

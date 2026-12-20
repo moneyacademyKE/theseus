@@ -110,6 +110,7 @@
                            :description "Run only these test vars together with shared fixtures (action=test). Use one namespace, inferred from a qualified name or supplied via ns/file. Mutually exclusive with var."}
                    "file" {:type "string" :description "Clojure file path for reload, test, or inspect kind=tests; test operations resolve the associated *-test namespace"}
                    "all?" {:type "boolean" :description "Use :reload-all instead of :reload (for action=reload, default false)"}
+                   "dependents?" {:type "boolean" :description "Reload target ns and all transitive loaded reverse dependents in topological order (for action=reload, default false; ideal after macro/protocol edits)"}
                    "run-id" {:type "string" :description "For action=test, replay the exact selection and reload mode of a retained test run in this workspace/session. Use test/run-id from the verdict or test history. Mutually exclusive with ns, file, var, vars and reload?."}
                    "before-id" {:type "string" :description "Baseline test/run-id for compare-tests; the run must use an explicit :vars selection."}
                    "after-id" {:type "string" :description "Candidate test/run-id for compare-tests. Replay the baseline selection to match order and reload mode."}

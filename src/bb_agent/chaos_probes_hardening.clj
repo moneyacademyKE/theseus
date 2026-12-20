@@ -11,6 +11,8 @@
             [bb-agent.platform :as platform]
             [bb-agent.policy :as policy]
             [bb-agent.recipes :as recipes]
+            [bb-agent.repl :as repl]
+            [bb-agent.repl-session :as rsession]
             [bb-agent.retry :as retry]
             [bb-agent.self-heal :as heal]
             [bb-agent.shell-lexer :as sl]
@@ -351,4 +353,29 @@
                         (true? (tpath/protected-write-path? (fs/path tmp ".claude" "settings.json")))
                         (false? (tpath/protected-write-path? (fs/path tmp "src" "mcp_client.clj")))
                         (false? (tpath/protected-write-path? (fs/path tmp "settings.json"))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :rdd-reload-dependents-propagates-macro-and-preserves-defonce
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-reldeps-"}))
+                     home (str (fs/create-temp-dir {:prefix "theseus-chaos-reldeps-home-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (fs/create-dirs (fs/path tmp "src" "demo"))
+                     (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+                     (spit (str (fs/path tmp "src" "demo" "macros.clj"))
+                           "(ns demo.macros) (defmacro bump [x] `(+ ~x 1))")
+                     (spit (str (fs/path tmp "src" "demo" "app.clj"))
+                           "(ns demo.app (:require [demo.macros :as m])) (defonce state (atom :kept)) (defn compute [x] (m/bump x))")
+                     (repl/run-repl-tool! {:action "eval" :code "(require (quote demo.app))" :cwd tmp :session/id "c-rd"})
+                     (spit (str (fs/path tmp "src" "demo" "macros.clj"))
+                           "(ns demo.macros) (defmacro bump [x] `(+ ~x 10))")
+                     (let [r (repl/run-repl-tool! {:action "reload" :ns "demo.macros" :dependents? true :cwd tmp :session/id "c-rd"})
+                           v (:value (repl/run-repl-tool! {:action "eval" :code "(demo.app/compute 5)" :cwd tmp :session/id "c-rd"}))
+                           st (:value (repl/run-repl-tool! {:action "eval" :code "@demo.app/state" :cwd tmp :session/id "c-rd"}))]
+                       (and (= :ok (:status r))
+                            (= ["demo.app"] (:reloaded-dependents r))
+                            (= "15" v)
+                            (= ":kept" st))))
+                   (finally
+                     (rsession/stop-server! tmp)
+                     (fs/delete-tree tmp)
+                     (fs/delete-tree home)))))])

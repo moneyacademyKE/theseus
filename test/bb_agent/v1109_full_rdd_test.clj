@@ -233,3 +233,39 @@
         (repl-session/stop-server! tmp)
         (fs/delete-tree tmp)
         (fs/delete-tree home)))))
+
+(deftest reload-with-dependents-reexpands-macros-in-topological-order-and-preserves-defonce
+  ;; ADR 0195: reload :dependents? true propagates macro edits across loaded dependents
+  (let [tmp (str (fs/create-temp-dir {:prefix "theseus-reldeps-test-"}))
+        home (str (fs/create-temp-dir {:prefix "theseus-reldeps-home-"}))
+        sid "rdd-reldeps-1"]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (fs/create-dirs (fs/path tmp "src" "demo"))
+        (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+        (spit (str (fs/path tmp "src" "demo" "macros.clj"))
+              "(ns demo.macros) (defmacro bump [x] `(+ ~x 1))")
+        (spit (str (fs/path tmp "src" "demo" "mid.clj"))
+              "(ns demo.mid (:require [demo.macros :as m])) (defn step [x] (m/bump x))")
+        (spit (str (fs/path tmp "src" "demo" "app.clj"))
+              "(ns demo.app (:require [demo.mid :as mid])) (defonce state (atom :kept)) (defn compute [x] (mid/step x))")
+        (repl/run-repl-tool! {:action "eval" :code "(require (quote demo.app))" :cwd tmp :session/id sid})
+        (is (= "6" (:value (repl/run-repl-tool! {:action "eval" :code "(demo.app/compute 5)" :cwd tmp :session/id sid}))))
+        (spit (str (fs/path tmp "src" "demo" "macros.clj"))
+              "(ns demo.macros) (defmacro bump [x] `(+ ~x 10))")
+        (repl/run-repl-tool! {:action "reload" :ns "demo.macros" :cwd tmp :session/id sid})
+        (is (= "6" (:value (repl/run-repl-tool! {:action "eval" :code "(demo.app/compute 5)" :cwd tmp :session/id sid})))
+            "plain reload leaves downstream macro expansion stale")
+        (let [r (repl/run-repl-tool! {:action "reload" :file "src/demo/macros.clj" :dependents? true :cwd tmp :session/id sid})]
+          (is (= :ok (:status r)) (pr-str r))
+          (is (= "demo.macros" (:reloaded-ns r)))
+          (is (= :reload-dependents (:reload-mode r)))
+          (is (= ["demo.mid" "demo.app"] (:reloaded-dependents r)))
+          (is (= 2 (:dependent-count r)))
+          (is (nil? (:failed-dependent r)))
+          (is (= "15" (:value (repl/run-repl-tool! {:action "eval" :code "(demo.app/compute 5)" :cwd tmp :session/id sid}))))
+          (is (= ":kept" (:value (repl/run-repl-tool! {:action "eval" :code "@demo.app/state" :cwd tmp :session/id sid}))))))
+      (finally
+        (repl-session/stop-server! tmp)
+        (fs/delete-tree tmp)
+        (fs/delete-tree home)))))
