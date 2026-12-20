@@ -478,4 +478,23 @@
                             (= 4 (:count sig))
                             (= {:added 1 :skipped 0} p1)
                             (= {:added 0 :skipped 1} p2))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :subagent-attaches-bounded-parent-checkpoint-handoff-and-respects-opt-out
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-sub-handoff-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (comp/save-checkpoint!
+                      "c-parent"
+                      {:last-summarized-turn 2
+                       :memory {:files ["src/a.clj"] :failed ["regex-patch"]}})
+                     (let [seen (atom [])
+                           runner (fn [_cfg p] (swap! seen conj p) {:assistant/final "ok" :turn/ok true})
+                           cfg {:cwd home :session/id "c-parent" :subagent/runner runner}
+                           r1 (subagent/run-subagent! {:prompt "Verify fix"} cfg)
+                           r2 (subagent/run-subagent! {:prompt "Fresh task" :include_handoff false} cfg)]
+                       (and (true? (:subagent/handoff-attached? r1))
+                            (str/includes? (first @seen) "src/a.clj")
+                            (str/includes? (first @seen) "regex-patch")
+                            (false? (:subagent/handoff-attached? r2))
+                            (= "Fresh task" (second @seen)))))
                    (finally (fs/delete-tree home)))))])

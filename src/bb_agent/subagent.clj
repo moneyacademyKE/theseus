@@ -9,6 +9,7 @@
             [bb-agent.archetypes :as archetypes]
             [bb-agent.atomic-io :as aio]
             [bb-agent.blackboard :as blackboard]
+            [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.platform :as platform]
             [clojure.string :as str]))
@@ -154,19 +155,45 @@
 (defn- resolve-role [role]
   (archetypes/resolve-archetype role))
 
+(defn- parent-handoff-text
+  "Build a bounded parent-session handoff string from the parent session's
+   compaction checkpoint when non-empty (ADR 0194). Returns nil when no
+   checkpoint state exists or `include-handoff?` is false."
+  [cfg raw-prompt include-handoff?]
+  (when (and include-handoff? (:session/id cfg) (not (str/blank? raw-prompt)))
+    (try
+      (when-let [cp (compression/load-checkpoint (:session/id cfg))]
+        (let [mem (:memory cp)
+              has-mem? (some seq (vals (select-keys mem [:files :failed :decisions :pending :facts])))]
+          (when (or has-mem? (seq (:tiers cp)))
+            (let [pkt (compression/build-handoff-packet {:objective raw-prompt
+                                                         :checkpoint cp
+                                                         :max-chars 1600})]
+              (when-not (str/blank? (:text pkt))
+                (:text pkt))))))
+      (catch Exception e
+        (recovered/report! :bb-agent.subagent/parent-handoff-text e)
+        nil))))
+
 (defn run-subagent!
   "Spawn, claim, execute, and record a child turn in-process.
    Supports optional detached git worktree isolation (:worktree true),
    read-only Explore mode (:read_only true -> :mode :plan), typed :role presets
-   & talk-grounded archetypes (`bb-agent.archetypes`), inherits parent
+   & talk-grounded archetypes (`bb-agent.archetypes`), automatic priority-bounded
+   parent checkpoint handoff (:include_handoff, default true), inherits parent
    :security/exposure taint, and enforces :subagent/max-depth &
    :subagent/max-concurrent."
-  [{:keys [prompt worktree max_rounds read_only role]} cfg]
+  [{:keys [prompt worktree max_rounds read_only role include_handoff]} cfg]
   (let [role-spec (resolve-role role)
         raw-prompt (str/trim (str (or prompt "")))
+        include-handoff? (if (nil? include_handoff) true (boolean include_handoff))
+        handoff-text (parent-handoff-text cfg raw-prompt include-handoff?)
+        base-prompt (if handoff-text
+                      (str "[Parent Session Handoff]\n" handoff-text "\n\n" raw-prompt)
+                      raw-prompt)
         prompt-s (if (and role-spec (seq raw-prompt))
-                   (str "[" (archetypes/format-directive role-spec) "]\n\n" raw-prompt)
-                   raw-prompt)
+                   (str "[" (archetypes/format-directive role-spec) "]\n\n" base-prompt)
+                   base-prompt)
         depth (long (or (:subagent/depth cfg) 0))
         allow-nesting? (boolean (:subagent/allow-nesting cfg))
         max-depth (max 1 (long (or (:subagent/max-depth cfg) default-max-depth)))
@@ -247,6 +274,8 @@
                            :executed? true
                            :subagent/id id
                            :worktree? use-wt?
+                           :subagent/handoff-attached? (boolean handoff-text)
+                           :subagent/handoff-chars (count (or handoff-text ""))
                            :assistant/final final-text
                            :turn/ok (not (false? (:turn/ok turn)))}
                     read-only? (assoc :read-only? true))))

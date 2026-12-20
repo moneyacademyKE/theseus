@@ -2,12 +2,15 @@
   (:require [babashka.fs :as fs]
             [bb-agent.platform :as platform]
             [babashka.process :as p]
+            [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.plan :as plan]
             [bb-agent.security :as sec]
             [bb-agent.state-hygiene :as hygiene]
+            [bb-agent.subagent :as subagent]
             [bb-agent.tool :as tool]
             [clojure.edn :as edn]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- with-tmp-home [f]
@@ -120,3 +123,30 @@
                   :tool/args {:prompt "do work"}}
                  {:approval/mode :auto-safe})]
         (is (= :denied (:status res)))))))
+
+(deftest spawn-subagent-attaches-bounded-parent-checkpoint-handoff
+  ;; ADR 0194: wire compression/build-handoff-packet into subagent/run-subagent!
+  (with-tmp-home
+    (fn [dir]
+      (compression/save-checkpoint!
+       "parent-handoff"
+       {:last-summarized-turn 4
+        :memory {:files ["src/a.clj" "src/b.clj"]
+                 :failed ["regex-patch"]
+                 :decisions ["keep pure accumulator"]}
+        :tiers [{:text "Investigated streaming bug."}]})
+      (let [seen (atom [])
+            runner (fn [_cfg p] (swap! seen conj p) {:assistant/final "ok" :turn/ok true})
+            cfg {:cwd (str dir) :session/id "parent-handoff" :subagent/runner runner}
+            r1 (subagent/run-subagent! {:prompt "Finish verification"} cfg)
+            r2 (subagent/run-subagent! {:prompt "Clean room check" :include_handoff false} cfg)]
+        (is (= :ok (:status r1)))
+        (is (true? (:subagent/handoff-attached? r1)))
+        (is (<= 1 (:subagent/handoff-chars r1) 1600))
+        (is (str/includes? (first @seen) "[Parent Session Handoff]"))
+        (is (str/includes? (first @seen) "src/a.clj"))
+        (is (str/includes? (first @seen) "regex-patch"))
+        (is (= :ok (:status r2)))
+        (is (false? (:subagent/handoff-attached? r2)))
+        (is (= 0 (:subagent/handoff-chars r2)))
+        (is (= "Clean room check" (second @seen)))))))
