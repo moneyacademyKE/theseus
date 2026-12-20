@@ -232,3 +232,17 @@
               out (intake/handle-chat-command :beads "s1" (str "/beads show " (:id b)) nil nil)]
           (is (> (count out) 5000))
           (is (not (str/includes? out "truncated"))))))))
+
+(deftest beads-close-rejects-placeholder-witnesses-and-accepts-real-receipts
+  (let [ws (temp-dir)
+        b (beads/add-bead! ws {:title "Ship witness guard"})]
+    (try
+      (doseq [bad ["TODO" "tbd" "WIP" "placeholder" "   " "ok"]]
+        (is (thrown-with-msg? clojure.lang.ExceptionInfo #"placeholder"
+                              (beads/close-bead! ws (:id b) {:note bad}))
+            (str "must reject placeholder witness: " bad)))
+      (let [closed (beads/close-bead! ws (:id b) {:note "bb test exit 0; 12 assertions"})]
+        (is (= :done (:status closed)))
+        (is (= :verified (:verification/status closed))))
+      (finally
+        (fs/delete-tree ws)))))

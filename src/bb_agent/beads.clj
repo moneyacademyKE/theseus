@@ -165,18 +165,44 @@
                         (every? #(= :done (get-in bm [% :status])) (:depends-on b)))))
          sort-beads)))
 
+(def ^:private placeholder-witness-re
+  #"(?i)^(?:todo|tbd|tba|wip|placeholder|pending|fixme|n/a|none|done|ok|\.{2,}|\?+)$")
+
+(defn placeholder-witness-text?
+  "True when `s` is blank or a non-evidential placeholder token (ADR 0227)."
+  [s]
+  (let [t (str/trim (str (or s "")))]
+    (or (str/blank? t) (boolean (re-matches placeholder-witness-re t)))))
+
+(defn valid-witness?
+  "True when `witness` is a non-empty map containing at least one concrete
+   (non-blank, non-placeholder) evidence value."
+  [witness]
+  (and (map? witness)
+       (boolean (seq witness))
+       (boolean (some (fn [[_ v]]
+                        (cond
+                          (string? v) (not (placeholder-witness-text? v))
+                          (nil? v) false
+                          :else true))
+                      witness))))
+
 (defn close-bead!
   "Mark a bead :done with an optional structured witness map and Ralph-loop
    criteria policy (:downgrade default | :strict | :off, ADR 0117).
+   Rejects explicit placeholder/blank witnesses fail-closed (ADR 0227).
    When a bead declares :acceptance-criteria without a :witness, :downgrade
    records :verification/status :uncertain ('silence is not proof') and :strict
    throws."
   ([ws id] (close-bead! ws id nil {}))
   ([ws id witness] (close-bead! ws id witness {}))
   ([ws id witness {:keys [criteria-policy] :or {criteria-policy :downgrade}}]
+   (when (and (some? witness) (not (valid-witness? witness)))
+     (throw (ex-info (str "Bead " id " witness rejected: supply concrete verification evidence, not a blank/placeholder token")
+                     {:id id :reason :placeholder-witness :witness witness})))
    (let [existing (get-in (load-store ws) [:beads (str id)])
          has-criteria? (boolean (seq (:acceptance-criteria existing)))
-         has-witness? (and (map? witness) (boolean (seq witness)))]
+         has-witness? (valid-witness? witness)]
      (when (and has-criteria? (not has-witness?) (= :strict criteria-policy))
        (throw (ex-info (str "Bead " id " declares acceptance criteria but was closed without a verification witness")
                        {:id id :acceptance-criteria (:acceptance-criteria existing)})))

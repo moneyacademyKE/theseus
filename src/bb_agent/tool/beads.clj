@@ -65,8 +65,15 @@
 (defn- complete! [args]
   (let [id (arg args "id")
         witness (when-let [w (arg args "witness")] {:note (str w)})]
-    (if (string/blank? (str id))
+    (cond
+      (string/blank? (str id))
       (common/error-result "beads" "complete needs an id" {:executed? false})
+
+      (and (some? witness) (not (beads/valid-witness? witness)))
+      (common/error-result "beads" "complete witness rejected: supply concrete verification evidence, not a placeholder"
+                           {:id id :reason :placeholder-witness :executed? false})
+
+      :else
       (if-let [b (beads/close-bead! (ws args) id witness)]
         (common/ok-result "beads" {:bead (brief b)
                                    :verification (:verification/status b)})

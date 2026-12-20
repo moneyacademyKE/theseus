@@ -1600,4 +1600,15 @@
                  (and (str/starts-with? (str s1) "\u001b]7501;state=blocked:kind=permission:app=theseus:msg=")
                       (= "\u001b]7501;state=working:progress=75:app=theseus\u001b\\" s2)
                       (false? (en? nil false))
-                      (true? (en? "1" false)))))])
+                      (true? (en? "1" false)))))
+   (run-probe :beads-close-rejects-placeholder-witnesses-and-accepts-real-receipts
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2260-bw-"}))
+                     add! (requiring-resolve 'bb-agent.beads/add-bead!)
+                     close! (requiring-resolve 'bb-agent.beads/close-bead!)]
+                 (try
+                   (let [b (add! ws {:title "Verify witness"})
+                         rejected? (try (close! ws (:id b) {:note "TODO"}) false
+                                        (catch clojure.lang.ExceptionInfo e (= :placeholder-witness (:reason (ex-data e)))))
+                         ok (close! ws (:id b) {:note "bb certify 100/100"})]
+                     (and rejected? (= :verified (:verification/status ok))))
+                   (finally (fs/delete-tree ws)))))])
