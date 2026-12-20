@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.24.0 - 2026-12-20
+
+### Added — Taint-Gated Self-Authoring `skill_manage` Tool (Pillar 3/4 — Hermes Steal #2, ADR 0225)
+
+- **Portable `SKILL.md` Authoring with Security Trust Gate (`src/bb_agent/skill_manage.clj`, `src/bb_agent/workspace_tool_schemas.clj`, `src/bb_agent/autonomy_wiring.clj`, ADR 0225):** Native `skill_manage` tool (`list`, `read`, `save`, `delete`) managing `<home>/skills/<slug>/SKILL.md` with strict slug validation (`^[a-z0-9][a-z0-9-]{1,48}$`), size bounds (`description <= 240`, `body <= 12,000`), atomic `0600` YAML frontmatter persistence, and mandatory `security/memory-trust-verdict` + untrusted-provenance rejection.
+- **Tests & Chaos:** Added `test/bb_agent/skill_manage_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:skill-manage-validates-slug-blocks-injection-and-persists-portable-skill` in `src/bb_agent/chaos_probes_v196.clj` (`259/259`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 287, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/skill_manage.clj src/bb_agent/workspace_tool_schemas.clj src/bb_agent/autonomy_wiring.clj`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 259, :total 259, :score 100, :grade "A+", :certified true, :exit 0}`
+- `skill-manage-test` + `e2e.tool-advertisement-test`: `{:tests 5, :assertions 37, :failures 0, :errors 0, :exit 0}`
+
 ## v2.23.0 - 2026-12-20
 
 ### Added — Session Retention, GZIP Archival & Storage Budgeting (`bb sessions compact`, Pillar 3/4 — Hermes Steal #1, ADR 0224)
