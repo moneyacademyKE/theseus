@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.25.0 - 2026-12-20
+
+### Added — Native OSC 7501 Program Status Protocol Emitter (`osc7501`, Pillar 4 — Rex Steal #1, ADR 0226)
+
+- **Declarative Terminal Status Emitter (`src/bb_agent/osc7501.clj`, `src/bb_agent/cli_agent.clj`, ADR 0226):** Pure encoder and TTY-gated emitter for Superlogical's open OSC 7501 Program Status Protocol (`idle`, `working` + clamped `progress`, `blocked` + `kind=permission|question|auth`, `done`, `error`, `clear`, Base64 UTF-8 `msg`) wired into `cli_agent` so Theseus natively drives tab badges, progress rings, and Activity Mode alerts in Rex, Ghostty, Otty, Contour, and Paneflow without polluting non-TTY pipes.
+- **Tests & Chaos (260-Probe Milestone):** Added `test/bb_agent/osc7501_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:osc7501-encodes-states-base64-msg-and-respects-tty-gate` in `src/bb_agent/chaos_probes_v196.clj` (`260/260`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 288, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/osc7501.clj src/bb_agent/cli_agent.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 260, :total 260, :score 100, :grade "A+", :certified true, :exit 0}`
+- `osc7501-test`: `{:tests 1, :assertions 10, :failures 0, :errors 0, :exit 0}`
+
 ## v2.24.0 - 2026-12-20
 
 ### Added — Taint-Gated Self-Authoring `skill_manage` Tool (Pillar 3/4 — Hermes Steal #2, ADR 0225)
