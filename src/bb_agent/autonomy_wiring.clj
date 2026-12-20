@@ -1,10 +1,5 @@
 (ns bb-agent.autonomy-wiring
-  "Cohesive mediator wiring all v1.10-v1.29 autonomy & guard subsystems into the live execution loop (v1.30.0).
-
-   Keeps tool.clj, core.clj, orchestrator.clj, subagent.clj, and daemon/lifecycle
-   loosely coupled by composing modes, policy, hooks, rules, time-travel, ACI,
-   anti-slop, episodic memory, context-budget, eval-harness, beads, blackboard,
-   recipes, review-queue, self-heal, and certification at one clean seam."
+  "Cohesive mediator wiring all v1.10+ autonomy & guard subsystems into the live execution loop."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
             [bb-agent.action-receipts :as action-receipts]
@@ -19,6 +14,7 @@
             [bb-agent.episodic :as episodic]
             [bb-agent.eval-harness :as eval-harness]
             [bb-agent.hooks :as hooks]
+            [bb-agent.link-preview :as link-preview]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.plan :as plan]
@@ -401,12 +397,14 @@
                             (catch Throwable t (log-err "taste-pack" t) nil)))
          roots-block (roots-ctx/roots-block cwd)
          beads-block (beads-ctx/task-plane-block cwd)
+         link-block (when (or (:link-preview/enabled? cfg) (:link-preview/fetcher cfg))
+                      (try (link-preview/prefetch-block prompt {:fetcher (:link-preview/fetcher cfg)})
+                           (catch Throwable t (log-err "link-preview" t) nil)))
          parts (cond-> []
-                 roots-block (conj roots-block)
-                 beads-block (conj beads-block)
+                 roots-block (conj roots-block) beads-block (conj beads-block)
                  (not= :code mode) (conj mode-addendum)
                  (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))
-                 taste-block (conj taste-block)
+                 taste-block (conj taste-block) link-block (conj link-block)
                  ep-text (conj (str "## Episodic Recall\n" ep-text)))
          extra-system (when (seq parts) (str/join "\n\n" parts))
          rules-text (str (or (:text rules-bundle) ""))

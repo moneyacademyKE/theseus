@@ -1551,4 +1551,14 @@
                        (and (= 1 (:dream/sessions-scanned r1))
                             (pos? (:dream/taste-recorded r1))
                             (= 0 (:dream/sessions-scanned r2)))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :link-preview-blocks-ssrf-and-envelopes-fetched-metadata
+              #(let [safe? (requiring-resolve 'bb-agent.link-preview/safe-public-url?)
+                     pf (requiring-resolve 'bb-agent.link-preview/prefetch-block)
+                     seen (atom [])
+                     b (pf "See https://github.com/stablyai/orca and http://169.254.169.254/meta"
+                           {:fetcher (fn [u _] (swap! seen conj u) {:title "orca" :stars 100})})]
+                 (and (false? (safe? "http://127.0.0.1/x"))
+                      (false? (safe? "http://localhost:8080"))
+                      (= ["https://github.com/stablyai/orca"] @seen)
+                      (str/includes? (str b) "<untrusted_tool_output tool=\"link_preview\">"))))])
