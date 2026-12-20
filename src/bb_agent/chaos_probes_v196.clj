@@ -1422,4 +1422,21 @@
                             (not (str/includes? (:failure/label c) "/Users/moe"))
                             (not (str/includes? (:failure/label c) "sk-1234567890"))
                             (str/includes? (str (:suggestion opp)) (:failure/label c)))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :taste-loop-captures-contrastive-good-and-bad-exemplars
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2140-tg-"}))
+                     obs! (requiring-resolve 'bb-agent.taste-loop/observe-output!)
+                     rep! (requiring-resolve 'bb-agent.taste-loop/compliance-report)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [r (taste/record! {:rule "Use Babashka over python" :polarity :prefer :domain :code
+                                             :prefer-terms ["babashka"] :avoid-terms ["python"] :source :explicit})]
+                       (obs! {:prompt "babashka python" :reply-text "Avoid python here."})
+                       (obs! {:prompt "babashka script" :reply-text "Write the script in babashka with sk-1234567890abcdefghij123456."})
+                       (let [ex (:examples (taste/get-rule (:id r)))
+                             cov (:exemplar-coverage (rep!))]
+                         (and (= 1 (count (:good ex)))
+                              (= 1 (count (:bad ex)))
+                              (not (str/includes? (first (:good ex)) "sk-1234567890"))
+                              (= 1 (:contrastive-pairs cov))))))
                    (finally (fs/delete-tree home)))))])

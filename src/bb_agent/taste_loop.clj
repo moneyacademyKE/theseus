@@ -39,13 +39,16 @@
   (let [base (merge {:scored-turns 0 :clean-turns 0 :violation-turns 0 :by-rule {}}
                     (when (map? comp-map) comp-map))
         violated-ids (set (map :rule-id (:violations score-res)))
-        eligible-ids (distinct (concat (map :rule-id (:eligible score-res)) violated-ids))
+        matched-ids (set (map :rule-id (:matched-prefers score-res)))
+        eligible-ids (distinct (concat (map :rule-id (:eligible score-res)) violated-ids matched-ids))
         clean? (boolean (:passed? score-res))
         by-rule* (reduce (fn [acc rid]
-                           (let [prev (get acc rid {:checked 0 :violations 0})
-                                 hit? (contains? violated-ids rid)]
+                           (let [prev (get acc rid {:checked 0 :violations 0 :matched 0})
+                                 hit? (contains? violated-ids rid)
+                                 pref? (and clean? (contains? matched-ids rid))]
                              (assoc acc rid
                                     (cond-> (update prev :checked (fnil inc 0))
+                                      pref? (update :matched (fnil inc 0))
                                       hit? (-> (update :violations (fnil inc 0))
                                                (assoc :last-violation-ms now-ms))))))
                          (:by-rule base)
@@ -71,17 +74,17 @@
             clipped (if (> (count clean) 140) (str (subs clean 0 139) "…") clean)]
         (when (>= (count clipped) 6) clipped)))))
 
-(defn- attach-bad-exemplars [rules violations reply-text]
+(defn- attach-exemplars [rules side entries reply-text]
   (reduce (fn [acc {:keys [rule-id term]}]
             (if-let [r (get acc rule-id)]
               (if-let [snip (extract-violation-snippet reply-text term)]
-                (let [prev (vec (get-in r [:examples :bad]))
-                      next-bad (->> (conj prev snip) distinct (take 3) vec)]
-                  (assoc-in acc [rule-id :examples :bad] next-bad))
+                (let [prev (vec (get-in r [:examples side]))
+                      next-ex (->> (conj prev snip) distinct (take 3) vec)]
+                  (assoc-in acc [rule-id :examples side] next-ex))
                 acc)
               acc))
           rules
-          violations))
+          entries))
 
 (defn- persist-compliance! [score-res reply-text now-ms]
   (let [sp (str (fs/path (config/home) "state" "taste.edn"))
@@ -93,7 +96,9 @@
               nxt (-> cur
                       (update :compliance update-compliance-map score-res now-ms)
                       (cond-> (seq (:violations score-res))
-                        (update :rules attach-bad-exemplars (:violations score-res) reply-text)))]
+                        (update :rules attach-exemplars :bad (:violations score-res) reply-text))
+                      (cond-> (and (:passed? score-res) (seq (:matched-prefers score-res)))
+                        (update :rules attach-exemplars :good (:matched-prefers score-res) reply-text)))]
           (aio/write-private-file! sp (pr-str nxt))
           (:compliance nxt))))))
 
@@ -145,20 +150,29 @@
                            :last-violation-ms last-violation-ms}))
                    (sort-by (juxt (comp - :violations) :rule-id))
                    (take 10)
-                   vec)]
+                   vec)
+        active-rules (remove :superseded-by (vals rules))
+        cov {:rules-with-good (count (filter #(seq (get-in % [:examples :good])) active-rules))
+             :rules-with-bad (count (filter #(seq (get-in % [:examples :bad])) active-rules))
+             :contrastive-pairs (count (filter #(and (seq (get-in % [:examples :good]))
+                                                     (seq (get-in % [:examples :bad])))
+                                               active-rules))}]
     {:scored-turns scored
      :clean-turns clean
      :violation-turns (long (:violation-turns c))
      :compliance-rate rate
+     :exemplar-coverage cov
      :worst-violated worst}))
 
 (defn format-compliance []
-  (let [{:keys [scored-turns clean-turns violation-turns compliance-rate worst-violated]}
-        (compliance-report)]
+  (let [{:keys [scored-turns clean-turns violation-turns compliance-rate exemplar-coverage worst-violated]}
+        (compliance-report)
+        {:keys [rules-with-good rules-with-bad contrastive-pairs]} exemplar-coverage]
     (if (zero? scored-turns)
       "Taste Compliance: 0 scored turns yet."
-      (str (format "Taste Compliance: %.1f%% (%d/%d clean, %d violated)"
-                   (* 100.0 (double compliance-rate)) clean-turns scored-turns violation-turns)
+      (str (format "Taste Compliance: %.1f%% (%d/%d clean, %d violated) | Exemplars: %d good, %d bad, %d paired"
+                   (* 100.0 (double compliance-rate)) clean-turns scored-turns violation-turns
+                   (long (or rules-with-good 0)) (long (or rules-with-bad 0)) (long (or contrastive-pairs 0)))
            (when (seq worst-violated)
              (str "\nTop violated rules:\n"
                   (str/join "\n"

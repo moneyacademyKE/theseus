@@ -159,3 +159,28 @@
           (is (str/includes? md "# Learned Taste Profile"))
           (is (str/includes? md "Never use npm"))
           (is (str/includes? md "Avoid: \"First run npm install to set up packages.\"")))))))
+
+(deftest clean-turn-captures-secret-redacted-good-exemplar-and-contrastive-coverage
+  (with-tmp-home
+    (fn [_home]
+      (let [r (taste/record! {:rule "Use Babashka instead of python" :polarity :prefer :domain :code
+                              :prefer-terms ["babashka"] :avoid-terms ["python"] :source :explicit})]
+        ;; Violated turn mentioning both terms must capture ONLY :bad, never :good.
+        (tl/observe-output! {:prompt "babashka or python script"
+                             :reply-text "Try babashka or fall back to python."})
+        (is (empty? (get-in (taste/get-rule (:id r)) [:examples :good])))
+        (is (= 1 (count (get-in (taste/get-rule (:id r)) [:examples :bad]))))
+        ;; Clean turn captures secret-redacted :good exemplar and yields a contrastive pair.
+        (tl/observe-output! {:prompt "babashka script"
+                             :reply-text "Use babashka with key sk-1234567890abcdefghij123456 for speed."})
+        (let [updated (taste/get-rule (:id r))
+              good (first (get-in updated [:examples :good]))
+              rep (tl/compliance-report)
+              packed (taste/pack-context "babashka script")]
+          (is (string? good))
+          (is (not (str/includes? good "sk-1234567890")))
+          (is (= {:rules-with-good 1 :rules-with-bad 1 :contrastive-pairs 1}
+                 (:exemplar-coverage rep)))
+          (is (str/includes? (tl/format-compliance) "1 paired"))
+          (is (str/includes? packed "Preferred example:"))
+          (is (str/includes? packed "Avoid example:")))))))
