@@ -184,6 +184,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0190 — Decomplect Telegram Flow Stream Accumulation & Preview Windowing (`v1.189.0`)](adr/0190-v1-189-0-stream-preview-decomplection.md)
 - [ADR 0191 — Live REPL Namespace Dependency & Dependent Introspection (`v1.190.0`)](adr/0191-v1-190-0-repl-ns-deps-introspection.md)
 - [ADR 0192 — Deterministic Taste Profile Hygiene Audit (`v1.191.0`)](adr/0192-v1-191-0-taste-profile-hygiene-audit.md)
+- [ADR 0193 — Surface Recurring Failure Signatures in `rsi/analyze` & `rsi/propose!` (`v1.192.0`)](adr/0193-v1-192-0-rsi-failure-signature-opportunities.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

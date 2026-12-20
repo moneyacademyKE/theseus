@@ -317,17 +317,42 @@
                                  shorter n (* 100.0 (/ (double shorter) n)))
                  :suggestion "friction-signals: frequent requests for shorter replies — tighten response conciseness in SOUL/AGENTS"}))))))
 
+(def ^:private default-min-signature-count 3)
+
+(defn- failure-signature-opportunities
+  "Promote recurring PII-free action-receipt failure clusters (>= min-count)
+   into concrete RSI opportunities (ADR 0193) so `analyze`, `propose!`, and
+   `cycle!` name the recurring signature even when aggregate tool rates stay
+   below 20%."
+  [clusters min-count]
+  (->> clusters
+       (filter (fn [{:keys [count] fkey :failure/key}]
+                 (and (string? fkey) (not (str/blank? fkey))
+                      (number? count) (>= count min-count))))
+       (sort-by (juxt (comp - :count) :failure/key))
+       (take 5)
+       (mapv (fn [{:keys [tool count] fkey :failure/key}]
+               {:kind :failure-signature
+                :tool tool
+                :signature fkey
+                :count count
+                :detail (format "%s hit failure signature %s %d times" (or tool "unknown") fkey count)
+                :suggestion (format "failure-signature: %s recurred %d times on %s — run `bb rsi evidence <activation> --signature %s` and fix the defect class"
+                                    fkey count (or tool "unknown") fkey)}))))
+
 (defn analyze
-  "Derive opportunities from the usage ledger. Blocked below :min-events —
-   small samples make liars of rates. Returns {:blocked msg} or
-   {:opportunities [...]}."
+  "Derive opportunities from the usage ledger and recurring action-receipt
+   failure signatures. Blocked below :min-events — small samples make liars of
+   rates. Returns {:blocked msg} or {:opportunities [...]}."
   ([]
    (analyze {}))
-  ([{:keys [min-events events]}]
+  ([{:keys [min-events events failure-clusters min-signature-count]}]
    (let [min-events* (or min-events default-min-events)
+         min-sig* (or min-signature-count default-min-signature-count)
          events (or events (usage/load-events))
          summary (digest events)
-         n (:events summary)]
+         n (:events summary)
+         clusters (if (some? failure-clusters) failure-clusters (:failure-clusters summary))]
      (if (< n min-events*)
        {:blocked (format "blocked: need %s more usage events (have %s of %s)"
                          (- min-events* n) n min-events*)}
@@ -336,6 +361,7 @@
                                 (remove nil?)
                                 (concat (fallback-pressure-opportunity turns))
                                 (concat (keep tool-failure-opportunity (:tools summary)))
+                                (concat (failure-signature-opportunities clusters min-sig*))
                                 (concat (friction-signal-opportunities turns))
                                 (vec))]
          {:opportunities opportunities})))))

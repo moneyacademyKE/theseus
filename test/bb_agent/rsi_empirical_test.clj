@@ -433,3 +433,25 @@
                   {:day 3 :status :not-measured :before-coverage :matched :after-coverage :count-mismatch}
                   {:day 4 :status :pending}]
                  matched-days)))))))
+
+(deftest analyze-and-propose-surface-recurring-failure-signatures
+  ;; ADR 0193: recurring action-receipt failure signatures surface in rsi/analyze
+  ;; even when aggregate tool failure rate stays below 20%, and propose! deduplicates.
+  (with-tmp-home
+    (fn [_tmp]
+      (dotimes [_ 4] (receipts/append-receipt! {:tool "shell" :ok? false :failure/key "shell:timeout"}))
+      (dotimes [_ 2] (receipts/append-receipt! {:tool "read_file" :ok? false :failure/key "read_file:enoent"}))
+      (let [turns (vec (repeat 25 {:usage/event :turn :provider :openai :ok true}))
+            tools (vec (concat (repeat 26 {:usage/event :tool :tool/name "shell" :tool/status :ok :ok true})
+                               (repeat 4 {:usage/event :tool :tool/name "shell" :tool/status :error :ok false})))
+            events (into turns tools)
+            analysis (rsi/analyze {:events events :min-events 20})
+            sig-opps (filterv #(= :failure-signature (:kind %)) (:opportunities analysis))
+            first-prop (rsi/propose! {:events events :min-events 20})
+            second-prop (rsi/propose! {:events events :min-events 20})]
+        (is (= 1 (count sig-opps)))
+        (is (= "shell:timeout" (:signature (first sig-opps))))
+        (is (= 4 (:count (first sig-opps))))
+        (is (str/includes? (:suggestion (first sig-opps)) "--signature shell:timeout"))
+        (is (= {:added 1 :skipped 0} first-prop))
+        (is (= {:added 0 :skipped 1} second-prop))))))

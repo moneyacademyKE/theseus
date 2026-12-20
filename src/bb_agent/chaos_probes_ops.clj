@@ -2,6 +2,7 @@
   "Ops, security, schedule, tool-heal, and cyclic loop-guard chaos probes
    (extracted from bb-agent.chaos-harness to keep every chaos module well under 500 LOC)."
   (:require [babashka.fs :as fs]
+            [bb-agent.action-receipts :as ar]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
             [bb-agent.compression :as comp]
@@ -15,6 +16,7 @@
             [bb-agent.repl :as repl]
             [bb-agent.repl-session :as rsession]
             [bb-agent.retry :as retry]
+            [bb-agent.rsi :as rsi]
             [bb-agent.schedule :as sched]
             [bb-agent.security :as sec]
             [bb-agent.self-heal :as heal]
@@ -458,4 +460,22 @@
                               (false? (:ok? bad))
                               (= 1 (count (:contradictions bad)))
                               (= 1 (count (:unreachable bad)))))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :rsi-analyze-surfaces-recurring-failure-signatures-and-deduplicates-proposals
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-rsi-sig-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (dotimes [_ 4] (ar/append-receipt! {:tool "shell" :ok? false :failure/key "shell:timeout"}))
+                     (dotimes [_ 2] (ar/append-receipt! {:tool "read_file" :ok? false :failure/key "read_file:enoent"}))
+                     (let [events (vec (concat (repeat 25 {:usage/event :turn :provider :openai :ok true})
+                                               (repeat 26 {:usage/event :tool :tool/name "shell" :tool/status :ok :ok true})
+                                               (repeat 4 {:usage/event :tool :tool/name "shell" :tool/status :error :ok false})))
+                           res (rsi/analyze {:events events :min-events 20})
+                           p1 (rsi/propose! {:events events :min-events 20})
+                           p2 (rsi/propose! {:events events :min-events 20})
+                           sig (first (filter (fn [o] (= :failure-signature (:kind o))) (:opportunities res)))]
+                       (and (= "shell:timeout" (:signature sig))
+                            (= 4 (:count sig))
+                            (= {:added 1 :skipped 0} p1)
+                            (= {:added 0 :skipped 1} p2))))
                    (finally (fs/delete-tree home)))))])
