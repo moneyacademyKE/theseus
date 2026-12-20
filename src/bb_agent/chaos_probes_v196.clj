@@ -1504,4 +1504,20 @@
                             (str/includes? (str (:worktree/diff r)) "+ok")
                             (str/starts-with? (str (:worktree/branch r)) "theseus/wt-")
                             (true? (:ok? prn-res)))))
-                   (finally (fs/delete-tree home) (fs/delete-tree repo)))))])
+                   (finally (fs/delete-tree home) (fs/delete-tree repo)))))
+   (run-probe :fallback-tracks-ratelimit-reset-cooldown-and-demotes-cooling-primary
+              #(let [parse-ra (requiring-resolve 'bb-agent.provider/parse-retry-after-ms)
+                     clr! (requiring-resolve 'bb-agent.fallback/clear-cooldowns!)
+                     try-c (requiring-resolve 'bb-agent.fallback/try-chain)
+                     chain [{:provider :p1 :model "m1"} {:provider :p2 :model "m2"}]
+                     calls (atom [])
+                     t0 5000000]
+                 (clr!)
+                 (try
+                   (try-c chain (fn [s] (if (= :p1 (:provider s))
+                                          (throw (ex-info "429" {:status 429 :retry-after-ms 20000}))
+                                          {:ok true})) [] {:now-ms t0})
+                   (try-c chain (fn [s] (swap! calls conj (:provider s)) {:ok true}) [] {:now-ms (+ t0 2000)})
+                   (and (= 90000 (parse-ra {"x-ratelimit-reset-requests" "1m30s"}))
+                        (= [:p2] @calls))
+                   (finally (clr!)))))])

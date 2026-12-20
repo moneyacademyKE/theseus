@@ -23,6 +23,56 @@
 
 (def ^:private sticky-threshold 4)
 (def ^:private sticky-window-ms (* 15 60 1000))
+(def ^:private default-429-cooldown-ms 15000)
+(def ^:private max-cooldown-ms 300000)
+
+(defonce rate-limit-cooldowns (atom {}))
+
+(defn clear-cooldowns!
+  "Clear active rate-limit cooldown windows (primarily for tests)."
+  []
+  (reset! rate-limit-cooldowns {})
+  nil)
+
+(defn record-rate-limit!
+  "Record a rate-limit reset window for `[provider model]` (bounded 1s..300s)."
+  ([provider model retry-after-ms]
+   (record-rate-limit! provider model retry-after-ms (System/currentTimeMillis)))
+  ([provider model retry-after-ms now-ms]
+   (when provider
+     (let [dur (max 1000 (min max-cooldown-ms (long (or retry-after-ms default-429-cooldown-ms))))
+           reset-at (+ (long now-ms) dur)]
+       (swap! rate-limit-cooldowns assoc [provider model] reset-at)
+       reset-at))))
+
+(defn cooldown-status
+  "Return active (non-expired) rate-limit cooldowns as {[provider model] remaining-ms}."
+  ([] (cooldown-status (System/currentTimeMillis)))
+  ([now-ms]
+   (let [now (long now-ms)]
+     (into {}
+           (keep (fn [[k reset-at]]
+                   (let [rem (- (long reset-at) now)]
+                     (when (pos? rem) [k rem]))))
+           @rate-limit-cooldowns))))
+
+(defn reorder-avoiding-cooldowns
+  "Demote any `[provider model]` step currently inside its active rate-limit
+   cooldown window to the tail of `chain` (ordered by soonest reset-at).
+   Never drops steps."
+  ([chain] (reorder-avoiding-cooldowns chain (System/currentTimeMillis)))
+  ([chain now-ms]
+   (let [steps (vec (filter map? chain))
+         active (cooldown-status now-ms)]
+     (if (or (< (count steps) 2) (empty? active))
+       steps
+       (let [rem-of (fn [s] (get active [(:provider s) (:model s)]))
+             ready (filterv #(nil? (rem-of %)) steps)
+             cooling (->> steps
+                          (filter #(some? (rem-of %)))
+                          (sort-by rem-of)
+                          vec)]
+         (into ready cooling))))))
 
 (defn- model-incompatible-with-provider? [provider model]
   (let [m (str/lower-case (str (or model "")))]
@@ -99,41 +149,52 @@
   `:on-switch` invoked when failing over to a subsequent step."
   ([steps call] (try-chain steps call [] nil))
   ([steps call tried] (try-chain steps call tried nil))
-  ([steps call tried {:keys [on-switch]}]
-   (loop [steps (filter map? steps) tried tried]
-     (if-not (seq steps)
-       (throw (ex-info "All providers in fallback chain failed"
-                       {:fallback/tried tried}))
-       (let [step (first steps)
-             result (try {:ok? true :value (call step)}
-                         (catch Exception e
-                           {:ok? false :error e
-                            :kind (:kind (ec/classify (ex-message e)))}))]
-         (if (:ok? result)
-           (let [value (:value result)]
-             (if (and (map? value) (seq tried))
-               (assoc value
-                      :fallback/tried tried
-                      :fallback/served-by (:provider step)
-                      :fallback/model (:model step))
-               value))
-           (let [err (:error result)
-                 body (some-> (ex-data err) :body str str/trim)
-                 body-snip (when (seq body)
-                             (if (> (count body) 180)
-                               (str (subs body 0 180) "…")
-                               body))
-                 base-msg (or (ex-message err) (.getName (class err)))
-                 reason (if body-snip (str base-msg " — " body-snip) base-msg)
-                 nxt (second steps)]
-             (when (and on-switch nxt)
-               (try
-                 (on-switch {:from [(:provider step) (:model step)]
-                             :to [(:provider nxt) (:model nxt)]
-                             :kind (:kind result)
-                             :reason reason})
-                 (catch Exception e (recovered/report! :bb-agent.fallback/try-chain e))))
-             (recur (next steps)
-                    (conj tried {:fallback/provider (:provider step)
-                                 :fallback/kind (:kind result)
-                                 :fallback/reason reason})))))))))
+  ([steps call tried {:keys [on-switch now-ms respect-cooldowns?]
+                      :or {respect-cooldowns? true}}]
+   (let [now (long (or now-ms (System/currentTimeMillis)))
+         ordered (if respect-cooldowns?
+                   (reorder-avoiding-cooldowns steps now)
+                   (filter map? steps))]
+     (loop [steps ordered tried tried]
+       (if-not (seq steps)
+         (throw (ex-info "All providers in fallback chain failed"
+                         {:fallback/tried tried}))
+         (let [step (first steps)
+               result (try {:ok? true :value (call step)}
+                           (catch Exception e
+                             {:ok? false :error e
+                              :kind (:kind (ec/classify (ex-message e)))}))]
+           (if (:ok? result)
+             (let [value (:value result)]
+               (if (and (map? value) (seq tried))
+                 (assoc value
+                        :fallback/tried tried
+                        :fallback/served-by (:provider step)
+                        :fallback/model (:model step))
+                 value))
+             (let [err (:error result)
+                   edata (ex-data err)
+                   _ (when (or (= 429 (:status edata))
+                               (= :rate-limit (:kind result))
+                               (pos? (long (or (:retry-after-ms edata) 0))))
+                       (record-rate-limit! (:provider step) (:model step)
+                                           (:retry-after-ms edata) now))
+                   body (some-> edata :body str str/trim)
+                   body-snip (when (seq body)
+                               (if (> (count body) 180)
+                                 (str (subs body 0 180) "…")
+                                 body))
+                   base-msg (or (ex-message err) (.getName (class err)))
+                   reason (if body-snip (str base-msg " — " body-snip) base-msg)
+                   nxt (second steps)]
+               (when (and on-switch nxt)
+                 (try
+                   (on-switch {:from [(:provider step) (:model step)]
+                               :to [(:provider nxt) (:model nxt)]
+                               :kind (:kind result)
+                               :reason reason})
+                   (catch Exception e (recovered/report! :bb-agent.fallback/try-chain e))))
+               (recur (next steps)
+                      (conj tried {:fallback/provider (:provider step)
+                                   :fallback/kind (:kind result)
+                                   :fallback/reason reason}))))))))))

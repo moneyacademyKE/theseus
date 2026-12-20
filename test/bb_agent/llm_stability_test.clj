@@ -194,3 +194,38 @@
       (is (true? (:tool/args-malformed? req)))
       (is (= :error (:status res)))
       (is (false? (:executed? res))))))
+
+(deftest ratelimit-reset-headers-and-cooldown-aware-fallback-routing-test
+  (testing "parse-retry-after-ms handles x-ratelimit-reset* Go duration strings and Retry-After"
+    (is (= 90000 (provider/parse-retry-after-ms {"x-ratelimit-reset-requests" "1m30s"})))
+    (is (= 250 (provider/parse-retry-after-ms {"X-RateLimit-Reset-Tokens" "250ms"})))
+    (is (= 12000 (provider/parse-retry-after-ms {"Retry-After" "12"}))))
+  (testing "fallback/try-chain records 429 cooldown, skips cooling primary, and restores after reset"
+    (fallback/clear-cooldowns!)
+    (try
+      (let [chain [{:provider :p1 :model "m1"} {:provider :p2 :model "m2"}]
+            calls (atom [])
+            t0 1000000]
+        (let [r1 (fallback/try-chain chain
+                                     (fn [s]
+                                       (swap! calls conj (:provider s))
+                                       (if (= :p1 (:provider s))
+                                         (throw (ex-info "Rate limited" {:status 429 :retry-after-ms 30000}))
+                                         {:text "from-p2"}))
+                                     [] {:now-ms t0})]
+          (is (= :p2 (:fallback/served-by r1)))
+          (is (= [:p1 :p2] @calls)))
+        (reset! calls [])
+        (let [r2 (fallback/try-chain chain
+                                     (fn [s] (swap! calls conj (:provider s)) {:text (name (:provider s))})
+                                     [] {:now-ms (+ t0 5000)})]
+          (is (= [:p2] @calls))
+          (is (= "p2" (:text r2))))
+        (reset! calls [])
+        (let [r3 (fallback/try-chain chain
+                                     (fn [s] (swap! calls conj (:provider s)) {:text (name (:provider s))})
+                                     [] {:now-ms (+ t0 31000)})]
+          (is (= [:p1] @calls))
+          (is (= "p1" (:text r3)))))
+      (finally
+        (fallback/clear-cooldowns!)))))

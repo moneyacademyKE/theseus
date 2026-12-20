@@ -151,14 +151,34 @@
         (re-find #"(?i)image|vision|multimodal"
                  (if (string? body) body (pr-str body))))))
 
-(defn- parse-retry-after-ms [headers]
+(defn parse-duration-ms
+  "Parse compact Go/OpenAI rate-limit reset strings like '250ms', '12.5s', '1m30s',
+   or numeric seconds into milliseconds (capped at 300000 ms), or nil."
+  [s]
+  (when (string? s)
+    (let [t (str/lower-case (str/trim s))]
+      (cond
+        (re-matches #"\d+(?:\.\d+)?ms" t)
+        (let [v (Double/parseDouble (subs t 0 (- (count t) 2)))]
+          (when (pos? v) (long (min 300000 v))))
+
+        (re-matches #"(?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)" t)
+        (let [[_ h m sec] (re-matches #"(?:(\d+)h)?(?:(\d+)m)?(\d+(?:\.\d+)?)s" t)
+              total (+ (* (long (if h (Long/parseLong h) 0)) 3600000.0)
+                       (* (long (if m (Long/parseLong m) 0)) 60000.0)
+                       (* (Double/parseDouble sec) 1000.0))]
+          (when (pos? total) (long (min 300000 total))))
+
+        :else nil))))
+
+(defn parse-retry-after-ms [headers]
   (when (map? headers)
-    (let [ms-hdr (or (get headers "retry-after-ms")
-                     (get headers "Retry-After-Ms")
-                     (get headers "x-retry-after-ms"))
-          sec-hdr (or (get headers "retry-after")
-                      (get headers "Retry-After")
-                      (get headers "x-retry-after"))]
+    (let [lc (into {} (map (fn [[k v]] [(str/lower-case (name k)) v])) headers)
+          ms-hdr (or (get lc "retry-after-ms") (get lc "x-retry-after-ms"))
+          sec-hdr (or (get lc "retry-after") (get lc "x-retry-after"))
+          rst-hdr (or (get lc "x-ratelimit-reset-requests")
+                      (get lc "x-ratelimit-reset-tokens")
+                      (get lc "x-ratelimit-reset"))]
       (or (when (string? ms-hdr)
             (try
               (let [v (Double/parseDouble (str/trim ms-hdr))]
@@ -176,7 +196,17 @@
                                  s java.time.format.DateTimeFormatter/RFC_1123_DATE_TIME))
                           diff (- (.toEpochMilli inst) (System/currentTimeMillis))]
                       (when (pos? diff) (long (min 30000 diff))))
-                    (catch Exception e (recovered/report! :bb-agent.provider/parse-retry-date e))))))))))
+                    (catch Exception e (recovered/report! :bb-agent.provider/parse-retry-date e))))))
+          (when (string? rst-hdr)
+            (or (parse-duration-ms rst-hdr)
+                (try
+                  (let [v (Double/parseDouble (str/trim rst-hdr))
+                        now-s (/ (double (System/currentTimeMillis)) 1000.0)
+                        delta-ms (if (> v 1000000000.0)
+                                   (* 1000.0 (- v now-s))
+                                   (* 1000.0 v))]
+                    (when (pos? delta-ms) (long (min 300000 delta-ms))))
+                  (catch Exception e (recovered/report! :bb-agent.provider/parse-ratelimit-reset e)))))))))
 
 (defn- perform-with-vision-fallback
   "Execute `post!` with images, falling back once to text-only if the model
