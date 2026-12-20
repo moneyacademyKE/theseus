@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v1.189.0 - 2026-12-20
+
+### Fixed — Decomplect Telegram Flow Stream Accumulation, Round Breaks & 4096 Preview Bound (ADR 0190)
+
+- **Class-of-Defect Repair (`src/bb_agent/telegram_flow.clj`):** Separated raw SSE `:text/delta` accumulation (`append-stream-delta` + `bound-preview-buffer`) from render-time presentation windowing (`fit-preview-paragraphs` + `tail-on-word-boundary`). See [ADR 0190](docs/adr/0190-v1-189-0-stream-preview-decomplection.md).
+  - **Whitespace & trailing-space fidelity:** Stopped dropping whitespace-only deltas (`" "`, `"\n"`, `"\n\n"`) and stopped running `str/trim` on every incoming delta — eliminating glued sentences (`"Helloworld.Live traffic.The router works."` → `"Hello world.\n\nLive traffic. The router works."`, 0/3 → 3/3 boundaries preserved).
+  - **Unified round-break transitions:** Extracted `push-break-entry!` so `:tool/call`, `:turn/self-heal`, `:fallback/switch`, `:infered/escalate`, `:codemode/auto-promoted`, and `:workflow/phase` all insert clean `"\n\n"` breaks even across intervening whitespace-only deltas (0/1 → 1/1).
+  - **Telegram 4096-char safety bound:** Single mega-paragraphs exceeding `preview-cap` (`2600` chars) now window on a clean word boundary (`8402` chars / `over-4096?: true` → `2592` chars / `over-4096?: false`, `starts-clean?: true`) with zero mid-word slicing.
+- **Chaos & Regression Coverage:** Added `flow-stream-preview-preserves-whitespace-deltas-non-tool-breaks-and-4096-bound` in `test/bb_agent/telegram_delight_test.clj` and deterministic chaos probe `:telegram-flow-preserves-whitespace-round-breaks-and-4096-bound` in `src/bb_agent/chaos_probes_ops.clj` (`221/221`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 221, :total 221, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1158, :assertions 7060, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.188.0 - 2026-12-20
 
 ### Fixed — Restore Green CI (`telegram_commands_test.clj`) & Monotonic Release Versioning
