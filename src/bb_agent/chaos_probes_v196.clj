@@ -1591,4 +1591,13 @@
                             (true? (:blocked? bad-inj))
                             (true? (:ok? ok))
                             (= "Run checks" (:description loaded)))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :osc7501-encodes-states-base64-msg-and-respects-tty-gate
+              #(let [enc (requiring-resolve 'bb-agent.osc7501/encode)
+                     en? (requiring-resolve 'bb-agent.osc7501/enabled?)
+                     s1 (enc {:state :blocked :kind :permission :app "theseus" :msg "Approve?"})
+                     s2 (enc {:state :working :progress 75 :app "theseus"})]
+                 (and (str/starts-with? (str s1) "\u001b]7501;state=blocked:kind=permission:app=theseus:msg=")
+                      (= "\u001b]7501;state=working:progress=75:app=theseus\u001b\\" s2)
+                      (false? (en? nil false))
+                      (true? (en? "1" false)))))])

@@ -1,6 +1,7 @@
 (ns bb-agent.cli-agent
   (:require [bb-agent.approval :as approval]
             [bb-agent.core :as core]
+            [bb-agent.osc7501 :as osc]
             [bb-agent.rich :as rich]
             [bb-agent.session :as session]
             [clojure.string :as str]))
@@ -115,7 +116,11 @@
                     ask? (assoc :approval/ask (approval/interactive-approver)))]
           (if (and saved-cwd (not (core/resolve-turn-cwd {} {:cwd saved-cwd})))
             (usage! "Saved thread workspace is unavailable; restore it or choose a new thread." 1)
-            (let [turn (core/run-turn! cfg prompt)]
-              (println (rich/terminal (rich/final-message (:assistant/final turn)))))))
+            (do
+              (osc/emit! {:state :working :app "theseus" :msg prompt})
+              (let [turn (core/run-turn! cfg prompt)]
+                (osc/emit! {:state (if (false? (:turn/ok turn)) :error :done) :app "theseus"})
+                (println (rich/terminal (rich/final-message (:assistant/final turn))))))))
         (catch Exception e
+          (osc/emit! {:state :error :app "theseus" :msg (ex-message e)})
           (usage! (str "Error: " (ex-message e)) 1))))))

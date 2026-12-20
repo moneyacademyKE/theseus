@@ -217,6 +217,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0223 — SSRF-Safe URL Metadata Pre-Fetch (`link-preview`, `v2.22.0`)](adr/0223-v2-22-0-ssrf-safe-url-metadata-prefetch.md)
 - [ADR 0224 — Session Retention, GZIP Archival & Storage Budgeting (`bb sessions compact`, `v2.23.0`)](adr/0224-v2-23-0-session-retention-and-compaction.md)
 - [ADR 0225 — Taint-Gated Self-Authoring `skill_manage` Tool (`v2.24.0`)](adr/0225-v2-24-0-taint-gated-skill-manage.md)
+- [ADR 0226 — Native OSC 7501 Program Status Protocol Emitter (`v2.25.0`)](adr/0226-v2-25-0-osc7501-program-status-protocol.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
