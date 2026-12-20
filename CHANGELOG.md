@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v2.35.0 - 2026-12-20
+
+### Added — Pure Data Directives as a House Pattern (`bb-agent.directives`, Jido Steal, ADR 0236)
+
+- **Pure Data Directives Engine (`src/bb_agent/directives.clj`, ADR 0236):** Separates pure effect decisions from side-effect execution via plain EDN maps with qualified `:directive/op` keys (`directive`, `validate-directives`, `plan-summary`, `execute!`, `default-fs-handlers` for `:fs/mkdir`, `:fs/write-private`, `:fs/delete`, `:fs/quarantine-and-init`). Validates all ops up front fail-closed before the first side effect, supports zero-mutation `:dry-run? true`, and records per-step timing & error receipts with `:stop-on-error? true`.
+- **Live Wiring in `src/bb_agent/self_heal.clj` (`plan-fs-directives` + `heal!`):** `bb heal` dry-run now returns the exact pure `:directives` vector that `bb heal --apply` executes through `directives/execute!` — eliminating dry-run/apply drift while preserving 100% of existing return keys.
+- **House Pattern Codified:** Added §14 ("Pure Data Directives") to `brain/knowledge/code-standards.md`.
+- **Tests & Chaos (272 Probes):** Added `test/bb_agent/directives_test.clj` (registered in `bb.edn`, `292/292`) and deterministic chaos probe `:directives-engine-validates-dry-runs-executes-and-wires-self-heal` in `src/bb_agent/chaos_probes_v196.clj` (`272/272`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 292, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/directives.clj src/bb_agent/self_heal.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 272, :total 272, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `directives-test`: `{:tests 3, :assertions 19, :failures 0, :errors 0, :exit 0}`
+- 4 e2e suites: `{:tests 29, :assertions 149, :failures 0, :errors 0, :exit 0}`
+
 ## v2.34.0 - 2026-12-20
 
 ### Added — Elixir/BEAM Harness Steals: Hash-Chained Forensic Receipts (`Current`), `inspect deps` + Secret-Redacted `bb logs` (`Tidewave`), and Cache-Safe Selective Context Pruning (`Brood Agent`) (ADR 0235)
