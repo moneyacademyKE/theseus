@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.22.0 - 2026-12-20
+
+### Added — SSRF-Safe URL Metadata Pre-Fetch (`link-preview`, Pillar 4 — OpenClaw Steal #3, ADR 0223)
+
+- **SSRF-Safe, Taint-Enveloped Link Prefetch (`src/bb_agent/link_preview.clj`, `src/bb_agent/autonomy_wiring.clj`, ADR 0223):** Extracts up to 2 public `http(s)` URLs from prompts, blocks loopback/RFC1918/link-local/metadata/IPv6/`.local`/`.internal` hosts pre-flight, fetches compact GitHub repo JSON or bounded HTML `<title>`/`<meta description>` within `1500 ms`, wraps output in `security/sanitize-untrusted-text {:tool "link_preview" :wrap? true}`, and wires into `autonomy_wiring/enrich-turn-context`.
+- **Tests & Chaos:** Added `test/bb_agent/link_preview_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:link-preview-blocks-ssrf-and-envelopes-fetched-metadata` in `src/bb_agent/chaos_probes_v196.clj` (`257/257`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 286, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/link_preview.clj src/bb_agent/autonomy_wiring.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 257, :total 257, :score 100, :grade "A+", :certified true, :exit 0}`
+- `link-preview-test`: `{:tests 2, :assertions 16, :failures 0, :errors 0, :exit 0}`
+
 ## v2.21.0 - 2026-12-20
 
 ### Added — Watermarked Background "Dreaming" Consolidation (`bb dream`, Pillar 2/3 — OpenClaw Steal #2, ADR 0222)
