@@ -1287,4 +1287,26 @@
                        (and (boolean (some (fn [p] (str/ends-with? p "taste_loop.clj")) c1))
                             (boolean (some (fn [p] (str/ends-with? p "taste_loop.clj")) c2))
                             (boolean (some (fn [p] (str/ends-with? p "sub/file_io.clj")) c3)))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :repl-retest-narrows-to-failing-vars-and-recovers-to-green
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v240-h-"}))
+                     ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v240-w-"}))
+                     sf (fs/path ws "src" "chrt" "m.clj")
+                     tf (fs/path ws "test" "chrt" "m_test.clj")]
+                 (try
+                   (fs/create-dirs (fs/parent sf))
+                   (fs/create-dirs (fs/parent tf))
+                   (spit (str (fs/path ws "bb.edn")) (pr-str {:paths ["src" "test"]}))
+                   (spit (str sf) "(ns chrt.m)\n(defn v [] 0)\n")
+                   (spit (str tf) "(ns chrt.m-test (:require [clojure.test :refer [deftest is]] [chrt.m :as m]))\n(deftest t1 (is (= 1 (m/v))))\n")
+                   (with-redefs [config/home (constantly home)]
+                     (let [r1 (repl/run-repl-tool! {:action "test" :ns "chrt.m-test" :cwd ws :session/id "chrt-s"})]
+                       (spit (str sf) "(ns chrt.m)\n(defn v [] 1)\n")
+                       (let [r2 (repl/run-repl-tool! {:action "retest" :cwd ws :session/id "chrt-s"})]
+                         (and (= :error (:status r1))
+                              (= :ok (:status r2))
+                              (= :failing-vars (:retest/mode r2))))))
+                   (finally
+                     (repl-session/stop-server! ws)
+                     (fs/delete-tree ws)
+                     (fs/delete-tree home)))))])

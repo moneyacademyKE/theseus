@@ -196,6 +196,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0202 — Historical Session Training for Episodic Recovery Crystallizer (`v2.1.0`)](adr/0202-v2-1-0-crystallizer-historical-session-backfill.md)
 - [ADR 0203 — Closed-Loop Taste Compliance Telemetry, Poison-Immune Extraction & Human-Session Backfill (`v2.2.0`)](adr/0203-v2-2-0-taste-closed-loop-compliance-and-poison-immunity.md)
 - [ADR 0204 — Fuzzy & Cross-Directory Path Recovery + Retired-Tool Crystallizer Hygiene (`v2.3.0`)](adr/0204-v2-3-0-fuzzy-path-recovery-and-retired-tool-hygiene.md)
+- [ADR 0205 — Zero-Arg `repl_eval` `action: "retest"` Live RDD Loop (`v2.4.0`)](adr/0205-v2-4-0-repl-retest-action.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

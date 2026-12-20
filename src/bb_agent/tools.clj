@@ -99,10 +99,10 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), compare-tests (classify changes between two retained explicit selections without rerunning), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), retest (zero-arg reload & re-run of last failing test vars, or last selection when green/all?), compare-tests (classify changes between two retained explicit selections without rerunning), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, compare-tests, inspect, speculate (parallel virtual-thread sci/fork verifier), taps, clear-taps, history, status, restart"}
+      :properties {"action" {:type "string" :description "One of: eval (default), reload, test, retest, compare-tests, inspect, speculate (parallel virtual-thread sci/fork verifier), taps, clear-taps, history, status, restart"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "setup" {:type "string" :description "Shared Clojure prelude evaluated once before forking universes (for action=speculate)"}
                    "candidates" {:type "array" :description "Competing candidate code strings or {:id :code} maps evaluated in parallel isolated sci/fork universes (for action=speculate)"}

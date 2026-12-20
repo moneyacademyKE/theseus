@@ -15,6 +15,7 @@
             [bb-agent.aci :as aci]
             [bb-agent.config :as config]
             [bb-agent.repl-ops :as repl-ops]
+            [bb-agent.repl-retest :as repl-retest]
             [bb-agent.repl-session :as repl-session]
             [bb-agent.speculative :as speculative]
             [bb-agent.tool.common :as common]
@@ -424,7 +425,7 @@
         sid (or (:session/id args) "default")
         t-ms (arg args :timeout-ms)
         port (arg args :nrepl-port)
-        scope (when (or (#{"test" "compare-tests"} action) (and (= action "history") (= "test" (arg args :kind))))
+        scope (when (or (#{"test" "retest" "compare-tests"} action) (and (= action "history") (= "test" (arg args :kind))))
                 {:cwd (repl-session/canon-dir cwd) :session/id sid})
         res (case action
               "eval" (let [code-s (arg args :code)
@@ -446,6 +447,8 @@
                            (repl-ops/reload-ns! opts)))
               "test" (test-request args scope {:cwd cwd :session-id sid
                                                 :timeout-ms (or t-ms 15000) :nrepl-port port})
+              "retest" (repl-retest/retest! scope {:all? (boolean (arg args :all?)) :reload? (arg args :reload?)}
+                                            {:cwd cwd :session-id sid :timeout-ms (or t-ms 15000) :nrepl-port port})
               "compare-tests" (compare-test-request args scope)
               "inspect" (let [kind (arg args :kind)
                               k-norm (some-> kind str/lower-case (str/replace "_" "-"))
@@ -477,7 +480,7 @@
                   :action (keyword action)
                   :code (or (arg args :code)
                             (case action
-                              "test" (or (some-> (:test/vars res) pr-str) (get-in res [:test/selection :var]) (:test/ns res))
+                              ("test" "retest") (or (some-> (:test/vars res) pr-str) (get-in res [:test/selection :var]) (:test/ns res))
                               "inspect" (str (arg args :kind) " " (or (arg args :target) (arg args :file)))
                               "reload" (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))
                               nil))

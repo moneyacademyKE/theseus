@@ -1,0 +1,73 @@
+(ns bb-agent.repl-retest-test
+  "Verification suite for v2.4.0 (ADR 0205):
+   Zero-arg `repl_eval` `action: \"retest\"` — narrows to failing vars after a
+   red run, reloads edited source/test ns in-place, turns green, and supports
+   `:all? true` full-selection confirmation."
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.repl :as repl]
+            [bb-agent.repl-retest :as rt]
+            [bb-agent.repl-session :as rs]
+            [clojure.test :refer [deftest is testing]]))
+
+(deftest resolve-retest-target-selects-failing-vars-or-full-selection
+  (let [failing-entry {:test/run-id "run-1"
+                       :test/rerun {:action "test" :reload? false :vars ["demo.m-test/b"]}
+                       :test/selection {:ns "demo.m-test" :reload? true}}
+        passing-entry {:test/run-id "run-2"
+                       :test/selection {:ns "demo.m-test" :reload? false}}]
+    (testing "narrows to failing vars by default and reloads"
+      (let [t (rt/resolve-retest-target failing-entry {})]
+        (is (= :failing-vars (:mode t)))
+        (is (= "run-1" (:from-run-id t)))
+        (is (= {:vars ["demo.m-test/b"] :reload? true} (:selector t)))))
+    (testing ":all? true expands to full previous selection"
+      (let [t (rt/resolve-retest-target failing-entry {:all? true})]
+        (is (= :last-selection (:mode t)))
+        (is (= {:ns "demo.m-test" :reload? true} (:selector t)))))
+    (testing "green prior run falls back to :last-selection"
+      (let [t (rt/resolve-retest-target passing-entry {:reload? false})]
+        (is (= :last-selection (:mode t)))
+        (is (= {:ns "demo.m-test" :reload? false} (:selector t)))))
+    (testing "nil entry returns nil"
+      (is (nil? (rt/resolve-retest-target nil {}))))))
+
+(deftest repl-eval-retest-end-to-end-red-to-green-loop
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v240-home-"}))
+        ws (str (fs/create-temp-dir {:prefix "theseus-v240-ws-"}))
+        sf (fs/path ws "src" "rtdemo" "calc.clj")
+        tf (fs/path ws "test" "rtdemo" "calc_test.clj")
+        sid "v240-retest-sess"]
+    (try
+      (fs/create-dirs (fs/parent sf))
+      (fs/create-dirs (fs/parent tf))
+      (spit (str (fs/path ws "bb.edn")) (pr-str {:paths ["src" "test"]}))
+      (spit (str sf) "(ns rtdemo.calc)\n(defn ok [] 1)\n(defn broken [] 0)\n")
+      (spit (str tf)
+            (str "(ns rtdemo.calc-test (:require [clojure.test :refer [deftest is]] [rtdemo.calc :as c]))\n"
+                 "(deftest ok-test (is (= 1 (c/ok))))\n"
+                 "(deftest broken-test (is (= 42 (c/broken))))\n"))
+      (with-redefs [config/home (constantly home)]
+        (testing "retest before any prior run returns a clear error"
+          (let [r0 (repl/run-repl-tool! {:action "retest" :cwd ws :session/id sid})]
+            (is (= :error (:status r0)))))
+        (testing "initial test run fails 1 of 2; zero-arg retest narrows to broken-test and turns green after edit"
+          (let [r1 (repl/run-repl-tool! {:action "test" :ns "rtdemo.calc-test" :cwd ws :session/id sid})]
+            (is (= :error (:status r1)))
+            (is (= ["rtdemo.calc-test/broken-test"] (:test/failing-vars r1)))
+            ;; Fix the broken function on disk
+            (spit (str sf) "(ns rtdemo.calc)\n(defn ok [] 1)\n(defn broken [] 42)\n")
+            ;; Zero-arg retest reloads rtdemo.calc + rtdemo.calc-test and runs ONLY broken-test!
+            (let [r2 (repl/run-repl-tool! {:action "retest" :cwd ws :session/id sid})]
+              (is (= :ok (:status r2)) (pr-str r2))
+              (is (= :failing-vars (:retest/mode r2)))
+              (is (= (:test/run-id r1) (:retest/from-run-id r2)))
+              (is (= {:test 1 :pass 1 :fail 0 :error 0} (:test/summary r2)))
+              ;; Second zero-arg retest after green falls back to :last-selection
+              (let [r3 (repl/run-repl-tool! {:action "retest" :cwd ws :session/id sid})]
+                (is (= :ok (:status r3)))
+                (is (= :last-selection (:retest/mode r3))))))))
+      (finally
+        (rs/stop-server! ws)
+        (fs/delete-tree ws)
+        (fs/delete-tree home)))))
