@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v2.2.0 - 2026-12-20
+
+### Added — Closed-Loop Taste Compliance Telemetry, Poison-Immune Extraction & Human-Session Backfill (Pillar 2 — Learning Taste Effectively, ADR 0203)
+
+- **Poison-Immune Natural-Language Taste Extraction (`src/bb_agent/taste_recall.clj`, `src/bb_agent/taste.clj`, ADR 0203):** Expanded `stopword-terms` with determiners/quantifiers (`"any"`, `"all"`, `"some"`, `"no"`, `"your"`, `"my"`, etc.), stripped `[Recent group history ... --- end history ---]` wrappers, rejected slash commands (`/stop`) and oversized pasted prompts (`> 1200` chars), and added natural-language operator correction patterns (`"stop truncating"`, `"i hate X"`, `"don't/never <verb> X"`, `"always <verb> X"`).
+  - *Empirical before/after:* Eliminated **1,654 → 0** automated-prompt poison extractions (`"Do NOT use any tools"` → `:avoid-terms ["any"]`), and raised real human Telegram extraction from **0 → 1** clean operator rule (`"stop truncating"`).
+- **Closed-Loop Post-Turn Taste Compliance Telemetry (`src/bb_agent/taste_loop.clj`, wired into `autonomy_wiring/on-turn-finished!`, `taste_profile` action `"compliance"`, `bb taste compliance`, ADR 0203):** Scores live `:assistant/final` replies against task-eligible learned taste rules (`<1 ms`, zero LLM calls), atomically persists per-rule `:checked` / `:violations` / `:compliance-rate` metrics inside `state/taste.edn`, excludes automated sessions (`rsi-*`, `subagent-*`, `cron-*`, `schedule-*`, `brief-*`, `scout-*`, `goal-*`, `hourly-*`), and logs live reply violations alongside `unbacked-claims`.
+- **Safe Human-Session Taste Backfill (`bb taste backfill [--dry-run]`, `taste_loop/backfill-from-sessions!`, ADR 0203):** Mines operator preferences offline from human interactive sessions (`telegram-*`, `cli-*`, `repl-*`) only.
+- **Tests & Chaos:** Added `test/bb_agent/taste_loop_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:taste-loop-blocks-poison-and-tracks-live-output-compliance` in `src/bb_agent/chaos_probes_v196.clj` (`237/237`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 279, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/taste.clj src/bb_agent/taste_recall.clj src/bb_agent/taste_loop.clj`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 237, :total 237, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `taste-test` + `taste-loop-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 52, :assertions 443, :failures 0, :errors 0, :exit 0}`
+
 ## v2.1.0 - 2026-12-20
 
 ### Added — Episodic Recovery Crystallizer Historical Session Backfill (Pillar 3 — RSI, ADR 0202)
