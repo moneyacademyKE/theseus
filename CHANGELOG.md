@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.36.0 - 2026-12-20
+
+### Added — Tamper-Proof RSI Evidence Gate: SHA-256 Receipt-Chain Verification Inside `rsi_evidence` & `rsi/analyze` (Pillar 3 — RSI, ADR 0237)
+
+- **Fail-Closed Receipt-Chain Gate (`src/bb_agent/action_receipts.clj` `read-receipt-sample`, `src/bb_agent/rsi_evidence.clj` `coverage-for`, `src/bb_agent/rsi.clj` `analyze`, ADR 0237):** Wires `receipts/verify-chain` directly into `read-receipt-sample` (`:chain-ok?`, `:chain-breaks`, `:complete?`), surfaces explicit `:receipt-chain-tampered` coverage status inside `rsi_evidence` so `compare-digests` refuses to claim `:resolved`/`:improved` on tampered receipts, and emits a `:receipt-integrity` alert in `rsi/analyze`.
+- **Tests & Chaos (273 Probes):** Added `rsi-evidence-fails-closed-and-alerts-on-tampered-receipt-chain` in `test/bb_agent/rsi_empirical_test.clj` and deterministic chaos probe `:rsi-evidence-blocks-tampered-receipt-chain-and-surfaces-integrity-alert` in `src/bb_agent/chaos_probes_v196.clj` (`273/273`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 292, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/action_receipts.clj src/bb_agent/rsi_evidence.clj src/bb_agent/rsi.clj`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 273, :total 273, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `rsi-empirical-test` + 4 e2e suites: `{:tests 46, :assertions 297, :failures 0, :errors 0, :exit 0}`
+
 ## v2.35.0 - 2026-12-20
 
 ### Added — Pure Data Directives as a House Pattern (`bb-agent.directives`, Jido Steal, ADR 0236)
