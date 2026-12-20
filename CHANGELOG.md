@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.10.0 - 2026-12-20
+
+### Added — Automatic Negative Exemplar Capture & Inspectable Markdown Taste Profile Sync (Pillar 2 — Learning Taste Effectively, ADR 0211)
+
+- **Automatic Negative Exemplar Capture (`src/bb_agent/taste_loop.clj` `extract-violation-snippet` & `observe-output!`, ADR 0211):** Whenever a live reply violates a learned taste rule's `:avoid-terms`, extracts the secret-redacted offending sentence (`6..140` chars) and atomically appends it (deduped, max 3/rule) to `[:rules id :examples :bad]` inside `state/taste.edn` — immediately feeding `taste_recall/rank-outputs` (`-15` verbatim penalty) and `pack-context` contrastive examples at zero LLM cost.
+- **Inspectable Markdown Taste Profile Sync (`bb taste sync`, `taste_profile` action `"sync"`, ADR 0211):** Renders active domain-grouped taste rules, effective confidence, contrastive `:good`/`:bad` exemplars, and live compliance summary to `brain/knowledge/learned-taste-profile.md` (discoverable by `brain/knowledge` search).
+- **Tests & Chaos:** Added `live-violation-captures-bad-exemplar-and-syncs-markdown-profile` in `test/bb_agent/taste_loop_test.clj` and deterministic chaos probe `:taste-loop-captures-bad-exemplars-and-syncs-markdown-profile` in `src/bb_agent/chaos_probes_v196.clj` (`245/245`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 282, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/taste.clj src/bb_agent/taste_loop.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 245, :total 245, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `taste-test` + `taste-loop-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 55, :assertions 464, :failures 0, :errors 0, :exit 0}`
+
 ## v2.9.0 - 2026-12-20
 
 ### Added — Crystallizer Intervention Efficacy Tracking, Auto-Suppression & Pruning (Pillar 3 — RSI, ADR 0210)
