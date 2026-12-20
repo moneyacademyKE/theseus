@@ -77,7 +77,9 @@
 
 (defn- heal-one
   "The mechanically recognizable part only: a string carrying an encoded value of
-   the declared type. Everything else returns nil, meaning \"leave it\".
+   the declared type, OR a single map passed where the schema declares \"array\"
+   (e.g. `edit_file {:edits {:old_text ... :new_text ...}}` → `[{...}]`).
+   Everything else returns nil, meaning \"leave it\".
 
    A declared boolean also takes the two literals case-insensitively, which is
    still an exact match rather than a guess: `parse-literal` over FALSE yields
@@ -87,7 +89,11 @@
    other string is left untouched and stays truthy — the honest limit, since the
    handler then sees exactly what the model sent."
   [declared-type value]
-  (when (string? value)
+  (cond
+    (and (= "array" declared-type) (map? value))
+    [value]
+
+    (string? value)
     (let [trimmed (str/trim value)
           parsed (when (seq trimmed) (parse-literal trimmed))]
       (cond
@@ -101,7 +107,9 @@
         (and (boolean? parsed) (= "boolean" declared-type)) parsed
         (and (integer? parsed) (= "integer" declared-type)) parsed
         (and (number? parsed) (= "number" declared-type)) parsed
-        :else nil))))
+        :else nil))
+
+    :else nil))
 
 (defn- declared-type
   "The schema's :type for one arg key, matched against either spelling: the
@@ -136,7 +144,11 @@
   {:file_path :path
    :filepath :path
    :filePath :path
+   :filename :path
+   :file_name :path
+   :fileName :path
    :file :path
+   :files :paths
    :old_string :old_text
    :oldText :old_text
    :old :old_text

@@ -1838,4 +1838,19 @@
                          (and (false? (:chain-ok? s))
                               (false? (:complete? s))
                               (boolean (some (fn [o] (= :receipt-integrity (:kind o))) (:opportunities a)))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :rsi-topic-wart-fixes-model-override-heal-and-workflow-parallel
+              #(let [heal (requiring-resolve 'bb-agent.tool.common/heal-args)
+                     run-wf! (requiring-resolve 'bb-agent.workflow/run-workflow!)
+                     h1 (heal "edit_file"
+                              {:filename "a.clj" :edits {:old_text "x" :new_text "y"}})
+                     h2 (heal "read_file" {:files ["a.clj"]})
+                     w1 (run-wf! {:script "(parallel [(fn [] (+ 1 2)) (fn [] (* 3 4))])"} {})
+                     w2 (run-wf! {:script "(slurp \"/etc/passwd\")"} {})]
+                 (and (= "a.clj" (:path h1))
+                      (= [{:old_text "x" :new_text "y"}] (:edits h1))
+                      (= ["a.clj"] (:paths h2))
+                      (= :ok (:status w1))
+                      (= [3 12] (:result w1))
+                      (= :error (:status w2))
+                      (str/includes? (str (:error/message w2)) "t/read-file"))))])

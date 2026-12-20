@@ -1,5 +1,6 @@
 (ns bb-agent.tool-name-heal-test
   (:require [bb-agent.tool :as tool]
+            [bb-agent.tool.common :as common]
             [bb-agent.tool-name-heal :as heal]
             [clojure.test :refer [deftest is testing]]))
 
@@ -43,3 +44,14 @@
                                           :tool/args {}})]
       (is (= :error (:status res)))
       (is (false? (:executed? res))))))
+
+(deftest heal-args-aliases-and-single-map-array-wrapping-test
+  (testing ":filename/:file_name/:fileName heal to :path and :files heals to :paths"
+    (is (= {:path "src/a.clj"} (common/heal-args "read_file" {:filename "src/a.clj"})))
+    (is (= {:path "src/b.clj"} (common/heal-args "read_file" {:file_name "src/b.clj"})))
+    (is (= {:path "src/c.clj"} (common/heal-args "read_file" {:fileName "src/c.clj"})))
+    (is (= {:paths ["a.clj" "b.clj"]} (common/heal-args "read_file" {:files ["a.clj" "b.clj"]}))))
+  (testing "single map passed for declared array parameter wraps into a 1-element vector"
+    (let [healed (common/heal-args "edit_file"
+                                   {:path "src/a.clj" :edits {:old_text "a" :new_text "b"}})]
+      (is (= [{:old_text "a" :new_text "b"}] (:edits healed))))))

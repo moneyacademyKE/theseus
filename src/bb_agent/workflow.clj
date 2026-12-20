@@ -80,6 +80,7 @@
 
 (defn- make-parallel-fn [futs-atom check-cancel!]
   (fn parallel
+    ([thunks] (parallel thunks (fn [f] (if (fn? f) (f) f)) {}))
     ([items f] (parallel items f {}))
     ([items f {:keys [max-concurrency]}]
      (check-cancel!)
@@ -466,11 +467,14 @@
                 offload-path (assoc :offload/path offload-path)))
 
             :else
-            {:tool/name "run_workflow"
-             :status :error
-             :executed? true
-             :ms ms
-             :tool-calls @tool-count
-             :agent-calls @agent-count
-             :logs @logs
-             :error/message (:err outcome)}))))))
+            (let [raw-err (str (or (:err outcome) ""))
+                  hint (when (re-find #"(?i)\b(?:slurp|spit|babashka\.fs|clojure\.java\.io)\b" raw-err)
+                         " (Hint: run_workflow is sandboxed — use (t/read-file {:path ...}), (t/list-files ...), (t/write-file ...), or (t/list) to see available SDK fns.)")]
+              {:tool/name "run_workflow"
+               :status :error
+               :executed? true
+               :ms ms
+               :tool-calls @tool-count
+               :agent-calls @agent-count
+               :logs @logs
+               :error/message (str raw-err hint)})))))))

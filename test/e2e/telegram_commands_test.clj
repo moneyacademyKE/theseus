@@ -214,7 +214,29 @@
       (is (str/includes? bad-reply "provider/name") "a bare name is refused with the shape it must have")
       (is (str/includes? after-reply "zai/glm-5.9") "the switch persisted — the next /model lists the new model")
       (let [cfg (edn/read-string (slurp (str home "/config.edn")))]
-        (is (= "zai/glm-5.9" (:model cfg)) "config.edn on disk carries the new model")))))
+        (is (= "zai/glm-5.9" (:model cfg)) "config.edn on disk carries the new model"))))
+  (testing "/model shows active per-session override and syncs it when switching"
+    (let [{:keys [home calls]} (run-poll
+                                [(dm-message 1 75 "/model")
+                                 (dm-message 2 76 "/model oai/gpt-6.2-sol")
+                                 (dm-message 3 77 "/model")]
+                                (fn [h]
+                                  (fs/create-dirs (fs/path h "state" "session-metadata"))
+                                  (spit (str (fs/path h "state" "session-metadata" (str "telegram-" owner-id ".edn")))
+                                        (pr-str {:model "ali/kimi-k3.1-pro"}))))
+          [before-reply switch-reply after-reply] (replies calls)
+          meta-after (edn/read-string (slurp (str home "/state/session-metadata/telegram-" owner-id ".edn")))]
+      (try
+        (is (str/includes? before-reply "ali/kimi-k3.1-pro")
+            "bare /model surfaces the active per-session override")
+        (is (str/includes? switch-reply "oai/gpt-6.2-sol")
+            "switch reports the new model")
+        (is (= "oai/gpt-6.2-sol" (:model meta-after))
+            "per-session metadata override is updated alongside config.edn")
+        (is (str/includes? after-reply "oai/gpt-6.2-sol")
+            "subsequent /model reflects the synced session override")
+        (finally
+          (fs/delete-tree home))))))
 
 (deftest models-command-routes-through-telegram
   (let [{:keys [home calls]} (run-poll [(dm-message 1 80 "/models")

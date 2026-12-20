@@ -659,16 +659,22 @@
     :autonomy (autonomy/report (autonomy/granted-tier)
                                (autonomy/load-ledger))
     :model (let [cfg (config/load-config)
+                 meta* (when (and (string? session-id) (not (str/blank? session-id)))
+                         (session/load-metadata session-id))
+                 sess-m (some-> (:model meta*) str str/trim not-empty)
+                 eff-m (or sess-m (:model cfg))
                  arg (second (str/split (str/trim (or text "")) #"\s+" 2))]
              (if (str/blank? arg)
                (let [fallbacks (map :model (:provider/fallbacks cfg))
-                     catalog (distinct (concat [(:model cfg)] fallbacks (:models cfg)))]
-                 (str "🤖 Model: " (:model cfg)
+                     catalog (distinct (concat [eff-m (:model cfg)] fallbacks (:models cfg)))]
+                 (str "🤖 Model: " eff-m
+                      (when (and sess-m (not= sess-m (:model cfg)))
+                        (str " (topic override; global: " (:model cfg) ")"))
                       (when (:vision-model cfg) (str "\n👁 Vision: " (:vision-model cfg)))
                       "\n\nPicker:\n"
                       (str/join "\n"
                                 (map (fn [m] (str "• " m
-                                                  (when (= m (:model cfg)) " ← current")
+                                                  (when (= m eff-m) " ← current")
                                                   (when (some #{m} fallbacks) " (fallback)")))
                                      catalog))
                       "\n\n/model <provider/name> to switch — persists, next message uses it."
@@ -677,7 +683,9 @@
                (if-not (str/includes? arg "/")
                  (str "🚫 Model names look like provider/name — got: " arg ". No change.")
                  (do (config/write-config! (assoc cfg :model arg))
-                     (str "🤖 Model switched: " (:model cfg) " → " arg
+                     (when (and meta* (:model meta*))
+                       (session/save-metadata! session-id (assoc meta* :model arg)))
+                     (str "🤖 Model switched: " eff-m " → " arg
                           "\nPersisted to config — the next message runs on it.")))))
     :skills (let [skills (skill/discover-all-skills)
                   native "⌨️ Commands: /new /reset /usage /autonomy /plan /model /models /skills"

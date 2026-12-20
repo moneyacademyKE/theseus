@@ -170,3 +170,22 @@
                  {:workflow/call-tool (fn [_ _] {:status :ok :output "pong"})}))]
       (is (= :ok (:status res)))
       (is (= "pong" (:result res))))))
+
+(deftest parallel-one-arg-thunks-and-sandbox-sdk-hint
+  (testing "1-arg (parallel thunks) runs 0-arg functions concurrently and preserves order"
+    (let [entered (CountDownLatch. 2)
+          res (wf/run-workflow!
+               {:script "(parallel [(fn [] (:output (call-tool \"probe\" {:item :a})))
+                                    (fn [] (:output (call-tool \"probe\" {:item :b})))])"}
+               {:workflow/call-tool
+                (fn [_ {:keys [item]}]
+                  (.countDown entered)
+                  (let [both? (.await entered 2 TimeUnit/SECONDS)]
+                    (when (= item :a) (Thread/sleep 25))
+                    {:status :ok :output [item both?]}))})]
+      (is (= :ok (:status res)))
+      (is (= [[:a true] [:b true]] (:result res)))))
+  (testing "blocked slurp error includes t/* SDK hint"
+    (let [r (wf/run-workflow! {:script "(slurp \"/etc/passwd\")"} {})]
+      (is (= :error (:status r)))
+      (is (str/includes? (str (:error/message r)) "t/read-file")))))
