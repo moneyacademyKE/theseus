@@ -196,3 +196,67 @@
      :decision-counts (frequencies (map :decision decisions))
      :decisions rows
      :omitted-count (- (count visible) (count rows))}))
+
+(defn- scopes-disjoint?
+  "True when rules `a` and `b` cannot both match the same query because one
+   requires a term that the other explicitly excludes."
+  [a b]
+  (let [ra (set (:require-terms a)) ea (set (:exclude-terms a))
+        rb (set (:require-terms b)) eb (set (:exclude-terms b))]
+    (boolean (or (some eb ra) (some ea rb)))))
+
+(defn- pair-contradictions [a b]
+  (when-not (scopes-disjoint? a b)
+    (let [pa (set (:prefer-terms a)) aa (set (:avoid-terms a))
+          pb (set (:prefer-terms b)) ab (set (:avoid-terms b))
+          terms (sort (distinct (concat (filter ab pa) (filter pb aa))))]
+      (when (seq terms)
+        {:kind :term-conflict :rule-ids [(:id a) (:id b)] :terms (vec terms)}))))
+
+(defn- self-contradiction [r]
+  (let [terms (sort (filter (set (:avoid-terms r)) (:prefer-terms r)))]
+    (when (seq terms)
+      {:kind :self-contradiction :rule-ids [(:id r)] :terms (vec terms)})))
+
+(defn- unreachable-reason [r]
+  (let [req-ex (sort (filter (set (:exclude-terms r)) (:require-terms r)))]
+    (cond
+      (seq req-ex)
+      {:rule-id (:id r) :reason :require-exclude-conflict :terms (vec req-ex)}
+
+      (and (not (:pinned? r))
+           (empty? (:recall-terms r))
+           (empty? (:prefer-terms r))
+           (empty? (:avoid-terms r))
+           (empty? (topical-phrases (str (:rule r)))))
+      {:rule-id (:id r) :reason :no-recall-trigger})))
+
+(defn audit-rules
+  "Deterministic hygiene audit over active taste rules (ADR 0192): surfaces
+   contradicting term pairs, same-domain redundant term sets, and unreachable
+   rules without echoing raw rule text."
+  [active]
+  (let [rules (vec (sort-by :id active))
+        n (count rules)
+        pairs (for [i (range n) j (range (inc i) n)] [(nth rules i) (nth rules j)])
+        contradictions (vec (concat (keep self-contradiction rules)
+                                    (keep (fn [[a b]] (pair-contradictions a b)) pairs)))
+        redundant (vec (keep (fn [[a b]]
+                               (let [sa [(set (:prefer-terms a)) (set (:avoid-terms a))]
+                                     sb [(set (:prefer-terms b)) (set (:avoid-terms b))]]
+                                 (when (and (= (:domain a) (:domain b))
+                                            (or (seq (first sa)) (seq (second sa)))
+                                            (= sa sb))
+                                   {:rule-ids [(:id a) (:id b)]
+                                    :domain (:domain a)
+                                    :prefer-terms (vec (sort (first sa)))
+                                    :avoid-terms (vec (sort (second sa)))})))
+                             pairs))
+        unreachable (vec (keep unreachable-reason rules))
+        issue-count (+ (count contradictions) (count redundant) (count unreachable))]
+    {:ok? (zero? issue-count)
+     :checked-rules n
+     :issue-count issue-count
+     :contradictions (vec (take 20 contradictions))
+     :redundant (vec (take 20 redundant))
+     :unreachable (vec (take 20 unreachable))}))

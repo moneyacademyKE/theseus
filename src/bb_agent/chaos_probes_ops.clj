@@ -20,6 +20,7 @@
             [bb-agent.self-heal :as heal]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.subagent :as subagent]
+            [bb-agent.taste :as taste]
             [bb-agent.telegram-flow :as tflow]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as tcommon]
@@ -438,4 +439,23 @@
                    (finally
                      (rsession/stop-server! tmp)
                      (fs/delete-tree tmp)
-                     (fs/delete-tree home)))))])
+                     (fs/delete-tree home)))))
+   (run-probe :taste-profile-audit-detects-contradictions-redundancy-and-unreachable
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-taste-audit-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (taste/handle-tool {:action "record" :rule "Use json for API" :domain "code"
+                                         :prefer_terms ["json"] :require_terms ["api"] :exclude_terms ["cli"]})
+                     (taste/handle-tool {:action "record" :rule "Avoid json for CLI" :domain "code"
+                                         :avoid_terms ["json"] :require_terms ["cli"] :exclude_terms ["api"]})
+                     (let [clean (taste/handle-tool {:action "audit" :domain "code"})]
+                       (taste/handle-tool {:action "record" :rule "Prefer babashka" :domain "ops" :prefer_terms ["babashka"]})
+                       (taste/handle-tool {:action "record" :rule "Avoid babashka" :domain "ops" :avoid_terms ["babashka"]})
+                       (taste/handle-tool {:action "record" :rule "Impossible scope" :domain "ops"
+                                           :require_terms ["ship"] :exclude_terms ["ship"]})
+                       (let [bad (taste/handle-tool {:action "audit" :domain "ops"})]
+                         (and (true? (:ok? clean))
+                              (false? (:ok? bad))
+                              (= 1 (count (:contradictions bad)))
+                              (= 1 (count (:unreachable bad)))))))
+                   (finally (fs/delete-tree home)))))])

@@ -276,10 +276,10 @@
    {:type "function"
     :function
     {:name "taste_profile"
-     :description "Manage learned operator taste rules (record, revise, compare, list, score, pack, explain, forget). Compare dry-runs the same revision fields on 1–8 task queries and reports recall and context cost without saving. For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
+     :description "Manage learned operator taste rules (record, revise, compare, list, score, pack, explain, audit, forget). Audit detects contradicting terms, same-domain redundant term sets, and unreachable rules. Compare dry-runs the same revision fields on 1–8 task queries and reports recall and context cost without saving. For an explicit correction, revise an active rule by ID without changing its domain, polarity or pin. Omitted fields stay unchanged; empty term lists or example strings clear those fields."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: record, revise, compare, list, score, pack, explain, forget"}
+      :properties {"action" {:type "string" :description "One of: record, revise, compare, list, score, pack, explain, audit, forget"}
                    "rule" {:type "string" :description "Taste rule statement (for record, revise or compare)"}
                    "polarity" {:type "string" :description "prefer | avoid (for record)"}
                    "domain" {:type "string" :description "code | prose | ui | ops | general"}

@@ -456,7 +456,6 @@
       "list"
       (let [rs (list-rules {:domain (:domain args)})]
         (common/ok-result "taste_profile" {:rules rs :output (format-report)}))
-
       "score"
       (with-edit-result
         #(let [res (score-output (:text args) (select-keys args [:domain :query]))]
@@ -466,22 +465,21 @@
                                         "Taste score unavailable: no rules matched the task."
                                         (str "Taste score: " (:score res) "/100 (rules=" (:checked-rules res)
                                              ", violations=" (count (:violations res)) ")"))})))
-
       "pack"
       (let [preview (recall-preview (:query args) {:domain (:domain args)})
             context (or (:context preview) "")]
         (common/ok-result "taste_profile"
                           (assoc preview :context context :output (if (seq context) context "(empty)"))))
-
       "explain"
       (with-edit-result
         #(let [report (explain-recall (:query args) args)]
            (common/ok-result "taste_profile" (assoc report :output (pr-str report)))))
-
+      "audit"
+      (let [report (recall/audit-rules (select-rules (load-store) {:domain (:domain args) :min-confidence 0.0}))]
+        (common/ok-result "taste_profile" (assoc report :output (pr-str report))))
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
-
       (common/error-result "taste_profile" (str "Unknown taste_profile action: " act) {}))))
 
 (defn -main [& args]
@@ -496,5 +494,6 @@
                                                 {:query (or (first more) "")})))
       "pack" (println (or (pack-context arg {}) "(empty)"))
       "explain" (println (pr-str (explain-recall arg {})))
+      "audit" (println (pr-str (recall/audit-rules (select-rules (load-store) {:min-confidence 0.0}))))
       "forget" (println (pr-str (forget! arg {:force? true})))
       (println (format-report)))))

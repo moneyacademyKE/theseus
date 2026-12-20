@@ -479,3 +479,41 @@
             (is (= [33 20 13] ((juxt :considered-count (comp count :decisions) :omitted-count) summary)))
             (is (= [{:rule-id unseen :decision :no-match}] (:decisions focused)))
             (is (= (:decision-counts summary) (:decision-counts focused)))))))))
+
+(deftest taste-profile-audit-detects-contradictions-redundancy-and-unreachable-rules
+  ;; ADR 0192: deterministic hygiene audit respects disjoint scopes and flags real conflicts
+  (with-tmp-home
+    (fn [_tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")]
+        (let [clean (tool {:action "audit"})]
+          (is (= :ok (:status clean)))
+          (is (true? (:ok? clean)))
+          (is (= 0 (:issue-count clean))))
+        ;; Disjoint scoped pair must not trigger a false-positive contradiction
+        (tool {:action "record" :rule "Use json for API" :domain "code"
+               :prefer_terms ["json"] :require_terms ["api"] :exclude_terms ["cli"]})
+        (tool {:action "record" :rule "Avoid json for CLI" :domain "code"
+               :avoid_terms ["json"] :require_terms ["cli"] :exclude_terms ["api"]})
+        (let [disjoint (tool {:action "audit" :domain "code"})]
+          (is (true? (:ok? disjoint)))
+          (is (= 0 (:issue-count disjoint)))
+          (is (empty? (:contradictions disjoint))))
+        ;; Contradiction, same-domain redundancy, and unreachable rules
+        (tool {:action "record" :rule "Prefer babashka scripts" :domain "ops" :prefer_terms ["babashka"]})
+        (tool {:action "record" :rule "Avoid babashka scripts" :domain "ops" :avoid_terms ["babashka"]})
+        (tool {:action "record" :rule "Use babashka everywhere" :domain "ops" :prefer_terms ["babashka"]})
+        (tool {:action "record" :rule "Impossible scope rule" :domain "ops"
+               :prefer_terms ["edn"] :require_terms ["deploy"] :exclude_terms ["deploy"]})
+        (tool {:action "record" :rule "always prefer it" :domain "ops"})
+        (let [audit (tool {:action "audit" :domain "ops"})
+              cli-audit (edn/read-string (with-out-str (taste/-main "audit")))]
+          (is (= :ok (:status audit)))
+          (is (false? (:ok? audit)))
+          (is (= 5 (:checked-rules audit)))
+          (is (= 2 (count (:contradictions audit))))
+          (is (every? #(= ["babashka"] (:terms %)) (:contradictions audit)))
+          (is (= 1 (count (:redundant audit))))
+          (is (= #{:require-exclude-conflict :no-recall-trigger}
+                 (set (map :reason (:unreachable audit)))))
+          (is (= 7 (:checked-rules cli-audit)))
+          (is (false? (:ok? cli-audit))))))))
