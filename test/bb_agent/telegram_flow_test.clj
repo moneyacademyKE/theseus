@@ -156,3 +156,20 @@
           (is (= 1 @attempts) "must back off after failure instead of hammering dead Telegram")))
       (finally
         (fs/delete-tree (fs/path tmp))))))
+
+(deftest render-flow-snaps-live-mid-word-frontier-and-labels-synthetic-events
+  (let [entries [{:name "shell" :context "git status" :status :ok}
+                 {:name "escalate" :context "auto-escalated (pressure)" :status :ok :synthetic? true}]
+        html (flow/render-flow {:entries entries
+                                :started-ms (System/currentTimeMillis)
+                                :stream-preview "I found the m"
+                                :stream-round-break? false})]
+    (is (str/includes? html "Switching to a stronger model") "escalate uses human beat instead of Working on escalate")
+    (is (str/includes? html "1 tool call") "synthetic events do not pad the real tool-call counter")
+    (is (str/includes? html "I found the…") "live streaming frontier snaps back to last completed word")
+    (is (not (str/includes? html "I found the m")) "partial trailing word is never flashed"))
+  (let [done-html (flow/render-flow {:entries []
+                                     :started-ms (System/currentTimeMillis)
+                                     :stream-preview "I found the bug."
+                                     :stream-round-break? false})]
+    (is (str/includes? done-html "I found the bug.") "sentence punctuation renders verbatim")))

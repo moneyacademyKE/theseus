@@ -13,9 +13,6 @@
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
             [bb-agent.eval-harness :as eh]
-            [bb-agent.goal.git :as ggit]
-            [bb-agent.goal.health :as ghealth]
-            [bb-agent.goal.progress :as gprogress]
             [bb-agent.knowledge-usage :as ku]
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
@@ -385,33 +382,6 @@
                    (finally
                      (repl-session/stop-server! tmp)
                      (fs/delete-tree tmp)))))
-   (run-probe :goal-progress-survives-dirty-logs-and-nil-event
-              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-gprog-"}))]
-                 (try
-                   (fs/create-dirs (fs/path tmp "logs" "red"))
-                   (spit (str (fs/path tmp "logs" "iter-000.edn"))
-                         (pr-str {:iteration 0 :event :done :world {:tests "pass"}}))
-                   (spit (str (fs/path tmp "logs" "halt-bundle.edn"))
-                         (pr-str {:reason :stall :iterations []}))
-                   (spit (str (fs/path tmp "logs" "red" "bb.edn")) "{:paths [\".\"]}")
-                   (let [evts (gprogress/ledger-events tmp)
-                         txt1 (gprogress/progress-text "chaos-goal" evts)
-                         txt2 (gprogress/progress-text "chaos-goal" [{:iteration 1 :event nil}])]
-                     (and (= 1 (count evts))
-                          (string? txt1)
-                          (string? txt2)))
-                   (finally
-                     (fs/delete-tree tmp)))))
-   (run-probe :goal-git-rollback-fails-closed-on-unborn-head
-              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-ggit-"}))]
-                 (try
-                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
-                   (let [res (ggit/rollback! tmp "last-good")]
-                     (and (false? (ggit/has-head? tmp))
-                          (map? res)
-                          (false? (:ok? res))))
-                   (finally
-                     (fs/delete-tree tmp)))))
    (run-probe :knowledge-usage-incremental-cache-delta-and-truncate-parity
               #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-ku-"}))]
                  (try
@@ -427,19 +397,6 @@
                            (and (= {"a.md" 1} h1)
                                 (= {"a.md" 2} h2)
                                 (= {"b.md" 1} h3))))))
-                   (finally
-                     (fs/delete-tree tmp)))))
-   (run-probe :goal-health-zero-subprocess-git-head-parity
-              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-gh-"}))]
-                 (try
-                   (p/shell {:dir tmp :out :string :err :string} "git" "init" "-q")
-                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.email" "c@t")
-                   (p/shell {:dir tmp :out :string :err :string} "git" "config" "user.name" "c")
-                   (let [unborn? (false? (ghealth/git-head-present? tmp))]
-                     (spit (str tmp "/x.txt") "ok\n")
-                     (p/shell {:dir tmp :out :string :err :string} "git" "add" "x.txt")
-                     (p/shell {:dir tmp :out :string :err :string} "git" "commit" "-q" "-m" "init")
-                     (and unborn? (true? (ghealth/git-head-present? tmp))))
                    (finally
                      (fs/delete-tree tmp)))))
    (run-probe :fuzzy-edit-preserves-indent-and-miss-returns-multiline-context

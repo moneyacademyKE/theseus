@@ -89,6 +89,11 @@
       (contains? run-tools nm) "Running live checks — watching the receipts…"
       (= "generate_image" nm) "Painting something fresh…"
       (= "plan" nm) "Updating the battle plan…"
+      (= "escalate" nm) "Switching to a stronger model…"
+      (= "codemode" nm) "Switching to batch code mode…"
+      (= "self-heal" nm) "Recovering mid-turn hiccup…"
+      (= "fallback" nm) "Switching provider fallback…"
+      (= "workflow" nm) "Running workflow phase…"
       :else (str "Working on " nm "…"))))
 
 (defn narrative-beat

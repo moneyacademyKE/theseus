@@ -3,7 +3,6 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.digest :as digest]
-            [bb-agent.goal.outcomes :as outcomes]
             [bb-agent.platform :as platform]
             [bb-agent.telegram-lifecycle :as lifecycle]
             [bb-agent.telegram-media :as media]
@@ -36,7 +35,6 @@
                     #'lifecycle/get-updates (constantly {:updates [u]})
                     #'social/kick! (fn [_] (swap! kicks inc))
                     #'lifecycle/drain-outbox! (constantly nil)
-                    #'outcomes/drain-outcomes! (constantly nil)
                     #'digest/maybe-digest! (constantly nil)
                     #'media/batches
                     (fn [& _] (throw (AssertionError. "Matching updates must not enter the model lane")))}

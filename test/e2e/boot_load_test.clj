@@ -33,13 +33,6 @@
       (is (zero? exit) (str "intake chain failed: " err))
       (is (str/includes? out ":load-ok")))))
 
-(deftest goal-runner-chain-loads
-  ;; `bb goal <config>` boots bb-agent.goal.main — the detached runner chain.
-  (let [{:keys [exit out err]} (load-chain "bb-agent.goal.main")]
-    (testing "fresh process analyzes goal runner chain"
-      (is (zero? exit) (str "runner chain failed: " err))
-      (is (str/includes? out ":load-ok")))))
-
 (deftest home-resolution-is-theseus-owned
   ;; 2026-09-27 daemon decoupling (bk-6121): home = $THESEUS_HOME or ~/theseus.
   ;; The OPENCRABS_HOME name and the ~/.opencrabs-bb default are gone — a

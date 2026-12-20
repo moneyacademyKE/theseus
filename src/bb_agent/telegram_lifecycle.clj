@@ -16,8 +16,6 @@
             [bb-agent.digest :as digest]
             [bb-agent.doctor :as doctor]
             [bb-agent.what-changed :as what-changed]
-            [bb-agent.goal.outcomes :as goal-outcomes]
-            [bb-agent.goal.registry :as goal-registry]
             [bb-agent.log-cap :as log-cap]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
@@ -299,13 +297,6 @@
          (let [res @p]
            (when (instance? Throwable res)
              (throw res)))))
-     ;; 2026-09-08: watcher/recovery verdicts land in goals/<name>/outcome.edn
-     ;; — drain them into session turns every cycle so finished work becomes
-     ;; memory instead of a message that evaporates. A drain failure must
-     ;; never kill polling.
-     (try (goal-outcomes/drain-outcomes!)
-          (catch Exception e
-            (binding [*out* *err*] (println (str "[telegram] drain-outcomes error: " (.getMessage e))))))
      (try (drain-outbox! telegram-cfg)
           (catch Exception e
             (binding [*out* *err*] (println (str "[telegram] drain-outbox error: " (.getMessage e))))))
@@ -400,7 +391,10 @@
         (if (and (fs/exists? path)
                  (let [pid (try (parse-long (str/trim (slurp path)))
                                 (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/acquire-instance-lock! e)))]
-                   (and pid (not= pid my-pid) (goal-registry/pid-alive? pid))))
+                   (and pid (not= pid my-pid)
+                        (boolean (some-> (java.lang.ProcessHandle/of (long pid))
+                                         (.orElse nil)
+                                         (.isAlive))))))
           false
           (do (aio/write-private-file! path (str my-pid))
               true))))))

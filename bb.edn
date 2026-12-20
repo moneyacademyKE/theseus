@@ -13,11 +13,10 @@
                 :requires ([bb-agent.what-changed :as what-changed])
                 :task (println (what-changed/current))}
      goal {:doc "[RETIRED — ADR 0138] Legacy goal runner. Use normal prompts with Plan Engine v2 and `bb plan` instead."
-           :requires ([bb-agent.goal.main :as goal-main])
            :task (do
                    (binding [*out* *err*]
                      (println "⚠️  `bb goal` is retired (ADR 0138). Use normal prompts with Plan Engine v2 and `bb plan [active|archive|show]`."))
-                   (apply goal-main/-main *command-line-args*))}
+                   (System/exit 1))}
      orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> TDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
                   :requires ([bb-agent.orchestrator :as orch])
                   :task (apply orch/-main *command-line-args*)}
@@ -106,9 +105,6 @@
      kernel-boundary {:doc "Audit kernel->extension :require edges in src/bb_agent/**/*.clj (report-only, exit 0). Usage: bb kernel-boundary [root]"
                       :requires ([bb-agent.kernel-boundary :as kb])
                       :task (System/exit (kb/-main *command-line-args*))}
-     notify-listen {:doc "Goal-runner halt->Telegram listener. Usage: bb notify-listen [--port N]"
-                    :requires ([bb-agent.notify-listen :as nl])
-                    :task (apply nl/-main *command-line-args*)}
      autonomy {:doc "Autonomy tier status + outcome ledger. Usage: bb autonomy | bb autonomy applied|reverted <file> [note]"
                :requires ([bb-agent.autonomy :as au])
                :task (apply au/-main *command-line-args*)}
@@ -121,9 +117,6 @@
      test-roster {:doc "Which test namespaces does any runner actually name? Assigned-vs-executed: a suite no run-tests call names is invisible to every gate while the suite beside it is green. Report-only, never edits bb.edn. Usage: bb test-roster [repo-root]"
                    :requires ([bb-agent.test-roster :as tr])
                    :task (System/exit (tr/-main *command-line-args*))}
-     goal-liveness {:doc "Dispatch liveness: did a goal's authoring leave a receipt? Usage: bb goal-liveness [goals-root]"
-                    :requires ([bb-agent.goal-liveness :as gl])
-                    :task (System/exit (gl/-main *command-line-args*))}
      test {:doc "Run all registered tests."
          :depends [test:e2e:all]}
    test:fast {:doc "Run lint, restart checkpoint, and operator surface unit tests in an isolated home."
@@ -161,7 +154,6 @@
      test:bb-agent {:doc "Run bb_agent unit tests (notify listener, brain, autonomy)."
                     :extra-paths ["test"]
                     :requires ([clojure.test :as t]
-                               [bb-agent.notify-listen-test]
                                [bb-agent.clean-test]
                                [bb-agent.telegram-flow-test]
                                [bb-agent.tool-goal-test]
@@ -169,9 +161,7 @@
                                [bb-agent.autonomy-test]
                                [bb-agent.core-test]
                                [bb-agent.boot-health-test]
-                               [bb-agent.skill-economy-test]
                                [bb-agent.release-test]
-                               [bb-agent.equity-rotation-score-test]
                                [bb-agent.digest-test]
                                [bb-agent.what-changed-test]
                                [bb-agent.schedule-test]
@@ -180,9 +170,7 @@
                                [bb-agent.telegram-lifecycle-test]
                                [bb-agent.social-video-test]
                                [bb-agent.telegram-social-video-test]
-                               [bb-agent.brief-test]
                                [bb-agent.delivery-target-test]
-                               [bb-agent.plan-forecast-test]
                                [bb-agent.v1109-full-rdd-test]
                                [bb-agent.v1110-rdd-bottlenecks-test]
                                [bb-agent.knowledge-test]
@@ -191,13 +179,11 @@
                                [bb-agent.coordinates-externals-test]
                                [bb-agent.tool-heal-test]
                                [bb-agent.net-search-test]
-                               [bb-agent.brief-universe-test]
                                [bb-agent.tool-ledger-test]
                                [bb-agent.mcp-client-test]
                                [bb-agent.test-roster-test]
                                [bb-agent.browser-tool-test]
                                [bb-agent.a2a-client-test]
-                               [bb-agent.hot-reload-test]
                                [bb-agent.test-fast-test]
                                [bb-agent.test-gate-test]
                                [bb-agent.atomic-io-test]
@@ -255,7 +241,6 @@
                                [bb-agent.turn-diagnostics-test]
                                [bb-agent.knowledge-usage-test]
                                [bb-agent.conflict-blocks-test]
-                               [bb-agent.secret-mask-test]
                                [bb-agent.rework-control-test]
                                [bb-agent.loopforge-wave3-test]
                                [bb-agent.acp-test]
@@ -274,7 +259,6 @@
                               [bb-agent.taste-test]
                               [bb-agent.rsi-empirical-test]
                               [bb-agent.compaction-effectiveness-test]
-                              [bb-agent.equity-rotation-score-test]
                               [bb-agent.rdd-macroexpand-read-form-test]
                               [bb-agent.tool-efficiency-test]
                               [bb-agent.inline-model-switch-test]
@@ -380,16 +364,13 @@
                             [bb-agent.platform-test]
                             [bb-agent.opencrabs-provider-test])
                     :task (let [{:keys [fail error]}
-                                (t/run-tests 'bb-agent.notify-listen-test
-                                             'bb-agent.clean-test
+                                (t/run-tests 'bb-agent.clean-test
                                              'bb-agent.telegram-flow-test
                                              'bb-agent.tool-goal-test
                                              'bb-agent.brain-test
                                              'bb-agent.autonomy-test
                                              'bb-agent.core-test
-                                             'bb-agent.skill-economy-test
                                              'bb-agent.release-test
-                                             'bb-agent.equity-rotation-score-test
                                              'bb-agent.digest-test
                                              'bb-agent.what-changed-test
                                              'bb-agent.schedule-test
@@ -399,20 +380,17 @@
                                              'bb-agent.social-video-test
                                              'bb-agent.telegram-social-video-test
                                              'bb-agent.boot-health-test
-                                             'bb-agent.brief-test
                                              'bb-agent.knowledge-test
                                              'bb-agent.preflight-test
                                              'bb-agent.coordinates-test
                                              'bb-agent.coordinates-externals-test
                                              'bb-agent.tool-heal-test
                                              'bb-agent.net-search-test
-                                             'bb-agent.brief-universe-test
                                              'bb-agent.tool-ledger-test
                                              'bb-agent.mcp-client-test
                                              'bb-agent.test-roster-test
                                              'bb-agent.browser-tool-test
                                              'bb-agent.a2a-client-test
-                                             'bb-agent.hot-reload-test
                                              'bb-agent.test-fast-test
                                              'bb-agent.test-gate-test
                                              'bb-agent.atomic-io-test
@@ -470,7 +448,6 @@
                                              'bb-agent.turn-diagnostics-test
                                              'bb-agent.knowledge-usage-test
                                              'bb-agent.conflict-blocks-test
-                                             'bb-agent.secret-mask-test
                                              'bb-agent.rework-control-test
                                              'bb-agent.loopforge-wave3-test
                                              'bb-agent.acp-test
@@ -489,7 +466,6 @@
                                             'bb-agent.taste-test
                                             'bb-agent.rsi-empirical-test
                                             'bb-agent.compaction-effectiveness-test
-                                            'bb-agent.equity-rotation-score-test
                                             'bb-agent.rdd-macroexpand-read-form-test
                                             'bb-agent.tool-efficiency-test
                                             'bb-agent.inline-model-switch-test
@@ -594,7 +570,6 @@
                                           'bb-agent.denial-message-test
                                           'bb-agent.platform-test
                                           'bb-agent.delivery-target-test
-                                          'bb-agent.plan-forecast-test
                                           'bb-agent.v1109-full-rdd-test
                                           'bb-agent.v1110-rdd-bottlenecks-test
                                           'bb-agent.opencrabs-provider-test)]
@@ -606,9 +581,6 @@
      memory {:doc "Memory commands. Usage: bb memory add <text> | bb memory search <query>"
              :requires ([bb-agent.cli :as cli])
              :task (apply cli/-main "memory" *command-line-args*)}
-     brief {:doc "Hourly AI-stock brief as Sly (topic 239). Usage: bb brief [--dry-run]"
-            :requires ([bb-agent.brief :as brief])
-            :task (apply brief/-main *command-line-args*)}
      stress {:doc "Morning macro stress check: HY OAS, VIX/VIX3M, S&P drawdown. Silent unless a tripwire fires. Usage: bb stress [--dry-run]"
              :requires ([bb-agent.stress :as stress])
              :task (apply stress/-main *command-line-args*)}
@@ -624,16 +596,9 @@
      usage {:doc "Usage commands. Usage: bb usage report"
             :requires ([bb-agent.cli :as cli])
             :task (apply cli/-main "usage" *command-line-args*)}
-     stats {:doc "One-screen ops summary: usage, outbox depth, goal verdicts (audit F5)."
+     stats {:doc "One-screen ops summary: usage and outbox depth (audit F5)."
             :requires ([bb-agent.stats :as stats])
             :task (stats/print-summary!)}
-     skill-economy {:doc "Claims-vs-reads ledger over goal workspaces (V4). Usage: bb skill-economy [goals-root]"
-                    :requires ([bb-agent.skill-economy :as se]
-                               [bb-agent.config :as config]
-                               [babashka.fs :as fs])
-                    :task (let [root (or (first *command-line-args*)
-                                         (str (config/home) "/goals"))]
-                            (println (se/render (se/fleet-report root))))}
      release {:doc "Cut a release: date the Unreleased changelog, bump version, commit + tag. Usage: bb release vX.Y.Z [--dry-run]"
               :requires ([bb-agent.release :as release])
               :task (release/run! *command-line-args*)}

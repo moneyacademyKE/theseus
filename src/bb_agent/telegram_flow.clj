@@ -210,18 +210,40 @@
                 (str/join "\n\n" acc)))
             (str/join "\n\n" acc)))))))
 
+(defn- snap-live-frontier
+  "While a round is actively streaming (`streaming?` true), hold display back
+   to the last completed word boundary so Telegram never flashes half-words
+   like `I found the m`. Preserves single-token previews, trailing whitespace,
+   and sentence-ending punctuation verbatim."
+  [s streaming?]
+  (let [raw (str (or s ""))]
+    (if (or (not streaming?)
+            (str/blank? raw)
+            (re-find #"[\s.!?,;:)\]`\"'\u2026]$" raw))
+      raw
+      (let [trimmed (str/replace raw #"\s+\S+$" "")]
+        (if (or (= trimmed raw) (str/blank? trimmed))
+          raw
+          (str trimmed "…"))))))
+
 (defn render-flow
   "Pure: flow state → final Telegram HTML. Renders Narrative Beat + Archetype
    Badge (and optional live streaming preview in rich HTML, never middle-truncated)
    while active, with the tool trace folded inside `<blockquote expandable>`."
-  [{:keys [entries started-ms settled archetype archetype-label stream-preview] :as state}]
+  [{:keys [entries started-ms settled archetype archetype-label stream-preview stream-round-break?] :as state}]
   (let [line-strs (map line-html entries)
         n (count entries)
+        real-n (count (remove :synthetic? entries))
+        shown-n (if (pos? real-n) real-n n)
         dur (humanize-duration (- (System/currentTimeMillis) (or started-ms 0)))
         beat-hdr (when (and (not settled) (or archetype archetype-label (>= n 2)))
                    (str "<i>" (esc (delight/narrative-beat state)) "</i>\n"))
-        preview-html (when (and (not settled) (not (str/blank? (str stream-preview))))
-                       (tr/to-html (fit-preview-paragraphs stream-preview preview-cap)))
+        live-preview (when (and (not settled) (not (str/blank? (str stream-preview))))
+                       (-> stream-preview
+                           (snap-live-frontier (not (boolean stream-round-break?)))
+                           (fit-preview-paragraphs preview-cap)))
+        preview-html (when (and live-preview (not (str/blank? live-preview)))
+                       (tr/to-html live-preview))
         preview-blk (when preview-html
                       (str "\n💬 " preview-html))]
     (cond
@@ -234,9 +256,9 @@
       :else
       (let [footer (if settled
                      (if (:ok? settled)
-                       (str "✅ Finished (" n " tool calls, " dur ")")
-                       (str "❌ Failed (" n " tool calls, " dur ")"))
-                     (str "⚙️ Working • " n " tool " (if (= 1 n) "call" "calls") " • " dur))
+                       (str "✅ Finished (" shown-n " tool calls, " dur ")")
+                       (str "❌ Failed (" shown-n " tool calls, " dur ")"))
+                     (str "⚙️ Working • " shown-n " tool " (if (= 1 shown-n) "call" "calls") " • " dur))
             wrapper (+ (count "<blockquote expandable></blockquote>\n")
                        (count (or beat-hdr ""))
                        (count (or preview-blk "")))
@@ -387,13 +409,14 @@
           (upsert-plan-card! flow telegram-cfg chat-id thread-id plan))
 
       :codemode/auto-promoted
-      (do (push-break-entry! flow {:name "codemode" :context "auto-switched to :codemode" :status :ok})
+      (do (push-break-entry! flow {:name "codemode" :context "auto-switched to :codemode" :status :ok :synthetic? true})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :infered/escalate
       (do (push-break-entry! flow {:name "escalate"
                                    :context (middle-truncate (str "auto-escalated (" (name (or reason :pressure)) ")") context-cap)
-                                   :status :ok})
+                                   :status :ok
+                                   :synthetic? true})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/call
@@ -410,19 +433,22 @@
                                                   (when max-attempts (str "/" max-attempts))
                                                   " · " (or reason "stream-cutoff"))
                                              context-cap)
-                                   :status :ok})
+                                   :status :ok
+                                   :synthetic? true})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :fallback/switch
       (do (push-break-entry! flow {:name "fallback"
                                    :context (middle-truncate (str (or reason "switching provider")) context-cap)
-                                   :status :ok})
+                                   :status :ok
+                                   :synthetic? true})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :workflow/phase
       (do (push-break-entry! flow {:name "workflow"
                                    :context (middle-truncate (str (or reason "phase")) context-cap)
-                                   :status :ok})
+                                   :status :ok
+                                   :synthetic? true})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/done
