@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.5.0 - 2026-12-20
+
+### Added — Closing the Taste-Drift Feedback Loop Inside RSI (Pillar 3 — RSI, ADR 0206)
+
+- **Taste-Drift Detection & Proposal Feed (`src/bb_agent/taste_loop.clj` `taste-drift-opportunities`, wired into `src/bb_agent/rsi.clj` `analyze`, `propose!`, `cycle!`, ADR 0206):** Bridges Pillar 2 (`state/taste.edn` live compliance telemetry) directly into Pillar 3 (RSI). Surfaces `:taste-drift` opportunities when aggregate reply compliance drops below `85%` over `>= 5` scored turns (`:scope :aggregate`) or when any individual learned taste rule is violated `>= 2` times (`:scope :rule`), reports `:taste-drifts` in `rsi/cycle!`, and appends deduplicated `taste-drift:` proposals to `brain/improvements.md` with zero false-positive noise on empty/small samples.
+- **Tests & Chaos:** Added `rsi-surfaces-taste-drift-and-writes-deduplicated-improvements` in `test/bb_agent/taste_loop_test.clj` and deterministic chaos probe `:rsi-surfaces-taste-drift-opportunities-and-proposes-fixes` in `src/bb_agent/chaos_probes_v196.clj` (`240/240`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 280, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/rsi.clj src/bb_agent/taste_loop.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 240, :total 240, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `taste-loop-test` + `rsi-empirical-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 51, :assertions 332, :failures 0, :errors 0, :exit 0}`
+
 ## v2.4.0 - 2026-12-20
 
 ### Added — Zero-Arg `repl_eval` `action: "retest"` Live RDD Loop (Pillar 1 — RDD, ADR 0205)
