@@ -147,4 +147,15 @@
                    "ref" {:type "string" :description "Optional commit ref or range (e.g. HEAD~5..HEAD)"}
                    "path" {:type "string" :description "Optional file or directory path to scope history"}
                    "max_chars" {:type "integer" :description "Maximum output characters (500-65536, default 16000)"}}
-      :required []}}}])
+      :required []}}}
+   {:type "function"
+    :function
+    {:name "session_search"
+     :description "Search past Theseus conversation transcripts under state/sessions/*.edn (newest first, secret-redacted snippets). Use to recall prior fixes, commands, or decisions across sessions."
+     :parameters
+     {:type "object"
+      :properties {"query" {:type "string" :description "Case-insensitive search phrase or terms"}
+                   "session_prefix" {:type "string" :description "Optional session-id prefix filter (e.g. 'telegram-', 'cli-')"}
+                   "role" {:type "string" :description "Optional role filter: user | assistant | any (default any)"}
+                   "limit" {:type "integer" :description "Max matching turns to return (1..50, default 10)"}}
+      :required ["query"]}}}])

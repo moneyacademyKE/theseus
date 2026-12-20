@@ -1468,4 +1468,18 @@
                           (= 2 (:callers/count r))
                           (= #{"src/demo/core.clj" "src/demo/use.clj"}
                              (set (map :file (:callers/sites r))))))
-                   (finally (fs/delete-tree ws)))))])
+                   (finally (fs/delete-tree ws)))))
+   (run-probe :session-search-finds-redacted-excerpts-and-respects-prefix-and-corrupt-files
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2170-ss-"}))
+                     sdir (fs/path home "state" "sessions")
+                     search (requiring-resolve 'bb-agent.session-search/search-sessions)]
+                 (try
+                   (fs/create-dirs sdir)
+                   (spit (str (fs/path sdir "tg-1.edn"))
+                         (pr-str [{:user/input "Fix token sk-1234567890abcdefghij123456 in deploy"}]))
+                   (spit (str (fs/path sdir "bad.edn")) "{corrupt")
+                   (with-redefs [config/home (constantly home)]
+                     (let [r (search "deploy" {:session-prefix "tg-"})]
+                       (and (= 1 (:count r))
+                            (not (str/includes? (:snippet (first (:hits r))) "sk-1234567890")))))
+                   (finally (fs/delete-tree home)))))])

@@ -28,6 +28,7 @@
             [bb-agent.security :as security]
             [bb-agent.self-heal :as self-heal]
             [bb-agent.sensor-loop :as sensor-loop]
+            [bb-agent.session-search :as session-search]
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as taste-loop]
@@ -363,7 +364,8 @@
    "blackboard_ops" handle-blackboard-tool
    "run_recipe" handle-recipe-tool
    "episodic_memory" handle-episodic-tool
-   "taste_profile" taste/handle-tool})
+   "taste_profile" taste/handle-tool
+   "session_search" session-search/handle-tool})
 
 ;; ── Turn Context Enrichment, Completion & Daemon Boot Helpers ────────────────
 

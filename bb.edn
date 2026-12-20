@@ -23,6 +23,9 @@
      crystallize {:doc "Inspect, backfill from sessions, or sync crystallized recovery playbooks (ADRs 0200, 0202). Usage: bb crystallize [status|backfill [--dry-run]|sync|clear]"
                   :requires ([bb-agent.crystallizer :as cryst])
                   :task (apply cryst/-main *command-line-args*)}
+     sessions {:doc "Search past session transcripts newest-first with secret redaction (ADR 0218). Usage: bb sessions search <query>"
+               :requires ([bb-agent.session-search :as ssearch])
+               :task (apply ssearch/-main *command-line-args*)}
      speculate {:doc "Run parallel JDK 25 Virtual Thread sci/fork speculative universe verification (ADR 0201). Usage: bb speculate [edn-spec]"
                 :requires ([bb-agent.speculative :as spec])
                 :task (apply spec/-main *command-line-args*)}
@@ -191,6 +194,7 @@
                                [bb-agent.browser-tool-test]
                                [bb-agent.shell-failure-classification-test]
                                [bb-agent.edit-ambiguous-context-test]
+                              [bb-agent.session-search-test]
                                [bb-agent.a2a-client-test]
                                [bb-agent.test-fast-test]
                                [bb-agent.test-gate-test]
@@ -405,6 +409,7 @@
                                              'bb-agent.browser-tool-test
                                              'bb-agent.shell-failure-classification-test
                                              'bb-agent.edit-ambiguous-context-test
+                                            'bb-agent.session-search-test
                                              'bb-agent.a2a-client-test
                                              'bb-agent.test-fast-test
                                              'bb-agent.test-gate-test
