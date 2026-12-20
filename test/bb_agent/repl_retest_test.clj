@@ -71,3 +71,22 @@
         (rs/stop-server! ws)
         (fs/delete-tree ws)
         (fs/delete-tree home)))))
+
+(deftest repl-eval-inspect-bench-returns-warmed-percentiles-and-rejects-bad-syntax
+  (let [ws (str (fs/create-temp-dir {:prefix "theseus-v2120-bench-"}))
+        sid "v2120-bench-sess"]
+    (try
+      (let [ok (repl/run-repl-tool! {:action "inspect" :kind "bench"
+                                     :target "(reduce + (range 100))"
+                                     :limit 15 :cwd ws :session/id sid})
+            bad (repl/run-repl-tool! {:action "inspect" :kind "bench"
+                                      :target "(unbalanced" :cwd ws :session/id sid})]
+        (is (= :ok (:status ok)) (pr-str ok))
+        (is (= 15 (:bench/iterations ok)))
+        (is (= "4950" (:bench/sample-value ok)))
+        (is (number? (:bench/p50-ms ok)))
+        (is (<= (:bench/min-ms ok) (:bench/p50-ms ok) (:bench/p95-ms ok) (:bench/max-ms ok)))
+        (is (= :error (:status bad))))
+      (finally
+        (rs/stop-server! ws)
+        (fs/delete-tree ws)))))

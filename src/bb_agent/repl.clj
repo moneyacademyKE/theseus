@@ -459,6 +459,7 @@
                             "tests" (inspect-tests! (assoc opts :file (arg args :file)
                                                            :query (arg args :query) :limit (arg args :limit)))
                             "ns-deps" (inspect-ns-deps! (assoc opts :file (arg args :file)))
+                            "bench" (repl-retest/inspect-bench! (assoc opts :iterations (arg args :limit)))
                             (repl-ops/inspect! opts)))
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
               "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
@@ -496,5 +497,4 @@
       (common/ok-result "repl_eval" (dissoc res :ok?))
       (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))
 
-(def handlers
-  {"repl_eval" run-repl-tool!})
+(def handlers {"repl_eval" run-repl-tool!})

@@ -1391,4 +1391,15 @@
                           (= [2 4] (:match-lines r))
                           (str/includes? (str (:match-contexts r)) "1: (defn a []")
                           (str/includes? (str (:match-contexts r)) "3: (defn b []")))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :repl-inspect-bench-returns-warmed-percentiles-and-sample-value
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2120-b-"}))]
+                 (try
+                   (let [r (repl/run-repl-tool! {:action "inspect" :kind "bench" :target "(reduce + (range 50))" :limit 10 :cwd ws :session/id "ch-b"})]
+                     (and (= :ok (:status r))
+                          (= 10 (:bench/iterations r))
+                          (= "1225" (:bench/sample-value r))
+                          (number? (:bench/p50-ms r))))
+                   (finally
+                     (repl-session/stop-server! ws)
+                     (fs/delete-tree ws)))))])

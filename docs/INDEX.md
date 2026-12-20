@@ -204,6 +204,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0210 — Crystallizer Intervention Efficacy Tracking, Auto-Suppression & Pruning (`v2.9.0`)](adr/0210-v2-9-0-crystallizer-hint-efficacy-and-pruning.md)
 - [ADR 0211 — Automatic Negative Exemplar Capture & Inspectable Markdown Taste Profile Sync (`v2.10.0`)](adr/0211-v2-10-0-taste-negative-exemplars-and-markdown-sync.md)
 - [ADR 0212 — `edit_file` Ambiguous-Match Context Windows (`v2.11.0`)](adr/0212-v2-11-0-edit-file-ambiguous-match-context-windows.md)
+- [ADR 0213 — Built-In Live RDD Micro-Benchmark (`repl_eval` `inspect` `kind: "bench"`, `v2.12.0`)](adr/0213-v2-12-0-repl-inspect-bench.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
