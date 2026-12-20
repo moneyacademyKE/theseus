@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.187.0 - 2026-12-20
 
 - **Providers — Add the OpenCrabs service with a custom model list.** `:opencrabs` routes through the OpenAI-compatible chat path with the install identity as mandatory auth (a blank key fails closed with a structured `:config/key` error) and a provider-declared `:user-agent` that rides both blocking and streaming requests — the service answers `403 client not accepted` for any other client identity. `bb doctor` whitelists the `:opencrabs` provider keys and the runtime `:models` key, and `/models default opencrabs <model>` selects from the advertised catalog end to end. See [ADR 0188](docs/adr/0188-v1-187-0-opencrabs-provider-custom-model-list.md).
 
