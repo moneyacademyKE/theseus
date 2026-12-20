@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.7.0 - 2026-12-20
+
+### Added — Structured Shell Failure Classification & Actionable Recovery Hints (Pillar 4 — Agent Effectiveness, ADR 0208)
+
+- **Structured Shell Failure Classifier (`src/bb_agent/tool/process.clj` `classify-shell-failure`, wired into `run-shell!`, `run-shell-batch!`, and `run-verify-cmd!`, ADR 0208):** Classifies high-frequency non-zero shell failures into `:failure/class` + actionable `:failure/hint` across 6 concrete classes — `:command-not-found` (exit `127`, extracts missing binary name), `:not-executable` (exit `126` / permission denied), `:signal-killed` (exit `137`/`143` OOM/SIGKILL/SIGTERM), `:bb-task-or-ns-missing` (`No such task:` / `Could not locate`), `:git-error` (not a git repo / invalid ref / exit `128`), and `:shell-syntax` (unbalanced quotes/syntax) — while returning `nil` for ordinary app/test exit-1 failures (zero generic boilerplate noise).
+  - *Empirical benchmark:* **`1.13 µs`** per call, zero new dependencies, `tool/process.clj` kept at `497` LOC.
+- **Tests & Chaos:** Added `test/bb_agent/shell_failure_classification_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:shell-failure-classification-emits-actionable-hints-without-generic-noise` in `src/bb_agent/chaos_probes_v196.clj` (`242/242`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 281, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/tool/process.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 242, :total 242, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `shell-failure-classification-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 34, :assertions 181, :failures 0, :errors 0, :exit 0}`
+
 ## v2.6.0 - 2026-12-20
 
 ### Added — Tiered Half-Life Temporal Decay & Stale-Rule Pruning for Learned Taste (Pillar 2 — Learning Taste Effectively, ADR 0207)
