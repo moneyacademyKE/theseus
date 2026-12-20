@@ -11,6 +11,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.security :as sec]
             [clojure.set :as cset]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
@@ -51,50 +52,67 @@
 (defn get-memory [id]
   (get-in (load-store) [:memories (str id)]))
 
+(def ^:private untrusted-provenances #{:web :group :external :untrusted})
+
 (defn remember!
-  "Persist an episodic memory with content-hash deduplication and tier metadata."
+  "Persist an episodic memory with content-hash deduplication, provenance/trust
+   gating (ADR 0221), and tier metadata. Blocks instruction-like prompt-injection
+   payloads and unauthored tainted writes via `security/memory-trust-verdict`."
   ([text] (remember! text {}))
-  ([text {:keys [tier pinned? tags source session-id importance now-ms]
+  ([text {:keys [tier pinned? tags source provenance exposure user-messages session-id importance now-ms]
           :or {tier :working
                pinned? false
                importance 0.7
                now-ms (System/currentTimeMillis)}}]
    (let [t (str/trim (str (or text "")))
-         h (content-hash t)
-         auto-tags (extract-tags t)
-         all-tags (vec (distinct (concat (map keyword (or tags [])) auto-tags)))
-         out (volatile! nil)]
-     (mutate!
-      (fn [st]
-        (if-let [existing-id (get-in st [:by-hash h])]
-          (if-let [ex (get-in st [:memories existing-id])]
-            (let [merged (-> ex
-                             (update :access-count (fnil inc 1))
-                             (assoc :last-accessed-ms (long now-ms)
-                                    :pinned? (or (:pinned? ex) (boolean pinned?))
-                                    :tags (vec (distinct (concat (:tags ex) all-tags)))))]
-              (vreset! out merged)
-              (assoc-in st [:memories existing-id] merged))
-            st)
-          (let [id (str "ep-" (subs h 0 8))
-                rec {:id id
-                     :hash h
-                     :text t
-                     :tier (keyword (or tier :working))
-                     :pinned? (boolean pinned?)
-                     :tags all-tags
-                     :source (or source :manual)
-                     :session/id session-id
-                     :importance (double (min 1.0 (max 0.0 (or importance 0.7))))
-                     :access-count 1
-                     :created/at-ms (long now-ms)
-                     :last-accessed-ms (long now-ms)
-                     :superseded-by nil}]
-            (vreset! out rec)
-            (-> st
-                (assoc-in [:memories id] rec)
-                (assoc-in [:by-hash h] id))))))
-     @out)))
+         prov (keyword (or provenance source :manual))
+         untrusted? (or (contains? untrusted-provenances prov)
+                        (boolean (:external? exposure))
+                        (boolean (:suspicious? exposure)))
+         verdict (sec/memory-trust-verdict t exposure user-messages)]
+     (if-not (:allowed? verdict)
+       {:blocked? true :reason (:reason verdict) :verdict verdict}
+       (let [eff-tier (let [k (keyword (or tier :working))]
+                        (if (and untrusted? (= :core k)) :working k))
+             eff-pinned? (and (not untrusted?) (boolean pinned?))
+             trust-tier (if untrusted? :untrusted :trusted)
+             h (content-hash t)
+             auto-tags (extract-tags t)
+             all-tags (vec (distinct (concat (map keyword (or tags [])) auto-tags)))
+             out (volatile! nil)]
+         (mutate!
+          (fn [st]
+            (if-let [existing-id (get-in st [:by-hash h])]
+              (if-let [ex (get-in st [:memories existing-id])]
+                (let [merged (-> ex
+                                 (update :access-count (fnil inc 1))
+                                 (assoc :last-accessed-ms (long now-ms)
+                                        :pinned? (or (:pinned? ex) eff-pinned?)
+                                        :tags (vec (distinct (concat (:tags ex) all-tags)))))]
+                  (vreset! out merged)
+                  (assoc-in st [:memories existing-id] merged))
+                st)
+              (let [id (str "ep-" (subs h 0 8))
+                    rec {:id id
+                         :hash h
+                         :text t
+                         :tier eff-tier
+                         :pinned? eff-pinned?
+                         :provenance prov
+                         :trust-tier trust-tier
+                         :tags all-tags
+                         :source (or source :manual)
+                         :session/id session-id
+                         :importance (double (min 1.0 (max 0.0 (or importance 0.7))))
+                         :access-count 1
+                         :created/at-ms (long now-ms)
+                         :last-accessed-ms (long now-ms)
+                         :superseded-by nil}]
+                (vreset! out rec)
+                (-> st
+                    (assoc-in [:memories id] rec)
+                    (assoc-in [:by-hash h] id))))))
+         @out)))))
 
 (defn supersede!
   "Record a replacement fact and link the old memory via :superseded-by."

@@ -10,6 +10,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.security :as sec]
             [bb-agent.taste-recall :as recall]
             [bb-agent.tool.common :as common]
             [clojure.set :as cset]
@@ -167,18 +168,19 @@
   "Record or reinforce a taste rule in `<home>/state/taste.edn`.
    Repeated keys reinforce `:confidence` asymptotically up to 0.99.
    Opposite-polarity rules overlapping primary terms supersede the older rule."
-  [{:keys [rule polarity domain prefer-terms avoid-terms recall-terms examples source pinned? confidence now-ms]
+  [{:keys [rule polarity domain prefer-terms avoid-terms recall-terms examples source provenance exposure user-messages pinned? confidence now-ms]
     :or {polarity :prefer source :explicit pinned? false now-ms (System/currentTimeMillis)}
     :as args}]
   (let [r-text (clip-str rule 200)
+        prov (keyword (or provenance source :explicit))
+        untrusted? (or (#{:web :group :external :untrusted} prov) (:external? exposure) (:suspicious? exposure))
+        verdict (when-not (str/blank? r-text) (sec/memory-trust-verdict r-text exposure user-messages))
+        eff-pinned? (and (not untrusted?) (boolean pinned?))
         pol (let [k (keyword (or polarity :prefer))] (if (contains? valid-polarities k) k :prefer))
         dom (let [k (keyword (or domain (infer-domain r-text)))] (if (contains? valid-domains k) k :general))
         p-terms (recall/normalize-terms prefer-terms)
         a-terms (recall/normalize-terms avoid-terms)
-        scope (reduce (fn [acc field]
-                        (if (contains? args field)
-                          (assoc acc field (normalize-conditions field (get args field)))
-                          acc))
+        scope (reduce (fn [acc field] (if (contains? args field) (assoc acc field (normalize-conditions field (get args field))) acc))
                       {} [:require-terms :exclude-terms])
         cues (when (some? recall-terms) (normalize-recall-terms recall-terms))
         k (canonical-key pol r-text)
@@ -186,43 +188,31 @@
         out (volatile! nil)]
     (when (str/blank? r-text)
       (throw (ex-info "Taste rule text cannot be blank" {:rule rule})))
-    (mutate!
-     (fn [st]
-       (if-let [existing-id (get-in st [:by-key k])]
-         (if-let [ex (get-in st [:rules existing-id])]
-           (let [c (double (or (:confidence ex) init-conf))
-                 next-c (min 0.99 (+ c (* 0.35 (- 1.0 c))))
-                 merged (-> ex
-                            (assoc :confidence next-c
-                                   :updated/at-ms (long now-ms)
-                                   :pinned? (or (:pinned? ex) (boolean pinned?))
-                                   :superseded-by nil
-                                   :prefer-terms (vec (distinct (concat (:prefer-terms ex) p-terms)))
-                                   :avoid-terms (vec (distinct (concat (:avoid-terms ex) a-terms)))
-                                   :examples (merge-examples (:examples ex) examples))
-                            (merge scope)
-                            (cond-> cues (assoc :recall-terms cues))
-                            (update :reinforcements (fnil inc 1)))]
-             (vreset! out merged)
-             (assoc-in st [:rules existing-id] merged))
-           st)
-         (let [id (free-rule-id (:rules st) k)
-               rec (cond-> {:id id
-                             :key k
-                             :polarity pol
-                             :domain dom
-                             :rule r-text
-                             :prefer-terms p-terms
-                             :avoid-terms a-terms
-                             :examples (merge-examples {:good [] :bad []} examples)
-                             :confidence (min 0.99 (max 0.1 init-conf))
-                             :reinforcements 1
-                             :source (keyword (or source :explicit))
-                             :pinned? (boolean pinned?)
-                             :superseded-by nil
-                             :created/at-ms (long now-ms)
-                             :updated/at-ms (long now-ms)}
-                     cues (assoc :recall-terms cues)
+    (if (and verdict (not (:allowed? verdict)))
+      {:blocked? true :reason (:reason verdict) :verdict verdict}
+      (do (mutate!
+           (fn [st]
+             (if-let [existing-id (get-in st [:by-key k])]
+               (if-let [ex (get-in st [:rules existing-id])]
+                 (let [c (double (or (:confidence ex) init-conf))
+                       next-c (min 0.99 (+ c (* 0.35 (- 1.0 c))))
+                       merged (-> ex
+                                  (assoc :confidence next-c :updated/at-ms (long now-ms)
+                                         :pinned? (or (:pinned? ex) eff-pinned?) :superseded-by nil
+                                         :prefer-terms (vec (distinct (concat (:prefer-terms ex) p-terms)))
+                                         :avoid-terms (vec (distinct (concat (:avoid-terms ex) a-terms)))
+                                         :examples (merge-examples (:examples ex) examples))
+                                  (merge scope) (cond-> cues (assoc :recall-terms cues)) (update :reinforcements (fnil inc 1)))]
+                   (vreset! out merged) (assoc-in st [:rules existing-id] merged))
+                 st)
+               (let [id (free-rule-id (:rules st) k)
+                     rec (cond-> {:id id :key k :polarity pol :domain dom :rule r-text :provenance prov
+                                  :prefer-terms p-terms :avoid-terms a-terms
+                                  :examples (merge-examples {:good [] :bad []} examples)
+                                  :confidence (min 0.99 (max 0.1 init-conf)) :reinforcements 1
+                                  :source (keyword (or source :explicit)) :pinned? eff-pinned?
+                                  :superseded-by nil :created/at-ms (long now-ms) :updated/at-ms (long now-ms)}
+                           cues (assoc :recall-terms cues)
                      (seq scope) (merge scope))
                st* (reduce-kv
                     (fn [acc rid existing]
@@ -236,7 +226,7 @@
            (-> st*
                (assoc-in [:rules id] rec)
                (assoc-in [:by-key k] id))))))
-    @out))
+        @out))))
 
 (defn- revise-rule [st id patch]
   (let [r (get-in st [:rules id])]
