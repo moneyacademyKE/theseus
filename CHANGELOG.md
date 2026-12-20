@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.13.0 - 2026-12-20
+
+### Added — Readable PII-Free Failure-Signature Labels (`:failure/label`) & Probe-Clean RSI Clustering (Pillar 3 — RSI, ADR 0214)
+
+- **Secret-Redacted, PII-Free `:failure/label` Persistence (`src/bb_agent/action_receipts.clj` `failure-label`, `append-receipt!`, `cluster-failures`, ADR 0214):** Persists a bounded (`<= 96` chars), `session/redact-secrets` + `normalize-signature-text` label alongside `:failure/key` on failed tool receipts (`27.09 µs`/failure, `0 µs` on `:ok? true` calls, 100% backward-compatible with existing receipts) and propagates `:failure/label` into every failure cluster.
+- **Readable RSI Digest & Proposals + Probe-Session Exclusion Parity (`src/bb_agent/rsi.clj` `digest`, `write-digest!`, `failure-signature-opportunities`, ADR 0214):** Unifies `probe-session?` filtering across `digest` and `evidence-inputs` so chaos/fixture runs cannot pollute `:failure-clusters`; adds the `label` column to `state/rsi/digest.md` and includes normalized defect shapes directly in `rsi/analyze` / `brain/improvements.md` suggestions.
+- **Tests & Chaos:** Added `failure-labels-are-pii-free-readable-and-digest-excludes-probe-sessions` in `test/bb_agent/rsi_empirical_test.clj` and deterministic chaos probe `:rsi-receipts-persist-pii-free-readable-labels-and-exclude-probes` in `src/bb_agent/chaos_probes_v196.clj` (`248/248`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 283, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/action_receipts.clj src/bb_agent/rsi.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 248, :total 248, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `rsi-empirical-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 48, :assertions 303, :failures 0, :errors 0, :exit 0}`
+
 ## v2.12.0 - 2026-12-20
 
 ### Added — Built-In Live RDD Micro-Benchmark (`repl_eval` `inspect` `kind: "bench"`, Pillar 1 — RDD, ADR 0213)
