@@ -1648,4 +1648,28 @@
                           (nil? d2)))
                    (finally
                      (stop! ws)
+                     (fs/delete-tree ws)))))
+   (run-probe :repl-trace-records-timeline-inspects-paths-pins-and-diffs-across-time
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2290-tt-"}))
+                     run-repl! (requiring-resolve 'bb-agent.repl/run-repl-tool!)
+                     stop! (requiring-resolve 'bb-agent.repl-session/stop-server!)]
+                 (try
+                   (fs/create-dirs (fs/path ws "src" "demo"))
+                   (spit (str (fs/path ws "bb.edn")) "{:paths [\"src\"]}\n")
+                   (spit (str (fs/path ws "src" "demo" "tt.clj"))
+                         "(ns demo.tt)\n(defn s1 [m] (assoc m :v 1 :n {:k :old}))\n(defn s2 [m] (assoc m :v 2 :n {:k :new}))\n(defn go [m] (s2 (s1 m)))\n")
+                   (let [r (run-repl! {:action "trace" :op "run" :target "demo.tt" :code "(demo.tt/go {})" :cwd ws :session/id "c-v2290"})
+                         fs (:trace/frames r)
+                         f1 (first (filter (fn [f] (= "demo.tt/s1" (:fn f))) fs))
+                         f2 (first (filter (fn [f] (= "demo.tt/s2" (:fn f))) fs))
+                         insp (run-repl! {:action "trace" :op "inspect" :idx (:idx f2) :path [:n :k] :cwd ws :session/id "c-v2290"})
+                         df (run-repl! {:action "trace" :op "diff" :from_idx (:idx f1) :to_idx (:idx f2) :cwd ws :session/id "c-v2290"})]
+                     (and (= :ok (:status r))
+                          (= 3 (:trace/frame-count r))
+                          (= ":new" (:value insp))
+                          (false? (:equal? df))
+                          (str/includes? (str (:only-in-before df)) ":old")
+                          (str/includes? (str (:only-in-after df)) ":new")))
+                   (finally
+                     (stop! ws)
                      (fs/delete-tree ws)))))])

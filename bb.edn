@@ -222,6 +222,7 @@
                                [bb-agent.robustness-wave2-test]
                                [bb-agent.repl-test]
                                [bb-agent.repl-retest-test]
+                               [bb-agent.repl-trace-test]
                                [bb-agent.clj-delims-test]
                                [bb-agent.archetypes-test]
                                [bb-agent.archetype-live-wiring-test]
@@ -441,6 +442,7 @@
                                              'bb-agent.robustness-wave2-test
                                              'bb-agent.repl-test
                                              'bb-agent.repl-retest-test
+                                             'bb-agent.repl-trace-test
                                              'bb-agent.clj-delims-test
                                              'bb-agent.archetypes-test
                                              'bb-agent.archetype-live-wiring-test

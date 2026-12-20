@@ -219,7 +219,7 @@
                                                                     (get-in req [:tool/args "action"])
                                                                     "eval")
                                                                 name clojure.string/lower-case)]
-                                                (contains? #{"eval" "test" "reload" "inspect" "taps"} act)))))
+                                                (contains? #{"eval" "test" "retest" "reload" "inspect" "taps" "trace" "speculate"} act)))))
                             (swap! (:repl/evals cfg) inc))
                           res))
          gate (when-not (:tool/args-malformed? request)

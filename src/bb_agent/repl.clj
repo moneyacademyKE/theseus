@@ -17,6 +17,7 @@
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-retest :as repl-retest]
             [bb-agent.repl-session :as repl-session]
+            [bb-agent.repl-trace :as repl-trace]
             [bb-agent.speculative :as speculative]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.process :as process]
@@ -58,18 +59,13 @@
 
 (defn discover-nrepl-port
   "Read `.nrepl-port` in `dir` (if present and valid integer in 1..65535)."
-  [dir]
-  (repl-session/discover-nrepl-port dir))
+  [dir] (repl-session/discover-nrepl-port dir))
 
 (def ^:private bb-val-marker "__THESEUS_REPL_VAL__:")
 
 (defn- read-code-forms [code]
-  (try
-    (edamame/parse-string-all (str code)
-                              {:all true
-                               :auto-resolve {:current 'user}
-                               :readers (fn [_] identity)})
-    (catch Exception _e nil)))
+  (try (edamame/parse-string-all (str code) {:all true :auto-resolve {:current 'user} :readers (fn [_] identity)})
+       (catch Exception _e nil)))
 
 (def ^:private hoistable-heads
   "Forms that establish a var or alias. Hoisted to top level before eval."
@@ -470,6 +466,7 @@
               "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
               "speculate" (speculative/speculate! {:setup (arg args :setup) :candidates (arg args :candidates)
                                                    :verify (arg args :verify) :timeout-ms t-ms})
+              "trace" (repl-trace/handle-trace-args! args {:cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
               "restart" (if-let [info (repl-session/restart-server! cwd)]
                           (assoc info :ok? true :action :restart)
                           {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
