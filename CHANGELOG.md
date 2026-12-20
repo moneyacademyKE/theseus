@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.198.0 - 2026-12-20
+
+### Added — Structured Live `find-doc` Introspection in `repl_eval` (ADR 0199)
+
+- **RDD — `repl_eval` `inspect` `kind: "find-doc"` (`src/bb_agent/repl_ops.clj`, `src/bb_agent/tools.clj`, ADR 0199):** Added structured, bounded docstring + symbol search (`:find-doc`) across all loaded nREPL namespaces. Ranks project & library namespaces ahead of `clojure.*`, clips docstrings to a single 140-char line, and returns up to 25 `{:symbol :arglists :doc}` maps without stdout wall-of-text bloat. Kept `src/bb_agent/repl_ops.clj` under 500 LOC (`anti-slop` `0/100`). See [ADR 0199](docs/adr/0199-v1-198-0-repl-inspect-find-doc.md).
+- **Tests & Chaos:** Added `inspect-find-doc-searches-docstrings-and-ranks-project-vars-before-core` in `test/bb_agent/v1118_rdd_introspection_reload_test.clj` and deterministic chaos probe `:rdd-inspect-find-doc-ranks-project-vars-before-core` in `src/bb_agent/chaos_probes_hardening.clj` (`229/229`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 276, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl_ops.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 229, :total 229, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `v1118-rdd-introspection-reload-test` + 4 e2e suites: `{:tests 32, :assertions 171, :failures 0, :errors 0, :exit 0}`
+
 ## v1.197.0 - 2026-12-20
 
 ### Added — Duration-Bounded H.264 Bitrate Cap for Social Video Transcoding (ADR 0198)
