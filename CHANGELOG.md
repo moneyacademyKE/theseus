@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.197.0 - 2026-12-20
+
+### Added — Duration-Bounded H.264 Bitrate Cap for Social Video Transcoding (ADR 0198)
+
+- **Agent Effectiveness / Live Friction (`src/bb_agent/social_video.clj`, ADR 0198):** Added pure `target-maxrate-kbps [duration]` targeting `<= 42 MB` total (`500 kbps` floor, `3500 kbps` cap, `2800 kbps` default) and wired `-crf 24 -maxrate <N>k -bufsize <2N>k` into `normalize-args`. Fixes the live defect where re-encoding a `38 MB` 6-minute HEVC TikTok with unbounded `-crf 21` bloated `video.mp4` **4.1× to `155 MB`**, bypassing the `<= 45 MB` Bot API `sendVideo` fast-path (`v1.196.1`) and stalling the single-worker downloader queue on MTProto for 10+ minutes. See [ADR 0198](docs/adr/0198-v1-197-0-social-video-bitrate-bound-and-fastpath.md).
+- **Tests & Chaos:** Added bitrate-cap assertions in `test/bb_agent/social_video_test.clj` and deterministic chaos probe `:social-video-transcode-bitrate-bounded-under-bot-api-cap` in `src/bb_agent/chaos_probes_hardening.clj` (`228/228`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 276, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/social_video.clj`: `{:status "PASS", :exit 0}`
+- `bb certify`: `{:passed 228, :total 228, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `social-video-test` + `telegram-social-video-test` + 4 e2e suites: `{:tests 42, :assertions 250, :failures 0, :errors 0, :exit 0}`
+
 ## v1.196.1 - 2026-12-20
 
 ### Fixed — Downloader Topic Head-of-Line Hang (`sendVideo` Fast-Path + Size-Scaled MTProto Timeout)
