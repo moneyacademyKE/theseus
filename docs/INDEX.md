@@ -222,6 +222,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0228 — Portable Session Teleport (`bb sessions export` & `import`, `v2.27.0`)](adr/0228-v2-27-0-portable-session-teleport.md)
 - [ADR 0229 — Structural `clojure.data/diff` Diagnostics on Live `repl_eval` Test Failures (`v2.28.0`)](adr/0229-v2-28-0-structural-test-diffs.md)
 - [ADR 0230 — Programmable Time-Travel Value Inspector & Structural Timeline Diffs (`v2.29.0`)](adr/0230-v2-29-0-time-travel-value-inspector.md)
+- [ADR 0231 — Full Programmable FlowStorm Parity: `stack`, `stats`, `find`, Multi-Thread Attribution & Flowbook `.edn.gz` Save/Load (`v2.30.0`)](adr/0231-v2-30-0-flowstorm-stack-stats-find-flowbook.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

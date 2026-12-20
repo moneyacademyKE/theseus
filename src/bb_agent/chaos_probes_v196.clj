@@ -1672,4 +1672,31 @@
                           (str/includes? (str (:only-in-after df)) ":new")))
                    (finally
                      (stop! ws)
+                     (fs/delete-tree ws)))))
+   (run-probe :repl-trace-stack-stats-find-threads-and-flowbook-save-load
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2300-fb-"}))
+                     fb (str (fs/path ws "fb.edn.gz"))
+                     run-repl! (requiring-resolve 'bb-agent.repl/run-repl-tool!)
+                     stop! (requiring-resolve 'bb-agent.repl-session/stop-server!)]
+                 (try
+                   (fs/create-dirs (fs/path ws "src" "demo"))
+                   (spit (str (fs/path ws "bb.edn")) "{:paths [\"src\"]}\n")
+                   (spit (str (fs/path ws "src" "demo" "fb.clj"))
+                         "(ns demo.fb)\n(defn c [m] (assoc m :z 9))\n(defn b [m] (c (assoc m :y 2)))\n(defn a [m] (b (assoc m :x 1)))\n")
+                   (let [r (run-repl! {:action "trace" :op "run" :target "demo.fb" :code "(demo.fb/a {})" :cwd ws :session/id "c-v2300"})
+                         fc (first (filter (fn [f] (= "demo.fb/c" (:fn f))) (:trace/frames r)))
+                         stk (run-repl! {:action "trace" :op "stack" :idx (:idx fc) :cwd ws :session/id "c-v2300"})
+                         sts (run-repl! {:action "trace" :op "stats" :cwd ws :session/id "c-v2300"})
+                         fnd (run-repl! {:action "trace" :op "find" :code "(fn [{:keys [ret]}] (= 9 (:z ret)))" :cwd ws :session/id "c-v2300"})
+                         sv (run-repl! {:action "trace" :op "save" :file fb :cwd ws :session/id "c-v2300"})
+                         _ (run-repl! {:action "trace" :op "clear" :cwd ws :session/id "c-v2300"})
+                         ld (run-repl! {:action "trace" :op "load" :file fb :cwd ws :session/id "c-v2300"})]
+                     (and (= :ok (:status r))
+                          (= ["demo.fb/a" "demo.fb/b" "demo.fb/c"] (mapv :fn (:trace/stack stk)))
+                          (= 3 (:trace/fn-count sts))
+                          (>= (:trace/matched fnd) 1)
+                          (= 3 (:trace/frame-count sv))
+                          (= 3 (:trace/loaded ld))))
+                   (finally
+                     (stop! ws)
                      (fs/delete-tree ws)))))])

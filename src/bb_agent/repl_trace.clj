@@ -9,11 +9,15 @@
    - Deep `:path` value inspection & `:def` pinning into the live REPL
    - Structural `clojure.data/diff` across any two points in time (`from-idx` <-> `to-idx`)
      or single-frame input->output (`idx` alone diffs `(first args)` vs `ret`)."
-  (:require [bb-agent.repl-ops :as repl-ops]
+  (:require [babashka.fs :as fs]
+            [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-session :as rs]
+            [bb-agent.session :as session]
             [clojure.edn :as edn]
             [clojure.string :as str]
-            [edamame.core :as edamame]))
+            [edamame.core :as edamame])
+  (:import [java.io ByteArrayInputStream ByteArrayOutputStream]
+           [java.util.zip GZIPInputStream GZIPOutputStream]))
 
 (def ^:private runtime-install-code
   "(do
@@ -67,17 +71,18 @@
                              (let [idx (swap! seq-a inc)
                                    pidx @pvar
                                    d @dvar
+                                   thr (.getName (Thread/currentThread))
                                    t0 (System/nanoTime)
                                    ts (str (java.time.Instant/now))]
                                (try
                                  (let [ret (with-bindings {pvar idx dvar (inc d)} (apply orig args))
                                        ms (/ (double (Math/round (* (/ (double (- (System/nanoTime) t0)) 1e6) 1000.0))) 1000.0)]
-                                   (rec! {:idx idx :parent-idx pidx :depth d :fn qname
+                                   (rec! {:idx idx :parent-idx pidx :depth d :thread thr :fn qname
                                           :args (vec args) :ret ret :error nil :ms ms :ts ts})
                                    ret)
                                  (catch Throwable t
                                    (let [ms (/ (double (Math/round (* (/ (double (- (System/nanoTime) t0)) 1e6) 1000.0))) 1000.0)]
-                                     (rec! {:idx idx :parent-idx pidx :depth d :fn qname
+                                     (rec! {:idx idx :parent-idx pidx :depth d :thread thr :fn qname
                                             :args (vec args) :ret nil
                                             :error {:type (.getName (class t))
                                                     :message (or (.getMessage t) (str t))
@@ -116,9 +121,19 @@
                (fn [f]
                  (let [pv @(find-var 'theseus.repl.trace/preview)]
                    (cond-> {:idx (:idx f) :parent-idx (:parent-idx f) :depth (:depth f)
-                            :fn (:fn f) :ms (:ms f) :args (pv (:args f) 180)}
+                            :thread (:thread f) :fn (:fn f) :ms (:ms f) :args (pv (:args f) 180)}
                      (:error f) (assoc :error (:error f))
                      (not (:error f)) (assoc :ret (pv (:ret f) 180))))))
+       (intern 'theseus.repl.trace 'edn-safe
+               (fn edn-safe [x depth]
+                 (cond
+                   (or (nil? x) (boolean? x) (number? x) (string? x) (keyword? x) (symbol? x)) x
+                   (> depth 6) (@(find-var 'theseus.repl.trace/preview) x 120)
+                   (map? x) (into {} (map (fn [[k v]] [(edn-safe k (inc depth)) (edn-safe v (inc depth))])) (take 64 x))
+                   (vector? x) (mapv #(edn-safe % (inc depth)) (take 64 x))
+                   (set? x) (set (map #(edn-safe % (inc depth)) (take 64 x)))
+                   (sequential? x) (mapv #(edn-safe % (inc depth)) (take 64 x))
+                   :else {:unreadable (.getName (class x)) :preview (@(find-var 'theseus.repl.trace/preview) x 120)})))
        (intern 'theseus.repl.trace 'ready? true))
      :trace-ready)")
 
@@ -205,12 +220,13 @@
                       :trace/frame-count (:frame-count p) :trace/frames (:frames p)}
                      (when-not (:ok? p) {:error (str "Traced code threw: " (get-in p [:error :message]))}))))))
 
-(defn- op-timeline! [opts {:keys [fn-filter query only-errors? from-idx to-idx limit]}]
+(defn- op-timeline! [opts {:keys [fn-filter thread-filter query only-errors? from-idx to-idx limit]}]
   (let [lim (max 1 (min 100 (long (or limit 30))))
         r (eval-edn! opts
             (str "(let [tl @@(find-var 'theseus.repl.trace/timeline)"
                  "      fs @(find-var 'theseus.repl.trace/frame-summary)"
                  "      fn-q " (pr-str (some-> fn-filter str str/trim str/lower-case not-empty))
+                 "      thr-q " (pr-str (some-> thread-filter str str/trim str/lower-case not-empty))
                  "      txt-q " (pr-str (some-> query str str/trim str/lower-case not-empty))
                  "      only-err? " (boolean only-errors?)
                  "      lo " (if (integer? from-idx) from-idx "nil")
@@ -220,6 +236,7 @@
                  "                             (and (or (nil? lo) (>= (:idx f) lo))"
                  "                                  (or (nil? hi) (<= (:idx f) hi))"
                  "                                  (or (not only-err?) (some? (:error f)))"
+                 "                                  (or (nil? thr-q) (clojure.string/includes? (clojure.string/lower-case (str (:thread f))) thr-q))"
                  "                                  (or (nil? fn-q) (clojure.string/includes? (clojure.string/lower-case (str (:fn f))) fn-q)))))"
                  "                   (map fs)"
                  "                   (filter (fn [sf]"
@@ -322,21 +339,145 @@
                                  :trace/frame-count (:frame-count p)
                                  :trace/error-count (:error-count p)}))))
 
+(defn- op-stack! [opts idx]
+  (if-not (integer? idx)
+    {:ok? false :action :trace :trace/op :stack :error "trace stack requires integer :idx"}
+    (let [r (eval-edn! opts
+              (str "(let [tl @@(find-var 'theseus.repl.trace/timeline)"
+                   "      by-id (into {} (map (juxt :idx identity) tl))"
+                   "      fs @(find-var 'theseus.repl.trace/frame-summary)]"
+                   " (if-not (contains? by-id " idx ")"
+                   "   (pr-str {:error \"Frame not found for idx: " idx "\"})"
+                   "   (let [chain (loop [cur (get by-id " idx ") seen #{} acc []]"
+                   "                 (if (or (nil? cur) (contains? seen (:idx cur)) (>= (count acc) 64))"
+                   "                   (vec (reverse acc))"
+                   "                   (recur (when-let [p (:parent-idx cur)] (get by-id p))"
+                   "                          (conj seen (:idx cur)) (conj acc (fs cur)))))]"
+                   "     (pr-str {:idx " idx " :depth (count chain) :stack chain}))))"))
+          p (:parsed r)]
+      (cond
+        (not (:ok? r)) (assoc r :action :trace :trace/op :stack)
+        (:error p) (assoc (dissoc r :parsed) :ok? false :action :trace :trace/op :stack :error (:error p))
+        :else (merge (dissoc r :parsed) {:action :trace :trace/op :stack
+                                         :trace/idx (:idx p) :trace/depth (:depth p) :trace/stack (:stack p)})))))
+
+(defn- op-stats! [opts]
+  (let [r (eval-edn! opts
+            "(let [tl @@(find-var 'theseus.repl.trace/timeline)
+                   rnd (fn [x] (/ (double (Math/round (* (double x) 1000.0))) 1000.0))
+                   stats (->> (group-by :fn tl)
+                              (map (fn [[f xs]]
+                                     (let [ms (vec (sort (map #(double (or (:ms %) 0.0)) xs)))
+                                           n (count ms) tot (reduce + 0.0 ms)]
+                                       {:fn f :calls n :errors (count (filter :error xs))
+                                        :total-ms (rnd tot) :mean-ms (rnd (/ tot (double n)))
+                                        :p95-ms (rnd (nth ms (min (dec n) (long (Math/floor (* 0.95 (dec n)))))))
+                                        :max-ms (rnd (peek ms))})))
+                              (sort-by (comp - :total-ms)) vec)]
+               (pr-str {:total-frames (count tl) :fn-count (count stats) :stats stats}))")
+        p (:parsed r)]
+    (if-not (:ok? r)
+      (assoc r :action :trace :trace/op :stats)
+      (merge (dissoc r :parsed) {:action :trace :trace/op :stats
+                                 :trace/total-frames (:total-frames p)
+                                 :trace/fn-count (:fn-count p)
+                                 :trace/stats (:stats p)}))))
+
+(defn- op-find! [opts code limit]
+  (if (or (not (string? code)) (str/blank? code)
+          (= ::bad (try (edamame/parse-string code {:all true :auto-resolve {:current 'user} :readers (fn [_] identity)})
+                        (catch Exception _e ::bad))))
+    {:ok? false :action :trace :trace/op :find :error "trace find requires a valid Clojure predicate form in :code"}
+    (let [lim (max 1 (min 100 (long (or limit 30))))
+          r (eval-edn! opts
+              (str "(let [tl @@(find-var 'theseus.repl.trace/timeline)"
+                   "      fs @(find-var 'theseus.repl.trace/frame-summary)"
+                   "      pred (load-string " (pr-str code) ")"
+                   "      matched (vec (keep (fn [f] (when (try (boolean (pred f)) (catch Exception _e false)) (fs f))) tl))]"
+                   " (pr-str {:total (count tl) :matched (count matched) :frames (vec (take-last " lim " matched))}))"))
+          p (:parsed r)]
+      (if-not (:ok? r)
+        (assoc r :action :trace :trace/op :find)
+        (merge (dissoc r :parsed) {:action :trace :trace/op :find
+                                   :trace/total (:total p) :trace/matched (:matched p)
+                                   :trace/frames (:frames p)})))))
+
+(defn- gzip-str ^bytes [^String s]
+  (let [baos (ByteArrayOutputStream.)]
+    (with-open [gz (GZIPOutputStream. baos)]
+      (.write gz (.getBytes s "UTF-8")))
+    (.toByteArray baos)))
+
+(defn- gunzip-str ^String [^bytes bs]
+  (with-open [gz (GZIPInputStream. (ByteArrayInputStream. bs))]
+    (slurp gz :encoding "UTF-8")))
+
+(defn- op-save! [opts file-path]
+  (if (or (not (string? file-path)) (str/blank? file-path))
+    {:ok? false :action :trace :trace/op :save :error "trace save requires a destination path in :file"}
+    (let [r (eval-edn! opts
+              "(let [tl @@(find-var 'theseus.repl.trace/timeline)
+                     es @(find-var 'theseus.repl.trace/edn-safe)]
+                 (pr-str (mapv (fn [f] (-> f (update :args es 0) (update :ret es 0) (update :error es 0))) tl)))")]
+      (if-not (:ok? r)
+        (assoc r :action :trace :trace/op :save)
+        (let [frames (vec (:parsed r))
+              payload {:format :theseus-flowbook/v1 :saved-at (str (java.time.Instant/now))
+                       :frame-count (count frames) :frames frames}
+              redacted (session/redact-secrets (pr-str payload))
+              bs (gzip-str redacted)
+              dest (fs/path file-path)]
+          (when-let [par (fs/parent dest)] (fs/create-dirs par))
+          (fs/write-bytes dest bs)
+          (when-not (str/includes? (str/lower-case (System/getProperty "os.name" "")) "win")
+            (fs/set-posix-file-permissions dest "rw-------"))
+          (assoc (dissoc r :parsed) :action :trace :trace/op :save
+                 :trace/file (str dest) :trace/frame-count (count frames) :trace/bytes (alength bs)))))))
+
+(defn- op-load! [opts file-path]
+  (cond
+    (or (not (string? file-path)) (str/blank? file-path))
+    {:ok? false :action :trace :trace/op :load :error "trace load requires a flowbook path in :file"}
+
+    (not (fs/regular-file? file-path))
+    {:ok? false :action :trace :trace/op :load :error (str "Flowbook file not found: " file-path)}
+
+    :else
+    (let [raw (try (edn/read-string (gunzip-str (fs/read-all-bytes file-path)))
+                   (catch Exception e {:error (str "Invalid flowbook archive: " (ex-message e))}))]
+      (if (or (:error raw) (not= :theseus-flowbook/v1 (:format raw)) (not (vector? (:frames raw))))
+        {:ok? false :action :trace :trace/op :load :error (or (:error raw) "Unrecognized flowbook format")}
+        (let [frames (:frames raw)
+              max-id (reduce max -1 (keep :idx frames))
+              r (eval-edn! opts
+                  (str "(do (reset! @(find-var 'theseus.repl.trace/timeline) '" (pr-str frames) ")"
+                       "    (reset! @(find-var 'theseus.repl.trace/seq-id) " max-id ")"
+                       "    (pr-str {:loaded " (count frames) "}))"))]
+          (if-not (:ok? r)
+            (assoc r :action :trace :trace/op :load)
+            (assoc (dissoc r :parsed) :action :trace :trace/op :load
+                   :trace/file (str file-path) :trace/loaded (count frames))))))))
+
 (defn handle-trace!
   "Dispatch `repl_eval {:action \"trace\" :op ...}` operations."
-  [{:keys [op target code keep? fn-filter query only-errors? idx from-idx to-idx field path def-sym limit] :as opts}]
+  [{:keys [op target code keep? fn-filter thread-filter query only-errors? idx from-idx to-idx field path def-sym file limit] :as opts}]
   (let [norm-op (some-> (or op "status") name str/lower-case (str/replace "_" "-"))]
     (case norm-op
       "trace" (op-trace! opts target)
       "untrace" (op-untrace! opts target)
       "run" (op-run! opts target code keep?)
-      "timeline" (op-timeline! opts {:fn-filter fn-filter :query query :only-errors? only-errors?
-                                     :from-idx from-idx :to-idx to-idx :limit limit})
+      "timeline" (op-timeline! opts {:fn-filter fn-filter :thread-filter thread-filter :query query
+                                     :only-errors? only-errors? :from-idx from-idx :to-idx to-idx :limit limit})
       "inspect" (op-inspect! opts {:idx idx :field field :path path :def-sym def-sym})
       "diff" (op-diff! opts {:idx idx :from-idx from-idx :to-idx to-idx :field field :path path})
+      "stack" (op-stack! opts idx)
+      "stats" (op-stats! opts)
+      "find" (op-find! opts code limit)
+      "save" (op-save! opts file)
+      "load" (op-load! opts file)
       "clear" (op-clear! opts)
       "status" (op-status! opts)
-      {:ok? false :action :trace :error (str "Unknown trace op: " norm-op " (use: trace, untrace, run, timeline, inspect, diff, clear, status)")})))
+      {:ok? false :action :trace :error (str "Unknown trace op: " norm-op " (use: trace, untrace, run, timeline, inspect, diff, stack, stats, find, save, load, clear, status)")})))
 
 (defn- arg* [m k]
   (let [n (name k)
@@ -349,9 +490,9 @@
   (handle-trace!
    {:op (arg* args :op) :target (arg* args :target) :code (arg* args :code)
     :keep? (boolean (or (arg* args :keep?) (arg* args :keep)))
-    :fn-filter (arg* args :fn) :query (arg* args :query)
+    :fn-filter (arg* args :fn) :thread-filter (arg* args :thread) :query (arg* args :query)
     :only-errors? (boolean (or (arg* args :only-errors?) (arg* args :only-errors)))
     :idx (arg* args :idx) :from-idx (arg* args :from-idx) :to-idx (arg* args :to-idx)
     :field (arg* args :field) :path (arg* args :path) :def-sym (arg* args :def)
-    :limit (arg* args :limit) :ns (arg* args :ns)
+    :file (arg* args :file) :limit (arg* args :limit) :ns (arg* args :ns)
     :cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port}))
