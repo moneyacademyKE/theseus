@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## v2.33.0 - 2026-12-20
+
+### Fixed — Crossed-Term & Scope-Aware Taste Conflict Unification (Pillar 2 — Learning Taste Effectively, Class-of-Defect Repair, ADR 0234)
+
+- **Unified `taste_recall/rules-conflict?` Across `record!`, `revise-rule`, and `audit` (`src/bb_agent/taste_recall.clj`, `src/bb_agent/taste.clj`, ADR 0234):** Replaced the broken polarity-only `opposite-primary-conflict?` with the exact crossed-term, scope-aware `recall/rules-conflict?` (`prefer ∩ avoid` + `not scopes-disjoint?`), eliminating 3 simultaneous preference-learning defects while reducing net LOC (`-8` lines in `taste.clj`):
+  1. Agreeing avoid rules (`"never use python"`) no longer destroy `"prefer babashka over python"`.
+  2. Same-polarity crossed-term reversals (`"prefer python over bash"`) now cleanly supersede `"prefer babashka over python"`.
+  3. Disjoint-scope rules (`:require-terms ["web"]` vs `:exclude-terms ["web"]`) now coexist without clobbering each other, and `revise!` rejects self-contradictory `prefer ∩ avoid` edits.
+- **Tests & Chaos:** Added `taste-crossed-term-conflict-preserves-agreement-supersedes-reversals-and-respects-scopes` in `test/bb_agent/taste_loop_test.clj` and deterministic chaos probe `:taste-crossed-term-conflict-unifies-record-revise-and-audit` in `src/bb_agent/chaos_probes_v196.clj` (`268/268`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 290, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/taste.clj src/bb_agent/taste_recall.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 268, :total 268, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `taste-test` + `taste-loop-test`: `{:tests 26, :assertions 325, :failures 0, :errors 0, :exit 0}`
+- 4 e2e suites: `{:tests 29, :assertions 149, :failures 0, :errors 0, :exit 0}`
+
 ## v2.32.0 - 2026-12-20
 
 ### Added — Execution Call-Flow Graphs (`graph`) & Domain I/O Lenses (`lens`) from Remaining FlowStorm Plugins (Pillar 1 — RDD, ADR 0233)
