@@ -1535,4 +1535,20 @@
                             (= :working (:tier c1))
                             (false? (:pinned? c1))
                             (false? (:pinned? c2)))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :dream-consolidates-recent-human-sessions-and-advances-watermark
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2210-dr-"}))
+                     sdir (fs/path home "state" "sessions")
+                     dream! (requiring-resolve 'bb-agent.dream/dream!)]
+                 (try
+                   (fs/create-dirs sdir)
+                   (spit (str (fs/path sdir "cli-9.edn"))
+                         (pr-str [{:user/input "Always use babashka instead of python."}]))
+                   (with-redefs [config/home (constantly home)]
+                     (let [now (+ (System/currentTimeMillis) 5000)
+                           r1 (dream! {:now-ms now})
+                           r2 (dream! {:now-ms (+ now 1000)})]
+                       (and (= 1 (:dream/sessions-scanned r1))
+                            (pos? (:dream/taste-recorded r1))
+                            (= 0 (:dream/sessions-scanned r2)))))
                    (finally (fs/delete-tree home)))))])

@@ -213,6 +213,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0219 — Subagent Git Worktree Diff Capture, Branch Retention & Pruning (`v2.18.0`)](adr/0219-v2-18-0-subagent-worktree-diff-and-branch-retention.md)
 - [ADR 0220 — Provider Rate-Limit Reset-Window Tracking & Cooldown-Aware Fallback Routing (`v2.19.0`)](adr/0220-v2-19-0-provider-ratelimit-reset-cooldown.md)
 - [ADR 0221 — Provenance & Taint-Gated Memory and Taste Writes (`v2.20.0`)](adr/0221-v2-20-0-taint-gated-memory-and-taste-provenance.md)
+- [ADR 0222 — Watermarked Background "Dreaming" Consolidation (`bb dream`, `v2.21.0`)](adr/0222-v2-21-0-watermarked-background-dreaming.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
