@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v1.188.0 - 2026-12-20
+
+### Fixed — Restore Green CI (`telegram_commands_test.clj`) & Monotonic Release Versioning
+
+- **CI Fix (`test/e2e/telegram_commands_test.clj:211`):** Updated `model-picker` assertion from raw `"/model <provider/name>"` to HTML-escaped `"/model &lt;provider/name&gt;"` to match `v1.149.0`'s Telegram `parse_mode=HTML` rich-text rendering on slash-command replies.
+- **Monotonic Release Stamp:** Restored monotonic semver (`v1.188.0`) after `v1.187.0` (`f368f42`, `opencrabs` provider) and `v1.186.0` (`48eb64e`, edit preview) landed out of order.
+- **Verified receipts:** `bb test:e2e:telegram-commands` (`17` tests / `54` assertions, `0` failures), `bb lint` (`0` errors, `0` warnings), **220/220 chaos probes**, and `bb certify` (`100/100`, Grade `A+`, Certified: YES).
+
 ## v1.186.0 - 2026-12-20
 
 - **Agent Effectiveness — Preview an edit before writing.** Pass `preview: true` to `edit_file` to validate a proposed edit and inspect a bounded before/after excerpt without writing, snapshotting, running verification, or reloading code. Omit the flag to apply the edit normally. See [ADR 0189](docs/adr/0189-v1-186-0-edit-preview.md).
