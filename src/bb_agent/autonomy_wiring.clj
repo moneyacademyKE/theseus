@@ -276,59 +276,36 @@
                        (seq (:signals san)) (assoc :security/signals (:signals san))))
                    res*))
                res*)
-        res** (if (and (= :ok (:status res*))
-                       (mutating-write-call? tname args)
-                       (or (:path args) (:file args)))
+        res** (if (and (= :ok (:status res*)) (mutating-write-call? tname args) (or (:path args) (:file args)))
                 (let [fp (str (or (:path args) (:file args)))
                       body (str (or (:content args) (:new_text args) (:form args) ""))
                       hits (when-not (str/blank? body) (anti-slop/detect-file-slop fp body))
-                      sensor (when-not (false? (:sensor/enabled? cfg))
-                               (try (sensor-loop/after-edit! fp {:cwd (:cwd cfg)
-                                                                 :run-kondo? (not (false? (:sensor/kondo? cfg)))})
-                                    (catch Throwable t (log-err "sensor-loop" t) nil)))]
-                  (cond-> res*
-                    (seq hits) (assoc :anti-slop/warnings (vec (take 5 hits)))
-                    sensor (assoc :sensor/report sensor)))
+                      sensor (sensor-loop/maybe-after-edit! fp cfg)]
+                  (cond-> res* (seq hits) (assoc :anti-slop/warnings (vec (take 5 hits))) sensor (assoc :sensor/report sensor)))
                 res*)
+        record? (boolean (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg)))
         eff-hint (tool-efficiency/record-and-advise! (:session/id cfg) tname args res**)
-        cryst (try
-                (crystallizer/observe-outcome!
-                 {:session-id (:session/id cfg)
-                  :tool tname :args args :ok? (= :ok (:status res**))
-                  :error (when (not= :ok (:status res**))
-                           (or (:error/message res**) (:stderr res**) (:output res**)))
-                  :persist? (boolean (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg)))})
-                (catch Throwable t (log-err "crystallizer" t) nil))
-        res** (cond-> res**
-                eff-hint (assoc :efficiency/hint eff-hint)
-                (:hint cryst) (assoc :crystallizer/recovery-hint (:hint cryst)))]
+        cryst (crystallizer/maybe-observe! tname args res** cfg record?)
+        res** (cond-> res** eff-hint (assoc :efficiency/hint eff-hint) (:hint cryst) (assoc :crystallizer/recovery-hint (:hint cryst)))]
     (when-not (false? (:hooks/enabled? cfg))
       (try
-        (let [hs (project-hooks (:cwd cfg) cfg)]
-          (when (seq hs)
-            (hooks/run-hooks! hs {:event :post-tool-use :tool tname
-                                  :session-id (:session/id cfg)
-                                  :cwd (or (:cwd cfg) (System/getProperty "user.dir"))
-                                  :input {:status (name (or (:status res**) :unknown))}})))
+        (when-let [hs (seq (project-hooks (:cwd cfg) cfg))]
+          (hooks/run-hooks! hs {:event :post-tool-use :tool tname :session-id (:session/id cfg)
+                                :cwd (or (:cwd cfg) (System/getProperty "user.dir"))
+                                :input {:status (name (or (:status res**) :unknown))}}))
         (catch Throwable t (log-err "post-hook" t))))
-    (when (and (not (false? (:tool-breaker/enabled? cfg)))
-               (tool-breaker/guarded-tool? tname))
+    (when (and (not (false? (:tool-breaker/enabled? cfg))) (tool-breaker/guarded-tool? tname))
       (try
         (tool-breaker/record-outcome! tname (= :ok (:status res**))
-                                      (cond-> {}
-                                        (:tool-breaker/now-ms cfg)
-                                        (assoc :now-ms (:tool-breaker/now-ms cfg))))
+                                      (cond-> {} (:tool-breaker/now-ms cfg) (assoc :now-ms (:tool-breaker/now-ms cfg))))
         (catch Throwable t (log-err "tool-breaker" t))))
-    (when (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg))
+    (when record?
       (try
         (action-receipts/append-receipt!
-         (cond-> {:session/id (:session/id cfg)
-                  :tool tname
-                  :kind (if (= :ok (:status res**)) :ok :error)
-                  :ok? (= :ok (:status res**))
+         (cond-> {:session/id (:session/id cfg) :tool tname
+                  :kind (if (= :ok (:status res**)) :ok :error) :ok? (= :ok (:status res**))
                   :ms (long (or (:ms res**) 0))}
-           (not= :ok (:status res**))
-           (assoc :error (or (:error/message res**) (:stderr res**) (:output res**)))))
+           (not= :ok (:status res**)) (assoc :error (or (:error/message res**) (:stderr res**) (:output res**)))))
         (catch Throwable t (log-err "action-receipt" t))))
     res**))
 

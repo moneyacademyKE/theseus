@@ -104,3 +104,12 @@
                               (str "Post-Edit Sensor caught " (count issues)
                                    " issue(s) in " (fs/file-name fp) ": "
                                    (str/join " | " issues))))))))
+
+(defn maybe-after-edit!
+  "Fail-open post-edit sensor hook for `autonomy_wiring/post-tool-pipeline`."
+  [file-path cfg]
+  (when-not (false? (:sensor/enabled? cfg))
+    (try (after-edit! file-path {:cwd (:cwd cfg) :run-kondo? (not (false? (:sensor/kondo? cfg)))})
+         (catch Throwable t
+           (binding [*out* *err*] (println (str "[autonomy:sensor-loop] " (.getMessage t))))
+           nil))))

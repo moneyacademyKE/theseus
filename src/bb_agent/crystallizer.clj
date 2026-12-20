@@ -129,6 +129,18 @@
 (defn clear-pending! []
   (reset! pending-failures {}))
 
+(defn maybe-observe!
+  "Fail-open live hook for `autonomy_wiring/post-tool-pipeline`."
+  [tname args res cfg persist?]
+  (try
+    (observe-outcome!
+     {:session-id (:session/id cfg) :tool tname :args args :ok? (= :ok (:status res))
+      :error (when (not= :ok (:status res)) (or (:error/message res) (:stderr res) (:output res)))
+      :persist? (boolean persist?)})
+    (catch Throwable t
+      (binding [*out* *err*] (println (str "[autonomy:crystallizer] " (.getMessage t))))
+      nil)))
+
 (defn sync-knowledge!
   "Render high-confidence crystallized recoveries (`wins >= min-wins`, default 2)
    to `brain/knowledge/crystallized-recoveries.md`. Returns {:path s :count n}."
