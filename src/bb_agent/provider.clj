@@ -407,7 +407,7 @@
   [provider {:keys [model messages images provider/config]
              :as request}]
   (let [_base-url (require-config config :base-url)
-        api-key (if (= :openai-compatible provider)
+        api-key (if (contains? #{:openai-compatible :opencrabs} provider)
                   (require-config config :api-key)
                   (let [k (:api-key config)]
                     (when (and (string? k) (not (str/blank? k))) k)))
@@ -418,12 +418,19 @@
         advertised-tools (or (:provider/tools request) (tools/active-definitions nil))
         on-delta (:stream/on-delta request)
         stream? (and (fn? on-delta) (empty? images))
-        inf-headers (infered-request-headers provider request)]
+        inf-headers (infered-request-headers provider request)
+        ;; Some gateways only answer clients that identify themselves: the
+        ;; OpenCrabs inference service 403s "client not accepted" for any
+        ;; User-Agent that is not opencrabs/<version>. A provider may declare
+        ;; its own :user-agent rather than every call site inventing one.
+        ua-headers (let [u (:user-agent config)]
+                     (when (and (string? u) (not (str/blank? u))) {"user-agent" u}))]
     (if stream?
       (let [post-stream (fn [include-usage?]
                           (http/post (openai-url config)
                                      {:headers (merge {"content-type" "application/json"
                                                        "accept" "text/event-stream"}
+                                                      ua-headers
                                                       inf-headers
                                                       (when api-key
                                                         {"authorization" (str "Bearer " api-key)}))
@@ -493,6 +500,7 @@
       (let [post! (fn [imgs]
                     (http/post (openai-url config)
                                {:headers (merge {"content-type" "application/json"}
+                                                ua-headers
                                                 inf-headers
                                                 (when api-key
                                                   {"authorization" (str "Bearer " api-key)}))
@@ -538,6 +546,11 @@
 
 (defmethod complete :infered-router [_ request]
   (complete-openai-compatible :infered-router request))
+
+(defmethod complete :opencrabs [_ request]
+  ;; Built-in OpenCrabs inference service: OpenAI-shaped wire, but the install
+  ;; identity (api-key) is mandatory — it is the only auth the service takes.
+  (complete-openai-compatible :opencrabs request))
 
 (defn- anthropic-url [{:keys [base-url]}]
   (str (str/replace (or base-url "") #"/+$" "") "/messages"))

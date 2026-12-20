@@ -385,7 +385,8 @@
                             [bb-agent.p1-bb-eval-test]
                             [bb-agent.p1-canonical-roots-test]
                             [bb-agent.denial-message-test]
-                            [bb-agent.platform-test])
+                            [bb-agent.platform-test]
+                            [bb-agent.opencrabs-provider-test])
                     :task (let [{:keys [fail error]}
                                 (t/run-tests 'bb-agent.notify-listen-test
                                              'bb-agent.clean-test
@@ -608,7 +609,8 @@
                                           'bb-agent.delivery-target-test
                                           'bb-agent.plan-forecast-test
                                           'bb-agent.v1109-full-rdd-test
-                                          'bb-agent.v1110-rdd-bottlenecks-test)]
+                                          'bb-agent.v1110-rdd-bottlenecks-test
+                                          'bb-agent.opencrabs-provider-test)]
                                  (when (pos? (+ fail error))
                                    (System/exit 1)))}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."

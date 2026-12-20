@@ -94,3 +94,30 @@
                  cfg
                  (model-commands/parse "/models default openai-compatible gpt-4o"))]
         (is (false? (:ok? res)) "non-200 /models responses must be rejected")))))
+
+
+(deftest opencrabs-model-is-selectable-from-its-advertised-catalog
+  (let [seen (atom nil)
+        written (atom nil)
+        cfg {:provider :openai-compatible
+             :model "oai/current"
+             :providers {:opencrabs {:base-url "https://inference.example.test/v1"
+                                     :api-key "install-identity"
+                                     :user-agent "opencrabs/0.6.2"}}}]
+    (with-redefs [config/write-config! (fn [candidate]
+                                         (reset! written candidate)
+                                         candidate)
+                  babashka.http-client/get
+                  (fn [url opts]
+                    (reset! seen {:url url :headers (:headers opts)})
+                    {:status 200
+                     :body "{\"data\":[{\"id\":\"deepseek-v4.1-flash\"}]}"})]
+      (let [result (model-commands/apply!
+                    cfg
+                    (model-commands/parse
+                     "/models default opencrabs deepseek-v4.1-flash"))]
+        (is (:ok? result))
+        (is (= :opencrabs (:provider @written)))
+        (is (= "deepseek-v4.1-flash" (:model @written)))
+        (is (= "https://inference.example.test/v1/models" (:url @seen)))
+        (is (= "Bearer install-identity" (get-in @seen [:headers "authorization"])))))))

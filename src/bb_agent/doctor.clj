@@ -18,6 +18,7 @@
 
 (def ^:private provider-required-keys
   {:openai-compatible [:base-url :api-key]
+   :opencrabs [:base-url :api-key]
    :infered-local [:base-url]
    :infered-router [:base-url]
    :anthropic-compatible [:base-url :api-key]})
@@ -88,7 +89,7 @@
    existed while the owner believed it did; 7 brief runs and 2 RSI turns
    died on a single-provider path that looked guarded. Keep this list
    current in the same change that adds a new top-level config key."
-  #{:providers :provider :model :session/id :provider/fallbacks
+  #{:providers :provider :model :models :session/id :provider/fallbacks
     :tools/enable-optional :tools/lazy? :nudge-final-rounds :nudge-interval :max-tool-rounds :max-rounds
     :vision-chain :vision-model :goal :goal/max-authoring-rounds
     :policy :policy/secret-firewall? :approval/mode :notify :delivery :telegram :web :miniapp
