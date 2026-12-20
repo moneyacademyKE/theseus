@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.23.0 - 2026-12-20
+
+### Added — Session Retention, GZIP Archival & Storage Budgeting (`bb sessions compact`, Pillar 3/4 — Hermes Steal #1, ADR 0224)
+
+- **Archive-Then-Trim Session Compaction (`src/bb_agent/session_search.clj` `compact-sessions!`, `src/bb_agent/dream.clj`, ADR 0224):** Adds `bb sessions compact [--dry-run]` (and wires it into `bb dream`) — detects oversized session logs (`> 8 MB` default), archives the full original via JDK `GZIPOutputStream` to `state/sessions/archive/<name>.<ts>.edn.gz` before atomically trimming live logs to the newest `40` turns (`0600`), skipping corrupt files safely.
+- **Tests & Chaos:** Added `session-compaction-archives-gz-and-retains-newest-tail-turns` in `test/bb_agent/session_search_test.clj` and deterministic chaos probe `:session-compaction-archives-gz-and-retains-newest-tail-turns` in `src/bb_agent/chaos_probes_v196.clj` (`258/258`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 286, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/session_search.clj src/bb_agent/dream.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 258, :total 258, :score 100, :grade "A+", :certified true, :exit 0}`
+- `session-search-test` + `dream-test`: `{:tests 3, :assertions 35, :failures 0, :errors 0, :exit 0}`
+
 ## v2.22.0 - 2026-12-20
 
 ### Added — SSRF-Safe URL Metadata Pre-Fetch (`link-preview`, Pillar 4 — OpenClaw Steal #3, ADR 0223)
