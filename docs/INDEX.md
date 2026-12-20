@@ -187,6 +187,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0193 — Surface Recurring Failure Signatures in `rsi/analyze` & `rsi/propose!` (`v1.192.0`)](adr/0193-v1-192-0-rsi-failure-signature-opportunities.md)
 - [ADR 0194 — Wire Structured Parent Checkpoint Handoffs into `spawn_subagent` (`v1.193.0`)](adr/0194-v1-193-0-subagent-checkpoint-handoff-wiring.md)
 - [ADR 0195 — Topological Live Dependent Reload (`v1.194.0`)](adr/0195-v1-194-0-repl-reload-dependents.md)
+- [ADR 0196 — Deterministic Best-of-N Candidate Ranking & Bad-Exemplar Drift Check (`v1.195.0`)](adr/0196-v1-195-0-taste-candidate-ranking.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

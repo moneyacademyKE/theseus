@@ -260,3 +260,53 @@
      :contradictions (vec (take 20 contradictions))
      :redundant (vec (take 20 redundant))
      :unreachable (vec (take 20 unreachable))}))
+
+(defn rank-candidates? [candidates]
+  (and (vector? candidates) (<= 2 (count candidates) 8)
+       (every? #(and (string? %) (<= (count %) 8000) (not (str/blank? %))) candidates)))
+
+(defn- bad-exemplar-matches [text rules]
+  (let [low (str/lower-case (str (or text "")))]
+    (vec (for [r rules
+               ex (get-in r [:examples :bad])
+               :let [needle (str/trim (str (or ex "")))]
+               :when (and (>= (count needle) 6)
+                          (str/includes? low (str/lower-case needle)))]
+           {:rule-id (:id r) :example needle}))))
+
+(defn rank-outputs
+  "Deterministically rank 2–8 candidate drafts against active (or task-scoped)
+   taste rules (ADR 0196). Penalizes verbatim stored `:bad` exemplars (>= 6
+   chars) and breaks clean-score ties by positive `:prefer-terms` matches."
+  [candidates active query]
+  (let [eligible (when (some? query) (rank-eligible active query))
+        rules (if (some? query) (mapv first eligible) active)
+        scored? (or (nil? query) (seq rules))]
+    (if-not scored?
+      {:winner-index nil :tie? false :checked-rules 0 :ranking []}
+      (let [rows (mapv (fn [idx text]
+                         (let [res (score-output text rules nil)
+                               bads (bad-exemplar-matches text rules)
+                               eff (max 0 (- (long (:score res)) (* 15 (count bads))))]
+                           {:candidate-index (inc idx)
+                            :score (:score res)
+                            :effective-score eff
+                            :passed? (and (:passed? res) (empty? bads))
+                            :violations-count (count (:violations res))
+                            :bad-exemplar-count (count bads)
+                            :matched-prefers-count (count (:matched-prefers res))}))
+                       (range) candidates)
+            sort-key (fn [r] [(- (:effective-score r))
+                              (- (:matched-prefers-count r))
+                              (:violations-count r)
+                              (:candidate-index r)])
+            ranked (vec (sort-by sort-key rows))
+            top (first ranked)
+            nxt (second ranked)
+            tie? (boolean (and top nxt
+                               (= (subvec (sort-key top) 0 3)
+                                  (subvec (sort-key nxt) 0 3))))]
+        {:winner-index (:candidate-index top)
+         :tie? tie?
+         :checked-rules (count rules)
+         :ranking ranked}))))

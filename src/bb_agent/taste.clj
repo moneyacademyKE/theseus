@@ -375,18 +375,15 @@
   ([query opts] (:context (recall-preview query opts))))
 
 (defn stats []
-  (let [all (vals (:rules (load-store)))
-        active (remove :superseded-by all)]
-    {:total (count all)
-     :active (count active)
+  (let [all (vals (:rules (load-store))) active (remove :superseded-by all)]
+    {:total (count all) :active (count active)
      :superseded (count (filter :superseded-by all))
      :pinned (count (filter :pinned? active))
      :by-domain (frequencies (map :domain active))
      :by-polarity (frequencies (map :polarity active))}))
 
 (defn format-report []
-  (let [s (stats)
-        rules (list-rules {})]
+  (let [s (stats) rules (list-rules {})]
     (str "Taste Profile — active=" (:active s) " pinned=" (:pinned s) " superseded=" (:superseded s) "\n"
          (if (empty? rules)
            "(no active taste rules)"
@@ -397,10 +394,8 @@
                                     (double (:confidence r)) (long (:reinforcements r))
                                     (if (:pinned? r) " PIN" "")
                                     (str (:rule r)
-                                         (when (seq (:require-terms r))
-                                           (str " | recall requires " (pr-str (:require-terms r))))
-                                         (when (seq (:exclude-terms r))
-                                           (str " | recall excludes " (pr-str (:exclude-terms r)))))))
+                                         (when (seq (:require-terms r)) (str " | recall requires " (pr-str (:require-terms r))))
+                                         (when (seq (:exclude-terms r)) (str " | recall excludes " (pr-str (:exclude-terms r)))))))
                           rules))))))
 
 ;; ── Native Agent Tool Handler & CLI ──────────────────────────────────────────
@@ -408,9 +403,7 @@
 (defn- with-edit-result [f]
   (try (f)
        (catch clojure.lang.ExceptionInfo ex
-         (if (::edit-error (ex-data ex))
-           (common/error-result "taste_profile" (ex-message ex) {})
-           (throw ex)))))
+         (if (::edit-error (ex-data ex)) (common/error-result "taste_profile" (ex-message ex) {}) (throw ex)))))
 
 (defn handle-tool
   "Native `taste_profile` tool handler wired into `autonomy-wiring/tool-handlers`."
@@ -477,21 +470,27 @@
       "audit"
       (let [report (recall/audit-rules (select-rules (load-store) {:domain (:domain args) :min-confidence 0.0}))]
         (common/ok-result "taste_profile" (assoc report :output (pr-str report))))
+      "rank"
+      (with-edit-result
+        #(let [cands (:candidates args)
+               q (:query args)
+               _ (when-not (recall/rank-candidates? cands) (edit-error "Supply 2–8 nonblank candidate strings of at most 8000 characters each"))
+               _ (when (and (contains? args :query) (or (not (string? q)) (str/blank? q))) (edit-error "Query cannot be blank"))
+               res (recall/rank-outputs cands (select-rules (load-store) {:domain (:domain args) :min-confidence default-min-confidence}) q)]
+           (common/ok-result "taste_profile" (assoc res :output (pr-str res)))))
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
       (common/error-result "taste_profile" (str "Unknown taste_profile action: " act) {}))))
 
 (defn -main [& args]
-  (let [[cmd & more] args
-        arg (str/join " " more)]
+  (let [[cmd & more] args arg (str/join " " more)]
     (case cmd
       "list" (println (format-report))
       "stats" (println (pr-str (stats)))
       "record" (println (pr-str (record! {:rule arg :source :explicit})))
       "score" (println (pr-str (score-output arg {})))
-      "score-for" (println (pr-str (score-output (str/join " " (rest more))
-                                                {:query (or (first more) "")})))
+      "score-for" (println (pr-str (score-output (str/join " " (rest more)) {:query (or (first more) "")})))
       "pack" (println (or (pack-context arg {}) "(empty)"))
       "explain" (println (pr-str (explain-recall arg {})))
       "audit" (println (pr-str (recall/audit-rules (select-rules (load-store) {:min-confidence 0.0}))))

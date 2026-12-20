@@ -16,6 +16,7 @@
             [bb-agent.retry :as retry]
             [bb-agent.self-heal :as heal]
             [bb-agent.shell-lexer :as sl]
+            [bb-agent.taste :as taste]
             [bb-agent.tool :as tool]
             [bb-agent.tool.path :as tpath]
             [bb-agent.tool.process :as tproc]
@@ -378,4 +379,20 @@
                    (finally
                      (rsession/stop-server! tmp)
                      (fs/delete-tree tmp)
-                     (fs/delete-tree home)))))])
+                     (fs/delete-tree home)))))
+   (run-probe :taste-profile-rank-orders-candidates-by-bad-exemplars-and-prefer-terms
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-taste-rank-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (taste/handle-tool {:action "record" :rule "Reply with a table" :domain "prose"
+                                         :prefer_terms ["table"] :avoid_terms ["bullets"]
+                                         :good_example "| Shipped |" :bad_example "- Shipped"})
+                     (let [res (taste/handle-tool {:action "rank" :domain "prose" :query "format as table"
+                                                   :candidates ["Status:\n- Shipped v1"
+                                                                "Status: v1 live."
+                                                                "Status table: | Shipped |"]})]
+                       (and (= :ok (:status res))
+                            (= 3 (:winner-index res))
+                            (= [3 2 1] (mapv :candidate-index (:ranking res)))
+                            (= [100 100 85] (mapv :effective-score (:ranking res))))))
+                   (finally (fs/delete-tree home)))))])

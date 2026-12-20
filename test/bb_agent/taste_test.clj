@@ -517,3 +517,31 @@
                  (set (map :reason (:unreachable audit)))))
           (is (= 7 (:checked-rules cli-audit)))
           (is (false? (:ok? cli-audit))))))))
+
+(deftest taste-profile-rank-orders-candidates-by-bad-exemplars-and-prefer-terms
+  ;; ADR 0196: deterministic Best-of-N candidate ranking + verbatim bad-exemplar drift check
+  (with-tmp-home
+    (fn [_tmp]
+      (let [tool (get (wiring/tool-handlers) "taste_profile")]
+        (tool {:action "record" :rule "Reply with a table" :domain "prose"
+               :prefer_terms ["table"] :avoid_terms ["bullets"]
+               :good_example "| Shipped |" :bad_example "- Shipped"})
+        (let [res (tool {:action "rank" :domain "prose" :query "format as table"
+                         :candidates ["Status update:\n- Shipped v1"
+                                      "Status update: v1 is live."
+                                      "Status table: | Shipped | v1 |"]})
+              unmatched (tool {:action "rank" :domain "prose" :query "weather forecast"
+                               :candidates ["Sunny day" "Rainy day"]})
+              bad-input (tool {:action "rank" :candidates ["only one"]})]
+          (is (= :ok (:status res)))
+          (is (= 3 (:winner-index res)))
+          (is (false? (:tie? res)))
+          (is (= 1 (:checked-rules res)))
+          (is (= [3 2 1] (mapv :candidate-index (:ranking res))))
+          (is (= [100 100 85] (mapv :effective-score (:ranking res))))
+          (is (= [0 0 1] (mapv :bad-exemplar-count (:ranking res))))
+          (is (= [1 0 0] (mapv :matched-prefers-count (:ranking res))))
+          (is (= :ok (:status unmatched)))
+          (is (nil? (:winner-index unmatched)))
+          (is (= 0 (:checked-rules unmatched)))
+          (is (= :error (:status bad-input))))))))
