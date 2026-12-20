@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v2.31.0 - 2026-12-20
+
+### Added — Interactive Flowbooks: Datafy Serialization, Annotated Chapters, Self-Contained HTML Notebooks & Markdown Post-Mortems (`bb flowbook` & `repl_eval` `trace` `op: "flowbook"`, Pillar 1 — RDD, ADR 0232)
+
+- **Self-Contained Interactive Flowbook Notebooks (`src/bb_agent/repl_flowbook.clj`, wired into `src/bb_agent/repl_trace.clj`, `src/bb_agent/tools.clj`, `bb.edn`, ADR 0232):**
+  - **`clojure.datafy/datafy` serialization:** Upgraded `theseus.repl.trace/edn-safe` to datafy non-primitive, non-collection runtime objects (e.g. `ExceptionInfo`, namespaces, classes) before falling back to `{:unreadable ...}`.
+  - **Standalone offline `.html` Flowbooks (`:op "flowbook"` & `bb flowbook <trace.edn.gz>`):** Renders annotated narrative chapters (`:notes [{:idx :title :note}]`) with clickable `gotoLocation(idx)` time-travel jump links, filterable call-tree, causal stack breadcrumb, frame inspector, live frame-to-frame diff picker, and hotspot stats table — zero CDN, XSS-escaped, mandatory `session/redact-secrets`, `0600` perms.
+  - **Portable GFM `.md` Flowbooks:** Renders chapters, hotspot stats table, and indented execution timeline to Markdown for PRs, ADRs, and Telegram uploads.
+- **Tests & Chaos:** Added `test/bb_agent/repl_flowbook_test.clj` (registered in `bb.edn`, `290/290`) and deterministic chaos probe `:repl-flowbook-exports-datafied-redacted-interactive-html-and-md` in `src/bb_agent/chaos_probes_v196.clj` (`266/266`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 290, :never-run 0, :ghost 0, :exit 0}`
+- `bb certify`: `{:passed 266, :total 266, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-flowbook-test` + `repl-trace-test` + `repl-retest-test` + `repl-test`: `{:tests 17, :assertions 139, :failures 0, :errors 0, :exit 0}`
+- 4 e2e suites: `{:tests 29, :assertions 149, :failures 0, :errors 0, :exit 0}`
+
 ## v2.30.0 - 2026-12-20
 
 ### Added — Full Programmable FlowStorm Parity: `stack`, `stats`, `find`, Multi-Thread Attribution & Flowbook `.edn.gz` Save/Load (Pillar 1 — RDD, ADR 0231)
