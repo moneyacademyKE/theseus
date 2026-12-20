@@ -40,6 +40,22 @@
 ;; the compressed form overflows. The footer — the live status — is never
 ;; truncated.
 
+(defn- dedup-exact-entries
+  "Pure: entry maps → exact-duplicate groups. Always collapses consecutive :ok
+   calls with the exact same :name AND :context into {:count N}, keeping every
+   distinct context, every :running call, and every :failed call individual."
+  [entries]
+  (reduce (fn [groups e]
+            (let [top (peek groups)]
+              (if (and (= :ok (:status e))
+                       (= :ok (:status top))
+                       (= (:name e) (:name top))
+                       (= (:context e) (:context top)))
+                (update groups (dec (count groups)) update :count inc)
+                (conj groups (assoc e :count 1)))))
+          []
+          entries))
+
 (defn- compress-entries
   "Pure: entry maps → run-length groups. Consecutive :ok calls to the same
    tool collapse into one {:count N} group; :running and :failed entries
@@ -72,14 +88,26 @@
 
 (defn tool-context
   "The one-line hint for a tool call: the command for shell, the path for
-   file tools, a bounded pr-str otherwise. Redacted — args can carry
-   secrets (a token inside a curl command). Public: the web turn lane
-   reuses it for its job-event contexts — one redaction policy, two
-   surfaces."
+   file tools, concise action/query hints for modern Theseus tools, and a
+   bounded pr-str fallback. Always redacted — args can carry secrets."
   [tool-name args]
   (let [raw (case tool-name
-              "shell" (:cmd args)
-              ("file-write" "file-read" "file-edit") (:path args)
+              "shell" (or (:cmd args) (:command args))
+              ("file-write" "file-read" "file-edit"
+               "read_file" "write_file" "edit_file"
+               "clj_edit" "hashline_edit" "patch_file") (:path args)
+              "search" (or (:query args) (:pattern args) (:path args))
+              "list_files" (or (:path args) (:dir args) ".")
+              "repl_eval" (str (or (:action args) "eval")
+                               (when-let [t (or (:ns args) (:file args) (:symbol args))]
+                                 (str " " t)))
+              "bb_eval" (or (:code args) (:expr args))
+              "plan" (str (or (:action args) "update")
+                          (when-let [t (:title args)] (str " " t)))
+              "web_search" (:query args)
+              "browser_read" (:url args)
+              "subagent" (or (:role args) (:task args))
+              "taste_profile" (or (:action args) "list")
               (pr-str args))]
     (middle-truncate (session/redact-secrets (str raw)) context-cap)))
 
@@ -94,6 +122,17 @@
     (if (str/blank? context)
       (str "<b>" label "</b>")
       (str "<b>" label "</b> <code>" (esc context) "</code>"))))
+
+(defn- exact-group-line-html
+  "Render one exact-deduped group: keeps context when present and appends ×N
+   when consecutive identical calls collapsed."
+  [{:keys [name context status count]}]
+  (if (> count 1)
+    (let [label (str (status-icon status) " " (esc name) " ×" count)]
+      (if (str/blank? context)
+        (str "<b>" label "</b>")
+        (str "<b>" label "</b> <code>" (esc context) "</code>")))
+    (line-html {:name name :context context :status status})))
 
 (defn- group-line-html
   "One rendered line per group: a compressed run shows icon, name, and its
@@ -175,10 +214,15 @@
       s
 
       (and pending-break? (not (str/blank? cur)))
-      (assoc s
-             :stream-preview (bound-preview-buffer (str (str/trimr cur) "\n\n" (str/triml delta))
-                                                   preview-buffer-cap)
-             :stream-round-break? false)
+      (let [cur-trimmed (str/trimr cur)
+            last-para (str/trim (or (last (str/split cur-trimmed #"\r?\n\r?\n")) ""))
+            next-para (str/trim delta)]
+        (if (and (not (str/blank? next-para)) (= last-para next-para))
+          (assoc s :stream-round-break? false)
+          (assoc s
+                 :stream-preview (bound-preview-buffer (str cur-trimmed "\n\n" (str/triml delta))
+                                                       preview-buffer-cap)
+                 :stream-round-break? false)))
 
       :else
       (assoc s
@@ -231,7 +275,8 @@
    Badge (and optional live streaming preview in rich HTML, never middle-truncated)
    while active, with the tool trace folded inside `<blockquote expandable>`."
   [{:keys [entries started-ms settled archetype archetype-label stream-preview stream-round-break?] :as state}]
-  (let [line-strs (map line-html entries)
+  (let [deduped (dedup-exact-entries entries)
+        line-strs (map exact-group-line-html deduped)
         n (count entries)
         real-n (count (remove :synthetic? entries))
         shown-n (if (pos? real-n) real-n n)
@@ -283,6 +328,9 @@
           :reaction-tracker (delight/new-reaction-tracker)
           :stream-preview ""
           :last-stream-edit-ms 0
+          :last-sent-html nil
+          :last-plan-html nil
+          :last-edit-ms 0
           :started-ms (System/currentTimeMillis)
           :async? (boolean async?)
           :consecutive-errors 0
@@ -290,36 +338,74 @@
           :dirty? false
           :worker-running? false})))
 
+(def ^:private min-async-edit-interval-ms 400)
+
+(defn classify-telegram-error
+  "Pure: classify a Telegram edit/send exception into :not-modified (benign
+   no-op), :rate-limited (honor retry_after), or :transient (geometric backoff)."
+  [e next-error-count]
+  (let [msg (str (or (.getMessage ^Throwable e) ""))
+        low (str/lower-case msg)
+        data (when (instance? clojure.lang.IExceptionInfo e) (ex-data e))
+        retry-s (or (:retry-after data)
+                    (:retry_after data)
+                    (get-in data [:body :parameters :retry_after])
+                    (when-let [[_ n] (re-find #"retry[_ ]after[\":=\s]+(\d+)" low)]
+                      (parse-long n)))]
+    (cond
+      (str/includes? low "message is not modified")
+      {:kind :not-modified :backoff-ms 0}
+
+      (or retry-s (= 429 (:status data)) (str/includes? low "too many requests"))
+      {:kind :rate-limited :backoff-ms (* 1000 (max 1 (long (or retry-s 5))))}
+
+      :else
+      {:kind :transient :backoff-ms (* 5000 (min 6 (max 1 (long next-error-count))))})))
+
 (defn- do-upsert!
-  "Perform one Telegram flow send/edit with failure backoff so an unreachable
-   Telegram API is not hammered on every tool call."
+  "Perform one Telegram flow send/edit with outbound HTML deduplication and
+   classified failure backoff (benign 400 not-modified, 429 retry_after,
+   or geometric backoff on unreachable API)."
   [flow telegram-cfg chat-id thread-id]
   (let [now (System/currentTimeMillis)
         state @flow]
     (when (>= now (long (or (:backoff-until state) 0)))
-      (try
-        (let [html (render-flow state)]
-          (if-let [mid (:msg-id state)]
-            (do
-              (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
-              (presence/typing! telegram-cfg chat-id {:thread-id thread-id})
-              (swap! flow assoc :consecutive-errors 0 :backoff-until 0))
-            (when (or (seq (:entries state)) (not (str/blank? (str (:stream-preview state)))))
-              (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
-                                                                 {:thread-id thread-id
-                                                                  :parse-mode "HTML"})]
-                (swap! flow (fn [s]
-                              (cond-> (assoc s :consecutive-errors 0 :backoff-until 0)
-                                message-id (assoc :msg-id message-id))))
-                (presence/typing! telegram-cfg chat-id {:thread-id thread-id})))))
-        (catch Exception e
-          (let [n (inc (long (or (:consecutive-errors @flow) 0)))
-                backoff-ms (* 5000 (min 6 n))]
-            (swap! flow assoc
-                   :consecutive-errors n
-                   :backoff-until (+ (System/currentTimeMillis) backoff-ms)))
-          (binding [*out* *err*]
-            (println (str "telegram flow upsert failed: " (.getMessage e)))))))))
+      (let [html (render-flow state)
+            mid (:msg-id state)]
+        (when-not (and mid (= html (:last-sent-html state)))
+          (try
+            (if mid
+              (do
+                (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
+                (presence/typing! telegram-cfg chat-id {:thread-id thread-id})
+                (swap! flow assoc
+                       :last-sent-html html
+                       :last-edit-ms (System/currentTimeMillis)
+                       :consecutive-errors 0
+                       :backoff-until 0))
+              (when (or (seq (:entries state)) (not (str/blank? (str (:stream-preview state)))))
+                (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
+                                                                   {:thread-id thread-id
+                                                                    :parse-mode "HTML"})]
+                  (swap! flow (fn [s]
+                                (cond-> (assoc s
+                                               :last-sent-html html
+                                               :last-edit-ms (System/currentTimeMillis)
+                                               :consecutive-errors 0
+                                               :backoff-until 0)
+                                  message-id (assoc :msg-id message-id))))
+                  (presence/typing! telegram-cfg chat-id {:thread-id thread-id}))))
+            (catch Exception e
+              (let [n (inc (long (or (:consecutive-errors @flow) 0)))
+                    {:keys [kind backoff-ms]} (classify-telegram-error e n)]
+                (if (= :not-modified kind)
+                  (swap! flow assoc :last-sent-html html :consecutive-errors 0 :backoff-until 0)
+                  (do
+                    (swap! flow assoc
+                           :consecutive-errors n
+                           :backoff-until (+ (System/currentTimeMillis) backoff-ms))
+                    (binding [*out* *err*]
+                      (println (str "telegram flow upsert failed: " (.getMessage e))))))))))))))
 
 (defn- upsert!
   "Send the flow message on first entry, edit it in place after. Never
@@ -347,6 +433,12 @@
                            (do (vreset! run? true) (assoc s :dirty? false))
                            (do (vreset! run? false) (assoc s :worker-running? false)))))
                 (when @run?
+                  (let [{:keys [msg-id last-edit-ms]} @flow
+                        wait-ms (when msg-id
+                                  (- min-async-edit-interval-ms
+                                     (- (System/currentTimeMillis) (long (or last-edit-ms 0)))))]
+                    (when (and wait-ms (pos? wait-ms))
+                      (Thread/sleep wait-ms)))
                   (do-upsert! flow telegram-cfg chat-id thread-id)
                   (recur))))
             (catch Throwable _
@@ -355,20 +447,25 @@
 
 (defn- upsert-plan-card!
   "Send or edit in place a dedicated Telegram checklist card for `:plan/update`
-   events (ADR 0136). Fail-open: never throws into the turn."
+   events (ADR 0136) with HTML deduplication. Fail-open: never throws into the turn."
   [flow telegram-cfg chat-id thread-id p]
   (when-let [html (plan/render-plan-card-html p)]
-    (try
-      (if-let [mid (:plan-msg-id @flow)]
-        (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
-        (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
-                                                           {:thread-id thread-id
-                                                            :parse-mode "HTML"})]
-          (when message-id
-            (swap! flow assoc :plan-msg-id message-id))))
-      (catch Exception e
-        (binding [*out* *err*]
-          (println (str "telegram plan card upsert failed: " (.getMessage e))))))))
+    (let [{:keys [plan-msg-id last-plan-html]} @flow]
+      (when-not (and plan-msg-id (= html last-plan-html))
+        (try
+          (if plan-msg-id
+            (do
+              (delivery/edit-message-text! telegram-cfg chat-id plan-msg-id html {:parse-mode "HTML"})
+              (swap! flow assoc :last-plan-html html))
+            (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
+                                                               {:thread-id thread-id
+                                                                :parse-mode "HTML"})]
+              (when message-id
+                (swap! flow assoc :plan-msg-id message-id :last-plan-html html))))
+          (catch Exception e
+            (when-not (= :not-modified (:kind (classify-telegram-error e 1)))
+              (binding [*out* *err*]
+                (println (str "telegram plan card upsert failed: " (.getMessage e)))))))))))
 
 (defn- push-break-entry! [flow entry]
   (swap! flow (fn [s]
@@ -469,15 +566,18 @@
       nil)))
 
 (defn- do-settle! [flow telegram-cfg chat-id]
-  (when-let [msg-id (:msg-id @flow)]
-    (when (>= (System/currentTimeMillis) (or (:backoff-until @flow) 0))
-      (try
-        (delivery/edit-message-text! telegram-cfg chat-id msg-id
-                                     (render-flow @flow) {:parse-mode "HTML"})
-        (catch Exception e
-          (binding [*out* *err*]
-            (println (str "telegram flow settle failed: " (.getMessage e)
-                          " data=" (pr-str (ex-data e))))))))))
+  (let [{:keys [msg-id backoff-until last-sent-html] :as state} @flow]
+    (when (and msg-id (>= (System/currentTimeMillis) (or backoff-until 0)))
+      (let [html (render-flow state)]
+        (when-not (= html last-sent-html)
+          (try
+            (delivery/edit-message-text! telegram-cfg chat-id msg-id html {:parse-mode "HTML"})
+            (swap! flow assoc :last-sent-html html)
+            (catch Exception e
+              (when-not (= :not-modified (:kind (classify-telegram-error e 1)))
+                (binding [*out* *err*]
+                  (println (str "telegram flow settle failed: " (.getMessage e)
+                                " data=" (pr-str (ex-data e)))))))))))))
 
 (defn settle!
   "Final flow edit: the footer becomes ✅ Finished / ❌ Failed with the

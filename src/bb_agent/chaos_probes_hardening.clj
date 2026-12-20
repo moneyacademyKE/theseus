@@ -395,4 +395,20 @@
                             (= 3 (:winner-index res))
                             (= [3 2 1] (mapv :candidate-index (:ranking res)))
                             (= [100 100 85] (mapv :effective-score (:ranking res))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :telegram-flow-dedup-and-error-classification
+              #(let [render-fn (requiring-resolve 'bb-agent.telegram-flow/render-flow)
+                     classify-fn (requiring-resolve 'bb-agent.telegram-flow/classify-telegram-error)
+                     ctx-fn (requiring-resolve 'bb-agent.telegram-flow/tool-context)
+                     html (render-fn {:entries [{:name "read_file" :context "a.clj" :status :ok}
+                                                {:name "read_file" :context "a.clj" :status :ok}
+                                                {:name "escalate" :context "auto" :status :ok :synthetic? true}]
+                                      :started-ms (System/currentTimeMillis)
+                                      :stream-preview "Checking the m"
+                                      :stream-round-break? false})]
+                 (and (str/includes? html "read_file ×2")
+                      (str/includes? html "2 tool calls")
+                      (str/includes? html "Checking the…")
+                      (= "a.clj" (ctx-fn "read_file" {:path "a.clj"}))
+                      (= :not-modified (:kind (classify-fn (ex-info "message is not modified" {}) 1)))
+                      (= 9000 (:backoff-ms (classify-fn (ex-info "429" {:status 429 :retry-after 9}) 1))))))])

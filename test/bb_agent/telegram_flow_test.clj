@@ -173,3 +173,71 @@
                                      :stream-preview "I found the bug."
                                      :stream-round-break? false})]
     (is (str/includes? done-html "I found the bug.") "sentence punctuation renders verbatim")))
+
+(deftest render-flow-dedups-exact-consecutive-entries-and-keeps-distinct-contexts
+  (let [entries [{:name "read_file" :context "src/a.clj" :status :ok}
+                 {:name "read_file" :context "src/a.clj" :status :ok}
+                 {:name "read_file" :context "src/a.clj" :status :ok}
+                 {:name "read_file" :context "src/b.clj" :status :ok}
+                 {:name "shell" :context "bb test" :status :failed}
+                 {:name "shell" :context "bb test" :status :failed}]
+        html (flow/render-flow {:entries entries :started-ms (System/currentTimeMillis)})]
+    (is (str/includes? html "<b>✅ read_file ×3</b> <code>src/a.clj</code>")
+        "exact consecutive :ok duplicates collapse with count and preserved context")
+    (is (str/includes? html "<b>✅ read_file</b> <code>src/b.clj</code>")
+        "distinct context stays separate")
+    (is (= 2 (count (re-seq #"❌ shell" html)))
+        "failed entries are never collapsed")
+    (is (str/includes? html "6 tool calls") "footer preserves true total call count")))
+
+(deftest tool-context-extracts-modern-tool-hints-and-redacts-secrets
+  (is (= "src/bb_agent/core.clj"
+         (flow/tool-context "read_file" {:path "src/bb_agent/core.clj" :start_line 1})))
+  (is (= "foo-bar"
+         (flow/tool-context "search" {:query "foo-bar" :path "src/"})))
+  (is (= "test bb-agent.core-test"
+         (flow/tool-context "repl_eval" {:action "test" :ns "bb-agent.core-test"})))
+  (is (= "update Ship v2"
+         (flow/tool-context "plan" {:action "update" :title "Ship v2"})))
+  (is (= "https://example.com"
+         (flow/tool-context "browser_read" {:url "https://example.com"}))))
+
+(deftest outbound-html-dedup-skips-identical-flow-and-plan-edits
+  (fake-transport!
+   (fn []
+     (let [f (flow/make-flow)
+           emit (flow/flow-emit f {:token "t"} 123 nil)
+           p {:id "p1" :title "Demo" :steps [{:id :s1 :title "One" :status :in-progress}]}]
+       (emit {:status :plan/update :plan p})
+       (emit {:status :plan/update :plan p})
+       (is (= 1 (count @sent)) "identical plan card HTML is never re-sent")
+       (emit {:status :tool/call :tool "read_file" :args {:path "a.clj"}})
+       (let [before-dup (count @sent)]
+         ;; Repeating exact same delta that snaps to identical HTML must not trigger a new edit
+         (emit {:status :text/delta :delta "I found the m"})
+         (swap! f assoc :last-stream-edit-ms 0)
+         (emit {:status :text/delta :delta "o"})
+         (is (<= (- (count @sent) before-dup) 1)
+             "identical snapped HTML skips redundant editMessageText"))))))
+
+(deftest classify-telegram-error-handles-not-modified-and-429-retry-after
+  (is (= {:kind :not-modified :backoff-ms 0}
+         (flow/classify-telegram-error
+          (ex-info "400 Bad Request: message is not modified" {:status 400}) 1)))
+  (is (= {:kind :rate-limited :backoff-ms 12000}
+         (flow/classify-telegram-error
+          (ex-info "429 Too Many Requests: retry after 12" {:status 429 :retry-after 12}) 1)))
+  (is (= {:kind :transient :backoff-ms 10000}
+         (flow/classify-telegram-error
+          (ex-info "connection reset" {}) 2))))
+
+(deftest round-break-dedups-identical-retry-echo-paragraph
+  (fake-transport!
+   (fn []
+     (let [f (flow/make-flow)
+           emit (flow/flow-emit f {:token "t"} 123 nil)]
+       (emit {:status :text/delta :delta "Checking the router state."})
+       (emit {:status :turn/self-heal :attempt 1 :reason "stream-cutoff"})
+       (emit {:status :text/delta :delta "Checking the router state."})
+       (is (= "Checking the router state." (:stream-preview @f))
+           "identical consecutive paragraph across round break is not duplicated")))))
