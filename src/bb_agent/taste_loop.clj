@@ -13,6 +13,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.taste :as taste]
+            [bb-agent.taste-recall :as recall]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -205,3 +206,28 @@
                                   :suggestion (format "taste-drift: rule %s violated %d/%d times (%s) — add bad exemplar or sharpen recall cues"
                                                       rule-id violations checked (or rule "(deleted)"))})))]
        (vec (concat (when agg-op [agg-op]) rule-ops))))))
+
+(defn prune-stale!
+  "Prune unpinned taste rules whose time-decayed `effective-confidence` fell
+   below `min-effective` (default 0.25). Pinned rules are never pruned.
+   Supports `:dry-run? true` and explicit `:now-ms`."
+  ([] (prune-stale! {}))
+  ([{:keys [min-effective dry-run? now-ms]}]
+   (let [floor (double (or min-effective 0.25))
+         now (long (or now-ms (System/currentTimeMillis)))
+         active (remove :superseded-by (vals (:rules (taste/load-store))))
+         stale (->> active
+                    (filter (fn [r]
+                              (and (not (:pinned? r))
+                                   (< (recall/effective-confidence r now) floor))))
+                    (sort-by :id)
+                    vec)]
+     (when-not dry-run?
+       (doseq [r stale]
+         (taste/forget! (:id r) {:force? false})))
+     {:checked (count active)
+      :stale-count (count stale)
+      :pruned-count (if dry-run? 0 (count stale))
+      :pruned-ids (mapv :id stale)
+      :min-effective floor
+      :dry-run? (boolean dry-run?)})))

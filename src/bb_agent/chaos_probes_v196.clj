@@ -1321,4 +1321,18 @@
                                             :failure-clusters []})
                            drifts (filter (fn [o] (= :taste-drift (:kind o))) (:opportunities an))]
                        (>= (count drifts) 1)))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :taste-temporal-decay-ranks-fresh-and-prunes-stale-while-preserving-pinned
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v260-td-"}))
+                     prune! (requiring-resolve 'bb-agent.taste-loop/prune-stale!)
+                     day 86400000
+                     now (* 300 day)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [stale (taste/record! {:rule "Avoid xml" :polarity :avoid :avoid-terms ["xml"] :source :distilled :now-ms (- now (* 180 day))})
+                           pin (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"] :pinned? true :now-ms (- now (* 180 day))})
+                           res (prune! {:now-ms now})]
+                       (and (= 1 (:pruned-count res))
+                            (nil? (taste/get-rule (:id stale)))
+                            (some? (taste/get-rule (:id pin))))))
                    (finally (fs/delete-tree home)))))])

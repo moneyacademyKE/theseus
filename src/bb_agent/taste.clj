@@ -291,15 +291,16 @@
     []
     (mapv record! (extract-taste-signals input))))
 
-(defn- select-rules [st {:keys [domain min-confidence include-superseded?]
+(defn- select-rules [st {:keys [domain min-confidence include-superseded? now-ms]
                          :or {min-confidence 0.0 include-superseded? false}}]
-  (let [dom (when domain (keyword domain))]
+  (let [dom (when domain (keyword domain))
+        now (long (or now-ms (System/currentTimeMillis)))]
     (->> (vals (:rules st))
          (filter (fn [r]
                    (and (or include-superseded? (nil? (:superseded-by r)))
                         (or (nil? dom) (= dom (:domain r)) (= :general (:domain r)))
-                        (>= (double (or (:confidence r) 0.0)) (double min-confidence)))))
-         (sort-by (juxt (comp not boolean :pinned?) #(- (double (or (:confidence %) 0.0))) :id))
+                        (>= (recall/effective-confidence r now) (double min-confidence)))))
+         (sort-by (juxt (comp not boolean :pinned?) #(- (recall/effective-confidence % now)) :id))
          vec)))
 
 (defn list-rules
@@ -462,6 +463,10 @@
       "compliance"
       (let [rep ((requiring-resolve 'bb-agent.taste-loop/compliance-report))]
         (common/ok-result "taste_profile" (assoc rep :output ((requiring-resolve 'bb-agent.taste-loop/format-compliance)))))
+      "prune"
+      (let [res ((requiring-resolve 'bb-agent.taste-loop/prune-stale!)
+                 {:dry-run? (boolean (:dry_run args)) :min-effective (:min_effective args)})]
+        (common/ok-result "taste_profile" (assoc res :output (pr-str res))))
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
@@ -481,5 +486,7 @@
       "compliance" (println ((requiring-resolve 'bb-agent.taste-loop/format-compliance)))
       "backfill" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/backfill-from-sessions!)
                                    {:dry-run? (boolean (some #{"--dry-run"} more))})))
+      "prune" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/prune-stale!)
+                                {:dry-run? (boolean (some #{"--dry-run"} more))})))
       "forget" (println (pr-str (forget! arg {:force? true})))
       (println (format-report)))))

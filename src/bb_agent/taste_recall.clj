@@ -162,12 +162,38 @@
              [r (assoc evidence :rule-id (:id r))]))
          active)))
 
+(def ^:private ms-per-day 86400000.0)
+
+(defn half-life-days
+  "Tiered half-life in days for a taste rule (ADR 0207):
+   - `:pinned?` -> nil (immortal, never decays)
+   - `:explicit` -> 180 days (extended +30d per extra reinforcement, cap 365d)
+   - `:distilled` -> 60 days (extended +30d per extra reinforcement, cap 365d)"
+  [rule]
+  (when-not (:pinned? rule)
+    (let [base (if (= :explicit (:source rule)) 180.0 60.0)
+          extra (* 30.0 (double (max 0 (dec (long (or (:reinforcements rule) 1))))))]
+      (min 365.0 (+ base extra)))))
+
+(defn effective-confidence
+  "Pure time-decayed confidence of `rule` at `now-ms`. Pinned rules and rules
+   without `:updated/at-ms` return raw `:confidence` verbatim."
+  ([rule] (effective-confidence rule (System/currentTimeMillis)))
+  ([rule now-ms]
+   (let [c (double (or (:confidence rule) 0.0))
+         hl (half-life-days rule)
+         updated (:updated/at-ms rule)]
+     (if (or (nil? hl) (nil? updated))
+       c
+       (let [elapsed-days (max 0.0 (/ (double (- (long now-ms) (long updated))) ms-per-day))]
+         (* c (Math/pow 0.5 (/ elapsed-days hl))))))))
+
 (defn- ranked-matches [assessed]
   (->> assessed
        (filter (comp :reason second))
        (sort-by (fn [[r {:keys [reason matches]}]]
                   [({:pinned 0 :cue 1 :term 2 :phrase 3} reason)
-                   (- (count matches)) (- (:confidence r)) (:id r)]))))
+                   (- (count matches)) (- (effective-confidence r)) (:id r)]))))
 
 (defn rank-eligible
   "Return [rule evidence] pairs in recall order, before context budgeting."

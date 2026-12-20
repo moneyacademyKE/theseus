@@ -198,6 +198,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0204 — Fuzzy & Cross-Directory Path Recovery + Retired-Tool Crystallizer Hygiene (`v2.3.0`)](adr/0204-v2-3-0-fuzzy-path-recovery-and-retired-tool-hygiene.md)
 - [ADR 0205 — Zero-Arg `repl_eval` `action: "retest"` Live RDD Loop (`v2.4.0`)](adr/0205-v2-4-0-repl-retest-action.md)
 - [ADR 0206 — Closing the Taste-Drift Loop Inside RSI (`v2.5.0`)](adr/0206-v2-5-0-rsi-taste-drift-closed-loop.md)
+- [ADR 0207 — Tiered Half-Life Temporal Decay & Stale-Rule Pruning for Learned Taste (`v2.6.0`)](adr/0207-v2-6-0-taste-temporal-decay-and-stale-pruning.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

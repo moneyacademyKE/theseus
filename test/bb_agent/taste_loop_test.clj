@@ -11,6 +11,7 @@
             [bb-agent.rsi :as rsi]
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as tl]
+            [bb-agent.taste-recall :as recall]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -114,3 +115,32 @@
           (is (some #(and (= :rule (:scope %)) (= (:id r) (:rule-id %))) drifts))
           (is (= 2 (:added prop1)))
           (is (= 0 (:added prop2)) "deduplicated on re-proposal"))))))
+
+(deftest temporal-decay-ranks-fresh-ahead-of-stale-and-prunes-unpinned-only
+  (with-tmp-home
+    (fn [_home]
+      (let [day-ms 86400000
+            now (* 300 day-ms)
+            ;; 180 days old distilled rule (3 half-lives -> 0.65 * 0.125 = 0.08125 < 0.25)
+            stale (taste/record! {:rule "Avoid xml" :polarity :avoid :avoid-terms ["xml"]
+                                  :source :distilled :now-ms (- now (* 180 day-ms))})
+            ;; 180 days old pinned rule (immortal -> stays 0.85)
+            pinned (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"]
+                                   :source :explicit :pinned? true :now-ms (- now (* 180 day-ms))})
+            ;; Fresh distilled rule (0 days old -> 0.65)
+            fresh (taste/record! {:rule "Prefer babashka" :polarity :prefer :prefer-terms ["babashka"]
+                                  :source :distilled :now-ms now})]
+        (is (< (recall/effective-confidence stale now) 0.15))
+        (is (== 0.85 (recall/effective-confidence pinned now)))
+        (is (== 0.65 (recall/effective-confidence fresh now)))
+        (let [ordered (taste/list-rules {:now-ms now})]
+          (is (= [(:id pinned) (:id fresh) (:id stale)] (mapv :id ordered))))
+        (let [dry (tl/prune-stale! {:dry-run? true :now-ms now})]
+          (is (= 1 (:stale-count dry)))
+          (is (= 0 (:pruned-count dry)))
+          (is (= [(:id stale)] (:pruned-ids dry))))
+        (let [live (tl/prune-stale! {:now-ms now})]
+          (is (= 1 (:pruned-count live)))
+          (is (nil? (taste/get-rule (:id stale))))
+          (is (some? (taste/get-rule (:id pinned))) "pinned rule is immortal")
+          (is (some? (taste/get-rule (:id fresh))) "fresh rule survives"))))))
