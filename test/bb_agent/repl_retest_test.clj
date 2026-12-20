@@ -8,6 +8,7 @@
             [bb-agent.repl :as repl]
             [bb-agent.repl-retest :as rt]
             [bb-agent.repl-session :as rs]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest resolve-retest-target-selects-failing-vars-or-full-selection
@@ -112,4 +113,39 @@
                (set (map :file (:callers/sites ok)))))
         (is (= :error (:status bad))))
       (finally
+        (fs/delete-tree ws)))))
+
+(deftest repl-eval-test-failure-attaches-structural-diff-for-collections-only
+  (let [ws (str (fs/create-temp-dir {:prefix "theseus-v2280-diff-"}))
+        sid "v2280-diff-sess"]
+    (try
+      (fs/create-dirs (fs/path ws "test" "demo"))
+      (spit (str (fs/path ws "bb.edn")) "{:paths [\"test\"]}\n")
+      (spit (str (fs/path ws "test" "demo" "diff_test.clj"))
+            (str "(ns demo.diff-test (:require [clojure.test :refer [deftest is]]))\n"
+                 "(def wide-a {:pad-01 \"aaaaaaaaaaaaaaaaaaaa\" :pad-02 \"bbbbbbbbbbbbbbbbbbbb\"\n"
+                 "             :pad-03 \"cccccccccccccccccccc\" :pad-04 \"dddddddddddddddddddd\"\n"
+                 "             :nested {:status :ok :count 7}})\n"
+                 "(def wide-b (assoc-in wide-a [:nested :status] :error))\n"
+                 "(deftest map-diff-test (is (= wide-a wide-b)))\n"
+                 "(deftest scalar-diff-test (is (= 1 2)))\n"
+                 "(deftest pass-test (is (= wide-a wide-a)))\n"))
+      (let [res-map (repl/run-repl-tool! {:action "test" :var "demo.diff-test/map-diff-test"
+                                          :cwd ws :session/id sid})
+            res-scalar (repl/run-repl-tool! {:action "test" :var "demo.diff-test/scalar-diff-test"
+                                             :cwd ws :session/id sid})
+            res-pass (repl/run-repl-tool! {:action "test" :var "demo.diff-test/pass-test"
+                                           :cwd ws :session/id sid})
+            d-map (first (:test/diagnostics res-map))
+            d-scalar (first (:test/diagnostics res-scalar))]
+        (is (= :error (:status res-map)))
+        (is (map? (:diff d-map)) (pr-str d-map))
+        (is (str/includes? (str (get-in d-map [:diff :only-in-expected])) ":ok"))
+        (is (str/includes? (str (get-in d-map [:diff :only-in-actual])) ":error"))
+        (is (= :error (:status res-scalar)))
+        (is (nil? (:diff d-scalar)))
+        (is (= :ok (:status res-pass)))
+        (is (empty? (:test/diagnostics res-pass))))
+      (finally
+        (rs/stop-server! ws)
         (fs/delete-tree ws)))))

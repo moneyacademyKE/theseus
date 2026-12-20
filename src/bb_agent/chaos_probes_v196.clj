@@ -1628,4 +1628,24 @@
                           (true? (:ok? i))
                           (fs/regular-file? (fs/path h2 "state" "sessions" "s-dst.edn"))
                           (not (str/includes? (slurp (str (fs/path h2 "state" "sessions" "s-dst.edn"))) "sk-1234567890"))))
-                   (finally (fs/delete-tree h1) (fs/delete-tree h2)))))])
+                   (finally (fs/delete-tree h1) (fs/delete-tree h2)))))
+   (run-probe :repl-test-diagnostics-include-structural-diff-on-collection-mismatch
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2280-diff-"}))
+                     run-repl! (requiring-resolve 'bb-agent.repl/run-repl-tool!)
+                     stop! (requiring-resolve 'bb-agent.repl-session/stop-server!)]
+                 (try
+                   (fs/create-dirs (fs/path ws "test" "demo"))
+                   (spit (str (fs/path ws "bb.edn")) "{:paths [\"test\"]}\n")
+                   (spit (str (fs/path ws "test" "demo" "cdiff_test.clj"))
+                         "(ns demo.cdiff-test (:require [clojure.test :refer [deftest is]]))\n(deftest m-t (is (= {:a 1 :nested {:k :expected-v}} {:a 1 :nested {:k :actual-v}})))\n(deftest s-t (is (= 1 2)))\n")
+                   (let [r1 (run-repl! {:action "test" :var "demo.cdiff-test/m-t" :cwd ws :session/id "c-v2280"})
+                         r2 (run-repl! {:action "test" :var "demo.cdiff-test/s-t" :cwd ws :session/id "c-v2280"})
+                         d1 (:diff (first (:test/diagnostics r1)))
+                         d2 (:diff (first (:test/diagnostics r2)))]
+                     (and (map? d1)
+                          (str/includes? (str (:only-in-expected d1)) ":expected-v")
+                          (str/includes? (str (:only-in-actual d1)) ":actual-v")
+                          (nil? d2)))
+                   (finally
+                     (stop! ws)
+                     (fs/delete-tree ws)))))])

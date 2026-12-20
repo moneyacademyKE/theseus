@@ -169,16 +169,21 @@
        "      preview (fn [x]"
        "                (try (let [s (if (string? x) x"
        "                              (binding [*print-level* 3 *print-length* 8] (pr-str x)))"
-       "                           n (min (count s) 160)"
-       "                           p (subs s 0 n)]"
+       "                           n (min (count s) 160), p (subs s 0 n)]"
        "                       (cond (> (count (pr-str (pr-str p))) 300) (str (subs p 0 24) \"...\")"
-       "                             (< n (count s)) (str p \"...\")"
-       "                             :else p))"
+       "                             (< n (count s)) (str p \"...\") :else p))"
        "                     (catch Exception _e \"<unprintable>\")))"
-       "      events (volatile! 0)"
-       "      clipped? (volatile! false)"
-       "      report clojure.test/report"
-       ;; Send text over stdout, not in the verdict value that nREPL can clip.
+       "      diff-of (fn [a]"
+       "                (try (let [inner (when (and (seq? a) (= 'not (first a))) (second a))]"
+       "                       (when (and (seq? inner) (= '= (first inner)) (= 3 (count inner))"
+       "                                  (or (coll? (second inner)) (coll? (nth inner 2))))"
+       "                         (require 'clojure.data)"
+       "                         (let [[l r _] ((resolve 'clojure.data/diff) (second inner) (nth inner 2))"
+       "                               d (cond-> {} (some? l) (assoc :only-in-expected (preview l))"
+       "                                            (some? r) (assoc :only-in-actual (preview r)))]"
+       "                           (when (seq d) d))))"
+       "                     (catch Exception _e nil)))"
+       "      events (volatile! 0), clipped? (volatile! false), report clojure.test/report"
        "      result (binding [clojure.test/*test-out* *out* clojure.test/report"
        "               (fn [event]"
        "                 (when (and (some? @pending) (= :end-test-var (:type event)))"
@@ -186,17 +191,18 @@
        "                 (when (#{:fail :error} (:type event))"
        "                   (vswap! events inc)"
        "                   (when (< (count @diagnostics) 4)"
-       "                     (vswap! diagnostics conj"
-       "                       {:type (:type event)"
-       "                        :var (some-> (last clojure.test/*testing-vars*) symbol str preview)"
-       "                        :context (preview (reverse clojure.test/*testing-contexts*))"
-       "                        :message (some-> (:message event) preview)"
-       "                        :expected (preview (:expected event))"
-       "                        :actual (let [a (:actual event)]"
-       "                                  (if (instance? Throwable a)"
-       "                                    (preview [(.getName (class a)) (.getMessage a)])"
-       "                                    (preview a)))"
-       "                        :line (:line event)}))"
+       "                     (let [a (:actual event), d (when (= :fail (:type event)) (diff-of a))]"
+       "                       (vswap! diagnostics conj"
+       "                         (cond-> {:type (:type event)"
+       "                                  :var (some-> (last clojure.test/*testing-vars*) symbol str preview)"
+       "                                  :context (preview (reverse clojure.test/*testing-contexts*))"
+       "                                  :message (some-> (:message event) preview)"
+       "                                  :expected (preview (:expected event))"
+       "                                  :actual (if (instance? Throwable a)"
+       "                                            (preview [(.getName (class a)) (.getMessage a)])"
+       "                                            (preview a))"
+       "                                  :line (:line event)}"
+       "                           d (assoc :diff d)))))"
        "                   (if-let [v (last clojure.test/*testing-vars*)]"
        "                     (let [id (str (symbol v))]"
        "                       (when-not (or @clipped? (some #{id} @seen))"
@@ -482,17 +488,11 @@
                   q (filter (fn [{:keys [ns code value]}]
                               (str/includes? (str/lower-case (str ns " " code " " value)) q))))
         entries (vec (take-last n matched))]
-    {:ok? true
-     :action :history
-     :total (count visible)
-     :count (count entries)
-     :entries entries}))
+    {:ok? true :action :history :total (count visible) :count (count entries) :entries entries}))
 
-(defn find-test-runs
-  [scope ids]
+(defn find-test-runs [scope ids]
   (into {} (keep (fn [{id :test/run-id :as entry}] (when (contains? ids id) [id entry])))
         (:entries (read-journal {:test-scope scope :limit max-journal-entries}))))
 
-(defn find-test-selection
-  [scope run-id]
+(defn find-test-selection [scope run-id]
   (get-in (find-test-runs scope #{run-id}) [run-id :test/selection]))
