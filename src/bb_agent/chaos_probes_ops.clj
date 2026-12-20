@@ -18,6 +18,7 @@
             [bb-agent.self-heal :as heal]
             [bb-agent.shell-lexer :as sl]
             [bb-agent.subagent :as subagent]
+            [bb-agent.telegram-flow :as tflow]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as tcommon]
             [bb-agent.tool.path :as tpath]
@@ -395,4 +396,20 @@
                      (and (= [2 4] (:match-lines amb))
                           (= 3 (:nearest-line miss))
                           (str/includes? (str (:error/message miss)) "line 3")))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :telegram-flow-preserves-whitespace-round-breaks-and-4096-bound
+              #(let [f (tflow/make-flow {:async? false})
+                     emit (tflow/flow-emit f {} 1 nil)
+                     mega (str/join " " (repeat 600 "streamingword"))]
+                 (doseq [tok ["Hello" " " "world." "\n\n" "Live traffic. " "The router works."]]
+                   (emit {:status :text/delta :delta tok}))
+                 (emit {:status :fallback/switch :reason "503"})
+                 (emit {:status :text/delta :delta "Resumed cleanly."})
+                 (let [p1 (:stream-preview @f)
+                       f2 (tflow/make-flow {:async? false})
+                       e2 (tflow/flow-emit f2 {} 1 nil)]
+                   (e2 {:status :text/delta :delta mega})
+                   (let [html (tflow/render-flow @f2)]
+                     (and (= "Hello world.\n\nLive traffic. The router works.\n\nResumed cleanly." p1)
+                          (< (count html) 4096)
+                          (str/starts-with? html "💬 streamingword"))))))])

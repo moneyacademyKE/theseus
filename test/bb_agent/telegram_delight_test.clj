@@ -43,6 +43,32 @@
       (is (str/includes? (:stream-preview @f) "\n\nSecond round")
           "tool calls must insert a clean paragraph break between rounds"))))
 
+(deftest flow-stream-preview-preserves-whitespace-deltas-non-tool-breaks-and-4096-bound
+  ;; ADR 0190: accumulation must not drop blank deltas or str/trim trailing spaces
+  (let [f (flow/make-flow {:async? false :session-id "s-ws"})
+        emit (flow/flow-emit f {} 1 nil)]
+    (doseq [tok ["Hello" " " "world." "\n\n" "Live traffic. " "The router works."]]
+      (emit {:status :text/delta :delta tok}))
+    (is (= "Hello world.\n\nLive traffic. The router works." (:stream-preview @f)))
+    (emit {:status :fallback/switch :reason "503"})
+    (emit {:status :text/delta :delta "\n"})
+    (emit {:status :text/delta :delta "Second provider resumed."})
+    (is (str/ends-with? (:stream-preview @f) "The router works.\n\nSecond provider resumed."))
+    (emit {:status :turn/self-heal :attempt 1 :max-attempts 2 :reason "cutoff"})
+    (emit {:status :text/delta :delta "Healed output."})
+    (is (str/ends-with? (:stream-preview @f) "Second provider resumed.\n\nHealed output."))
+    (emit {:status :infered/escalate :reason :pressure})
+    (emit {:status :text/delta :delta "Escalated round."})
+    (is (str/ends-with? (:stream-preview @f) "Healed output.\n\nEscalated round.")))
+  ;; Single mega-paragraph > preview-cap windows on word boundary under Telegram 4096 cap
+  (let [f (flow/make-flow {:async? false :session-id "s-mega"})
+        emit (flow/flow-emit f {} 1 nil)
+        mega (str/join " " (repeat 600 "streamingword"))]
+    (emit {:status :text/delta :delta mega})
+    (let [html (flow/render-flow @f)]
+      (is (< (count html) 4096) "single mega-paragraph must stay under Telegram 4096 limit")
+      (is (str/starts-with? html "💬 streamingword") "tail window must start on a whole word, never mid-word"))))
+
 (deftest mid-turn-steering-queue-and-no-buttons
   (is (nil? (delight/steering-keyboard "sess-1")) "no inline buttons on Flow Card")
   (delight/push-steer! "sess-1" "Switch to Code Mode immediately.")

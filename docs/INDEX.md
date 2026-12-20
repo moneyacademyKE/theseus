@@ -181,6 +181,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0164 — Resume Plan Engine verification without redoing completed steps (`v1.162.0`)](adr/0164-v1-162-0-resume-plan-verification.md)
 
 - [ADR 0165 — Rerun failing tests in the live REPL (`v1.163.0`)](adr/0165-v1-163-0-repl-failure-reruns.md)
+- [ADR 0190 — Decomplect Telegram Flow Stream Accumulation & Preview Windowing (`v1.189.0`)](adr/0190-v1-189-0-stream-preview-decomplection.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

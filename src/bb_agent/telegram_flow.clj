@@ -129,12 +129,68 @@
       (str (quot secs 60) " min " (mod secs 60) "s"))))
 
 (def ^:private preview-cap 2600)
+(def ^:private preview-buffer-cap (* 2 preview-cap))
+
+(defn- tail-on-word-boundary
+  "When a single paragraph exceeds `cap`, return its trailing window starting
+   on a clean whitespace boundary (never slicing mid-word; falls back to exact
+   `cap` only if no whitespace exists inside the window)."
+  [s cap]
+  (let [n (count s)]
+    (if (<= n cap)
+      s
+      (let [start (- n cap)
+            window (subs s start)
+            idx (when-let [m (re-find #"^\S*\s+" window)] (count m))]
+        (if (and idx (< idx (count window)))
+          (subs window idx)
+          window)))))
+
+(defn- bound-preview-buffer
+  "Bound accumulated raw preview text without stripping trailing whitespace
+   from the live streaming frontier (ADR 0190)."
+  [s max-len]
+  (let [n (count s)]
+    (if (<= n max-len)
+      s
+      (let [cut (- n max-len)
+            idx (.indexOf ^String s "\n\n" (int cut))]
+        (if (and (>= idx 0) (< (+ idx 2) n))
+          (subs s (+ idx 2))
+          (let [sp (.indexOf ^String s " " (int cut))]
+            (if (and (>= sp 0) (< (inc sp) n))
+              (subs s (inc sp))
+              (subs s cut))))))))
+
+(defn- append-stream-delta
+  "Pure accumulator: append raw non-empty SSE delta verbatim (preserving
+   whitespace-only tokens and trailing spaces). Inserts a clean paragraph
+   break when a prior round transition occurred and non-blank text arrives."
+  [s delta]
+  (let [cur (str (:stream-preview s))
+        pending-break? (boolean (:stream-round-break? s))
+        blank-delta? (str/blank? delta)]
+    (cond
+      (and pending-break? blank-delta?)
+      s
+
+      (and pending-break? (not (str/blank? cur)))
+      (assoc s
+             :stream-preview (bound-preview-buffer (str (str/trimr cur) "\n\n" (str/triml delta))
+                                                   preview-buffer-cap)
+             :stream-round-break? false)
+
+      :else
+      (assoc s
+             :stream-preview (bound-preview-buffer (str cur delta) preview-buffer-cap)
+             :stream-round-break? false))))
 
 (defn- fit-preview-paragraphs
-  "Keep live streaming thoughts 100% untruncated (no mid-word slicing, no
-   middle-truncate `…`). Only if accumulated thoughts across many rounds exceed
-   `cap` (Telegram's 4096-char single-message Flow Card limit), drop the oldest
-   whole paragraphs from the front so the newest live thoughts stay complete."
+  "Render-time windowing: keep live streaming thoughts intact (no mid-word
+   slicing, no middle-truncate `…`). When accumulated thoughts exceed `cap`,
+   drop oldest whole paragraphs from the front; if a single newest paragraph
+   exceeds `cap`, keep its trailing word-bounded window so Telegram never
+   rejects the Flow Card with 400 MESSAGE_TOO_LONG."
   [s cap]
   (let [trimmed (str/trim (str (or s "")))]
     (if (<= (count trimmed) cap)
@@ -143,8 +199,14 @@
         (loop [rev (rseq (vec paras)) acc () used 0]
           (if-let [p (first rev)]
             (let [cost (+ (count p) (if (empty? acc) 0 2))]
-              (if (or (empty? acc) (<= (+ used cost) cap))
+              (cond
+                (<= (+ used cost) cap)
                 (recur (next rev) (conj acc p) (+ used cost))
+
+                (empty? acc)
+                (tail-on-word-boundary p cap)
+
+                :else
                 (str/join "\n\n" acc)))
             (str/join "\n\n" acc)))))))
 
@@ -286,6 +348,12 @@
         (binding [*out* *err*]
           (println (str "telegram plan card upsert failed: " (.getMessage e))))))))
 
+(defn- push-break-entry! [flow entry]
+  (swap! flow (fn [s]
+                (-> s
+                    (update :entries conj entry)
+                    (assoc :stream-round-break? true)))))
+
 (defn flow-emit
   "The :status/emit handler for core/run-turn!: one entry per tool call,
    icon flipped on completion, plus live in-place Telegram plan cards on
@@ -297,20 +365,20 @@
       (swap! flow assoc :archetype archetype :archetype-label label)
 
       :text/delta
-      (when (and (string? delta) (not (str/blank? delta)))
+      (when (and (string? delta) (pos? (count delta)))
         (let [now (System/currentTimeMillis)
               should-edit? (volatile! false)]
           (swap! flow (fn [s]
-                        (let [cur (str (:stream-preview s))
-                              sep (if (and (:stream-round-break? s) (not (str/blank? cur)))
-                                    "\n\n"
-                                    "")
-                              next-p (fit-preview-paragraphs (str cur sep delta) preview-cap)
+                        (let [prev (:stream-preview s)
+                              s* (append-stream-delta s delta)
+                              next-p (:stream-preview s*)
                               elapsed (- now (long (or (:last-stream-edit-ms s) 0)))]
-                          (if (and (>= elapsed 1200) (not= next-p cur))
+                          (if (and (>= elapsed 1200)
+                                   (not= next-p prev)
+                                   (not (str/blank? next-p)))
                             (do (vreset! should-edit? true)
-                                (assoc s :stream-preview next-p :stream-round-break? false :last-stream-edit-ms now))
-                            (assoc s :stream-preview next-p :stream-round-break? false)))))
+                                (assoc s* :last-stream-edit-ms now))
+                            s*))))
           (when @should-edit?
             (upsert! flow telegram-cfg chat-id thread-id))))
 
@@ -319,52 +387,42 @@
           (upsert-plan-card! flow telegram-cfg chat-id thread-id plan))
 
       :codemode/auto-promoted
-      (do (swap! flow update :entries conj
-                 {:name "codemode"
-                  :context "auto-switched to :codemode"
-                  :status :ok})
+      (do (push-break-entry! flow {:name "codemode" :context "auto-switched to :codemode" :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :infered/escalate
-      (do (swap! flow update :entries conj
-                 {:name "escalate"
-                  :context (middle-truncate (str "auto-escalated (" (name (or reason :pressure)) ")") context-cap)
-                  :status :ok})
+      (do (push-break-entry! flow {:name "escalate"
+                                   :context (middle-truncate (str "auto-escalated (" (name (or reason :pressure)) ")") context-cap)
+                                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/call
-      (do (swap! flow (fn [s]
-                        (-> s
-                            (update :entries conj {:name tool :context (tool-context tool args) :status :running})
-                            (assoc :stream-round-break? true))))
+      (do (push-break-entry! flow {:name tool :context (tool-context tool args) :status :running})
           (when-let [rid (:reply-to-id @flow)]
             (when-let [em (delight/phase-emoji tool :running)]
               (delight/run-parallel! #(delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid em))))
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :turn/self-heal
-      (do (swap! flow update :entries conj
-                 {:name "self-heal"
-                  :context (middle-truncate
-                            (str "attempt " (or attempt 1)
-                                 (when max-attempts (str "/" max-attempts))
-                                 " · " (or reason "stream-cutoff"))
-                            context-cap)
-                  :status :ok})
+      (do (push-break-entry! flow {:name "self-heal"
+                                   :context (middle-truncate
+                                             (str "attempt " (or attempt 1)
+                                                  (when max-attempts (str "/" max-attempts))
+                                                  " · " (or reason "stream-cutoff"))
+                                             context-cap)
+                                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :fallback/switch
-      (do (swap! flow update :entries conj
-                 {:name "fallback"
-                  :context (middle-truncate (str (or reason "switching provider")) context-cap)
-                  :status :ok})
+      (do (push-break-entry! flow {:name "fallback"
+                                   :context (middle-truncate (str (or reason "switching provider")) context-cap)
+                                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :workflow/phase
-      (do (swap! flow update :entries conj
-                 {:name "workflow"
-                  :context (middle-truncate (str (or reason "phase")) context-cap)
-                  :status :ok})
+      (do (push-break-entry! flow {:name "workflow"
+                                   :context (middle-truncate (str (or reason "phase")) context-cap)
+                                   :status :ok})
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/done
