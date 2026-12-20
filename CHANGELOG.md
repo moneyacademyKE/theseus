@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v2.29.0 - 2026-12-20
+
+### Added — Programmable Time-Travel Value Inspector & Structural Timeline Diffs (`repl_eval` `action: "trace"`, Pillar 1 — RDD, ADR 0230)
+
+- **Babashka-Native Time-Travel Recording, Inspection & Diffs (`src/bb_agent/repl_trace.clj`, wired into `src/bb_agent/repl.clj`, `src/bb_agent/tool.clj`, `src/bb_agent/tools.clj`, ADR 0230):** Brings FlowStorm's programmable time-travel workflow natively to Babashka with zero new dependencies via `repl_eval {:action "trace" :op ...}`:
+  - `trace` / `untrace`: idempotent, lossless `alter-var-root` wrapping/restoration for any qualified var or namespace.
+  - `run`: one-shot trace `:target` → evaluate `:code` → auto-untrace in `finally` (unless `:keep true`), recording call-tree `:idx`, `:parent-idx`, `:depth`, `:ms`, live `:args`/`:ret`, and re-thrown `:error` into a bounded 512-frame in-session timeline.
+  - `timeline`: filter total-order recorded frames by `:fn`, `:query`, `:only_errors`, `:from_idx`, `:to_idx`, `:limit`.
+  - `inspect`: drill into any historical frame's `:ret`/`:args`/`:arg0`/`:error` via nested `:path` (`[:nested :tags 2]`) and optionally pin the live value into the REPL via `:def "var_name"`.
+  - `diff`: run built-in `clojure.data/diff` between any two points in time (`:from_idx` ↔ `:to_idx`, with optional `:field` and `:path`) or single-frame input→output (`:idx` alone diffs `arg0` vs `ret`).
+  - `clear` / `status`: reset timeline or inspect active instrumented vars and frame counts.
+- **Tests & Chaos:** Added `test/bb_agent/repl_trace_test.clj` (registered in `bb.edn`, `289/289`) and deterministic chaos probe `:repl-trace-records-timeline-inspects-paths-pins-and-diffs-across-time` in `src/bb_agent/chaos_probes_v196.clj` (`264/264`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 289, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl_trace.clj src/bb_agent/repl.clj src/bb_agent/tool.clj src/bb_agent/tools.clj`: `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 264, :total 264, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-trace-test` + `repl-retest-test` + `repl-test`: `{:tests 15, :assertions 104, :failures 0, :errors 0, :exit 0}`
+- 4 e2e suites (`telegram`, `telegram-commands`, `tool-advertisement`, `provider-wire`): `{:tests 29, :assertions 149, :failures 0, :errors 0, :exit 0}`
+
 ## v2.28.0 - 2026-12-20
 
 ### Added — Structural `clojure.data/diff` Diagnostics on Live `repl_eval` Test Failures (Pillar 1 — RDD, ADR 0229)
