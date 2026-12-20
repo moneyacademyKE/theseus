@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v2.30.0 - 2026-12-20
+
+### Added — Full Programmable FlowStorm Parity: `stack`, `stats`, `find`, Multi-Thread Attribution & Flowbook `.edn.gz` Save/Load (Pillar 1 — RDD, ADR 0231)
+
+- **Five Additional FlowStorm Primitives in `repl_eval {:action "trace"}` (`src/bb_agent/repl_trace.clj`, `src/bb_agent/tools.clj`, ADR 0231):**
+  - **Multi-thread attribution (`:thread`):** Stamps `(.getName (Thread/currentThread))` on every recorded frame (including `future` / JDK 25 Virtual Threads) and adds `:thread` filtering on `timeline`.
+  - **`stack` (`stack-for-frame`):** Walks `:parent-idx` from any frame `:idx` back to root (cycle-guarded, max depth 64) for instant causal root→crash stacks.
+  - **`stats` (`fn-call-stats`):** Per-function hotspot & error profiler (`:calls`, `:errors`, `:total-ms`, `:mean-ms`, `:p95-ms`, `:max-ms`, sorted by `:total-ms` desc).
+  - **`find` (`find-fn-call-entry`):** Evaluates a live `edamame`-validated Clojure predicate (`:code`) against raw unclipped in-memory frames (per-frame error-isolated).
+  - **`save` / `load` (Flowbook `.edn.gz`):** Serializes EDN-safe, secret-redacted (`session/redact-secrets`) timelines to `0600` GZIP `.edn.gz` archives and reloads them back into the live nREPL timeline for full post-mortem `timeline`/`stack`/`stats`/`inspect`/`diff`/`find`.
+- **Tests & Chaos:** Added `repl-trace-stack-stats-find-threads-and-flowbook-roundtrip` in `test/bb_agent/repl_trace_test.clj` and deterministic chaos probe `:repl-trace-stack-stats-find-threads-and-flowbook-save-load` in `src/bb_agent/chaos_probes_v196.clj` (`265/265`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 289, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl_trace.clj src/bb_agent/tools.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 265, :total 265, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-trace-test` + `repl-retest-test` + `repl-test`: `{:tests 16, :assertions 120, :failures 0, :errors 0, :exit 0}`
+- 4 e2e suites: `{:tests 29, :assertions 149, :failures 0, :errors 0, :exit 0}`
+
 ## v2.29.0 - 2026-12-20
 
 ### Added — Programmable Time-Travel Value Inspector & Structural Timeline Diffs (`repl_eval` `action: "trace"`, Pillar 1 — RDD, ADR 0230)
