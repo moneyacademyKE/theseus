@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.1.0 - 2026-12-20
+
+### Added — Episodic Recovery Crystallizer Historical Session Backfill (Pillar 3 — RSI, ADR 0202)
+
+- **Historical Session Backfill (`src/bb_agent/crystallizer.clj`, `bb crystallize backfill [--dry-run]`, ADR 0202):** Trains the Episodic Recovery Crystallizer offline across all persisted successful turns (`non-blank :assistant/final`) in `state/sessions/*.edn`. Joins `:tool/requests` and `:tool/results` by `:tool/id` with positional-index fallback for older turns, extracts every verified `[failure/key → recovery]` pair, applies deterministic majority-vote aggregation (`aggregate-recoveries`) per failure signature, prunes to the top 100 highest-confidence recipes, and writes `state/crystallized/recipes.edn` idempotently.
+- **Empirical Corpus Receipt (live `/Users/moe/theseus/state/sessions/`):** Mined **134 sessions / 2,406 successful turns / 2,196 `[failure → recovery]` pairs → 100 recipes (100 with `>= 2` wins)** in under 1 second, eliminating cold-start latency for live `:crystallizer/recovery-hint` injection and `brain/knowledge/crystallized-recoveries.md` playbooks.
+- **Tests & Chaos:** Added `backfill-from-sessions-mines-successful-turns-with-majority-vote-and-dry-run` in `test/bb_agent/v1199_sensor_crystallizer_test.clj` and deterministic chaos probe `:crystallizer-backfill-mines-successful-turns-with-majority-vote` in `src/bb_agent/chaos_probes_v196.clj` (`236/236`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 278, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/crystallizer.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 236, :total 236, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `v1199-sensor-crystallizer-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 35, :assertions 194, :failures 0, :errors 0, :exit 0}`
+
 ## v2.0.0 - 2026-12-20
 
 ### Ultraflagship — The Living Babashka RDD Supercomputer (Babashka `v1.13.232` / GraalVM `25.0.4`, ADR 0201)
