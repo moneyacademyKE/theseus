@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v1.192.0 - 2026-12-20
+
+### Added — Surface Recurring Failure Signatures in `rsi/analyze` & `rsi/propose!` (ADR 0193)
+
+- **RSI — Failure-Signature Opportunities (`src/bb_agent/rsi.clj`):** Wired existing PII-free `action_receipts` failure clusters (`(:failure-clusters summary)`) directly into `rsi/analyze` (`failure-signature-opportunities`, default threshold `>= 3`, top `5`) so `rsi/analyze`, `rsi/propose!`, and `rsi/cycle!` surface recurring failure signatures even when aggregate tool failure rates stay below 20%, pointing straight to `bb rsi evidence <activation> --signature <key>`. See [ADR 0193](docs/adr/0193-v1-192-0-rsi-failure-signature-opportunities.md).
+- **Before / After Receipt:** Baseline (`v1.191.0`) returned `0` opportunities on a 25-turn ledger with `4/30` (`13.3%`) identical `shell:timeout` failures; `v1.192.0` promotes `"shell:timeout"` (`count=4`), ignores `2`-count `"read_file:enoent"` noise, and deduplicates cleanly in `rsi/propose!` (`{:added 1 :skipped 0}` → `{:added 0 :skipped 1}`).
+- **Tests & Chaos:** Added `analyze-and-propose-surface-recurring-failure-signatures` in `test/bb_agent/rsi_empirical_test.clj` and deterministic chaos probe `:rsi-analyze-surfaces-recurring-failure-signatures-and-deduplicates-proposals` in `src/bb_agent/chaos_probes_ops.clj` (`224/224`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 4, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 224, :total 224, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1162, :assertions 7096, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.191.0 - 2026-12-20
 
 ### Added — Deterministic Taste Profile Hygiene Audit (`taste_profile` `action: "audit"`, ADR 0192)
