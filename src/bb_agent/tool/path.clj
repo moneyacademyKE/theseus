@@ -168,12 +168,12 @@
     [".vscode" "mcp.json"]
     [".vscode" "settings.json"]})
 
-(def ^:private case-insensitive-os?
-  (let [os (str/lower-case (or (System/getProperty "os.name") ""))]
-    (or (str/includes? os "mac") (str/includes? os "win"))))
-
-(defn- norm-cmp [s]
-  (if case-insensitive-os? (str/lower-case (str s)) (str s)))
+(defn- norm-cmp
+  "Normalize path strings case-insensitively on all OSes so case-variant writes
+   (.MCP.JSON, .CLAUDE/Settings.json) are blocked uniformly — including Linux
+   hosts mounting case-insensitive filesystems (ext4 casefold, SMB, vfat, Docker)."
+  [s]
+  (str/lower-case (str s)))
 
 (defn- has-protected-adjacent-pair? [canon]
   (let [parts (mapv #(norm-cmp (str %)) (fs/components canon))]
