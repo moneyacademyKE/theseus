@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v1.196.0 - 2026-12-20
+
+### Added — Close RSI Post-Fix Regression Loop (ADR 0197), Telegram Flow Card v2 & Admin Channel Auto-Register, Wave A–C Retirement
+
+- **RSI — Post-Fix Regression Feedback Loop (`src/bb_agent/rsi.clj`, ADR 0197):** Added pure `evidence-regression-opportunities` wired into `rsi/analyze`, `rsi/propose!`, and `rsi/cycle!` (`:fix-regressions` count). Any `:measured-window` tracked fix with `:regressed-tools`, `:worsened`, or `:new` receipt signatures now generates a deduplicated `:fix-regression` proposal in `brain/improvements.md`, while `:pending` and clean fixes remain silent. `src/bb_agent/rsi.clj` stays under 500 LOC (`anti-slop` `0/100`). See [ADR 0197](docs/adr/0197-v1-196-0-rsi-fix-regression-loop.md).
+- **Telegram Flow Card v2 & Whimsy (`src/bb_agent/telegram_flow.clj`, `src/bb_agent/telegram_delight.clj`):** Outbound HTML deduplication (`:last-sent-html` / `:last-plan-html`), always-on exact consecutive `:ok` entry deduplication (`dedup-exact-entries`), modern `tool-context` hints for all active Theseus tools, Telegram `400 message is not modified` benign no-op & `429 retry_after` error classification (`classify-telegram-error`), round-break duplicate-paragraph suppression, live mid-word frontier snapping (`snap-live-frontier`), synthetic event counter exclusion, `400ms` async edit pacing, and Whimsy Doctrine narrative beats.
+- **Telegram Admin Group & Channel Auto-Registration (`src/bb_agent/telegram_auto_register.clj`, `src/bb_agent/telegram_group.clj`, `src/bb_agent/telegram_guard.clj`, `src/bb_agent/telegram_lifecycle.clj`):** Enabled operator-verified auto-registration for `channel_post` (no `:from`) and anonymous group admins (`GroupAnonymousBot` when `sender_chat == chat.id`), whimsical title-aware `welcome-message` on both live `my_chat_member` and fallback registration, and clean `[Telegram channel "<title>"]` `agent-input` headers.
+- **Component & Test Retirement (`-12,256` LOC):** Removed 31 retired Goal Runner test suites + 47 Wave A–C retired modules/scripts/tests (`src/bb_agent/goal/*`, `goal_bridge`, `goal_liveness`, `skill_economy`, `notify_listen`, `web_http`, `hot_reload`, `plan_forecast`, `secret_mask`, `equity_rotation_score`, `brief`, `brief_universe`), unwired `telegram_lifecycle`, `doctor` (eliminating noisy `:goal-health` boot warnings), `stats`, and `chaos_probes_v196`, and unloaded zombie `com.theseus.notify` & `com.theseus.tunnel` launchd daemons.
+- **Tests & Chaos:** Added regression tests in `test/bb_agent/rsi_empirical_test.clj`, `test/bb_agent/telegram_flow_test.clj`, `test/bb_agent/telegram_auto_register_test.clj`, and 3 deterministic chaos probes in `src/bb_agent/chaos_probes_hardening.clj` (`227/227`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 276, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/rsi.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb chaos` / `bb certify`: `{:passed 227, :total 227, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `rsi-empirical-test` + 4 e2e suites (`e2e.telegram-test`, `e2e.telegram-commands-test`, `e2e.tool-advertisement-test`, `e2e.provider-wire-test`): `{:tests 44, :assertions 278, :failures 0, :errors 0, :exit 0}`
+
 ## v1.195.0 - 2026-12-20
 
 ### Added — Deterministic Best-of-N Candidate Ranking & Bad-Exemplar Drift Check (`taste_profile` `action: "rank"`, ADR 0196)
