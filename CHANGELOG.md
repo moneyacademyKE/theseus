@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v1.195.0 - 2026-12-20
+
+### Added — Deterministic Best-of-N Candidate Ranking & Bad-Exemplar Drift Check (`taste_profile` `action: "rank"`, ADR 0196)
+
+- **Learning Taste — `taste_profile` `action: "rank"` (`src/bb_agent/taste_recall.clj`, `src/bb_agent/taste.clj`, `src/bb_agent/tools.clj`):** Deterministic, zero-LLM Best-of-N ranker (`recall/rank-outputs`) over 2–8 candidate drafts against active or task-scoped (`:query` / `:domain`) taste rules. Penalizes verbatim stored `:examples :bad` snippets (`>= 6` chars, `-15` pts each) and breaks clean-score ties by positive `:prefer-terms` matches (`:winner-index`, `:tie?`, `:ranking`). Kept `src/bb_agent/taste.clj` at 498 LOC. See [ADR 0196](docs/adr/0196-v1-195-0-taste-candidate-ranking.md).
+- **Before / After Receipt:** Baseline (`v1.194.0`) rejected `action: "rank"` (`Unknown taste_profile action: rank`); `v1.195.0` ranks 3 drafts `[3 2 1]` (`:winner-index 3`, `:tie? false`), promoting the `:prefer-terms` match (`100`, `1` prefer) over the clean neutral draft (`100`, `0` prefers) and penalizing the verbatim `:bad` exemplar `"- Shipped"` (`85`, `:bad-exemplar-count 1`).
+- **Tests & Chaos:** Added `taste-profile-rank-orders-candidates-by-bad-exemplars-and-prefer-terms` in `test/bb_agent/taste_test.clj` and deterministic chaos probe `:taste-profile-rank-orders-candidates-by-bad-exemplars-and-prefer-terms` in `src/bb_agent/chaos_probes_hardening.clj` (`227/227`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 6, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 227, :total 227, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1165, :assertions 7128, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.194.0 - 2026-12-20
 
 ### Added — Topological Live Dependent Reload (`repl_eval` `reload` `:dependents? true`, ADR 0195)
