@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.15.0 - 2026-12-20
+
+### Added — `search` Zero-Match Recovery Diagnostics (Pillar 4 — Agent Effectiveness, ADR 0216)
+
+- **Ordered Zero-Match Diagnostics (`src/bb_agent/tool/file_search.clj` `zero-match-hint`, `search!`, ADR 0216):** When a literal `search` returns 0 hits at `offset=0` (in either `matches` or `files_only` mode), automatically probes for (1) case-insensitive hits (`:case-insensitive-files`), (2) regex-metacharacter hits (`:regex-files`, suggesting `regex=true`), and (3) Clojure `-`↔`_` identifier swaps (`:alternate-identifier-files`, `:alternate-query`) in `0.079 ms` warm via `search-text-cache` with **0 ms** happy-path overhead.
+- **Tests & Chaos (250-Probe Milestone):** Added `search-zero-match-detects-regex-identifier-and-files-only-misses` in `test/bb_agent/v1115_edit_search_ergonomics_test.clj` and deterministic chaos probe `:search-zero-match-diagnostics-detect-regex-identifier-and-case-misses` in `src/bb_agent/chaos_probes_v196.clj` (`250/250`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 283, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/tool/file_search.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 250, :total 250, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `v1115-edit-search-ergonomics-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 36, :assertions 189, :failures 0, :errors 0, :exit 0}`
+
 ## v2.14.0 - 2026-12-20
 
 ### Added — Automatic Contrastive `:good` Exemplar Capture & Exemplar Coverage Telemetry (Pillar 2 — Learning Taste Effectively, ADR 0215)
