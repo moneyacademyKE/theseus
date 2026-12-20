@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v1.194.0 - 2026-12-20
+
+### Added — Topological Live Dependent Reload (`repl_eval` `reload` `:dependents? true`, ADR 0195)
+
+- **RDD — Topological Dependent Reload (`src/bb_agent/repl.clj`, `src/bb_agent/tools.clj`):** Added `:dependents? true` to `repl_eval` `action: "reload"` (`reload-with-dependents!`), reloading the target namespace (`:ns` or `:file`) and then all transitive loaded reverse dependents in `(all-ns)` in BFS topological order (bounded to `32`, skipping system namespaces, preserving `defonce` state, and stopping cleanly on the first failing dependent with `:failed-dependent`). See [ADR 0195](docs/adr/0195-v1-194-0-repl-reload-dependents.md).
+- **Before / After Receipt:** After changing a macro in `demo.macros` (`(+ x 1)` → `(+ x 10)`), plain `reload` left `(demo.app/compute 5)` stale at `6`; `reload` with `:dependents? true` reloaded `["demo.mid" "demo.app"]` in topological order, immediately returning `15` while preserving `@demo.app/state` (`:kept`).
+- **Tests & Chaos:** Added `reload-with-dependents-reexpands-macros-in-topological-order-and-preserves-defonce` in `test/bb_agent/v1109_full_rdd_test.clj` and deterministic chaos probe `:rdd-reload-dependents-propagates-macro-and-preserves-defonce` in `src/bb_agent/chaos_probes_hardening.clj` (`226/226`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 5, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 226, :total 226, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1164, :assertions 7116, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.193.0 - 2026-12-20
 
 ### Added — Wire Structured Parent Checkpoint Handoffs into `spawn_subagent` (ADR 0194)
