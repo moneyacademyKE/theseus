@@ -1227,4 +1227,29 @@
                            {:files ["src/a.clj"] :failed ["shell (error): fail"]})]
                  (and (= 2 (count healed-anchors))
                       (str/includes? (:content message) "src/a.clj")
-                      (str/includes? (:content message) "shell (error): fail"))))])
+                      (str/includes? (:content message) "shell (error): fail"))))
+   (run-probe :crystallizer-backfill-mines-successful-turns-with-majority-vote
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-cback-"}))
+                     sdir (str (fs/path home "state" "sessions"))
+                     backfill! (requiring-resolve 'bb-agent.crystallizer/backfill-from-sessions!)
+                     load-r (requiring-resolve 'bb-agent.crystallizer/load-recipes)]
+                 (try
+                   (fs/create-dirs sdir)
+                   (spit (str (fs/path sdir "s1.edn"))
+                         (pr-str [{:assistant/final ""
+                                   :tool/requests [{:tool/name "shell" :tool/args {:cmd "x"}} {:tool/name "write_file" :tool/args {:path "a.clj"}}]
+                                   :tool/results [{:tool/name "shell" :status :error :error/message "err-42"} {:tool/name "write_file" :status :ok}]}
+                                  {:assistant/final "ok"
+                                   :tool/requests [{:tool/name "shell" :tool/args {:cmd "x"}} {:tool/name "repl_eval" :tool/args {:action "eval"}}]
+                                   :tool/results [{:tool/name "shell" :status :error :error/message "err-42"} {:tool/name "repl_eval" :status :ok}]}
+                                  {:assistant/final "ok2"
+                                   :tool/requests [{:tool/name "shell" :tool/args {:cmd "x"}} {:tool/name "repl_eval" :tool/args {:action "eval"}}]
+                                   :tool/results [{:tool/name "shell" :status :error :error/message "err-42"} {:tool/name "repl_eval" :status :ok}]}]))
+                   (with-redefs [config/home (constantly home)]
+                     (let [res (backfill! {})
+                           rec (first (vals (load-r)))]
+                       (and (= 2 (:successful-turns res))
+                            (= 1 (:recipes-stored res))
+                            (= "repl_eval" (:recovery-tool rec))
+                            (= 2 (:wins rec)))))
+                   (finally (fs/delete-tree home)))))])

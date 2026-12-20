@@ -93,3 +93,66 @@
             (is (str/includes? (cryst/format-status) "2 wins")))
           (finally
             (fs/delete-tree ws)))))))
+
+(deftest backfill-from-sessions-mines-successful-turns-with-majority-vote-and-dry-run
+  (with-tmp-home
+    (fn [home]
+      (let [sdir (str (fs/path home "state" "sessions"))]
+        (fs/create-dirs sdir)
+        ;; Session 1: positional tool/requests + tool/results (no :tool/id),
+        ;; one failed/abandoned turn (blank :assistant/final, must be ignored),
+        ;; and two successful turns where repl_eval beats read_file by majority vote.
+        (spit (str (fs/path sdir "s1.edn"))
+              (pr-str
+               [{:user/input "abandoned"
+                 :assistant/final ""
+                 :tool/requests [{:tool/name "shell" :tool/args {:cmd "bb fail"}}
+                                 {:tool/name "write_file" :tool/args {:path "ignored.clj"}}]
+                 :tool/results [{:tool/name "shell" :status :error :error/message "Task not found: nope"}
+                                {:tool/name "write_file" :status :ok}]}
+                {:user/input "fix 1"
+                 :assistant/final "Done 1."
+                 :tool/requests [{:tool/name "shell" :tool/args {:cmd "bb fail"}}
+                                 {:tool/name "repl_eval" :tool/args {:action "eval" :target "bb-agent.core"}}]
+                 :tool/results [{:tool/name "shell" :status :error :error/message "Task not found: nope"}
+                                {:tool/name "repl_eval" :status :ok}]}
+                {:user/input "fix 2"
+                 :assistant/final "Done 2."
+                 :tool/requests [{:tool/name "shell" :tool/args {:cmd "bb fail"}}
+                                 {:tool/name "read_file" :tool/args {:path "bb.edn"}}]
+                 :tool/results [{:tool/name "shell" :status :error :error/message "Task not found: nope"}
+                                {:tool/name "read_file" :status :ok}]}]))
+        ;; Session 2: map wrapper {:turns [...]} with another repl_eval win (2 vs 1 majority)
+        (spit (str (fs/path sdir "s2.edn"))
+              (pr-str
+               {:turns [{:user/input "fix 3"
+                         :assistant/final "Done 3."
+                         :tool/requests [{:tool/name "shell" :tool/args {:cmd "bb fail"}}
+                                         {:tool/name "repl_eval" :tool/args {:action "eval" :target "bb-agent.core"}}]
+                         :tool/results [{:tool/name "shell" :status :error :error/message "Task not found: nope"}
+                                        {:tool/name "repl_eval" :status :ok}]}]}))
+        (testing "dry-run reports counts without writing recipes.edn"
+          (let [dry (cryst/backfill-from-sessions! {:dry-run? true})]
+            (is (true? (:dry-run? dry)))
+            (is (= 2 (:files-scanned dry)))
+            (is (= 4 (:turns-scanned dry)))
+            (is (= 3 (:successful-turns dry)))
+            (is (= 3 (:pairs-extracted dry)))
+            (is (= 1 (:recipes-stored dry)))
+            (is (= 1 (:high-confidence dry)))
+            (is (empty? (cryst/load-recipes)))))
+        (testing "live backfill persists majority-vote recipe idempotently and syncs knowledge"
+          (let [r1 (cryst/backfill-from-sessions!)
+                recipes1 (cryst/load-recipes)
+                rec (first (vals recipes1))
+                _ (cryst/backfill-from-sessions!)
+                recipes2 (cryst/load-recipes)
+                synced (cryst/sync-knowledge!)]
+            (is (false? (:dry-run? r1)))
+            (is (= 1 (count recipes1)))
+            (is (= "repl_eval" (:recovery-tool rec)))
+            (is (= "repl_eval eval bb-agent.core" (:recovery-hint rec)))
+            (is (= 3 (:wins rec)))
+            (is (= (:wins rec) (:wins (first (vals recipes2)))) "idempotent across re-runs")
+            (is (= 1 (:count synced)))
+            (is (str/includes? (slurp (:path synced)) "repl_eval eval bb-agent.core"))))))))

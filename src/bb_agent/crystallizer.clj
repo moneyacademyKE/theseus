@@ -8,6 +8,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
+            [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (def ^:private max-recipes 100)
@@ -182,8 +183,114 @@
                                     wins fkey failed-tool recovery-tool recovery-hint))
                           (take 15 recipes)))))))
 
-(defn -main [& [cmd]]
+(defn extract-turn-recoveries
+  "Pure: mine verified `[failure/key -> recovery]` pairs from one persisted
+   successful turn (requires non-blank `:assistant/final`). Joins `:tool/requests`
+   and `:tool/results` by `:tool/id` when present, falling back to positional index."
+  [turn]
+  (let [final-s (str (or (:assistant/final turn) ""))
+        reqs (vec (or (:tool/requests turn) []))
+        ress (vec (or (:tool/results turn) []))
+        req-by-id (into {} (keep (fn [r] (when-let [id (or (:tool/id r) (:id r))] [id r])) reqs))]
+    (if (or (str/blank? final-s) (empty? ress))
+      []
+      (loop [i 0
+             pending nil
+             acc []]
+        (if (>= i (count ress))
+          acc
+          (let [r (nth ress i)
+                tname (str (or (:tool/name r) (:name r) "tool"))
+                ok? (and (= :ok (:status r)) (not (false? (:ok? r))))
+                req (or (when-let [id (or (:tool/id r) (:id r))] (get req-by-id id))
+                        (nth reqs i nil))
+                args (or (:tool/args req) (:args req) {})]
+            (if ok?
+              (let [acc' (if pending
+                           (conj acc {:failure/key (:failure/key pending)
+                                      :failed-tool (:tool pending)
+                                      :recovery-tool tname
+                                      :recovery-hint (summarize-recovery tname args)})
+                           acc)]
+                (recur (inc i) nil acc'))
+              (let [err (or (:error/message r) (:stderr r) (:output r) "failed")
+                    fkey (receipts/failure-key tname err)]
+                (recur (inc i) {:tool tname :failure/key fkey} acc)))))))))
+
+(defn aggregate-recoveries
+  "Pure: group mined recovery pairs by `:failure/key`, pick the majority-vote
+   `[recovery-tool recovery-hint]` pattern per signature, sum `:wins`, and
+   prune to the top `max-recipes` highest-confidence recipes."
+  ([pairs] (aggregate-recoveries pairs (System/currentTimeMillis)))
+  ([pairs now-ms]
+   (let [now (long now-ms)]
+     (->> pairs
+          (group-by :failure/key)
+          (map (fn [[fkey xs]]
+                 (let [[best-tool best-hint]
+                       (->> xs
+                            (map (juxt :recovery-tool :recovery-hint))
+                            frequencies
+                            (sort-by (fn [[k cnt]] [(- cnt) (first k) (second k)]))
+                            ffirst)]
+                   [fkey {:failure/key fkey
+                          :failed-tool (:failed-tool (first xs))
+                          :recovery-tool best-tool
+                          :recovery-hint best-hint
+                          :wins (count xs)
+                          :first-win-ms now
+                          :last-win-ms now}])))
+          (into {})
+          prune-recipes))))
+
+(defn backfill-from-sessions!
+  "Train the Episodic Recovery Crystallizer from all persisted successful turns
+   under `sessions-dir` (default `<home>/state/sessions`). Idempotent: computes
+   majority-vote recipes across all sessions and persists unless `:dry-run?`."
+  ([] (backfill-from-sessions! {}))
+  ([{:keys [sessions-dir dry-run?]}]
+   (let [dir (str (or sessions-dir (fs/path (config/home) "state" "sessions")))
+         files (if (fs/directory? dir)
+                 (->> (fs/glob dir "*.edn") (map str) sort vec)
+                 [])
+         acc (reduce (fn [st f]
+                       (try
+                         (let [raw (edn/read-string (slurp f))
+                               turns (cond (vector? raw) raw
+                                           (map? raw) (or (:turns raw) (:history raw) [])
+                                           :else [])
+                               valid-turns (filter map? turns)
+                               ok-turns (filter #(not (str/blank? (str (:assistant/final %)))) valid-turns)
+                               pairs (mapcat extract-turn-recoveries ok-turns)]
+                           (-> st
+                               (update :files-scanned inc)
+                               (update :turns-scanned + (count valid-turns))
+                               (update :successful-turns + (count ok-turns))
+                               (update :pairs into pairs)))
+                         (catch Exception _ st)))
+                     {:files-scanned 0 :turns-scanned 0 :successful-turns 0 :pairs []}
+                     files)
+         recipes (aggregate-recoveries (:pairs acc))]
+     (when (and (not dry-run?) (seq recipes))
+       (save-recipes! recipes))
+     {:files-scanned (:files-scanned acc)
+      :turns-scanned (:turns-scanned acc)
+      :successful-turns (:successful-turns acc)
+      :pairs-extracted (count (:pairs acc))
+      :recipes-stored (count recipes)
+      :high-confidence (count (filter #(>= (long (:wins %)) 2) (vals recipes)))
+      :dry-run? (boolean dry-run?)})))
+
+(defn -main [& [cmd flag]]
   (case (or cmd "status")
+    "backfill" (let [dry? (= "--dry-run" flag)
+                     res (backfill-from-sessions! {:dry-run? dry?})]
+                 (println (str "Backfill" (when dry? " (dry-run)") ": "
+                               (:files-scanned res) " sessions, "
+                               (:successful-turns res) " successful turns, "
+                               (:pairs-extracted res) " pairs -> "
+                               (:recipes-stored res) " recipes ("
+                               (:high-confidence res) " with >=2 wins)")))
     "sync" (let [{:keys [path count]} (sync-knowledge!)]
              (println (str "Synced " count " crystallized playbook(s) -> " path)))
     "clear" (do (save-recipes! {}) (clear-pending!) (println "Cleared crystallized recipes."))

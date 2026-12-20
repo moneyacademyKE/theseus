@@ -193,6 +193,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0199 — Structured Live `find-doc` Introspection in `repl_eval` (`v1.198.0`)](adr/0199-v1-198-0-repl-inspect-find-doc.md)
 - [ADR 0200 — Post-Edit Sensor Loop & Episodic Recovery Crystallizer (`v1.199.0`)](adr/0200-v1-199-0-sensor-loop-and-episodic-crystallizer.md)
 - [ADR 0201 — Ultraflagship `v2.0.0`: Living Babashka RDD Supercomputer (Speculative `sci/fork`, Atomic AST Tx, Warm SCI `bb_eval`, Compaction Self-Heal)](adr/0201-v2-0-0-ultraflagship-babashka-rdd-supercomputer.md)
+- [ADR 0202 — Historical Session Training for Episodic Recovery Crystallizer (`v2.1.0`)](adr/0202-v2-1-0-crystallizer-historical-session-backfill.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
