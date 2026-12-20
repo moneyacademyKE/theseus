@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.32.0 - 2026-12-20
+
+### Added — Execution Call-Flow Graphs (`graph`) & Domain I/O Lenses (`lens`) from Remaining FlowStorm Plugins (Pillar 1 — RDD, ADR 0233)
+
+- **Weighted Directed Call-Flow Graph (`src/bb_agent/repl_flowbook.clj` `build-call-graph`, `repl_eval {:action "trace" :op "graph"}`, ADR 0233):** Synthesizes `flow-storm-async-flow-plugin` and `flow-storm-cljs-compiler-plugin` into a pure data transform over `:parent-idx` → `:idx` returning `:nodes`, `:edges`, and a ready-to-render Mermaid `flowchart LR` (highlighting erroring nodes) — automatically embedded as `## Call Flow Graph` inside Markdown Flowbooks.
+- **Domain I/O Lens (`src/bb_agent/repl_flowbook.clj` `extract-io-lens`, `repl_eval {:action "trace" :op "lens"}`, ADR 0233):** Synthesizes `flow-storm-web-plugin` without framework coupling — classifies traced frames into `:http` (HTTP/provider/Telegram), `:sql` (SQLite/Datalog), and `:tool` events with secret-redacted URLs/queries and `:root-fn`/`:parent-fn` causal attribution (`:kind "http"|"sql"|"tool"|"auto"`).
+- **Tests & Chaos:** Added `repl-trace-graph-and-domain-io-lens-derive-mermaid-and-redacted-io` in `test/bb_agent/repl_flowbook_test.clj` and deterministic chaos probe `:repl-trace-graph-and-domain-io-lens-derive-mermaid-and-redacted-io-events` in `src/bb_agent/chaos_probes_v196.clj` (`267/267`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 290, :never-run 0, :ghost 0, :exit 0}`
+- `bb certify`: `{:passed 267, :total 267, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-flowbook-test` + `repl-trace-test` + `repl-retest-test` + `repl-test`: `{:tests 18, :assertions 153, :failures 0, :errors 0, :exit 0}`
+- 4 e2e suites: `{:tests 29, :assertions 149, :failures 0, :errors 0, :exit 0}`
+
 ## v2.31.0 - 2026-12-20
 
 ### Added — Interactive Flowbooks: Datafy Serialization, Annotated Chapters, Self-Contained HTML Notebooks & Markdown Post-Mortems (`bb flowbook` & `repl_eval` `trace` `op: "flowbook"`, Pillar 1 — RDD, ADR 0232)
