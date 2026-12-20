@@ -35,6 +35,12 @@
      flowbook {:doc "Render a saved .edn.gz Flowbook archive into an interactive offline .html or .md notebook (ADR 0232). Usage: bb flowbook <trace.edn.gz> [--out <file.html|file.md>] [--title \"...\"]"
                :requires ([bb-agent.repl-flowbook :as fb])
                :task (apply fb/-main *command-line-args*)}
+     receipts {:doc "Verify SHA-256 hash-chained action receipts or tail recent entries (ADR 0235). Usage: bb receipts [verify [file.jsonl] | tail [N]]"
+               :requires ([bb-agent.action-receipts :as ar])
+               :task (apply ar/-main *command-line-args*)}
+     logs {:doc "Read secret-redacted runtime daemon logs (ADR 0235). Usage: bb logs [all|telegram|schedule|daemon] [--lines N] [--errors]"
+           :requires ([bb-agent.logs :as logs])
+           :task (apply logs/-main *command-line-args*)}
      anti-slop {:doc "Scan files/dirs for AI slop (stubs, empty catches, TODOs, unsafe sinks, unbalanced delims). Usage: bb anti-slop [paths...]"
                 :requires ([bb-agent.anti-slop :as anti-slop])
                 :task (apply anti-slop/-main *command-line-args*)}
@@ -227,6 +233,7 @@
                                [bb-agent.repl-retest-test]
                                [bb-agent.repl-trace-test]
                                [bb-agent.repl-flowbook-test]
+                               [bb-agent.elixir-steals-test]
                                [bb-agent.clj-delims-test]
                                [bb-agent.archetypes-test]
                                [bb-agent.archetype-live-wiring-test]
@@ -448,6 +455,7 @@
                                              'bb-agent.repl-retest-test
                                              'bb-agent.repl-trace-test
                                              'bb-agent.repl-flowbook-test
+                                             'bb-agent.elixir-steals-test
                                              'bb-agent.clj-delims-test
                                              'bb-agent.archetypes-test
                                              'bb-agent.archetype-live-wiring-test

@@ -36,6 +36,7 @@
 (def count-chars budget/count-chars)
 (def estimate-tokens budget/estimate-tokens)
 (def prune-old-tool-results budget/prune-old-tool-results)
+(def prune-selected-tool-outputs budget/prune-selected-tool-outputs)
 (def emergency-trim-history budget/emergency-trim-history)
 
 (defn find-boundaries

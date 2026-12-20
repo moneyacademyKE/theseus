@@ -226,6 +226,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0232 — Interactive Flowbooks: Datafy Serialization, Annotated Chapters, Self-Contained HTML Notebooks & Markdown Post-Mortems (`v2.31.0`)](adr/0232-v2-31-0-interactive-flowbooks.md)
 - [ADR 0233 — Execution Call-Flow Graphs (`graph`) & Domain I/O Lenses (`lens`) from Remaining FlowStorm Plugins (`v2.32.0`)](adr/0233-v2-32-0-flowstorm-call-graph-and-io-lens.md)
 - [ADR 0234 — Crossed-Term & Scope-Aware Taste Conflict Unification (`v2.33.0`)](adr/0234-v2-33-0-taste-crossed-term-conflict-unification.md)
+- [ADR 0235 — Elixir/BEAM Harness Steals: Hash-Chained Receipts, `inspect deps` + `bb logs`, and Cache-Safe Selective Context Pruning (`v2.34.0`)](adr/0235-v2-34-0-elixir-harness-steals.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

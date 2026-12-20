@@ -234,3 +234,26 @@
     (if (and (repl-ops/valid-sym-str? tns) (repl-ops/valid-sym-str? tsym))
       (merge {:ok? true} tags (find-var-callers cwd tns tsym {:limit limit}))
       (assoc tags :ok? false :error "inspect callers requires a qualified 'ns/var' :target (or unqualified :target with :ns)"))))
+
+(defn inspect-deps!
+  "Inspect workspace `bb.edn` pinned `:deps`, `:pods`, `:paths`, and live
+   Babashka/GraalVM runtime versions (Tidewave steal, v2.34.0, ADR 0235)."
+  [{:keys [cwd]}]
+  (let [root (str (or (not-empty (str/trim (str (or cwd "")))) "."))
+        bb-path (fs/path root "bb.edn")
+        bb-map (when (fs/regular-file? bb-path)
+                 (try (edn/read-string (slurp (str bb-path)))
+                      (catch Exception e {:parse-error (ex-message e)})))]
+    {:ok? true
+     :action :inspect
+     :inspect/kind :deps
+     :deps/cwd root
+     :deps/bb-edn-exists? (boolean (fs/regular-file? bb-path))
+     :deps/paths (vec (or (:paths bb-map) []))
+     :deps/deps (into (sorted-map) (map (fn [[k v]] [(str k) v]) (:deps bb-map)))
+     :deps/pods (into (sorted-map) (map (fn [[k v]] [(str k) v]) (:pods bb-map)))
+     :deps/runtime {:babashka (System/getProperty "babashka.version")
+                    :java (System/getProperty "java.version")
+                    :vm (System/getProperty "java.vm.name")
+                    :os (System/getProperty "os.name")
+                    :arch (System/getProperty "os.arch")}}))

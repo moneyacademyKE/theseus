@@ -62,7 +62,18 @@
   (let [ev (tool-evidence tool-results)]
     (vec (remove ev (claimed-actions reply)))))
 
-(declare failure-key failure-label)
+(declare failure-key failure-label parse-receipt load-receipts)
+
+(defn- sha256-hex [s]
+  (let [md (MessageDigest/getInstance "SHA-256")
+        bs (.digest md (.getBytes (str s) StandardCharsets/UTF_8))]
+    (apply str (map #(format "%02x" (bit-and 0xff (long %))) bs))))
+
+(defn receipt-hash
+  "Compute deterministic SHA-256 hash over canonical sorted receipt fields + `prev-hash` (ADR 0235)."
+  [payload prev-hash]
+  (let [body (into (sorted-map) (dissoc payload :receipt/hash :receipt/prev-hash))]
+    (sha256-hex (str (or prev-hash "genesis") "|" (pr-str body)))))
 
 (defn- receipts-dir []
   (fs/path (config/home) "state" "receipts"))
@@ -71,13 +82,22 @@
   (let [ym (.format (LocalDate/now) (DateTimeFormatter/ofPattern "yyyy-MM"))]
     (fs/path (receipts-dir) (str ym ".jsonl"))))
 
+(defn- last-receipt-hash [p]
+  (if-not (fs/regular-file? p)
+    "genesis"
+    (let [lines (->> (str/split-lines (slurp (str p))) (remove str/blank?))]
+      (or (some-> (last lines) (as-> l (parse-receipt p l)) :receipt/hash)
+          "genesis"))))
+
 (defn append-receipt!
-  "Append one minimal tool-only receipt line (no payloads) to 0600 monthly JSONL.
+  "Append one minimal hash-chained tool-only receipt line (no payloads) to 0600 monthly JSONL.
+   Stamps `:receipt/prev-hash` and `:receipt/hash` (SHA-256, ADR 0235) under a file lock.
    When `:ok?` is false and `:failure/key` or `:error` is present, persists only
    the PII-free `:failure/key` hash and secret-redacted normalized `:failure/label`
    (never raw error text)."
   [entry]
   (let [p (receipts-file)
+        lp (str p ".lock")
         fkey (or (:failure/key entry)
                  (when (and (false? (:ok? entry))
                             (not (str/blank? (str (or (:error entry) "")))))
@@ -92,12 +112,69 @@
                     :at (System/currentTimeMillis))
         payload (cond-> base
                   fkey (assoc :failure/key fkey)
-                  flabel (assoc :failure/label flabel))
-        line (str (json/generate-string payload) "\n")]
+                  flabel (assoc :failure/label flabel))]
     (fs/create-dirs (fs/parent p))
-    (aio/ensure-private-file! p)
-    (spit (str p) line :append true)
+    (aio/with-file-lock lp
+      (fn []
+        (let [prev (last-receipt-hash p)
+              chained (assoc payload
+                             :receipt/prev-hash prev
+                             :receipt/hash (receipt-hash payload prev))
+              line (str (json/generate-string chained) "\n")]
+          (aio/ensure-private-file! p)
+          (spit (str p) line :append true))))
     p))
+
+(defn verify-chain
+  "Verify the SHA-256 hash chain across monthly JSONL files in `<home>/state/receipts/`
+   (or a specific `file-path`). Legacy pre-v2.34.0 unhashed lines are counted as `:legacy`
+   without breaking verification; any modified, reordered, or deleted hashed row fails closed."
+  ([] (verify-chain nil))
+  ([file-path]
+   (let [files (if file-path
+                 (if (fs/regular-file? file-path) [(fs/path file-path)] [])
+                 (let [d (receipts-dir)]
+                   (if (fs/directory? d) (vec (sort-by str (fs/glob d "*.jsonl"))) [])))]
+     (reduce
+      (fn [acc p]
+        (let [lines (vec (remove str/blank? (str/split-lines (slurp (str p)))))]
+          (loop [idx 0 expected-prev "genesis" a acc]
+            (if (>= idx (count lines))
+              a
+              (let [row (parse-receipt p (nth lines idx))
+                    h (:receipt/hash row)
+                    ph (:receipt/prev-hash row)]
+                (cond
+                  (nil? row)
+                  (recur (inc idx) expected-prev
+                         (-> a (assoc :ok? false) (update :breaks conj {:file (str p) :line (inc idx) :reason :corrupt-json})))
+
+                  (nil? h)
+                  (recur (inc idx) "genesis" (update a :legacy inc))
+
+                  :else
+                  (let [recomputed (receipt-hash row ph)
+                        prev-ok? (= ph expected-prev)
+                        hash-ok? (= h recomputed)]
+                    (recur (inc idx) h
+                           (cond-> (update a :checked inc)
+                             (not prev-ok?) (-> (assoc :ok? false) (update :breaks conj {:file (str p) :line (inc idx) :reason :prev-hash-mismatch :expected expected-prev :actual ph}))
+                             (not hash-ok?) (-> (assoc :ok? false) (update :breaks conj {:file (str p) :line (inc idx) :reason :hash-mismatch})))))))))))
+      {:ok? true :files (count files) :checked 0 :legacy 0 :breaks []}
+      files))))
+
+(defn -main [& args]
+  (let [cmd (or (first args) "verify")]
+    (case cmd
+      "verify" (let [r (verify-chain (second args))]
+                 (println (str "Receipts Chain: " (if (:ok? r) "VERIFIED" "BROKEN")
+                               " (files=" (:files r) ", checked=" (:checked r)
+                               ", legacy=" (:legacy r) ", breaks=" (count (:breaks r)) ")"))
+                 (when-not (:ok? r) (println (pr-str (:breaks r))) (System/exit 1)))
+      "tail" (let [n (max 1 (min 100 (long (or (some-> (second args) Long/parseLong) 20))))
+                   rows (vec (take-last n (load-receipts)))]
+               (doseq [r rows] (println (pr-str r))))
+      (do (println "Usage: bb receipts [verify [file.jsonl] | tail [N]]") (System/exit 1)))))
 
 (defn- parse-receipt [p line]
   (try

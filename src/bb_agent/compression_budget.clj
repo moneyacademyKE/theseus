@@ -231,3 +231,46 @@
                         m)))
                   non-sys)]
         (into sys-msgs trimmed-non-sys)))))
+
+(defn prune-selected-tool-outputs
+  "Cache-safe selective mid-turn context pruning (Brood Agent steal, v2.34.0, ADR 0235).
+   Collapses bulky resolved `:tool` messages (`>= min-chars`, optional `:indices` or
+   `:tool-names` filter) into 1-line `tool-breadcrumb` tombstones while strictly
+   protecting `:system`/`:user` messages, the newest `protect-recent` messages, and
+   any index `< cache-prefix-end` (unless `:allow-cache-bust? true`)."
+  [messages {:keys [indices tool-names min-chars protect-recent cache-prefix-end allow-cache-bust?]
+             :or {min-chars 600 protect-recent 4 cache-prefix-end 0 allow-cache-bust? false}}]
+  (let [msgs (vec (or messages []))
+        n (count msgs)
+        cutoff (max 0 (- n (max 0 (long protect-recent))))
+        min-idx (if allow-cache-bust? 0 (max 0 (long cache-prefix-end)))
+        idx-set (when (seq indices) (set (map long indices)))
+        name-set (when (seq tool-names) (set (map str tool-names)))
+        pruned-idxs (volatile! [])
+        saved (volatile! 0)
+        out (vec
+             (map-indexed
+              (fn [i m]
+                (let [tool-msg? (= :tool (:role m))
+                      in-window? (and (>= i min-idx) (< i cutoff))
+                      chars-before (message-chars m)
+                      t-names (set (keep #(or (:tool/name %) (:name %)) (:tool/results m)))
+                      match-idx? (or (nil? idx-set) (contains? idx-set i))
+                      match-name? (or (nil? name-set) (boolean (some name-set t-names)))]
+                  (if (and tool-msg? in-window? match-idx? match-name?
+                           (not (already-pruned? m))
+                           (>= chars-before (long min-chars)))
+                    (let [bc (tool-breadcrumb m)
+                          m* (-> m (dissoc :tool/results) (assoc :content bc))
+                          delta (max 0 (- chars-before (message-chars m*)))]
+                      (vswap! pruned-idxs conj i)
+                      (vswap! saved + delta)
+                      m*)
+                    m)))
+              msgs))]
+    {:messages out
+     :pruned-indices @pruned-idxs
+     :pruned-count (count @pruned-idxs)
+     :saved-chars @saved
+     :cache-prefix-untouched? (or (zero? (long cache-prefix-end))
+                                  (every? #(>= % (long cache-prefix-end)) @pruned-idxs))}))

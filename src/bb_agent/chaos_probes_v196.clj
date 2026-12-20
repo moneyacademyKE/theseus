@@ -1766,4 +1766,42 @@
                                      :prefer-terms ["py"] :avoid-terms ["sh"]})
                            sup? (= (:id r3) (:superseded-by (get-r (:id r1))))]
                        (and kept? sup? (zero? (count (:contradictions (ht {:action "audit"})))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :action-receipts-sha256-chain-verifies-clean-and-catches-tampering
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2340-ar-"}))
+                     app! (requiring-resolve 'bb-agent.action-receipts/append-receipt!)
+                     ver (requiring-resolve 'bb-agent.action-receipts/verify-chain)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [p (app! {:session/id "c" :tool "shell" :ok? false :ms 1 :error "fail"})
+                           _ (app! {:session/id "c" :tool "shell" :ok? true :ms 2})
+                           ok? (:ok? (ver (str p)))]
+                       (spit (str p) (str/replace-first (slurp (str p)) "\"ok?\":false" "\"ok?\":true"))
+                       (and (true? ok?) (false? (:ok? (ver (str p)))))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :repl-inspect-deps-and-logs-tail-return-pinned-deps-and-redacted-logs
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2340-dl-"}))
+                     run-repl! (requiring-resolve 'bb-agent.repl/run-repl-tool!)
+                     tl (requiring-resolve 'bb-agent.logs/tail-logs)]
+                 (try
+                   (fs/create-dirs (fs/path home "state"))
+                   (spit (str (fs/path home "state" "telegram-poll.log"))
+                         "error sk-1234567890abcdefghij123456\n")
+                   (let [d (run-repl! {:action "inspect" :kind "deps" :cwd "."})
+                         l (with-redefs [config/home (constantly home)] (tl {:source :telegram :only-errors? true}))]
+                     (and (= :ok (:status d))
+                          (true? (:deps/bb-edn-exists? d))
+                          (true? (:ok? l))
+                          (not (str/includes? (first (get-in l [:logs :telegram :lines])) "sk-1234567890"))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :selective-context-pruning-collapses-bulky-tools-while-protecting-cache-prefix
+              #(let [prune (requiring-resolve 'bb-agent.compression/prune-selected-tool-outputs)
+                     big (apply str (repeat 900 "z"))
+                     msgs [{:role :system :content "s"}
+                           {:role :tool :tool/results [{:tool/name "shell" :status :ok :output big}]}
+                           {:role :tool :tool/results [{:tool/name "read_file" :status :ok :output big}]}
+                           {:role :user :content "go"}]
+                     r (prune msgs {:min-chars 400 :protect-recent 1 :cache-prefix-end 2})]
+                 (and (= [2] (:pruned-indices r))
+                      (true? (:cache-prefix-untouched? r))
+                      (> (:saved-chars r) 500))))])
