@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.8.0 - 2026-12-20
+
+### Added — Lexical Clojure Delimiter Diagnostics & Caret Context (Pillar 1 — RDD, ADR 0209)
+
+- **Lexical Delimiter Diagnostics & Caret Snippets (`src/bb_agent/clj_delims.clj`, wired into `repl/parse-check-clojure`, ADR 0209):** Enriches every Clojure syntax/delimiter error across `repl_eval`, `write_file`, `edit_file`, `clj_edit`, `ast_tx`, and `sensor_loop` with exact `:line`, `:col`, `:kind` (`:extra-close`, `:mismatch`, `:unclosed`, `:unclosed-string`), `:opened-at`, and a 3-line numbered `:context` snippet with a `^` column caret — respecting strings, `;` line comments, and `\` char literals. Runs strictly on error (`0 ms` happy-path overhead; `9.13 ms` full 500-LOC scan).
+- **Tests & Chaos:** Added `test/bb_agent/clj_delims_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:clj-delims-pinpoints-extra-unclosed-and-mismatched-delimiters` in `src/bb_agent/chaos_probes_v196.clj` (`243/243`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 282, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/clj_delims.clj src/bb_agent/repl.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 243, :total 243, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `clj-delims-test` + `repl-test` + `v1199-sensor-crystallizer-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 46, :assertions 266, :failures 0, :errors 0, :exit 0}`
+
 ## v2.7.0 - 2026-12-20
 
 ### Added — Structured Shell Failure Classification & Actionable Recovery Hints (Pillar 4 — Agent Effectiveness, ADR 0208)
