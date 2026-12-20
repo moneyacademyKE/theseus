@@ -1750,4 +1750,20 @@
                           (not (str/includes? (str (:url hev)) "sk-1234567890"))))
                    (finally
                      (stop! ws)
-                     (fs/delete-tree ws)))))])
+                     (fs/delete-tree ws)))))
+   (run-probe :taste-crossed-term-conflict-unifies-record-revise-and-audit
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2330-tc-"}))
+                     rec! (requiring-resolve 'bb-agent.taste/record!)
+                     get-r (requiring-resolve 'bb-agent.taste/get-rule)
+                     ht (requiring-resolve 'bb-agent.taste/handle-tool)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [r1 (rec! {:polarity :prefer :domain :code :rule "prefer bb over py"
+                                     :prefer-terms ["bb"] :avoid-terms ["py"]})
+                           _ (rec! {:polarity :avoid :domain :code :rule "never use py" :avoid-terms ["py"]})
+                           kept? (nil? (:superseded-by (get-r (:id r1))))
+                           r3 (rec! {:polarity :prefer :domain :code :rule "prefer py over sh"
+                                     :prefer-terms ["py"] :avoid-terms ["sh"]})
+                           sup? (= (:id r3) (:superseded-by (get-r (:id r1))))]
+                       (and kept? sup? (zero? (count (:contradictions (ht {:action "audit"})))))))
+                   (finally (fs/delete-tree home)))))])

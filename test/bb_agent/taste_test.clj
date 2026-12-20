@@ -499,9 +499,17 @@
           (is (= 0 (:issue-count disjoint)))
           (is (empty? (:contradictions disjoint))))
         ;; Contradiction, same-domain redundancy, and unreachable rules
+        ;; (Seeded directly as legacy/hand-edited rules since ADR 0234 `record!` now supersedes crossed-term conflicts.)
         (tool {:action "record" :rule "Prefer babashka scripts" :domain "ops" :prefer_terms ["babashka"]})
-        (tool {:action "record" :rule "Avoid babashka scripts" :domain "ops" :avoid_terms ["babashka"]})
         (tool {:action "record" :rule "Use babashka everywhere" :domain "ops" :prefer_terms ["babashka"]})
+        (let [sp (str (fs/path (config/home) "state" "taste.edn"))
+              st (edn/read-string (slurp sp))]
+          (spit sp (pr-str (assoc-in st [:rules "tst-legacy-avoid"]
+                                     {:id "tst-legacy-avoid" :key "prefer::avoid babashka scripts"
+                                      :polarity :avoid :domain :ops :rule "Avoid babashka scripts"
+                                      :prefer-terms [] :avoid-terms ["babashka"]
+                                      :confidence 0.8 :reinforcements 1 :source :explicit
+                                      :pinned? false :superseded-by nil}))))
         (tool {:action "record" :rule "Impossible scope rule" :domain "ops"
                :prefer_terms ["edn"] :require_terms ["deploy"] :exclude_terms ["deploy"]})
         (tool {:action "record" :rule "always prefer it" :domain "ops"})

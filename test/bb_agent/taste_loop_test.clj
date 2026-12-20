@@ -208,3 +208,29 @@
           (is (= :core (:tier ok-ep)))
           (is (true? (:pinned? ok-ep)))
           (is (= :trusted (:trust-tier ok-ep))))))))
+
+(deftest taste-crossed-term-conflict-preserves-agreement-supersedes-reversals-and-respects-scopes
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v2330-tc-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (let [r1 (taste/record! {:polarity :prefer :domain :code :rule "prefer babashka over python"
+                                 :prefer-terms ["babashka"] :avoid-terms ["python"]})
+              _r2 (taste/record! {:polarity :avoid :domain :code :rule "never use python"
+                                  :avoid-terms ["python"]})
+              r1-after-agree (taste/get-rule (:id r1))
+              r3 (taste/record! {:polarity :prefer :domain :code :rule "prefer python over bash"
+                                 :prefer-terms ["python"] :avoid-terms ["bash"]})
+              r1-after-rev (taste/get-rule (:id r1))
+              s1 (taste/record! {:polarity :prefer :domain :ui :rule "always use tailwind on web"
+                                 :prefer-terms ["tailwind"] :require-terms ["web"]})
+              _s2 (taste/record! {:polarity :avoid :domain :ui :rule "never use tailwind off web"
+                                  :avoid-terms ["tailwind"] :exclude-terms ["web"]})
+              s1-after-disjoint (taste/get-rule (:id s1))
+              aud (taste/handle-tool {:action "audit"})
+              self-bad (taste/handle-tool {:action "revise" :id (:id r3) :avoid_terms ["python"]})]
+          (is (nil? (:superseded-by r1-after-agree)) "agreeing avoid rule must not kill prefer-over rule")
+          (is (= (:id r3) (:superseded-by r1-after-rev)) "same-polarity crossed-term reversal must supersede")
+          (is (nil? (:superseded-by s1-after-disjoint)) "disjoint-scope rules must coexist")
+          (is (zero? (count (:contradictions aud))) (pr-str aud))
+          (is (= :error (:status self-bad)))))
+      (finally (fs/delete-tree home)))))

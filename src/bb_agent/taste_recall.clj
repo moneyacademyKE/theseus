@@ -302,6 +302,13 @@
       (when (seq terms)
         {:kind :term-conflict :rule-ids [(:id a) (:id b)] :terms (vec terms)}))))
 
+(defn rules-conflict?
+  "True when active rule `existing` and `candidate` have overlapping scopes and
+   crossed prefer/avoid terms (one prefers what the other avoids, ADR 0234)."
+  [existing candidate]
+  (and (nil? (:superseded-by existing))
+       (boolean (pair-contradictions existing candidate))))
+
 (defn- self-contradiction [r]
   (let [terms (sort (filter (set (:avoid-terms r)) (:prefer-terms r)))]
     (when (seq terms)

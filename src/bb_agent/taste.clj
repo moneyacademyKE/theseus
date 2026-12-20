@@ -152,13 +152,6 @@
 (defn get-rule [id]
   (get-in (load-store) [:rules (str id)]))
 
-(defn- opposite-primary-conflict? [existing new-polarity new-prefers new-avoids]
-  (and (nil? (:superseded-by existing))
-       (not= (:polarity existing) new-polarity)
-       (let [ex-terms (set (concat (:prefer-terms existing) (:avoid-terms existing)))
-             new-terms (set (concat new-prefers new-avoids))]
-         (boolean (seq (cset/intersection ex-terms new-terms))))))
-
 (defn- free-rule-id [rules k]
   ;; A revision preserves its ID, so a formerly used key may hash to an occupied ID.
   (first (remove #(contains? rules %)
@@ -167,7 +160,7 @@
 (defn record!
   "Record or reinforce a taste rule in `<home>/state/taste.edn`.
    Repeated keys reinforce `:confidence` asymptotically up to 0.99.
-   Opposite-polarity rules overlapping primary terms supersede the older rule."
+   Rules with overlapping scopes and crossed prefer/avoid terms supersede older rules (ADR 0234)."
   [{:keys [rule polarity domain prefer-terms avoid-terms recall-terms examples source provenance exposure user-messages pinned? confidence now-ms]
     :or {polarity :prefer source :explicit pinned? false now-ms (System/currentTimeMillis)}
     :as args}]
@@ -216,8 +209,7 @@
                      (seq scope) (merge scope))
                st* (reduce-kv
                     (fn [acc rid existing]
-                      (if (and (not= rid id)
-                               (opposite-primary-conflict? existing pol p-terms a-terms))
+                      (if (and (not= rid id) (recall/rules-conflict? existing rec))
                         (assoc-in acc [:rules rid :superseded-by] id)
                         acc))
                     st
@@ -241,13 +233,13 @@
         (edit-error "Taste rule text cannot be blank"))
       (when (and owner (not= owner id))
         (edit-error "Another taste rule already has that statement and polarity"))
+      (when (seq (cset/intersection (set (:prefer-terms updated)) (set (:avoid-terms updated))))
+        (edit-error "Revised rule cannot both prefer and avoid the same term"))
       ;; Unlike record, revision must not supersede another rule.
-      (when (and (some #(contains? patch %) [:prefer-terms :avoid-terms])
-                 (some #(opposite-primary-conflict? % (:polarity r)
-                                                   (:prefer-terms updated)
-                                                   (:avoid-terms updated))
+      (when (and (some #(contains? patch %) [:prefer-terms :avoid-terms :require-terms :exclude-terms])
+                 (some #(and (not= (:id %) id) (recall/rules-conflict? % updated))
                        (vals (:rules st))))
-        (edit-error "Revised terms conflict with an opposite-polarity active rule"))
+        (edit-error "Revised terms conflict with an active rule"))
       (-> st
           (update :by-key dissoc (:key r))
           (assoc-in [:by-key k] id)

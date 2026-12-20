@@ -452,7 +452,7 @@
                                          :avoid_terms ["json"] :require_terms ["cli"] :exclude_terms ["api"]})
                      (let [clean (taste/handle-tool {:action "audit" :domain "code"})]
                        (taste/handle-tool {:action "record" :rule "Prefer babashka" :domain "ops" :prefer_terms ["babashka"]})
-                       (taste/handle-tool {:action "record" :rule "Avoid babashka" :domain "ops" :avoid_terms ["babashka"]})
+                       (let [sp (str (fs/path home "state" "taste.edn")), st (taste/load-store)] (spit sp (pr-str (assoc-in st [:rules "tst-leg"] {:id "tst-leg" :polarity :avoid :domain :ops :rule "Avoid babashka" :prefer-terms [] :avoid-terms ["babashka"] :confidence 0.8 :reinforcements 1 :source :explicit :pinned? false :superseded-by nil}))))
                        (taste/handle-tool {:action "record" :rule "Impossible scope" :domain "ops"
                                            :require_terms ["ship"] :exclude_terms ["ship"]})
                        (let [bad (taste/handle-tool {:action "audit" :domain "ops"})]
