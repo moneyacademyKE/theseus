@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v2.34.0 - 2026-12-20
+
+### Added — Elixir/BEAM Harness Steals: Hash-Chained Forensic Receipts (`Current`), `inspect deps` + Secret-Redacted `bb logs` (`Tidewave`), and Cache-Safe Selective Context Pruning (`Brood Agent`) (ADR 0235)
+
+- **Tamper-Evident SHA-256 Hash-Chained Action Receipts (`src/bb_agent/action_receipts.clj`, `bb receipts [verify|tail]`, ADR 0235):** Locks `append-receipt!` and chains `:receipt/prev-hash` → `:receipt/hash` (SHA-256 over canonical sorted payload); `verify-chain` skips legacy pre-`v2.34.0` unhashed lines cleanly and fails closed on any modified, reordered, or deleted hashed row.
+- **Pinned Dependency Introspection & Live Daemon Log Tail (`src/bb_agent/repl_retest.clj` `inspect-deps!`, `src/bb_agent/repl.clj`, `src/bb_agent/logs.clj`, `bb logs`, ADR 0235):** Adds `repl_eval {:action "inspect" :kind "deps"}` (exact `bb.edn` `:deps`, `:pods`, `:paths`, Babashka/GraalVM/OS/arch runtime) and `bb logs [all|telegram|schedule|daemon] [--lines N] [--errors]` with mandatory `session/redact-secrets`.
+- **Cache-Safe Selective Mid-Turn Context Pruning (`src/bb_agent/compression_budget.clj` `prune-selected-tool-outputs`, `src/bb_agent/compression.clj`, ADR 0235):** Collapses bulky resolved `:tool` results (`>= :min-chars`, optional `:indices`/`:tool-names`) into 1-line `tool-breadcrumb` tombstones while strictly protecting `:system`/`:user` messages, recent turns, and `:cache-prefix-end` (unless `:allow-cache-bust? true`).
+- **Tests & Chaos (271 Probes):** Added `test/bb_agent/elixir_steals_test.clj` (registered in `bb.edn`, `291/291`) and 3 deterministic chaos probes in `src/bb_agent/chaos_probes_v196.clj` (`271/271`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 291, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (6 modules): `{:score 0, :files 6, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 271, :total 271, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `elixir-steals-test` + 4 e2e suites: `{:tests 32, :assertions 170, :failures 0, :errors 0, :exit 0}`
+
 ## v2.33.0 - 2026-12-20
 
 ### Fixed — Crossed-Term & Scope-Aware Taste Conflict Unification (Pillar 2 — Learning Taste Effectively, Class-of-Defect Repair, ADR 0234)
