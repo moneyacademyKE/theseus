@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.11.0 - 2026-12-20
+
+### Added — `edit_file` Ambiguous-Match Numbered Context Windows (Pillar 4 — Agent Effectiveness, ADR 0212)
+
+- **Single-Turn Ambiguous-Match Disambiguation (`src/bb_agent/tool/file_edit.clj` `match-contexts`, ADR 0212):** When `old_text` matches multiple times (exact or fuzzy) with `replace_all` unset, `edit_file` now attaches bounded 3-line numbered context windows (`:match-contexts`, up to 5 sites × 120 chars/line) directly inside the error response and propagates them through batch `:edits` — eliminating 1–3 follow-up `read_file` round-trips per ambiguous edit with zero happy-path overhead.
+- **Tests & Chaos:** Added `test/bb_agent/edit_ambiguous_context_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:edit-file-ambiguous-match-returns-numbered-context-windows` in `src/bb_agent/chaos_probes_v196.clj` (`246/246`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 283, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/tool/file_edit.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 246, :total 246, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `edit-ambiguous-context-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 33, :assertions 173, :failures 0, :errors 0, :exit 0}`
+
 ## v2.10.0 - 2026-12-20
 
 ### Added — Automatic Negative Exemplar Capture & Inspectable Markdown Taste Profile Sync (Pillar 2 — Learning Taste Effectively, ADR 0211)
