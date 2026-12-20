@@ -103,7 +103,7 @@
      :parameters
      {:type "object"
       :properties {"action" {:type "string" :description "One of: eval (default), reload, test, retest, compare-tests, inspect, trace (time-travel recording/value inspector/diffs: op=trace|untrace|run|timeline|inspect|diff|clear|status), speculate (parallel virtual-thread sci/fork verifier), taps, clear-taps, history, status, restart"}
-                   "op" {:type "string" :description "For action=trace: trace, untrace, run (trace+eval+restore), timeline (fn/thread/query/only_errors), inspect (idx+path+def), diff (from_idx/to_idx or idx arg0->ret), stack (causal root->idx chain), stats (fn hotspot profiler), find (live Clojure predicate in code), save/load (gzipped Flowbook file), clear, status"}
+                   "op" {:type "string" :description "For action=trace: trace, untrace, run (trace+eval+restore), timeline (fn/thread/query/only_errors), inspect (idx+path+def), diff (from_idx/to_idx or idx arg0->ret), stack (causal root->idx chain), stats (fn hotspot profiler), find (live Clojure predicate in code), save/load (gzipped Flowbook), flowbook (annotated interactive .html/.md notebook), clear, status"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
                    "setup" {:type "string" :description "Shared Clojure prelude evaluated once before forking universes (for action=speculate)"}
                    "candidates" {:type "array" :description "Competing candidate code strings or {:id :code} maps evaluated in parallel isolated sci/fork universes (for action=speculate)"}

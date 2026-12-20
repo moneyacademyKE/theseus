@@ -32,6 +32,9 @@
      speculate {:doc "Run parallel JDK 25 Virtual Thread sci/fork speculative universe verification (ADR 0201). Usage: bb speculate [edn-spec]"
                 :requires ([bb-agent.speculative :as spec])
                 :task (apply spec/-main *command-line-args*)}
+     flowbook {:doc "Render a saved .edn.gz Flowbook archive into an interactive offline .html or .md notebook (ADR 0232). Usage: bb flowbook <trace.edn.gz> [--out <file.html|file.md>] [--title \"...\"]"
+               :requires ([bb-agent.repl-flowbook :as fb])
+               :task (apply fb/-main *command-line-args*)}
      anti-slop {:doc "Scan files/dirs for AI slop (stubs, empty catches, TODOs, unsafe sinks, unbalanced delims). Usage: bb anti-slop [paths...]"
                 :requires ([bb-agent.anti-slop :as anti-slop])
                 :task (apply anti-slop/-main *command-line-args*)}
@@ -223,6 +226,7 @@
                                [bb-agent.repl-test]
                                [bb-agent.repl-retest-test]
                                [bb-agent.repl-trace-test]
+                               [bb-agent.repl-flowbook-test]
                                [bb-agent.clj-delims-test]
                                [bb-agent.archetypes-test]
                                [bb-agent.archetype-live-wiring-test]
@@ -443,6 +447,7 @@
                                              'bb-agent.repl-test
                                              'bb-agent.repl-retest-test
                                              'bb-agent.repl-trace-test
+                                             'bb-agent.repl-flowbook-test
                                              'bb-agent.clj-delims-test
                                              'bb-agent.archetypes-test
                                              'bb-agent.archetype-live-wiring-test

@@ -1699,4 +1699,30 @@
                           (= 3 (:trace/loaded ld))))
                    (finally
                      (stop! ws)
+                     (fs/delete-tree ws)))))
+   (run-probe :repl-flowbook-exports-datafied-redacted-interactive-html-and-md
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2310-fb-"}))
+                     hp (str (fs/path ws "out.html"))
+                     mp (str (fs/path ws "out.md"))
+                     run-repl! (requiring-resolve 'bb-agent.repl/run-repl-tool!)
+                     stop! (requiring-resolve 'bb-agent.repl-session/stop-server!)]
+                 (try
+                   (fs/create-dirs (fs/path ws "src" "demo"))
+                   (spit (str (fs/path ws "bb.edn")) "{:paths [\"src\"]}\n")
+                   (spit (str (fs/path ws "src" "demo" "fb2.clj"))
+                         "(ns demo.fb2)\n(defn run [m] (assoc m :ex (ex-info \"boom\" {:k 1}) :tok \"sk-1234567890abcdefghij123456\"))\n")
+                   (let [r (run-repl! {:action "trace" :op "run" :target "demo.fb2" :code "(demo.fb2/run {})" :cwd ws :session/id "c-v2310"})
+                         h (run-repl! {:action "trace" :op "flowbook" :file hp :title "T" :notes [{:idx 0 :title "Start" :note "hi"}] :cwd ws :session/id "c-v2310"})
+                         m (run-repl! {:action "trace" :op "flowbook" :file mp :title "T" :cwd ws :session/id "c-v2310"})
+                         hs (slurp hp) ms (slurp mp)]
+                     (and (= :ok (:status r))
+                          (= :ok (:status h))
+                          (= :ok (:status m))
+                          (str/includes? hs "gotoLocation(")
+                          (str/includes? hs "boom")
+                          (not (str/includes? hs "sk-1234567890"))
+                          (str/includes? ms "## Hotspot Stats")
+                          (not (str/includes? ms "sk-1234567890"))))
+                   (finally
+                     (stop! ws)
                      (fs/delete-tree ws)))))])

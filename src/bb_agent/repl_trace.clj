@@ -9,21 +9,19 @@
    - Deep `:path` value inspection & `:def` pinning into the live REPL
    - Structural `clojure.data/diff` across any two points in time (`from-idx` <-> `to-idx`)
      or single-frame input->output (`idx` alone diffs `(first args)` vs `ret`)."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.repl-flowbook :as flowbook]
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-session :as rs]
-            [bb-agent.session :as session]
             [clojure.edn :as edn]
             [clojure.string :as str]
-            [edamame.core :as edamame])
-  (:import [java.io ByteArrayInputStream ByteArrayOutputStream]
-           [java.util.zip GZIPInputStream GZIPOutputStream]))
+            [edamame.core :as edamame]))
 
 (def ^:private runtime-install-code
   "(do
      (create-ns 'theseus.repl.trace)
      (when-not (find-var 'theseus.repl.trace/ready?)
        (require 'clojure.data)
+       (require 'clojure.datafy)
        (intern 'theseus.repl.trace 'originals (atom {}))
        (intern 'theseus.repl.trace 'timeline (atom []))
        (intern 'theseus.repl.trace 'seq-id (atom -1))
@@ -133,7 +131,10 @@
                    (vector? x) (mapv #(edn-safe % (inc depth)) (take 64 x))
                    (set? x) (set (map #(edn-safe % (inc depth)) (take 64 x)))
                    (sequential? x) (mapv #(edn-safe % (inc depth)) (take 64 x))
-                   :else {:unreadable (.getName (class x)) :preview (@(find-var 'theseus.repl.trace/preview) x 120)})))
+                   :else (let [df (try (clojure.datafy/datafy x) (catch Exception _e x))]
+                           (if (and (not (identical? df x)) (or (map? df) (coll? df)))
+                             (edn-safe df (inc depth))
+                             {:unreadable (.getName (class x)) :preview (@(find-var 'theseus.repl.trace/preview) x 120)})))))
        (intern 'theseus.repl.trace 'ready? true))
      :trace-ready)")
 
@@ -402,65 +403,51 @@
                                    :trace/total (:total p) :trace/matched (:matched p)
                                    :trace/frames (:frames p)})))))
 
-(defn- gzip-str ^bytes [^String s]
-  (let [baos (ByteArrayOutputStream.)]
-    (with-open [gz (GZIPOutputStream. baos)]
-      (.write gz (.getBytes s "UTF-8")))
-    (.toByteArray baos)))
+(defn- fetch-edn-frames! [opts]
+  (eval-edn! opts
+    "(let [tl @@(find-var 'theseus.repl.trace/timeline)
+           es @(find-var 'theseus.repl.trace/edn-safe)]
+       (pr-str (mapv (fn [f] (-> f (update :args es 0) (update :ret es 0) (update :error es 0))) tl)))"))
 
-(defn- gunzip-str ^String [^bytes bs]
-  (with-open [gz (GZIPInputStream. (ByteArrayInputStream. bs))]
-    (slurp gz :encoding "UTF-8")))
-
-(defn- op-save! [opts file-path]
+(defn- op-save! [opts file-path title notes]
   (if (or (not (string? file-path)) (str/blank? file-path))
     {:ok? false :action :trace :trace/op :save :error "trace save requires a destination path in :file"}
-    (let [r (eval-edn! opts
-              "(let [tl @@(find-var 'theseus.repl.trace/timeline)
-                     es @(find-var 'theseus.repl.trace/edn-safe)]
-                 (pr-str (mapv (fn [f] (-> f (update :args es 0) (update :ret es 0) (update :error es 0))) tl)))")]
+    (let [r (fetch-edn-frames! opts)]
       (if-not (:ok? r)
         (assoc r :action :trace :trace/op :save)
-        (let [frames (vec (:parsed r))
-              payload {:format :theseus-flowbook/v1 :saved-at (str (java.time.Instant/now))
-                       :frame-count (count frames) :frames frames}
-              redacted (session/redact-secrets (pr-str payload))
-              bs (gzip-str redacted)
-              dest (fs/path file-path)]
-          (when-let [par (fs/parent dest)] (fs/create-dirs par))
-          (fs/write-bytes dest bs)
-          (when-not (str/includes? (str/lower-case (System/getProperty "os.name" "")) "win")
-            (fs/set-posix-file-permissions dest "rw-------"))
+        (let [w (flowbook/write-archive! file-path (:parsed r) {:title title :notes notes})]
           (assoc (dissoc r :parsed) :action :trace :trace/op :save
-                 :trace/file (str dest) :trace/frame-count (count frames) :trace/bytes (alength bs)))))))
+                 :trace/file (:file w) :trace/frame-count (:frame-count w) :trace/bytes (:bytes w)))))))
 
 (defn- op-load! [opts file-path]
-  (cond
-    (or (not (string? file-path)) (str/blank? file-path))
-    {:ok? false :action :trace :trace/op :load :error "trace load requires a flowbook path in :file"}
+  (let [loaded (flowbook/read-archive file-path)]
+    (if-not (:ok? loaded)
+      {:ok? false :action :trace :trace/op :load :error (:error loaded)}
+      (let [frames (get-in loaded [:flowbook :frames])
+            max-id (reduce max -1 (keep :idx frames))
+            r (eval-edn! opts
+                (str "(do (reset! @(find-var 'theseus.repl.trace/timeline) '" (pr-str frames) ")"
+                     "    (reset! @(find-var 'theseus.repl.trace/seq-id) " max-id ")"
+                     "    (pr-str {:loaded " (count frames) "}))"))]
+        (if-not (:ok? r)
+          (assoc r :action :trace :trace/op :load)
+          (assoc (dissoc r :parsed) :action :trace :trace/op :load
+                 :trace/file (str file-path) :trace/loaded (count frames)))))))
 
-    (not (fs/regular-file? file-path))
-    {:ok? false :action :trace :trace/op :load :error (str "Flowbook file not found: " file-path)}
-
-    :else
-    (let [raw (try (edn/read-string (gunzip-str (fs/read-all-bytes file-path)))
-                   (catch Exception e {:error (str "Invalid flowbook archive: " (ex-message e))}))]
-      (if (or (:error raw) (not= :theseus-flowbook/v1 (:format raw)) (not (vector? (:frames raw))))
-        {:ok? false :action :trace :trace/op :load :error (or (:error raw) "Unrecognized flowbook format")}
-        (let [frames (:frames raw)
-              max-id (reduce max -1 (keep :idx frames))
-              r (eval-edn! opts
-                  (str "(do (reset! @(find-var 'theseus.repl.trace/timeline) '" (pr-str frames) ")"
-                       "    (reset! @(find-var 'theseus.repl.trace/seq-id) " max-id ")"
-                       "    (pr-str {:loaded " (count frames) "}))"))]
-          (if-not (:ok? r)
-            (assoc r :action :trace :trace/op :load)
-            (assoc (dissoc r :parsed) :action :trace :trace/op :load
-                   :trace/file (str file-path) :trace/loaded (count frames))))))))
+(defn- op-flowbook! [opts {:keys [file title notes format]}]
+  (if (or (not (string? file)) (str/blank? file))
+    {:ok? false :action :trace :trace/op :flowbook :error "trace flowbook requires a destination path in :file (.html or .md)"}
+    (let [r (fetch-edn-frames! opts)]
+      (if-not (:ok? r)
+        (assoc r :action :trace :trace/op :flowbook)
+        (let [exp (flowbook/export-flowbook! file {:title title :notes notes :format format :frames (:parsed r)})]
+          (assoc (dissoc r :parsed) :action :trace :trace/op :flowbook
+                 :trace/file (:file exp) :trace/format (:format exp)
+                 :trace/frame-count (:frame-count exp) :trace/bytes (:bytes exp)))))))
 
 (defn handle-trace!
   "Dispatch `repl_eval {:action \"trace\" :op ...}` operations."
-  [{:keys [op target code keep? fn-filter thread-filter query only-errors? idx from-idx to-idx field path def-sym file limit] :as opts}]
+  [{:keys [op target code keep? fn-filter thread-filter query only-errors? idx from-idx to-idx field path def-sym file title notes format limit] :as opts}]
   (let [norm-op (some-> (or op "status") name str/lower-case (str/replace "_" "-"))]
     (case norm-op
       "trace" (op-trace! opts target)
@@ -473,11 +460,12 @@
       "stack" (op-stack! opts idx)
       "stats" (op-stats! opts)
       "find" (op-find! opts code limit)
-      "save" (op-save! opts file)
+      "save" (op-save! opts file title notes)
       "load" (op-load! opts file)
+      "flowbook" (op-flowbook! opts {:file file :title title :notes notes :format format})
       "clear" (op-clear! opts)
       "status" (op-status! opts)
-      {:ok? false :action :trace :error (str "Unknown trace op: " norm-op " (use: trace, untrace, run, timeline, inspect, diff, stack, stats, find, save, load, clear, status)")})))
+      {:ok? false :action :trace :error (str "Unknown trace op: " norm-op " (use: trace, untrace, run, timeline, inspect, diff, stack, stats, find, save, load, flowbook, clear, status)")})))
 
 (defn- arg* [m k]
   (let [n (name k)
@@ -494,5 +482,6 @@
     :only-errors? (boolean (or (arg* args :only-errors?) (arg* args :only-errors)))
     :idx (arg* args :idx) :from-idx (arg* args :from-idx) :to-idx (arg* args :to-idx)
     :field (arg* args :field) :path (arg* args :path) :def-sym (arg* args :def)
-    :file (arg* args :file) :limit (arg* args :limit) :ns (arg* args :ns)
+    :file (arg* args :file) :title (arg* args :title) :notes (arg* args :notes)
+    :format (arg* args :format) :limit (arg* args :limit) :ns (arg* args :ns)
     :cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port}))
