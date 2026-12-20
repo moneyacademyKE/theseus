@@ -126,7 +126,7 @@
                              "- **Args:** `" (clip (:args f) 240) "`\n"
                              (if (:error f)
                                (str "- **Error:** `" (clip (:error f) 240) "`\n\n")
-                               (str "- **Ret:** `" (clip (:ret f) 240) "`\n\n")))))))
+                               (str "- **Ret:** `" (clip (:ret f) 240) "`\n\n"))))))))
     (when (seq stats)
       (.append sb "## Hotspot Stats\n\n| Function | Calls | Errors | Total ms | Mean ms | p95 ms | Max ms |\n|---|---:|---:|---:|---:|---:|---:|\n")
       (doseq [{:keys [fn calls errors total-ms mean-ms p95-ms max-ms]} stats]
@@ -141,7 +141,7 @@
                            (str " **ERROR:** `" (clip (:error f) 140) "`")
                            (str " → `" (clip (:ret f) 140) "`"))
                          "\n"))))
-    (session/redact-secrets (str sb)))))
+    (session/redact-secrets (str sb))))
 
 (def ^:private html-template
   "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">

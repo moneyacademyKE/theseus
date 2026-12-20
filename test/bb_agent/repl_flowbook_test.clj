@@ -33,6 +33,7 @@
             exp-m (repl/run-repl-tool! {:action "trace" :op "flowbook" :file md-p
                                         :title "Bug Story Walkthrough" :notes notes
                                         :cwd ws :session/id sid})
+            md-no-notes (fb/render-markdown {:title "No Notes" :frames [{:idx 0 :fn "a/b" :ms 1.0 :ret :ok}]})
             saved (repl/run-repl-tool! {:action "trace" :op "save" :file gz-p
                                         :title "Saved Story" :notes notes
                                         :cwd ws :session/id sid})
@@ -52,6 +53,7 @@
         (is (str/includes? html "datafy-me"))
         (is (str/includes? md "## Chapters & Bookmarks"))
         (is (str/includes? md "## Hotspot Stats"))
+        (is (str/includes? md-no-notes "## Hotspot Stats"))
         (is (not (str/includes? md "sk-1234567890")))
         (is (true? (:ok? arch)))
         (is (= "Saved Story" (get-in arch [:flowbook :title])))
