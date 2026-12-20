@@ -17,13 +17,13 @@
                    (binding [*out* *err*]
                      (println "⚠️  `bb goal` is retired (ADR 0138). Use normal prompts with Plan Engine v2 and `bb plan [active|archive|show]`."))
                    (System/exit 1))}
-     orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> TDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
+     orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> RDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
                   :requires ([bb-agent.orchestrator :as orch])
                   :task (apply orch/-main *command-line-args*)}
-     crystallize {:doc "Inspect, backfill from sessions, or sync crystallized recovery playbooks (ADRs 0200, 0202). Usage: bb crystallize [status|backfill [--dry-run]|sync|clear]"
+     crystallize {:doc "Inspect, backfill, audit/prune efficacy, or sync crystallized recovery playbooks (ADRs 0200, 0202, 0210). Usage: bb crystallize [status|backfill [--dry-run]|efficacy|prune [--dry-run]|sync|clear]"
                   :requires ([bb-agent.crystallizer :as cryst])
                   :task (apply cryst/-main *command-line-args*)}
-     sessions {:doc "Search past session transcripts newest-first with secret redaction (ADR 0218). Usage: bb sessions search <query>"
+     sessions {:doc "Search, compact (GZIP archive), export, or import SHA-256-verified session bundles (ADRs 0218, 0224, 0228). Usage: bb sessions search <query> | compact [--dry-run] | export <id> <out.edn.gz> | import <file.edn.gz> [--as <id>] [--overwrite]"
                :requires ([bb-agent.session-search :as ssearch])
                :task (apply ssearch/-main *command-line-args*)}
      dream {:doc "Run watermarked background consolidation over recent human sessions (ADR 0222). Usage: bb dream [--dry-run] [--force]"
@@ -47,7 +47,7 @@
      episodic {:doc "Tiered episodic memory (remember/recall/stats). Usage: bb episodic remember|recall|stats [args]"
                :requires ([bb-agent.episodic :as ep])
                :task (apply ep/-main *command-line-args*)}
-     taste {:doc "Structured taste profile (list/stats/record/score/pack/forget). Usage: bb taste [cmd] [args]"
+     taste {:doc "Structured taste profile & compliance loop (ADRs 0192, 0203, 0207, 0211, 0215). Usage: bb taste [list|stats|record|score|pack|forget|compliance|prune [--dry-run]|sync|backfill [--dry-run]] [args]"
             :requires ([bb-agent.taste :as taste])
             :task (apply taste/-main *command-line-args*)}
      plan {:doc "Inspect active/archived session plans. Usage: bb plan [active|archive|show <sid>]"
@@ -56,7 +56,7 @@
      userbot {:doc "Telegram MTProto userbot (embedded grammers sidecar, ADR 0139). Usage: bb userbot [whoami|dialogs|topics|history|search|download|upload|upload-to-topic|send|send-to-topic|import-session] ..."
               :requires ([bb-agent.userbot :as ub])
               :task (apply ub/-main *command-line-args*)}
-     chaos {:doc "Run all 15 deterministic fault-injection chaos probes. Usage: bb chaos"
+     chaos {:doc "Run all deterministic fault-injection chaos probes. Usage: bb chaos"
             :requires ([bb-agent.chaos-harness :as chaos])
             :task (apply chaos/-main *command-line-args*)}
      certify {:doc "Run automated Rich Hickey Release Certification scorecard. Usage: bb certify"
