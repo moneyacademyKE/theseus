@@ -199,6 +199,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0205 — Zero-Arg `repl_eval` `action: "retest"` Live RDD Loop (`v2.4.0`)](adr/0205-v2-4-0-repl-retest-action.md)
 - [ADR 0206 — Closing the Taste-Drift Loop Inside RSI (`v2.5.0`)](adr/0206-v2-5-0-rsi-taste-drift-closed-loop.md)
 - [ADR 0207 — Tiered Half-Life Temporal Decay & Stale-Rule Pruning for Learned Taste (`v2.6.0`)](adr/0207-v2-6-0-taste-temporal-decay-and-stale-pruning.md)
+- [ADR 0208 — Structured Shell Failure Classification & Actionable Recovery Hints (`v2.7.0`)](adr/0208-v2-7-0-structured-shell-failure-classification.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

@@ -69,6 +69,46 @@
          (take 12)
          vec)))
 
+(defn classify-shell-failure
+  "Pure: classify high-frequency shell exit codes and stderr/stdout signatures
+   into {:class kw :hint str}, or nil for ordinary app/test exits (ADR 0208)."
+  [exit-code stdout stderr cmd]
+  (let [code (when (number? exit-code) (long exit-code))
+        text (str (or stderr "") "\n" (or stdout ""))
+        low (str/lower-case text)]
+    (cond
+      (or (= 127 code) (str/includes? low "command not found"))
+      (let [bin (or (second (re-find #"(?i)(?:sh|zsh|bash):\s*(?:line \d+:\s*)?([^\s:]+):\s*command not found" text))
+                    (first (str/split (str/trim (str (or cmd ""))) #"\s+")))]
+        {:class :command-not-found
+         :hint (str "Command '" (or bin "unknown") "' not found (exit 127). Check spelling, run 'which "
+                    (or bin "cmd") "' / check PATH (/opt/homebrew/bin, ~/.local/bin), or prefix local scripts with './'.")})
+
+      (or (= 126 code) (str/includes? low "exec format error")
+          (and (str/includes? low "permission denied") (not (str/includes? low "publickey"))))
+      {:class :not-executable
+       :hint (str "Not executable / permission denied (exit " (or code 126)
+                  "). Run 'chmod +x <file>', verify the shebang, or invoke via an explicit interpreter (e.g. 'bb <script>').")}
+
+      (contains? #{137 143} code)
+      {:class :signal-killed
+       :hint (str "Process killed by signal (exit " code ", likely OOM or SIGKILL/SIGTERM). Narrow scope or run with {:background true}.")}
+
+      (or (str/includes? low "no such task:") (str/includes? low "could not locate ") (str/includes? low "task not found"))
+      {:class :bb-task-or-ns-missing
+       :hint "Babashka task or namespace not found. Run 'bb tasks' or check bb.edn :paths and namespace hyphens vs underscores."}
+
+      (or (str/includes? low "not a git repository") (str/includes? low "not a valid object name")
+          (str/includes? low "pathspec ") (and (= 128 code) (str/includes? (str/lower-case (str (or cmd ""))) "git")))
+      {:class :git-error
+       :hint (str "Git error (exit " (or code 128) "). Verify :cwd is the repo root, check 'git branch --show-current' / 'git status --short', or verify refs.")}
+
+      (or (str/includes? low "syntax error near unexpected token") (str/includes? low "unexpected eof while looking for matching"))
+      {:class :shell-syntax
+       :hint (str "Shell syntax error (exit " (or code 2) "). Check unbalanced quotes/escaping; for Clojure prefer repl_eval or bb_eval.")}
+
+      :else nil)))
+
 (defn run-verify-cmd!
   "Safe inline verification runner used by compound `edit_file` `:verify_cmd` (ADR 0141)."
   [cmd cwd timeout-ms]
@@ -80,13 +120,16 @@
         (let [r (run-bounded-process! (platform/shell-argv cmd)
                                       {:dir cwd* :timeout-ms (or timeout-ms 30000)})
               ok? (and (not (:timed-out? r)) (zero? (long (or (:exit/code r) 1))))
-              fp (when-not ok? (extract-failure-footprint (:stdout r) (:stderr r)))]
+              fp (when-not ok? (extract-failure-footprint (:stdout r) (:stderr r)))
+              diag (when (and (not ok?) (not (:timed-out? r)))
+                     (classify-shell-failure (:exit/code r) (:stdout r) (:stderr r) cmd))]
           (cond-> {:ok? ok?
                    :exit/code (:exit/code r)
                    :stdout (str (or (:stdout r) ""))
                    :stderr (str (or (:stderr r) ""))}
             (:timed-out? r) (assoc :timed-out? true)
-            (seq fp) (assoc :failure/footprint fp)))))))
+            (seq fp) (assoc :failure/footprint fp)
+            diag (assoc :failure/class (:class diag) :failure/hint (:hint diag))))))))
 
 (declare run-shell!)
 
@@ -110,7 +153,7 @@
                             :stdout (str (or (:stdout r) ""))
                             :stderr (str (or (:stderr r) ""))}
                            (select-keys r [:status :executed? :timed-out? :timeout-ms
-                                           :failure/footprint :error/message]))
+                                           :failure/footprint :failure/class :failure/hint :error/message]))
                 acc* (conj acc row)]
             (if (and fail_fast (not= :ok (:status r)))
               (common/error-result "shell"
@@ -119,17 +162,15 @@
                                             :failed-at idx
                                             :count (count acc*)
                                             :results acc*}
-                                     (:failure/footprint r) (assoc :failure/footprint (:failure/footprint r))))
+                                     (:failure/footprint r) (assoc :failure/footprint (:failure/footprint r))
+                                     (:failure/class r) (assoc :failure/class (:failure/class r) :failure/hint (:failure/hint r))))
               (recur (inc idx) acc*))))))))
 
 (defn- run-shell! [{:keys [cmd commands cwd timeout-ms background] :as args}]
   (if (seq commands)
     (run-shell-batch! args)
     (if (never-auto-shell-command? cmd)
-      (common/error-result "shell"
-                           "Denied unsafe shell command"
-                           {:cmd cmd
-                            :executed? false})
+      (common/error-result "shell" "Denied unsafe shell command" {:cmd cmd :executed? false})
       (let [cwd* (checked-cwd "shell" cwd)]
         (if (= :error (:status cwd*))
           cwd*
@@ -154,10 +195,12 @@
                 (common/ok-result "shell" body)
 
                 :else
-                (let [fp (extract-failure-footprint (:stdout r) (:stderr r))]
+                (let [fp (extract-failure-footprint (:stdout r) (:stderr r))
+                      diag (classify-shell-failure (:exit/code r) (:stdout r) (:stderr r) cmd)]
                   (common/error-result "shell" "Shell command failed"
                                        (cond-> body
-                                         (seq fp) (assoc :failure/footprint fp))))))))))))
+                                         (seq fp) (assoc :failure/footprint fp)
+                                         diag (assoc :failure/class (:class diag) :failure/hint (:hint diag)))))))))))))
 
 (def ^:private safe-git-prefix
   "Read-only Git invocation prefix neutralizing GitSpawn repo-local hooks

@@ -1335,4 +1335,10 @@
                        (and (= 1 (:pruned-count res))
                             (nil? (taste/get-rule (:id stale)))
                             (some? (taste/get-rule (:id pin))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :shell-failure-classification-emits-actionable-hints-without-generic-noise
+              #(let [cls (requiring-resolve 'bb-agent.tool.process/classify-shell-failure)]
+                 (and (= :command-not-found (:class (cls 127 "" "sh: nope: command not found" "nope")))
+                      (= :not-executable (:class (cls 126 "" "Permission denied" "./x.sh")))
+                      (= :bb-task-or-ns-missing (:class (cls 1 "" "No such task: foo" "bb foo")))
+                      (nil? (cls 1 "FAIL in (t)" "" "bb test")))))])
