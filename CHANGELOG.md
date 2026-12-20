@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.28.0 - 2026-12-20
+
+### Added — Structural `clojure.data/diff` Diagnostics on Live `repl_eval` Test Failures (Pillar 1 — RDD, ADR 0229)
+
+- **Structural `:diff` on Collection `=` Failures (`src/bb_agent/repl_ops.clj` `report-test-form`, ADR 0229):** When a live `repl_eval` `test` or `retest` assertion fails on `(= expected actual)` with at least one collection operand, `report-test-form` now computes built-in `clojure.data/diff` in-process and attaches bounded `:diff {:only-in-expected ... :only-in-actual ...}` directly onto `:test/diagnostics` — pinpointing differing nested keys even when the full structure exceeds the 160-char preview cap (`60.17 µs` on a 463-char 31-key nested map, `0 µs` on passing assertions and scalar mismatches, zero new dependencies).
+- **Tests & Chaos:** Added `repl-eval-test-failure-attaches-structural-diff-for-collections-only` in `test/bb_agent/repl_retest_test.clj` and deterministic chaos probe `:repl-test-diagnostics-include-structural-diff-on-collection-mismatch` in `src/bb_agent/chaos_probes_v196.clj` (`263/263`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 288, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl_ops.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 263, :total 263, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-retest-test` + `repl-test` + 4 e2e suites: `{:tests 43, :assertions 229, :failures 0, :errors 0, :exit 0}`
+
 ## v2.27.0 - 2026-12-20
 
 ### Added — Portable Session Teleport (`bb sessions export` & `bb sessions import`, Pillar 4 — Cloudroom Steal, ADR 0228)
