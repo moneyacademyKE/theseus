@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v2.37.0 - 2026-12-21
+
+### Fixed — RSI Topic Forensic Wart Fixes: `/model` Session-Override Sync, Argument Healing, & 1-Arg Workflow `parallel` (ADR 0238)
+
+- **Telegram `/model` vs. Per-Session Metadata Sync (`src/bb_agent/telegram_intake.clj`, ADR 0238):** Bare `/model` now surfaces any active per-session `:model` override from `state/session-metadata/<sid>.edn` alongside the global default, and `/model <provider/name>` updates that per-session override via `session/save-metadata!` so topics never stay silently pinned to a stale model after a switch.
+- **Tool Argument Alias & Single-Map Array Healing (`src/bb_agent/tool/common.clj`, ADR 0238):** Added `:filename`, `:file_name`, `:fileName` → `:path` and `:files` → `:paths` in `param-aliases`, and extended `heal-one` to wrap a single `map?` value into `[value]` whenever the declared schema type is `"array"` (eliminating `edit_file :edits must be a non-empty vector` and `read_file requires :path` churn).
+- **`run_workflow` Ergonomics (`src/bb_agent/workflow.clj`, ADR 0238):** `make-parallel-fn` now supports 1-arg `(parallel thunks)` in addition to 2-arg `(parallel items f)`, and sandbox errors referencing `slurp`, `spit`, `babashka.fs`, or `clojure.java.io` append a concise `t/*` SDK hint (`t/read-file`, `t/write-file`, `t/list-files`, `t/search`).
+- **Tests & Chaos (274 Probes):** Added unit/e2e regressions in `test/bb_agent/tool_name_heal_test.clj`, `test/bb_agent/workflow_test.clj`, and `test/e2e/telegram_commands_test.clj`, plus deterministic chaos probe `:rsi-topic-wart-fixes-model-override-heal-and-workflow-parallel` in `src/bb_agent/chaos_probes_v196.clj` (`274/274`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 292, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/tool/common.clj src/bb_agent/workflow.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 274, :total 274, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `tool-name-heal-test` + `workflow-test` + 4 e2e suites: `{:tests 44, :assertions 215, :failures 0, :errors 0, :exit 0}`
+
 ## v2.36.0 - 2026-12-20
 
 ### Added — Tamper-Proof RSI Evidence Gate: SHA-256 Receipt-Chain Verification Inside `rsi_evidence` & `rsi/analyze` (Pillar 3 — RSI, ADR 0237)
