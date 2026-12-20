@@ -164,7 +164,7 @@
                                 :started-ms (System/currentTimeMillis)
                                 :stream-preview "I found the m"
                                 :stream-round-break? false})]
-    (is (str/includes? html "Switching to a stronger model") "escalate uses human beat instead of Working on escalate")
+    (is (str/includes? html "Calling in the heavier brain") "escalate uses whimsical beat instead of Working on escalate")
     (is (str/includes? html "1 tool call") "synthetic events do not pad the real tool-call counter")
     (is (str/includes? html "I found the…") "live streaming frontier snaps back to last completed word")
     (is (not (str/includes? html "I found the m")) "partial trailing word is never flashed"))

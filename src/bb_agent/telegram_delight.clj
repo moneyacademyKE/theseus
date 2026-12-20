@@ -82,19 +82,19 @@
         st (:status last-e)
         n (count entries)]
     (cond
-      (nil? last-e) "Warming up…"
-      (= :failed st) "Hit a snag — checking the trail…"
-      (contains? read-tools nm) (str "Reading the crime scene (" n " step" (when (not= 1 n) "s") ")…")
-      (contains? edit-tools nm) "Sharpening the knife — editing code…"
-      (contains? run-tools nm) "Running live checks — watching the receipts…"
-      (= "generate_image" nm) "Painting something fresh…"
-      (= "plan" nm) "Updating the battle plan…"
-      (= "escalate" nm) "Switching to a stronger model…"
-      (= "codemode" nm) "Switching to batch code mode…"
-      (= "self-heal" nm) "Recovering mid-turn hiccup…"
-      (= "fallback" nm) "Switching provider fallback…"
-      (= "workflow" nm) "Running workflow phase…"
-      :else (str "Working on " nm "…"))))
+      (nil? last-e) "Lighting the boiler…"
+      (= :failed st) "Tripped a wire — sniffing the smoke…"
+      (contains? read-tools nm) (str "Dusting for prints (" n " clue" (when (not= 1 n) "s") ")…")
+      (contains? edit-tools nm) "Scalpel out — rewiring the innards…"
+      (contains? run-tools nm) "Kicking the tires — watching for sparks…"
+      (= "generate_image" nm) "Brewing pixels in the darkroom…"
+      (= "plan" nm) "Redrawing the heist map…"
+      (= "escalate" nm) "Calling in the heavier brain…"
+      (= "codemode" nm) "Flipping to batch wizardry…"
+      (= "self-heal" nm) "Taping the wing back on mid-flight…"
+      (= "fallback" nm) "Jumping to the spare parachute…"
+      (= "workflow" nm) "Spinning up the next gear…"
+      :else (str "Tinkering with " nm "…"))))
 
 (defn narrative-beat
   "Render a crisp 1-line Eileen narrative beat with optional archetype badge
