@@ -187,3 +187,28 @@
         r (roots/nearest-candidates "/net/somewhere/theseus/src")]
     (is (nil? r))
     (is (< (- (System/currentTimeMillis) t0) 5000))))
+
+(deftest fuzzy-hyphen-typo-and-cross-directory-recovery-test
+  (let [tmp (fs/create-temp-dir {:prefix "theseus-v230-fuzzy-"})
+        repo (fs/path tmp "repo")]
+    (try
+      (fs/create-dirs (fs/path repo ".git"))
+      (fs/create-dirs (fs/path repo "src" "demo" "tool"))
+      (spit (str (fs/path repo "src" "demo" "taste_loop.clj")) "(ns demo.taste-loop)\n")
+      (spit (str (fs/path repo "src" "demo" "crystallizer.clj")) "(ns demo.crystallizer)\n")
+      (spit (str (fs/path repo "src" "demo" "tool" "file_io.clj")) "(ns demo.tool.file-io)\n")
+      (spit (str (fs/path repo "src" "demo" "tool" "file.clj")) "(ns demo.tool.file)\n")
+      (with-redefs [config/home (constantly (str tmp))]
+        (testing "Clojure hyphen vs underscore resolves directly"
+          (let [c (roots/nearest-candidates (str (fs/path repo "src" "demo" "taste-loop.clj")))]
+            (is (some #(str/ends-with? % "taste_loop.clj") c) (pr-str c))))
+        (testing "1-char typo and pluralization resolve via Levenshtein"
+          (let [c1 (roots/nearest-candidates (str (fs/path repo "src" "demo" "crystalizer.clj")))
+                c2 (roots/nearest-candidates (str (fs/path repo "src" "demo" "tool" "files.clj")))]
+            (is (some #(str/ends-with? % "crystallizer.clj") c1) (pr-str c1))
+            (is (some #(str/ends-with? % "file.clj") c2) (pr-str c2))))
+        (testing "wrong subdirectory recovers via bounded repo-root BFS"
+          (let [c (roots/nearest-candidates (str (fs/path repo "src" "demo" "file_io.clj")))]
+            (is (some #(str/ends-with? % "tool/file_io.clj") c) (pr-str c)))))
+      (finally
+        (fs/delete-tree tmp)))))

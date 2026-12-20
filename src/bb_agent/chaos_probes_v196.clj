@@ -1270,4 +1270,21 @@
                               (= 2 (:scored-turns c))
                               (= 1 (:clean-turns c))
                               (= 1 (:violation-turns c))))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :fuzzy-path-recovery-repairs-hyphen-typo-and-wrong-subdir
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v230-path-"})
+                     repo (fs/path tmp "repo")
+                     nearest (requiring-resolve 'bb-agent.canonical-roots/nearest-candidates)]
+                 (try
+                   (fs/create-dirs (fs/path repo ".git"))
+                   (fs/create-dirs (fs/path repo "src" "m" "sub"))
+                   (spit (str (fs/path repo "src" "m" "taste_loop.clj")) "(ns m.taste-loop)\n")
+                   (spit (str (fs/path repo "src" "m" "sub" "file_io.clj")) "(ns m.sub.file-io)\n")
+                   (with-redefs [config/home (constantly (str tmp))]
+                     (let [c1 (nearest (str (fs/path repo "src" "m" "taste-loop.clj")))
+                           c2 (nearest (str (fs/path repo "src" "m" "tste_loop.clj")))
+                           c3 (nearest (str (fs/path repo "src" "m" "file_io.clj")))]
+                       (and (boolean (some (fn [p] (str/ends-with? p "taste_loop.clj")) c1))
+                            (boolean (some (fn [p] (str/ends-with? p "taste_loop.clj")) c2))
+                            (boolean (some (fn [p] (str/ends-with? p "sub/file_io.clj")) c3)))))
+                   (finally (fs/delete-tree tmp)))))])

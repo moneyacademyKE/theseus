@@ -13,6 +13,7 @@
 
 (def ^:private max-recipes 100)
 (def ^:private recovery-window-ms (* 5 60 1000))
+(def ^:private retired-recovery-tools #{"launch_goal"})
 
 ;; Per-session last failure slot: {session-id {:tool s :failure/key k :at-ms ms}}
 (defonce ^:private pending-failures (atom {}))
@@ -76,7 +77,8 @@
 (defn record-recovery!
   "Persist a verified `[failure-key -> recovery]` win into the durable store."
   [{:keys [failed-tool recovery-tool recovery-hint now-ms] fkey :failure/key}]
-  (when (and (string? fkey) (not (str/blank? fkey)) (string? recovery-tool))
+  (when (and (string? fkey) (not (str/blank? fkey)) (string? recovery-tool)
+             (not (contains? retired-recovery-tools recovery-tool)))
     (let [now (long (or now-ms (System/currentTimeMillis)))
           p (store-path)
           lock (str p ".lock")]
@@ -206,7 +208,7 @@
                         (nth reqs i nil))
                 args (or (:tool/args req) (:args req) {})]
             (if ok?
-              (let [acc' (if pending
+              (let [acc' (if (and pending (not (contains? retired-recovery-tools tname)))
                            (conj acc {:failure/key (:failure/key pending)
                                       :failed-tool (:tool pending)
                                       :recovery-tool tname

@@ -155,4 +155,13 @@
             (is (= 3 (:wins rec)))
             (is (= (:wins rec) (:wins (first (vals recipes2)))) "idempotent across re-runs")
             (is (= 1 (:count synced)))
-            (is (str/includes? (slurp (:path synced)) "repl_eval eval bb-agent.core"))))))))
+            (is (str/includes? (slurp (:path synced)) "repl_eval eval bb-agent.core"))))
+        (testing "retired tools like launch_goal are excluded from extraction and recording"
+          (is (empty? (cryst/extract-turn-recoveries
+                       {:assistant/final "Done."
+                        :tool/requests [{:tool/name "read_file" :tool/args {:path "x"}}
+                                        {:tool/name "launch_goal" :tool/args {:spec "y"}}]
+                        :tool/results [{:tool/name "read_file" :status :error :error/message "missing"}
+                                       {:tool/name "launch_goal" :status :ok}]})))
+          (is (nil? (cryst/record-recovery! {:failure/key "read_file:abc" :failed-tool "read_file"
+                                             :recovery-tool "launch_goal" :recovery-hint "launch_goal"}))))))))

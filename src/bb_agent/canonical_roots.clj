@@ -103,21 +103,109 @@
   (and (not (autofs-path? dir))
        (fs/directory? dir)))
 
+(defn- fold-sep [s]
+  (-> (str (or s ""))
+      str/lower-case
+      (str/replace #"[_-]+" "-")))
+
+(defn- stem-of [fname]
+  (str/replace (str/lower-case (str (or fname ""))) #"\.[^.]+$" ""))
+
+(defn edit-distance
+  "Pure Levenshtein edit distance between two short strings."
+  [a b]
+  (let [a (str a) b (str b)
+        la (count a) lb (count b)]
+    (cond
+      (zero? la) lb
+      (zero? lb) la
+      (= a b) 0
+      :else
+      (loop [i 1
+             prev (vec (range (inc lb)))]
+        (if (> i la)
+          (peek prev)
+          (let [ca (.charAt a (dec i))
+                cur (loop [j 1 acc [i]]
+                      (if (> j lb)
+                        acc
+                        (let [cost (if (= ca (.charAt b (dec j))) 0 1)
+                              d (min (inc (nth prev j))
+                                     (inc (peek acc))
+                                     (+ (nth prev (dec j)) cost))]
+                          (recur (inc j) (conj acc d)))))]
+            (recur (inc i) cur)))))))
+
+(defn- match-score
+  "Lower is better; nil means not a plausible match for `target-base`."
+  [target-base cand-name]
+  (let [tb (str/lower-case (str target-base))
+        cn (str/lower-case (str cand-name))
+        ts (fold-sep (stem-of tb))
+        cs (fold-sep (stem-of cn))
+        max-d (if (>= (count ts) 4) (min 2 (quot (count ts) 3)) 0)]
+    (cond
+      (= tb cn) [0 0 cn]
+      (= (fold-sep tb) (fold-sep cn)) [0 1 cn]
+      (= ts cs) [0 2 cn]
+      (and (pos? max-d) (<= (Math/abs (- (count ts) (count cs))) max-d))
+      (let [d (edit-distance ts cs)]
+        (when (<= d max-d)
+          [d (if (= (fs/extension tb) (fs/extension cn)) 0 1) cn]))
+      :else nil)))
+
 (defn- sibling-candidates
-  "Names in `dir` that plausibly mean the same file as `base`: exact basename
-   with a different extension, or a case-insensitive match."
+  "Names in `dir` that plausibly mean the same file as `base`: exact/case-folded,
+   Clojure hyphen↔underscore folded, different extension, or bounded Levenshtein typo."
   [dir base limit]
   (when (listable-dir? dir)
-    (let [b (str/lower-case (str base))
-          stem (str/replace b #"\.[^.]+$" "")]
-      (->> (fs/list-dir dir)
-           (remove #(contains? noise-dirs (str (fs/file-name %))))
-           (filter (fn [p]
-                     (let [n (str/lower-case (str (fs/file-name p)))
-                           s (str/replace n #"\.[^.]+$" "")]
-                       (or (= n b) (= s stem)))))
-           (take limit)
-           (mapv str)))))
+    (->> (fs/list-dir dir)
+         (remove #(contains? noise-dirs (str (fs/file-name %))))
+         (keep (fn [p]
+                 (when-let [sc (match-score base (str (fs/file-name p)))]
+                   [sc (str p)])))
+         (sort-by first)
+         (take limit)
+         (mapv second))))
+
+(defn- repo-fallback-candidates
+  "Bounded BFS under `root` (`max-depth 5`, `max-entries 2000`) used ONLY when
+   direct/swap/sibling lookups find nothing — catches wrong-subdirectory misses
+   like `src/bb_agent/file_io.clj` -> `src/bb_agent/tool/file_io.clj`."
+  [root base limit]
+  (when (and root base (not (has-glob-chars? base)) (listable-dir? root))
+    (let [root-path (fs/path (str root))]
+      (loop [queue (conj clojure.lang.PersistentQueue/EMPTY [root-path 0])
+             visited 0
+             matches []]
+        (if (or (empty? queue) (>= visited 2000))
+          (->> matches
+               (sort-by first)
+               (take limit)
+               (mapv second))
+          (let [[dir depth] (peek queue)
+                q1 (pop queue)]
+            (if (> depth 5)
+              (recur q1 visited matches)
+              (let [entries (try (vec (fs/list-dir dir)) (catch Exception _ []))
+                    next-visited (+ visited (count entries))
+                    [q2 matches2]
+                    (reduce (fn [[q m] p]
+                              (let [nm (str (fs/file-name p))]
+                                (cond
+                                  (contains? noise-dirs nm) [q m]
+                                  (fs/directory? p)
+                                  [(if (and (< depth 5) (not (autofs-path? p)))
+                                     (conj q [p (inc depth)])
+                                     q)
+                                   m]
+                                  :else
+                                  (if-let [sc (match-score base nm)]
+                                    [q (conj m [sc (str p)])]
+                                    [q m]))))
+                            [q1 matches]
+                            entries)]
+                (recur q2 next-visited matches2)))))))))
 
 (defn- data-home-swap
   "Theseus' own trap: `~/theseus/src/x` when the file is at
@@ -183,11 +271,15 @@
                              (sibling-candidates anc base limit))
              from-ancestor (when (and anc (fs/directory? anc))
                              (let [direct (fs/path anc base)]
-                               (when (fs/exists? direct) [(str direct)])))]
-         (->> (concat from-swap from-home from-ancestor from-siblings)
-              (remove nil?)
-              (remove str/blank?)
-              (distinct)
-              (take limit)
-              (vec)
-              (not-empty)))))))
+                               (when (fs/exists? direct) [(str direct)])))
+             direct-hits (->> (concat from-swap from-home from-ancestor from-siblings)
+                              (remove nil?)
+                              (remove str/blank?)
+                              (distinct)
+                              (take limit)
+                              (vec))
+             from-repo (when (and (empty? direct-hits) base (not (has-glob-chars? base))
+                                  (not (autofs-path? p)))
+                         (repo-fallback-candidates (:repo-root (roots (str (or anc (System/getProperty "user.dir")))))
+                                                   base limit))]
+         (not-empty (if (seq direct-hits) direct-hits (vec (take limit from-repo)))))))))

@@ -195,6 +195,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0201 — Ultraflagship `v2.0.0`: Living Babashka RDD Supercomputer (Speculative `sci/fork`, Atomic AST Tx, Warm SCI `bb_eval`, Compaction Self-Heal)](adr/0201-v2-0-0-ultraflagship-babashka-rdd-supercomputer.md)
 - [ADR 0202 — Historical Session Training for Episodic Recovery Crystallizer (`v2.1.0`)](adr/0202-v2-1-0-crystallizer-historical-session-backfill.md)
 - [ADR 0203 — Closed-Loop Taste Compliance Telemetry, Poison-Immune Extraction & Human-Session Backfill (`v2.2.0`)](adr/0203-v2-2-0-taste-closed-loop-compliance-and-poison-immunity.md)
+- [ADR 0204 — Fuzzy & Cross-Directory Path Recovery + Retired-Tool Crystallizer Hygiene (`v2.3.0`)](adr/0204-v2-3-0-fuzzy-path-recovery-and-retired-tool-hygiene.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
