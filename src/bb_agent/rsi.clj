@@ -15,6 +15,7 @@
             [bb-agent.config :as config]
             [bb-agent.knowledge-usage :as ku]
             [bb-agent.rsi-evidence :as evidence]
+            [bb-agent.taste-loop :as taste-loop]
             [bb-agent.usage :as usage]
             [clojure.string :as str]))
 
@@ -370,15 +371,15 @@
    failure signatures, and optional measured post-fix evidence regressions.
    Blocked below :min-events — small samples make liars of rates.
    Returns {:blocked msg} or {:opportunities [...]}."
-  ([]
-   (analyze {}))
-  ([{:keys [min-events events failure-clusters min-signature-count evidence]}]
+  ([] (analyze {}))
+  ([{:keys [min-events events failure-clusters min-signature-count evidence taste-compliance]}]
    (let [min-events* (or min-events default-min-events)
          min-sig* (or min-signature-count default-min-signature-count)
          events (or events (usage/load-events))
          summary (digest events)
          n (:events summary)
-         clusters (if (some? failure-clusters) failure-clusters (:failure-clusters summary))]
+         clusters (if (some? failure-clusters) failure-clusters (:failure-clusters summary))
+         t-comp (if (some? taste-compliance) taste-compliance (taste-loop/compliance-report))]
      (if (< n min-events*)
        {:blocked (format "blocked: need %s more usage events (have %s of %s)"
                          (- min-events* n) n min-events*)}
@@ -389,12 +390,12 @@
                                 (concat (keep tool-failure-opportunity (:tools summary)))
                                 (concat (failure-signature-opportunities clusters min-sig*))
                                 (concat (evidence-regression-opportunities evidence))
+                                (concat (taste-loop/taste-drift-opportunities t-comp))
                                 (concat (friction-signal-opportunities turns))
                                 (vec))]
          {:opportunities opportunities})))))
 
-(defn- improvements-path []
-  (fs/path (config/home) "brain" "improvements.md"))
+(defn- improvements-path [] (fs/path (config/home) "brain" "improvements.md"))
 
 (defn- existing-lines [path]
   (if (fs/regular-file? path)
@@ -407,8 +408,7 @@
   "Append deduplicated suggestions to brain/improvements.md. Suggestions
    already present (by exact line) are skipped — repetition is the signal
    that a proposal was reviewed and refused, not that it should nag."
-  ([]
-   (propose! {}))
+  ([] (propose! {}))
   ([opts]
    (let [analysis (analyze opts)]
      (if (:blocked analysis)
@@ -488,9 +488,10 @@
                                      (propose! {:min-events min-events :events events :evidence observed})
                                      {:added 0 :skipped 0})
             ops (:opportunities analysis)
-            fix-regs (count (filter #(= :fix-regression (:kind %)) ops))]
+            fix-regs (count (filter #(= :fix-regression (:kind %)) ops))
+            t-drifts (count (filter #(= :taste-drift (:kind %)) ops))]
         (cond-> (merge base {:events (:events summary) :tools (:tools summary)
-                             :opportunities (count ops) :fix-regressions fix-regs
+                             :opportunities (count ops) :fix-regressions fix-regs :taste-drifts t-drifts
                              :added added :skipped skipped})
           (pos? (:unverified-fallback-tags summary))
           (assoc :unverified-fallback-tags (:unverified-fallback-tags summary))

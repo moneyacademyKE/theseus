@@ -168,3 +168,40 @@
       :unique-rules (count unique-keys)
       :recorded-count (count (or recorded []))
       :dry-run? (boolean dry-run?)})))
+
+(defn taste-drift-opportunities
+  "Pure: convert a `compliance-report` map into `:taste-drift` RSI opportunities
+   (ADR 0206). Flags aggregate compliance drops (< 85% over >= 5 scored turns)
+   and any individual taste rule violated >= 2 times."
+  ([report] (taste-drift-opportunities report {}))
+  ([report {:keys [min-scored max-violation-rate min-rule-violations]
+            :or {min-scored 5 max-violation-rate 0.15 min-rule-violations 2}}]
+   (if-not (map? report)
+     []
+     (let [scored (long (or (:scored-turns report) 0))
+           viols (long (or (:violation-turns report) 0))
+           rate (when (pos? scored) (/ (double viols) (double scored)))
+           agg-op (when (and (>= scored (long min-scored))
+                             rate (>= rate (double max-violation-rate)))
+                    {:kind :taste-drift
+                     :scope :aggregate
+                     :scored-turns scored
+                     :violation-turns viols
+                     :detail (format "taste compliance dropped to %.0f%% (%d/%d replies violated learned rules)"
+                                     (* 100.0 (- 1.0 rate)) viols scored)
+                     :suggestion (format "taste-drift: aggregate reply violations at %.0f%% (%d/%d turns) — run `bb taste compliance` and tighten high-drift rules"
+                                         (* 100.0 rate) viols scored)})
+           rule-ops (->> (:worst-violated report)
+                         (filter #(>= (long (or (:violations %) 0)) (long min-rule-violations)))
+                         (take 5)
+                         (mapv (fn [{:keys [rule-id rule checked violations]}]
+                                 {:kind :taste-drift
+                                  :scope :rule
+                                  :rule-id rule-id
+                                  :violations violations
+                                  :checked checked
+                                  :detail (format "taste rule %s violated %d/%d times (%s)"
+                                                  rule-id violations checked (or rule "(deleted)"))
+                                  :suggestion (format "taste-drift: rule %s violated %d/%d times (%s) — add bad exemplar or sharpen recall cues"
+                                                      rule-id violations checked (or rule "(deleted)"))})))]
+       (vec (concat (when agg-op [agg-op]) rule-ops))))))

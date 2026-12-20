@@ -8,6 +8,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.config :as config]
+            [bb-agent.rsi :as rsi]
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as tl]
             [clojure.string :as str]
@@ -95,3 +96,21 @@
           (is (false? (:dry-run? live)))
           (is (= 1 (count rules)))
           (is (= "stop truncating" (:rule (first rules)))))))))
+
+(deftest rsi-surfaces-taste-drift-and-writes-deduplicated-improvements
+  (with-tmp-home
+    (fn [_home]
+      (let [r (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"]})]
+        ;; 2 clean + 3 violating replies => 40% compliance (60% violation rate >= 15%) and 3 violations on rule
+        (dotimes [_ 2] (tl/observe-output! {:prompt "npm deps" :reply-text "Use bb."}))
+        (dotimes [_ 3] (tl/observe-output! {:prompt "npm deps" :reply-text "Run npm install."}))
+        (let [events [{:usage/event :turn :provider :openai :ok? true}]
+              analysis (rsi/analyze {:min-events 1 :events events :failure-clusters []})
+              drifts (filter #(= :taste-drift (:kind %)) (:opportunities analysis))
+              prop1 (rsi/propose! {:min-events 1 :events events :failure-clusters []})
+              prop2 (rsi/propose! {:min-events 1 :events events :failure-clusters []})]
+          (is (= 2 (count drifts)) (pr-str drifts))
+          (is (some #(= :aggregate (:scope %)) drifts))
+          (is (some #(and (= :rule (:scope %)) (= (:id r) (:rule-id %))) drifts))
+          (is (= 2 (:added prop1)))
+          (is (= 0 (:added prop2)) "deduplicated on re-proposal"))))))

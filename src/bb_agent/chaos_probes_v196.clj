@@ -1309,4 +1309,16 @@
                    (finally
                      (repl-session/stop-server! ws)
                      (fs/delete-tree ws)
-                     (fs/delete-tree home)))))])
+                     (fs/delete-tree home)))))
+   (run-probe :rsi-surfaces-taste-drift-opportunities-and-proposes-fixes
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v250-td-"}))
+                     obs! (requiring-resolve 'bb-agent.taste-loop/observe-output!)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (taste/record! {:rule "Never use npm" :polarity :avoid :avoid-terms ["npm"]})
+                     (dotimes [_ 2] (obs! {:prompt "npm" :reply-text "Run npm install."}))
+                     (let [an (rsi/analyze {:min-events 1 :events [{:usage/event :turn :provider :openai :ok? true}]
+                                            :failure-clusters []})
+                           drifts (filter (fn [o] (= :taste-drift (:kind o))) (:opportunities an))]
+                       (>= (count drifts) 1)))
+                   (finally (fs/delete-tree home)))))])
