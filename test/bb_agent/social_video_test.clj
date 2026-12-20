@@ -51,7 +51,13 @@
     (is (str/includes? (args (assoc good :video-codec "vp9")) "-c:v libx264"))
     (is (str/includes? (args (assoc good :width 2160 :height 3840)) "force_divisible_by=2"))
     (is (str/includes? (args (assoc good :width 1080 :height 1920)) "-c:v copy"))
-    (is (str/includes? (args (dissoc good :audio-codec)) "+faststart"))))
+    (is (str/includes? (args (dissoc good :audio-codec)) "+faststart"))
+    (testing "non-H.264 transcode applies duration-bounded maxrate cap (ADR 0198)"
+      (is (= 782 (video/target-maxrate-kbps 365)))
+      (is (= 3500 (video/target-maxrate-kbps 30)))
+      (is (= 500 (video/target-maxrate-kbps 1200)))
+      (is (str/includes? (args (assoc good :video-codec "hevc" :duration 365))
+                         "-crf 24 -maxrate 782k -bufsize 1564k")))))
 
 (deftest download-failure-recovery-is-bounded-and-does-not-bypass-access
   (let [url "https://x.com/clip/status/1234"

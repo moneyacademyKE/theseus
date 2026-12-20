@@ -187,10 +187,21 @@
 (defn- fits? [width height]
   (and (<= (min width height) 1080) (<= (max width height) 1920)))
 
-(defn normalize-args [source target {:keys [width height video-codec pixel-format audio-codec rotation]}]
+(defn target-maxrate-kbps
+  "Compute a bounded H.264 video bitrate cap (kbps) targeting <= 42 MB total
+   so re-encoded HEVC/VP9 clips stay under Telegram Bot API's 45 MB fast-path
+   instead of bloating 4x into slow MTProto uploads (ADR 0198)."
+  [duration]
+  (if (and (number? duration) (pos? (double duration)))
+    (let [budget-kbps (- (quot (* 42 8192) (max 1 (long (Math/ceil (double duration))))) 160)]
+      (long (min 3500 (max 500 budget-kbps))))
+    2800))
+
+(defn normalize-args [source target {:keys [width height video-codec pixel-format audio-codec rotation duration]}]
   (let [fits (fits? width height)
         copy-video? (and fits (= "h264" video-codec) (= "yuv420p" pixel-format) (zero? (or rotation 0)))
-        landscape? (if (zero? (mod (or rotation 0) 180)) (>= width height) (>= height width))]
+        landscape? (if (zero? (mod (or rotation 0) 180)) (>= width height) (>= height width))
+        maxrate (target-maxrate-kbps duration)]
     (-> ["-nostdin" "-hide_banner" "-loglevel" "error" "-xerror" "-y"
          "-protocol_whitelist" "file" "-i" source "-map" "0:V:0" "-map" "0:a:0?"
          "-map_metadata" "-1" "-map_chapters" "-1"]
@@ -198,7 +209,9 @@
                   ["-vf" (str "scale=" (if landscape? "1920:1080" "1080:1920")
                               ":force_original_aspect_ratio=decrease:force_divisible_by=2"
                               ":reset_sar=1")
-                   "-c:v" "libx264" "-preset" "fast" "-crf" "21" "-pix_fmt" "yuv420p"]))
+                   "-c:v" "libx264" "-preset" "fast" "-crf" "24"
+                   "-maxrate" (str maxrate "k") "-bufsize" (str (* 2 maxrate) "k")
+                   "-pix_fmt" "yuv420p"]))
         (into (if (or (nil? audio-codec) (= "aac" audio-codec)) ["-c:a" "copy"]
                   ["-c:a" "aac" "-b:a" "160k" "-ac" "2"]))
         (into ["-movflags" "+faststart" target]))))

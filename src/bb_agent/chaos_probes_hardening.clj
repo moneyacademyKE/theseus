@@ -450,4 +450,17 @@
                       (= :fix-regression (:kind (first ops)))
                       (= "bad-fix" (:fix/id (first ops)))
                       (= ["shell"] (:regressed-tools (first ops)))
-                      (str/includes? (:suggestion (first ops)) "bad-fix"))))])
+                      (str/includes? (:suggestion (first ops)) "bad-fix"))))
+   (run-probe :social-video-transcode-bitrate-bounded-under-bot-api-cap
+              #(let [rate-fn (requiring-resolve 'bb-agent.social-video/target-maxrate-kbps)
+                     args-fn (requiring-resolve 'bb-agent.social-video/normalize-args)
+                     to-fn (requiring-resolve 'bb-agent.userbot/upload-video-timeout-ms)
+                     args (str/join " " (args-fn "in.mkv" "out.mp4"
+                                                 {:width 1080 :height 1920 :video-codec "hevc"
+                                                  :pixel-format "yuv420p" :audio-codec "aac"
+                                                  :duration 365}))]
+                 (and (= 782 (rate-fn 365))
+                      (= 3500 (rate-fn 30))
+                      (= 500 (rate-fn 1200))
+                      (str/includes? args "-maxrate 782k -bufsize 1564k")
+                      (= 180000 (to-fn "/nonexistent.mp4")))))])
