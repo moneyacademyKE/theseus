@@ -512,3 +512,23 @@
         (is (str/includes? md "old_text not found in <path> at line <n>"))
         (is (= "old_text not found in <path> at line <n>" (:label sig-opp)))
         (is (str/includes? (:suggestion sig-opp) "old_text not found in <path> at line <n>"))))))
+
+(deftest rsi-evidence-fails-closed-and-alerts-on-tampered-receipt-chain
+  (with-tmp-home
+    (fn [_tmp]
+      (let [p (receipts/append-receipt! {:session/id "tg-1" :tool "shell" :ok? false :ms 5 :error "boom"})
+            _ (receipts/append-receipt! {:session/id "tg-1" :tool "shell" :ok? true :ms 3})
+            clean-s (receipts/read-receipt-sample)
+            clean-a (rsi/analyze {:min-events 0 :events [] :taste-compliance {:rules []}})]
+        (is (true? (:chain-ok? clean-s)))
+        (is (true? (:complete? clean-s)))
+        (is (empty? (filter #(= :receipt-integrity (:kind %)) (:opportunities clean-a))))
+        ;; Tamper with receipt chain
+        (spit (str p) (str/replace-first (slurp (str p)) "\"ok?\":false" "\"ok?\":true"))
+        (let [bad-s (receipts/read-receipt-sample)
+              bad-a (rsi/analyze {:min-events 0 :events [] :taste-compliance {:rules []}})
+              int-opp (first (filter #(= :receipt-integrity (:kind %)) (:opportunities bad-a)))]
+          (is (false? (:chain-ok? bad-s)))
+          (is (false? (:complete? bad-s)))
+          (is (some? int-opp))
+          (is (pos? (:breaks int-opp))))))))

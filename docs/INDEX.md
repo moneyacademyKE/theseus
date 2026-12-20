@@ -228,6 +228,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0234 — Crossed-Term & Scope-Aware Taste Conflict Unification (`v2.33.0`)](adr/0234-v2-33-0-taste-crossed-term-conflict-unification.md)
 - [ADR 0235 — Elixir/BEAM Harness Steals: Hash-Chained Receipts, `inspect deps` + `bb logs`, and Cache-Safe Selective Context Pruning (`v2.34.0`)](adr/0235-v2-34-0-elixir-harness-steals.md)
 - [ADR 0236 — Pure Data Directives as a House Pattern (`bb-agent.directives`, `v2.35.0`)](adr/0236-v2-35-0-pure-data-directives.md)
+- [ADR 0237 — Tamper-Proof RSI Evidence Gate: SHA-256 Receipt-Chain Verification Inside `rsi_evidence` & `rsi/analyze` (`v2.36.0`)](adr/0237-v2-36-0-rsi-tamper-proof-evidence-gate.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

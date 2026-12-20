@@ -26,12 +26,13 @@
                                  owners))
                              (sorted-map) rows)})
 
-(defn- coverage-for [{:keys [tools usage-calls receipt-source-complete?]} tool]
+(defn- coverage-for [{:keys [tools usage-calls receipt-source-complete? receipt-chain-ok?]} tool]
   (let [{:keys [calls incomplete-receipts]} (get tools tool)
         observed (get usage-calls tool 0)]
     {:usage-calls observed
      :receipt-calls (or calls 0)
      :status (cond
+               (false? receipt-chain-ok?) :receipt-chain-tampered
                (not receipt-source-complete?) :receipt-source-incomplete
                (nil? usage-calls) :usage-source-incomplete
                (not= observed (or calls 0)) :count-mismatch
@@ -166,14 +167,15 @@
         "job_kill" (contains? #{:killed :not-running} status)
         false)))
 
-(defn- measure [start end tools receipt-rows complete? aggregate-tools]
+(defn- measure [start end tools receipt-rows complete? chain-ok? aggregate-tools]
   (let [window-tools (in-window tools start end)
         window-receipts (in-window receipt-rows start end)
         counts (aggregate-tools window-tools)
        complete-tools? (and (every? first tools)
                             (every? observed-tool-outcome? window-tools))
-       sample (assoc (when complete? (signature-sample window-receipts))
+       sample (assoc (when (and complete? chain-ok?) (signature-sample window-receipts))
                      :receipt-source-complete? complete?
+                     :receipt-chain-ok? chain-ok?
                      :usage-calls (when complete-tools?
                                     (into {} (map (fn [[tool row]] [tool (:calls row)])) counts)))]
    {:start (str start) :end (str end)
@@ -232,8 +234,9 @@
 
 (defn- snapshot-fn [{:keys [tool-rows receipt-sample aggregate-tools]}]
   (let [tools (time-index #(parse-instant (:created/at %)) tool-rows)
-        receipt-rows (time-index receipt-time (:rows receipt-sample))]
-    #(measure %1 %2 tools receipt-rows (:complete? receipt-sample) aggregate-tools)))
+        receipt-rows (time-index receipt-time (:rows receipt-sample))
+        chain-ok? (not (false? (:chain-ok? receipt-sample)))]
+    #(measure %1 %2 tools receipt-rows (:complete? receipt-sample) chain-ok? aggregate-tools)))
 
 (defn- activation-cut [activation]
   (or (parse-instant activation)

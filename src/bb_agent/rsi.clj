@@ -386,15 +386,18 @@
        {:blocked (format "blocked: need %s more usage events (have %s of %s)"
                          (- min-events* n) n min-events*)}
        (let [turns (usage/turn-events events)
-             opportunities (->> (map provider-failure-opportunity (:providers summary))
-                                (remove nil?)
-                                (concat (fallback-pressure-opportunity turns))
-                                (concat (keep tool-failure-opportunity (:tools summary)))
-                                (concat (failure-signature-opportunities clusters min-sig*))
-                                (concat (evidence-regression-opportunities evidence))
-                                (concat (taste-loop/taste-drift-opportunities t-comp))
-                                (concat (friction-signal-opportunities turns))
-                                (vec))]
+             chain (receipts/verify-chain)
+             chain-opp (when-not (:ok? chain)
+                         [{:kind :receipt-integrity :breaks (count (:breaks chain))
+                           :suggestion "receipt-integrity: SHA-256 receipt chain verification failed — inspect tampered state/receipts/*.jsonl before trusting RSI deltas"}])
+             opportunities (vec (concat (remove nil? (map provider-failure-opportunity (:providers summary)))
+                                        (fallback-pressure-opportunity turns)
+                                        (keep tool-failure-opportunity (:tools summary))
+                                        (failure-signature-opportunities clusters min-sig*)
+                                        (evidence-regression-opportunities evidence)
+                                        (taste-loop/taste-drift-opportunities t-comp)
+                                        (friction-signal-opportunities turns)
+                                        chain-opp))]
          {:opportunities opportunities})))))
 
 (defn- improvements-path [] (fs/path (config/home) "brain" "improvements.md"))
@@ -486,15 +489,11 @@
         analysis (analyze {:min-events min-events :events events :evidence observed})]
     (if-let [blocked (:blocked analysis)]
       (assoc base :blocked blocked)
-      (let [{:keys [added skipped]} (if propose?
-                                     (propose! {:min-events min-events :events events :evidence observed})
-                                     {:added 0 :skipped 0})
+      (let [{:keys [added skipped]} (if propose? (propose! {:min-events min-events :events events :evidence observed}) {:added 0 :skipped 0})
             ops (:opportunities analysis)
             fix-regs (count (filter #(= :fix-regression (:kind %)) ops))
             t-drifts (count (filter #(= :taste-drift (:kind %)) ops))]
-        (cond-> (merge base {:events (:events summary) :tools (:tools summary)
-                             :opportunities (count ops) :fix-regressions fix-regs :taste-drifts t-drifts
-                             :added added :skipped skipped})
-          (pos? (:unverified-fallback-tags summary))
-          (assoc :unverified-fallback-tags (:unverified-fallback-tags summary))
+        (cond-> (merge base {:events (:events summary) :tools (:tools summary) :opportunities (count ops)
+                             :fix-regressions fix-regs :taste-drifts t-drifts :added added :skipped skipped})
+          (pos? (:unverified-fallback-tags summary)) (assoc :unverified-fallback-tags (:unverified-fallback-tags summary))
           (empty? ops) (assoc :nearest-signals (nearest-signals summary)))))))

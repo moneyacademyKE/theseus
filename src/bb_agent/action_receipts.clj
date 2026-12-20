@@ -186,10 +186,11 @@
       nil)))
 
 (defn read-receipt-sample
-  "Read the receipt ledger once. A corrupt or undated row may belong to any
-   window, so it makes absence of a signature unprovable."
+  "Read the receipt ledger once and verify its SHA-256 hash chain (ADR 0237).
+   A corrupt, undated, or chain-tampered row makes absence of a signature unprovable."
   []
   (let [dir (receipts-dir)
+        chain (verify-chain)
         rows (if (fs/directory? dir)
                (into [] (for [p (sort-by str (fs/glob dir "*.jsonl"))
                               line (str/split-lines (slurp (str p)))
@@ -197,7 +198,10 @@
                           (parse-receipt p line)))
                [])]
     {:rows (filterv some? rows)
-     :complete? (every? #(and (integer? (:at %)) (pos? (:at %))) rows)}))
+     :chain-ok? (boolean (:ok? chain))
+     :chain-breaks (:breaks chain)
+     :complete? (and (boolean (:ok? chain))
+                     (every? #(and (integer? (:at %)) (pos? (:at %))) rows))}))
 
 (defn load-receipts
   "Read parsed JSONL receipt maps from `<home>/state/receipts/*.jsonl`.

@@ -1823,4 +1823,19 @@
                             (some (fn [d] (= :fs/quarantine-and-init (:directive/op d))) (:directives dry))
                             (= 1 (count (:quarantined app)))
                             (= "[]" (slurp (str (fs/path home "state" "episodic.edn")))))))
+                   (finally (fs/delete-tree home)))))
+   (run-probe :rsi-evidence-blocks-tampered-receipt-chain-and-surfaces-integrity-alert
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2360-rsi-"}))
+                     app! (requiring-resolve 'bb-agent.action-receipts/append-receipt!)
+                     rds (requiring-resolve 'bb-agent.action-receipts/read-receipt-sample)
+                     an (requiring-resolve 'bb-agent.rsi/analyze)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [p (app! {:session/id "tg-1" :tool "shell" :ok? false :ms 1 :error "err"})]
+                       (spit (str p) (str/replace-first (slurp (str p)) "\"ok?\":false" "\"ok?\":true"))
+                       (let [s (rds)
+                             a (an {:min-events 0 :events [] :taste-compliance {:rules []}})]
+                         (and (false? (:chain-ok? s))
+                              (false? (:complete? s))
+                              (boolean (some (fn [o] (= :receipt-integrity (:kind o))) (:opportunities a)))))))
                    (finally (fs/delete-tree home)))))])
