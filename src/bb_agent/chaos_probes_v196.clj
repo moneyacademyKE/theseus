@@ -1379,4 +1379,16 @@
                          (and (= ["Try npm install first."] (get-in (taste/get-rule (:id r)) [:examples :bad]))
                               (= 1 (:count s))
                               (str/includes? md "Try npm install first.")))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :edit-file-ambiguous-match-returns-numbered-context-windows
+              #(let [tmp (fs/create-temp-dir {:prefix "theseus-chaos-v2110-ed-"})
+                     f (str (fs/path tmp "a.clj"))
+                     edit! (requiring-resolve 'bb-agent.tool.file-edit/edit-file!)]
+                 (try
+                   (spit f "(defn a []\n  :x)\n(defn b []\n  :x)\n")
+                   (let [r (edit! {:path f :old_text ":x)" :new_text ":y)"})]
+                     (and (= :error (:status r))
+                          (= [2 4] (:match-lines r))
+                          (str/includes? (str (:match-contexts r)) "1: (defn a []")
+                          (str/includes? (str (:match-contexts r)) "3: (defn b []")))
+                   (finally (fs/delete-tree tmp)))))])

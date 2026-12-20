@@ -38,6 +38,27 @@
             (let [line-no (inc (count (re-seq #"\n" (subs haystack 0 found))))]
               (recur (+ found (count needle)) (conj acc line-no)))))))))
 
+(defn- match-contexts
+  "Pure: render up to 5 bounded 3-line numbered context windows around 1-based
+   ambiguous `match-lines` so the agent disambiguates in one turn without extra
+   `read_file` calls (ADR 0212)."
+  [file-lines match-lines]
+  (let [total (count file-lines)]
+    (when (and (pos? total) (seq match-lines))
+      (->> (take 5 match-lines)
+           (map (fn [line-no]
+                  (let [lo (max 0 (- (long line-no) 2))
+                        hi (min total (+ (long line-no) 1))]
+                    (->> (range lo hi)
+                         (map (fn [i]
+                                (let [ln (nth file-lines i)
+                                      clipped (if (> (count ln) 120)
+                                                (str (subs ln 0 120) "…")
+                                                ln)]
+                                  (str (inc i) ": " clipped))))
+                         (str/join "\n")))))
+           (str/join "\n---\n")))))
+
 (defn- line-tokens [s]
   (set (re-seq #"[A-Za-z0-9_/?!$*+=<>.~:-]{2,}" (str/lower-case (str s)))))
 
@@ -162,11 +183,14 @@
       (let [cnt (count-occurrences original old_text)]
         (cond
           (and (> cnt 1) (not replace_all))
-          (let [mlines (exact-match-lines original old_text)]
-            {:error (str "Ambiguous match: old_text matched " cnt
-                         " times (on lines " (str/join ", " mlines)
-                         "). Provide more surrounding context, use start_line/end_line, or set replace_all=true.")
-             :match-lines mlines})
+          (let [mlines (exact-match-lines original old_text)
+                ctxs (match-contexts (vec (str/split-lines original)) mlines)]
+            (cond-> {:error (str "Ambiguous match: old_text matched " cnt
+                                 " times (on lines " (str/join ", " mlines)
+                                 "). Provide more surrounding context, use start_line/end_line, or set replace_all=true."
+                                 (when ctxs (str "\n" ctxs)))
+                     :match-lines mlines}
+              ctxs (assoc :match-contexts ctxs)))
 
           (pos? cnt)
           (let [updated (if replace_all
@@ -190,11 +214,14 @@
                 {:error "old_text not found in file (exact or trimmed-line match)"})
 
               (> (count hits) 1)
-              (let [mlines (vec (take 10 (map inc hits)))]
-                {:error (str "Ambiguous fuzzy match: old_text matched " (count hits)
-                             " line blocks (on lines " (str/join ", " mlines)
-                             "). Provide more surrounding context or use start_line/end_line.")
-                 :match-lines mlines})
+              (let [mlines (vec (take 10 (map inc hits)))
+                    ctxs (match-contexts file-lines mlines)]
+                (cond-> {:error (str "Ambiguous fuzzy match: old_text matched " (count hits)
+                                     " line blocks (on lines " (str/join ", " mlines)
+                                     "). Provide more surrounding context or use start_line/end_line."
+                                     (when ctxs (str "\n" ctxs)))
+                         :match-lines mlines}
+                  ctxs (assoc :match-contexts ctxs)))
 
               :else
               (let [start-idx (first hits)
@@ -332,6 +359,7 @@
                                (cond-> {:path path}
                                  (some? (:edit-index tx)) (assoc :edit-index (:edit-index tx))
                                  (:match-lines tx) (assoc :match-lines (:match-lines tx))
+                                 (:match-contexts tx) (assoc :match-contexts (:match-contexts tx))
                                  (:nearest-line tx) (assoc :nearest-line (:nearest-line tx))
                                  (:nearest-context tx) (assoc :nearest-context (:nearest-context tx))))
 

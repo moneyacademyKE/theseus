@@ -190,6 +190,7 @@
                                [bb-agent.test-roster-test]
                                [bb-agent.browser-tool-test]
                                [bb-agent.shell-failure-classification-test]
+                               [bb-agent.edit-ambiguous-context-test]
                                [bb-agent.a2a-client-test]
                                [bb-agent.test-fast-test]
                                [bb-agent.test-gate-test]
@@ -403,6 +404,7 @@
                                              'bb-agent.test-roster-test
                                              'bb-agent.browser-tool-test
                                              'bb-agent.shell-failure-classification-test
+                                             'bb-agent.edit-ambiguous-context-test
                                              'bb-agent.a2a-client-test
                                              'bb-agent.test-fast-test
                                              'bb-agent.test-gate-test
