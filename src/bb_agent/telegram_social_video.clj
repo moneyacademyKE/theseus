@@ -10,6 +10,7 @@
             [bb-agent.telegram-guard :as guard]
             [bb-agent.userbot :as userbot]
             [cheshire.core :as json]
+            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (defn- state-path [name]
@@ -151,16 +152,49 @@
     (str (subs title 0 (min 180 (count title)))
          (when res (str " · " res (when (and fps (>= fps 48)) (Math/round (double fps))))))))
 
+(def ^:private bot-api-video-max-bytes (* 45 1024 1024))
+
+(defn- send-via-bot-api!
+  "Fast HTTPS multipart upload via Telegram Bot API `sendVideo` for videos
+   <= 45 MB (avoids MTProto userbot socket stalls while keeping native
+   streaming playback in the target forum topic)."
+  [cfg job {:keys [path width height duration] :as media}]
+  (let [parts (cond-> [{:name "chat_id" :content (str (:chat-id job))}
+                       {:name "message_thread_id" :content (str (:topic-id job))}
+                       {:name "caption" :content (label media)}
+                       {:name "supports_streaming" :content "true"}]
+                (pos-int? width) (conj {:name "width" :content (str width)})
+                (pos-int? height) (conj {:name "height" :content (str height)})
+                (and (number? duration) (pos? (double duration)))
+                (conj {:name "duration" :content (str (Math/round (double duration)))})
+                :always (conj {:name "video" :content (io/file path)}))
+        res (delivery/post-api (:telegram cfg) "sendVideo"
+                               {:multipart parts :timeout 120000}
+                               {:chat-id (:chat-id job) :thread-id (:topic-id job)}
+                               delivery/default-runtime)]
+    {:status :ok
+     :data {:message_id (:message-id res)
+            :topic_verified true
+            :topic_id (:topic-id job)}}))
+
+(defn- use-bot-api-fast-path? [cfg path]
+  (and (not (str/blank? (str (get-in cfg [:telegram :token]))))
+       (string? path)
+       (fs/regular-file? path)
+       (<= (fs/size path) bot-api-video-max-bytes)))
+
 (defn- send! [cfg job {:keys [path width height duration] :as media}]
-  (let [args {:action "upload-video" :chat (:chat-id job) :topic_id (:topic-id job)
-              :file_path path :caption (label media) :width width :height height :duration duration}
-        approved (assoc cfg :userbot/operator-approved? true)]
-    (loop [attempt 1]
-      (let [result (userbot/run-userbot-tool args approved)]
-        ;; Only lock contention proves the sidecar never attempted a send.
-        (if (and (:lock-busy? result) (< attempt 6))
-          (do (Thread/sleep 3000) (recur (inc attempt)))
-          result)))))
+  (if (use-bot-api-fast-path? cfg path)
+    (send-via-bot-api! cfg job media)
+    (let [args {:action "upload-video" :chat (:chat-id job) :topic_id (:topic-id job)
+                :file_path path :caption (label media) :width width :height height :duration duration}
+          approved (assoc cfg :userbot/operator-approved? true)]
+      (loop [attempt 1]
+        (let [result (userbot/run-userbot-tool args approved)]
+          ;; Only lock contention proves the sidecar never attempted a send.
+          (if (and (:lock-busy? result) (< attempt 6))
+            (do (Thread/sleep 3000) (recur (inc attempt)))
+            result))))))
 
 (defn- matching-route? [cfg rule job]
   (and (route-user? cfg rule (:user-id job))
@@ -188,6 +222,8 @@
                    :else (fail! cfg job :unconfirmed :upload-unconfirmed))))
              (finish! job :cancelled {})))))
       (catch Exception e
+        (binding [*out* *err*]
+          (println "[social-video]" (:message-id job) "exception:" (.getName (class e)) (.getMessage e)))
         (if @started-send?
           (fail! cfg job :unconfirmed :upload-unconfirmed)
           (fail! cfg job :failed (or (:reason (ex-data e)) :processing)))))))

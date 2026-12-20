@@ -3,6 +3,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.social-video :as video]
+            [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-social-video :as social]
             [bb-agent.userbot :as userbot]
             [clojure.test :refer [deftest is]]))
@@ -159,3 +160,35 @@
        (fs/delete (social/route-path))
        (is (nil? (social/drain-one! cfg)))
        (is (= :queued (:status (first (social/jobs)))))))))
+
+(deftest bot-api-fast-path-uploads-small-videos-without-userbot-and-scales-timeout
+  (in-temp-home
+   (fn []
+     (let [tmp-vid (str (fs/create-temp-file {:prefix "sv-small-" :suffix ".mp4"}))
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33 77]}}
+           api-calls (atom [])
+           userbot-calls (atom 0)]
+       (try
+         (spit tmp-vid "fake-mp4-bytes")
+         (is (= 90000 (userbot/upload-video-timeout-ms tmp-vid))
+             "small files get 90s floor instead of 15-minute queue freeze")
+         (is (= 180000 (userbot/upload-video-timeout-ms "/nonexistent/file.mp4")))
+         (with-redefs [config/load-config (constantly bot-cfg)
+                       video/with-video! (fn [_ sink]
+                                           (sink {:path tmp-vid :width 1080 :height 1920
+                                                  :duration 12.4 :fps 60 :title "Fast Clip"}))
+                       delivery/post-api (fn [_ method req routing _]
+                                           (swap! api-calls conj [method req routing])
+                                           {:attempts 1 :message-id 909})
+                       userbot/run-userbot-tool (fn [& _]
+                                                  (swap! userbot-calls inc)
+                                                  {:status :ok :data {:message_id 910 :topic_verified true :topic_id 705}})]
+           (social/partition-updates! bot-cfg [update-1])
+           (let [res (social/drain-one! bot-cfg)]
+             (is (= :sent (:status res)))
+             (is (= 909 (:sent-id res)))
+             (is (zero? @userbot-calls) "<= 45MB video with bot token must bypass MTProto userbot")
+             (is (= 1 (count @api-calls)))
+             (is (= "sendVideo" (ffirst @api-calls)))))
+         (finally
+           (fs/delete-if-exists tmp-vid)))))))

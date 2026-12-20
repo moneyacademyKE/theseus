@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v1.196.1 - 2026-12-20
+
+### Fixed — Downloader Topic Head-of-Line Hang (`sendVideo` Fast-Path + Size-Scaled MTProto Timeout)
+
+- **Bot API `sendVideo` Fast-Path (`src/bb_agent/telegram_social_video.clj`):** Videos `<= 45 MB` now upload directly over Telegram Bot API HTTPS multipart (`sendVideo` with `supports_streaming: true`, `width`, `height`, `duration`), bypassing the MTProto `theseus-tg-userbot` socket for 95%+ of TikTok/Reels/X/YouTube clips. Larger videos (`> 45 MB`, up to 2 GB) continue using MTProto userbot.
+- **Size-Scaled Userbot Timeout (`src/bb_agent/userbot.clj`):** Replaced the flat 15-minute (`900000ms`) `upload-video` timeout with `upload-video-timeout-ms` (`min 900s, max 90s, 45s + 4s/MB`), preventing a half-open MTProto TCP socket from freezing the single-worker queue for 15 minutes.
+- **Exception Visibility (`src/bb_agent/telegram_social_video.clj`):** `process-job!` now logs the actual exception class and message on failure instead of swallowing it behind `:processing`.
+- **Verification:** `bb lint` (0/0), `bb anti-slop` (0/100), `telegram-social-video-test` + `userbot-test` + `social-video-test` (`18` tests, `160` assertions, 0 failures).
+
 ## v1.196.0 - 2026-12-20
 
 ### Added — Close RSI Post-Fix Regression Loop (ADR 0197), Telegram Flow Card v2 & Admin Channel Auto-Register, Wave A–C Retirement

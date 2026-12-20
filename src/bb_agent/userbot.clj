@@ -202,12 +202,23 @@
        (pos-int? height) (<= height 4096)
        (number? duration) (< 0 (double duration) 86400)))
 
-(defn- run-sidecar! [argv extra-env action]
+(defn upload-video-timeout-ms
+  "Pure/bounded upload timeout scaled by local file size so a hung MTProto
+   socket on a 20 MB TikTok fails in ~2 min instead of freezing the single-worker
+   queue for 15 min. Floor 90s, cap 900s (15 min)."
+  [file-path]
+  (if (and (string? file-path) (fs/regular-file? file-path))
+    (let [mb (/ (double (fs/size file-path)) 1048576.0)]
+      (long (min 900000 (max 90000 (+ 45000.0 (* 4000.0 mb))))))
+    180000))
+
+(defn- run-sidecar! [argv extra-env action file-path]
   (let [opts {:out :string :err :string :extra-env extra-env}]
     (if (= "upload-video" action)
-      (let [p (apply proc/process (assoc opts :in :close :shutdown proc/destroy-tree) argv)]
+      (let [timeout-ms (upload-video-timeout-ms file-path)
+            p (apply proc/process (assoc opts :in :close :shutdown proc/destroy-tree) argv)]
         (try
-          (deref p 900000 {:exit 124 :out "" :err "Video upload timed out"})
+          (deref p timeout-ms {:exit 124 :out "" :err (str "Video upload timed out after " (quot timeout-ms 1000) "s")})
           (finally
             (when (.isAlive (:proc p)) (proc/destroy-tree p)))))
       (apply proc/shell (assoc opts :continue true) argv))))
@@ -271,7 +282,7 @@
               locked (with-session-lock
                        session-path
                        (fn []
-                         (let [res (run-sidecar! argv extra-env action)
+                         (let [res (run-sidecar! argv extra-env action (:file_path norm-args))
                                out (str/trim (str (:out res)))]
                            (try
                              (let [parsed (json/parse-string out true)]
