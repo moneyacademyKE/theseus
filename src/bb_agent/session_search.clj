@@ -11,9 +11,10 @@
             [bb-agent.tool.common :as common]
             [clojure.edn :as edn]
             [clojure.string :as str])
-  (:import (java.io FileOutputStream)
+  (:import (java.io FileInputStream FileOutputStream)
            (java.nio.charset StandardCharsets)
-           (java.util.zip GZIPOutputStream)))
+           (java.security MessageDigest)
+           (java.util.zip GZIPInputStream GZIPOutputStream)))
 
 (def ^:private default-limit 10)
 (def ^:private max-limit 50)
@@ -237,6 +238,98 @@
            :bytes-before 0 :bytes-after 0 :archives []}
           oversized))))))
 
+(defn- gzip-slurp [src-path]
+  (with-open [fis (FileInputStream. (str src-path))
+              gz (GZIPInputStream. fis)]
+    (String. (.readAllBytes gz) StandardCharsets/UTF_8)))
+
+(defn- sha256-hex [^String s]
+  (let [md (MessageDigest/getInstance "SHA-256")
+        bs (.digest md (.getBytes s StandardCharsets/UTF_8))]
+    (apply str (map #(format "%02x" (bit-and 0xff (long %))) bs))))
+
+(defn- safe-session-id? [sid]
+  (and (string? sid)
+       (not (str/blank? sid))
+       (not (str/includes? sid "/"))
+       (not (str/includes? sid "\\"))
+       (not (str/includes? sid ".."))
+       (not (str/starts-with? sid "."))))
+
+(defn- scrub-turn [t]
+  (if (map? t)
+    (cond-> t
+      (string? (:user/input t)) (update :user/input session/redact-secrets)
+      (string? (:assistant/final t)) (update :assistant/final session/redact-secrets))
+    t))
+
+(defn export-session!
+  "Freeze a session's turns + optional metadata into a SHA-256-verified,
+   secret-redacted GZIP `.edn.gz` teleport bundle (ADR 0228)."
+  ([session-id out-path] (export-session! session-id out-path {}))
+  ([session-id out-path {:keys [redact? now-ms] :or {redact? true}}]
+   (let [sid (str (or session-id ""))
+         sfile (fs/path (default-sessions-dir) (str sid ".edn"))
+         mfile (fs/path (config/home) "state" "session-metadata" (str sid ".edn"))]
+     (cond
+       (not (safe-session-id? sid))
+       {:ok? false :error "Invalid session-id"}
+
+       (not (fs/regular-file? sfile))
+       {:ok? false :error (str "Session not found: " sid)}
+
+       :else
+       (let [raw (try (edn/read-string (slurp (str sfile))) (catch Exception _e ::corrupt))]
+         (if (= ::corrupt raw)
+           {:ok? false :error (str "Corrupt session EDN: " sid)}
+           (let [turns (mapv (if redact? scrub-turn identity) (session-turns raw))
+                 meta-m (when (fs/regular-file? mfile)
+                          (let [m (try (edn/read-string (slurp (str mfile))) (catch Exception _e ::corrupt))]
+                            (when (map? m) m)))
+                 payload (cond-> {:bundle/version 1
+                                  :session/id sid
+                                  :exported/at-ms (long (or now-ms (System/currentTimeMillis)))
+                                  :turns turns}
+                           meta-m (assoc :metadata meta-m))
+                 digest (sha256-hex (pr-str payload))
+                 envelope {:bundle/sha256 digest :bundle/payload payload}]
+             (gzip-spit! out-path (pr-str envelope))
+             {:ok? true :session/id sid :path (str out-path)
+              :turns (count turns) :sha256 digest})))))))
+
+(defn import-session!
+  "Verify SHA-256 integrity of a teleport `.edn.gz` bundle and atomically restore
+   its turns and metadata under `as-id` (or original `:session/id`) (ADR 0228)."
+  ([bundle-path] (import-session! bundle-path {}))
+  ([bundle-path {:keys [as-id overwrite?]}]
+   (if-not (fs/regular-file? bundle-path)
+     {:ok? false :error (str "Bundle not found: " bundle-path)}
+     (let [env (try (edn/read-string (gzip-slurp bundle-path)) (catch Exception _e ::corrupt))]
+       (cond
+         (or (= ::corrupt env) (not (map? env)) (not (map? (:bundle/payload env))))
+         {:ok? false :error "Corrupt or unreadable session teleport bundle"}
+
+         (not= (:bundle/sha256 env) (sha256-hex (pr-str (:bundle/payload env))))
+         {:ok? false :reason :checksum-mismatch :error "Bundle SHA-256 checksum mismatch"}
+
+         :else
+         (let [payload (:bundle/payload env)
+               target-id (str (or as-id (:session/id payload) ""))]
+           (if-not (safe-session-id? target-id)
+             {:ok? false :error "Invalid target session-id"}
+             (let [sfile (fs/path (default-sessions-dir) (str target-id ".edn"))
+                   mfile (fs/path (config/home) "state" "session-metadata" (str target-id ".edn"))]
+               (if (and (fs/regular-file? sfile) (not overwrite?))
+                 {:ok? false :reason :already-exists :error (str "Session already exists: " target-id " (pass :overwrite? true or :as-id)")}
+                 (do
+                   (fs/create-dirs (fs/parent sfile))
+                   (aio/write-private-file! (str sfile) (pr-str (vec (:turns payload))))
+                   (when-let [m (:metadata payload)]
+                     (fs/create-dirs (fs/parent mfile))
+                     (aio/write-private-file! (str mfile) (pr-str (assoc m :session/id target-id))))
+                   {:ok? true :session/id target-id :turns (count (:turns payload))
+                    :metadata? (boolean (:metadata payload))}))))))))))
+
 (defn -main [& args]
   (let [sub (first args)]
     (cond
@@ -248,12 +341,37 @@
                          (:candidates res) (:compacted res)
                          (:bytes-before res) (:bytes-after res))))
 
+      (= sub "export")
+      (let [[sid out] (rest args)]
+        (if (or (str/blank? (str sid)) (str/blank? (str out)))
+          (do (println "Usage: bb sessions export <session-id> <out.edn.gz>") (System/exit 1))
+          (let [res (export-session! sid out)]
+            (println (if (:ok? res)
+                       (format "Exported %s (%d turns, sha256=%s) -> %s" sid (:turns res) (subs (:sha256 res) 0 12) (:path res))
+                       (str "Error: " (:error res))))
+            (when-not (:ok? res) (System/exit 1)))))
+
+      (= sub "import")
+      (let [rest-a (rest args)
+            bundle (first rest-a)
+            ow? (boolean (some #{"--overwrite"} rest-a))
+            as-idx (.indexOf (vec rest-a) "--as")
+            as-id (when (and (not (neg? as-idx)) (< (inc as-idx) (count rest-a)))
+                    (nth rest-a (inc as-idx)))]
+        (if (str/blank? (str bundle))
+          (do (println "Usage: bb sessions import <bundle.edn.gz> [--as <new-id>] [--overwrite]") (System/exit 1))
+          (let [res (import-session! bundle {:as-id as-id :overwrite? ow?})]
+            (println (if (:ok? res)
+                       (format "Imported %s (%d turns)" (:session/id res) (:turns res))
+                       (str "Error: " (:error res))))
+            (when-not (:ok? res) (System/exit 1)))))
+
       (or (nil? sub) (= sub "search"))
       (let [rest-args (if (= sub "search") (rest args) args)
             q (first rest-args)]
         (if (str/blank? (str q))
-          (do (println "Usage: bb sessions [search <query> | compact [--dry-run]]") (System/exit 1))
+          (do (println "Usage: bb sessions [search <query> | compact [--dry-run] | export <id> <out> | import <file>]") (System/exit 1))
           (println (format-hits (search-sessions q {})))))
 
       :else
-      (do (println "Usage: bb sessions [search <query> | compact [--dry-run]]") (System/exit 1)))))
+      (do (println "Usage: bb sessions [search <query> | compact [--dry-run] | export <id> <out> | import <file>]") (System/exit 1)))))

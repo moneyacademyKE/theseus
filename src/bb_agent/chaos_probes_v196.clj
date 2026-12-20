@@ -1611,4 +1611,21 @@
                                         (catch clojure.lang.ExceptionInfo e (= :placeholder-witness (:reason (ex-data e)))))
                          ok (close! ws (:id b) {:note "bb certify 100/100"})]
                      (and rejected? (= :verified (:verification/status ok))))
-                   (finally (fs/delete-tree ws)))))])
+                   (finally (fs/delete-tree ws)))))
+   (run-probe :session-teleport-exports-verifies-sha256-and-imports-cleanly
+              #(let [h1 (str (fs/create-temp-dir {:prefix "theseus-chaos-v2270-h1-"}))
+                     h2 (str (fs/create-temp-dir {:prefix "theseus-chaos-v2270-h2-"}))
+                     b (str (fs/path h1 "tp.edn.gz"))
+                     exp! (requiring-resolve 'bb-agent.session-search/export-session!)
+                     imp! (requiring-resolve 'bb-agent.session-search/import-session!)]
+                 (try
+                   (fs/create-dirs (fs/path h1 "state" "sessions"))
+                   (spit (str (fs/path h1 "state" "sessions" "s-src.edn"))
+                         (pr-str [{:user/input "Key sk-1234567890abcdefghij123456"}]))
+                   (let [e (with-redefs [config/home (constantly h1)] (exp! "s-src" b))
+                         i (with-redefs [config/home (constantly h2)] (imp! b {:as-id "s-dst"}))]
+                     (and (true? (:ok? e))
+                          (true? (:ok? i))
+                          (fs/regular-file? (fs/path h2 "state" "sessions" "s-dst.edn"))
+                          (not (str/includes? (slurp (str (fs/path h2 "state" "sessions" "s-dst.edn"))) "sk-1234567890"))))
+                   (finally (fs/delete-tree h1) (fs/delete-tree h2)))))])

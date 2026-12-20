@@ -65,3 +65,36 @@
           (is (= [7 8 9] (mapv :turn/index remaining)))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest session-teleport-exports-verifies-sha256-and-imports-cleanly
+  (let [home1 (str (fs/create-temp-dir {:prefix "theseus-v2270-h1-"}))
+        home2 (str (fs/create-temp-dir {:prefix "theseus-v2270-h2-"}))
+        bundle (str (fs/path home1 "teleport.edn.gz"))]
+    (try
+      (fs/create-dirs (fs/path home1 "state" "sessions"))
+      (fs/create-dirs (fs/path home1 "state" "session-metadata"))
+      (spit (str (fs/path home1 "state" "sessions" "tg-alpha.edn"))
+            (pr-str [{:user/input "Deploy with sk-1234567890abcdefghij123456"
+                      :assistant/final "Done."}]))
+      (spit (str (fs/path home1 "state" "session-metadata" "tg-alpha.edn"))
+            (pr-str {:session/id "tg-alpha" :cwd "/tmp/ws" :model "gpt-5"}))
+      (let [exp (with-redefs [config/home (constantly home1)]
+                  (ss/export-session! "tg-alpha" bundle))]
+        (is (true? (:ok? exp)))
+        (is (= 1 (:turns exp)))
+        (is (fs/regular-file? bundle))
+        (with-redefs [config/home (constantly home2)]
+          (let [imp (ss/import-session! bundle {:as-id "tg-beta"})
+                turns (edn/read-string (slurp (str (fs/path home2 "state" "sessions" "tg-beta.edn"))))
+                meta* (edn/read-string (slurp (str (fs/path home2 "state" "session-metadata" "tg-beta.edn"))))
+                dup (ss/import-session! bundle {:as-id "tg-beta"})]
+            (is (true? (:ok? imp)))
+            (is (= "tg-beta" (:session/id imp)))
+            (is (= "tg-beta" (:session/id meta*)))
+            (is (= "/tmp/ws" (:cwd meta*)))
+            (is (not (str/includes? (:user/input (first turns)) "sk-1234567890")))
+            (is (false? (:ok? dup)))
+            (is (= :already-exists (:reason dup))))))
+      (finally
+        (fs/delete-tree home1)
+        (fs/delete-tree home2)))))

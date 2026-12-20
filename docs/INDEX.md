@@ -219,6 +219,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0225 — Taint-Gated Self-Authoring `skill_manage` Tool (`v2.24.0`)](adr/0225-v2-24-0-taint-gated-skill-manage.md)
 - [ADR 0226 — Native OSC 7501 Program Status Protocol Emitter (`v2.25.0`)](adr/0226-v2-25-0-osc7501-program-status-protocol.md)
 - [ADR 0227 — Fail-Closed Placeholder-Witness Guard on Beads Completion (`v2.26.0`)](adr/0227-v2-26-0-beads-fail-closed-witness-guard.md)
+- [ADR 0228 — Portable Session Teleport (`bb sessions export` & `import`, `v2.27.0`)](adr/0228-v2-27-0-portable-session-teleport.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
