@@ -90,3 +90,26 @@
       (finally
         (rs/stop-server! ws)
         (fs/delete-tree ws)))))
+
+(deftest repl-eval-inspect-callers-resolves-aliases-refers-and-ignores-comments
+  (let [ws (str (fs/create-temp-dir {:prefix "theseus-v2160-callers-"}))]
+    (try
+      (fs/create-dirs (fs/path ws "src" "demo"))
+      (spit (str (fs/path ws "src" "demo" "core.clj"))
+            "(ns demo.core)\n(defn helper [x] (inc x))\n(defn entry [x] (helper x))\n")
+      (spit (str (fs/path ws "src" "demo" "caller.clj"))
+            "(ns demo.caller (:require [demo.core :as dc] [demo.other :as o]))\n;; dc/helper in comment\n(def s \"dc/helper in string\")\n(defn go [x] (+ (dc/helper x) (o/helper x)))\n")
+      (spit (str (fs/path ws "src" "demo" "ref.clj"))
+            "(ns demo.ref (:require [demo.core :refer [helper]]))\n(defn run [x] (helper x))\n")
+      (let [ok (repl/run-repl-tool! {:action "inspect" :kind "callers"
+                                     :target "demo.core/helper" :cwd ws :session/id "v2160-c"})
+            bad (repl/run-repl-tool! {:action "inspect" :kind "callers"
+                                      :target "unqualified-no-ns" :cwd ws :session/id "v2160-c"})]
+        (is (= :ok (:status ok)) (pr-str ok))
+        (is (= "demo.core/helper" (:callers/target ok)))
+        (is (= 3 (:callers/count ok)))
+        (is (= #{"src/demo/core.clj" "src/demo/caller.clj" "src/demo/ref.clj"}
+               (set (map :file (:callers/sites ok)))))
+        (is (= :error (:status bad))))
+      (finally
+        (fs/delete-tree ws)))))

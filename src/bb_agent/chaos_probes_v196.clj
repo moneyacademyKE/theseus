@@ -1453,4 +1453,19 @@
                           (= "taste-loop" (:alternate-query r-id))
                           (= [f] (:alternate-identifier-files r-id))
                           (= [f] (:case-insensitive-files r-fo))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :repl-inspect-callers-resolves-aliases-refers-and-ignores-comments
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2160-c-"}))]
+                 (try
+                   (fs/create-dirs (fs/path ws "src" "demo"))
+                   (spit (str (fs/path ws "src" "demo" "core.clj"))
+                         "(ns demo.core)\n(defn f [x] x)\n(defn g [x] (f x))\n")
+                   (spit (str (fs/path ws "src" "demo" "use.clj"))
+                         "(ns demo.use (:require [demo.core :as c] [other.ns :as o]))\n;; c/f\n(defn h [x] (+ (c/f x) (o/f x)))\n")
+                   (let [r (repl/run-repl-tool! {:action "inspect" :kind "callers"
+                                                 :target "demo.core/f" :cwd ws :session/id "ch-c"})]
+                     (and (= :ok (:status r))
+                          (= 2 (:callers/count r))
+                          (= #{"src/demo/core.clj" "src/demo/use.clj"}
+                             (set (map :file (:callers/sites r))))))
+                   (finally (fs/delete-tree ws)))))])
