@@ -15,6 +15,7 @@
             [bb-agent.compression :as compression]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
+            [bb-agent.crystallizer :as crystallizer]
             [bb-agent.episodic :as episodic]
             [bb-agent.eval-harness :as eval-harness]
             [bb-agent.hooks :as hooks]
@@ -26,6 +27,7 @@
             [bb-agent.rules :as rules]
             [bb-agent.security :as security]
             [bb-agent.self-heal :as self-heal]
+            [bb-agent.sensor-loop :as sensor-loop]
             [bb-agent.shell-lexer :as shell-lexer]
             [bb-agent.taste :as taste]
             [bb-agent.time-travel :as time-travel]
@@ -279,13 +281,27 @@
                        (or (:path args) (:file args)))
                 (let [fp (str (or (:path args) (:file args)))
                       body (str (or (:content args) (:new_text args) (:form args) ""))
-                      hits (when-not (str/blank? body) (anti-slop/detect-file-slop fp body))]
-                  (if (seq hits)
-                    (assoc res* :anti-slop/warnings (vec (take 5 hits)))
-                    res*))
+                      hits (when-not (str/blank? body) (anti-slop/detect-file-slop fp body))
+                      sensor (when-not (false? (:sensor/enabled? cfg))
+                               (try (sensor-loop/after-edit! fp {:cwd (:cwd cfg)
+                                                                 :run-kondo? (not (false? (:sensor/kondo? cfg)))})
+                                    (catch Throwable t (log-err "sensor-loop" t) nil)))]
+                  (cond-> res*
+                    (seq hits) (assoc :anti-slop/warnings (vec (take 5 hits)))
+                    sensor (assoc :sensor/report sensor)))
                 res*)
         eff-hint (tool-efficiency/record-and-advise! (:session/id cfg) tname args res**)
-        res** (cond-> res** eff-hint (assoc :efficiency/hint eff-hint))]
+        cryst (try
+                (crystallizer/observe-outcome!
+                 {:session-id (:session/id cfg)
+                  :tool tname :args args :ok? (= :ok (:status res**))
+                  :error (when (not= :ok (:status res**))
+                           (or (:error/message res**) (:stderr res**) (:output res**)))
+                  :persist? (boolean (or (live-provider? cfg nil) (:autonomy/record-in-tests? cfg)))})
+                (catch Throwable t (log-err "crystallizer" t) nil))
+        res** (cond-> res**
+                eff-hint (assoc :efficiency/hint eff-hint)
+                (:hint cryst) (assoc :crystallizer/recovery-hint (:hint cryst)))]
     (when-not (false? (:hooks/enabled? cfg))
       (try
         (let [hs (project-hooks (:cwd cfg) cfg)]

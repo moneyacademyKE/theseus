@@ -19,7 +19,7 @@
     ;; Durable by design — a goal-authoring session pinned to a model must
     ;; survive a restart.
     "session-models"
-    "group-context" "telegram-replies" "outbox" "rsi" "goal-queue.edn"
+    "group-context" "telegram-replies" "outbox" "rsi" "crystallized" "goal-queue.edn"
     "poller.pid"
     "digest.edn" "what-changed.edn"
     "memory.edn" "session-summaries.edn" "usage.edn" "usage-index.db"

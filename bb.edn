@@ -20,6 +20,9 @@
      orchestrate {:doc "Moe's 6-phase autonomous operator workflow (gap-analysis -> TDD -> dogfood-stress -> polish -> cleanup -> release). Usage: bb orchestrate run \"<goal>\" [--release] | resume <run-id> | status [run-id] | script \"<goal>\""
                   :requires ([bb-agent.orchestrator :as orch])
                   :task (apply orch/-main *command-line-args*)}
+     crystallize {:doc "Inspect or sync crystallized episodic recovery playbooks (ADR 0200). Usage: bb crystallize [status|sync|clear]"
+                  :requires ([bb-agent.crystallizer :as cryst])
+                  :task (apply cryst/-main *command-line-args*)}
      anti-slop {:doc "Scan files/dirs for AI slop (stubs, empty catches, TODOs, unsafe sinks, unbalanced delims). Usage: bb anti-slop [paths...]"
                 :requires ([bb-agent.anti-slop :as anti-slop])
                 :task (apply anti-slop/-main *command-line-args*)}
@@ -220,6 +223,7 @@
                               [bb-agent.v1116-wal-and-outbox-resilience-test]
                               [bb-agent.v1117-precision-rce-exfil-hardening-test]
                               [bb-agent.v1118-rdd-introspection-reload-test]
+                              [bb-agent.v1199-sensor-crystallizer-test]
                                [bb-agent.tool-name-heal-test]
                                [bb-agent.tool-repeat-test]
                                [bb-agent.read-state-test]
@@ -427,6 +431,7 @@
                                             'bb-agent.v1116-wal-and-outbox-resilience-test
                                             'bb-agent.v1117-precision-rce-exfil-hardening-test
                                             'bb-agent.v1118-rdd-introspection-reload-test
+                                            'bb-agent.v1199-sensor-crystallizer-test
                                              'bb-agent.tool-name-heal-test
                                              'bb-agent.tool-repeat-test
                                              'bb-agent.read-state-test

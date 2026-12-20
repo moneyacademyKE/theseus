@@ -1147,4 +1147,39 @@
                                                 "read")]
                            (and (true? (:turn/auto-hybrid? t-hyb))
                                 (true? (:turn/auto-escalated? t-esc)))))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :post-edit-sensor-loop-catches-broken-clojure-and-discovers-paired-test
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-sensor-"}))
+                     after! (requiring-resolve 'bb-agent.sensor-loop/after-edit!)]
+                 (try
+                   (let [sf (str (fs/path tmp "src" "demo" "a.clj"))
+                         tf (str (fs/path tmp "test" "demo" "a_test.clj"))]
+                     (fs/create-dirs (fs/parent sf))
+                     (fs/create-dirs (fs/parent tf))
+                     (spit tf "(ns demo.a-test)\n")
+                     (spit sf "(ns demo.a)\n(defn ok [x] x)\n")
+                     (let [r-ok (after! sf {:cwd tmp :run-kondo? false})]
+                       (spit sf "(ns demo.a)\n(defn bad [x (+ x 1))\n")
+                       (let [r-bad (after! sf {:cwd tmp :run-kondo? false})]
+                         (and (true? (:ok? r-ok))
+                              (= "demo.a-test" (:paired-test r-ok))
+                              (false? (:ok? r-bad))
+                              (seq (:issues r-bad))))))
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :episodic-crystallizer-captures-recovery-and-injects-live-hint
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-cryst-"}))
+                     obs! (requiring-resolve 'bb-agent.crystallizer/observe-outcome!)
+                     clr! (requiring-resolve 'bb-agent.crystallizer/clear-pending!)]
+                 (try
+                   (clr!)
+                   (with-redefs [config/home (constantly home)]
+                     (let [f1 (obs! {:session-id "c-s1" :tool "shell" :args {:cmd "x"} :ok? false :error "boom: 42"})
+                           rec (obs! {:session-id "c-s1" :tool "repl_eval" :args {:action "eval"} :ok? true})
+                           f2 (obs! {:session-id "c-s1" :tool "shell" :args {:cmd "x"} :ok? false :error "boom: 42"})]
+                       (and (nil? (:hint f1))
+                            (some? (:crystallized rec))
+                            (string? (:hint f2))
+                            (str/includes? (:hint f2) "repl_eval"))))
+                   (finally
+                     (clr!)
+                     (fs/delete-tree home)))))])
