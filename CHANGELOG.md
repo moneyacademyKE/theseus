@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.12.0 - 2026-12-20
+
+### Added — Built-In Live RDD Micro-Benchmark (`repl_eval` `inspect` `kind: "bench"`, Pillar 1 — RDD, ADR 0213)
+
+- **Warm In-Process nREPL Micro-Benchmark (`src/bb_agent/repl_retest.clj` `build-bench-code` & `inspect-bench!`, `src/bb_agent/repl.clj`, ADR 0213):** Adds `kind: "bench"` to `repl_eval {:action "inspect"}` — pre-validating `:target` with `edamame`, auto-requiring qualified head namespaces, running 5 warmups + bounded `1..200` iterations (default `25`) under a hard `2000 ms` wall-clock ceiling, and returning structured EDN percentiles (`:bench/iterations`, `:bench/min-ms`, `:bench/p50-ms`, `:bench/p95-ms`, `:bench/mean-ms`, `:bench/max-ms`, `:bench/sample-value`) with zero new dependencies.
+- **Tests & Chaos:** Added `repl-eval-inspect-bench-returns-warmed-percentiles-and-rejects-bad-syntax` in `test/bb_agent/repl_retest_test.clj` and deterministic chaos probe `:repl-inspect-bench-returns-warmed-percentiles-and-sample-value` in `src/bb_agent/chaos_probes_v196.clj` (`247/247`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 283, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl_retest.clj src/bb_agent/repl.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 247, :total 247, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-retest-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 35, :assertions 185, :failures 0, :errors 0, :exit 0}`
+
 ## v2.11.0 - 2026-12-20
 
 ### Added — `edit_file` Ambiguous-Match Numbered Context Windows (Pillar 4 — Agent Effectiveness, ADR 0212)
