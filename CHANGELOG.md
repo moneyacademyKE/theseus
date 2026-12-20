@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.4.0 - 2026-12-20
+
+### Added — Zero-Arg `repl_eval` `action: "retest"` Live RDD Loop (Pillar 1 — RDD, ADR 0205)
+
+- **Zero-Arg Live RDD `,retest` (`src/bb_agent/repl_retest.clj`, wired into `repl/run-repl-tool!` & `tools.clj`, ADR 0205):** Adds `repl_eval {:action "retest"}` (optional `:all? true`, `:reload?` default `true`). Reads the most recent workspace/session-scoped test run from `state/repl-journal.edn`, automatically narrows to `:test/rerun` failing vars (`:retest/mode :failing-vars`) when the prior run failed, falls back to `:test/selection` (`:retest/mode :last-selection`) when green or `:all? true`, reloads edited source + test namespaces in-place, and records `:test/run-id` + `:retest/from-run-id` for `compare-tests`.
+  - *Empirical benchmark:* Red-to-green post-edit reload + targeted failing-var retest in **`8.62 ms`** (vs ~1.5–3.5s cold `bb test` subprocess).
+- **Tests & Chaos:** Added `test/bb_agent/repl_retest_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:repl-retest-narrows-to-failing-vars-and-recovers-to-green` in `src/bb_agent/chaos_probes_v196.clj` (`239/239`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 280, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl.clj src/bb_agent/repl_retest.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 239, :total 239, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-retest-test` + `repl-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 43, :assertions 223, :failures 0, :errors 0, :exit 0}`
+
 ## v2.3.0 - 2026-12-20
 
 ### Added — Fuzzy & Cross-Directory Path Recovery + Retired-Tool Crystallizer Hygiene (Pillar 4 — Agent Effectiveness, ADR 0204)
