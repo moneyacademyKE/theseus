@@ -64,3 +64,38 @@
       (finally
         (rs/stop-server! ws)
         (fs/delete-tree ws)))))
+
+(deftest repl-trace-graph-and-domain-io-lens-derive-mermaid-and-redacted-io
+  (let [ws (str (fs/create-temp-dir {:prefix "theseus-v2320-gl-"}))
+        sid "v2320-gl-sess"]
+    (try
+      (fs/create-dirs (fs/path ws "src" "demo"))
+      (spit (str (fs/path ws "bb.edn")) "{:paths [\"src\"]}\n")
+      (spit (str (fs/path ws "src" "demo" "io.clj"))
+            (str "(ns demo.io)\n"
+                 "(defn sqlite-query [sql] [{:ok 1 :sql sql}])\n"
+                 "(defn http-get [req] (sqlite-query \"SELECT 1\") {:status 200 :url (:url req)})\n"
+                 "(defn handle-tool-request [req] (http-get {:url \"https://api.example.com?token=sk-1234567890abcdefghij123456\"}) {:status :ok})\n"))
+      (let [r (repl/run-repl-tool! {:action "trace" :op "run" :target "demo.io"
+                                    :code "(demo.io/handle-tool-request {:tool/name \"fetch\"})"
+                                    :cwd ws :session/id sid})
+            g (repl/run-repl-tool! {:action "trace" :op "graph" :cwd ws :session/id sid})
+            l-all (repl/run-repl-tool! {:action "trace" :op "lens" :cwd ws :session/id sid})
+            l-http (repl/run-repl-tool! {:action "trace" :op "lens" :kind "http" :cwd ws :session/id sid})
+            http-ev (first (:events l-http))]
+        (is (= :ok (:status r)) (pr-str r))
+        (is (= :ok (:status g)) (pr-str g))
+        (is (= 3 (:node-count g)))
+        (is (= 2 (:edge-count g)))
+        (is (str/includes? (:mermaid g) "flowchart LR"))
+        (is (str/includes? (:mermaid g) "-->|"))
+        (is (= :ok (:status l-all)) (pr-str l-all))
+        (is (= 3 (:event-count l-all)))
+        (is (= {:tool 1 :http 1 :sql 1} (:counts l-all)))
+        (is (= 1 (:event-count l-http)))
+        (is (= 200 (:status http-ev)))
+        (is (= "demo.io/handle-tool-request" (:root-fn http-ev)))
+        (is (not (str/includes? (str (:url http-ev)) "sk-1234567890"))))
+      (finally
+        (rs/stop-server! ws)
+        (fs/delete-tree ws)))))

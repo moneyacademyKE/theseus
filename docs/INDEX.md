@@ -224,6 +224,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0230 — Programmable Time-Travel Value Inspector & Structural Timeline Diffs (`v2.29.0`)](adr/0230-v2-29-0-time-travel-value-inspector.md)
 - [ADR 0231 — Full Programmable FlowStorm Parity: `stack`, `stats`, `find`, Multi-Thread Attribution & Flowbook `.edn.gz` Save/Load (`v2.30.0`)](adr/0231-v2-30-0-flowstorm-stack-stats-find-flowbook.md)
 - [ADR 0232 — Interactive Flowbooks: Datafy Serialization, Annotated Chapters, Self-Contained HTML Notebooks & Markdown Post-Mortems (`v2.31.0`)](adr/0232-v2-31-0-interactive-flowbooks.md)
+- [ADR 0233 — Execution Call-Flow Graphs (`graph`) & Domain I/O Lenses (`lens`) from Remaining FlowStorm Plugins (`v2.32.0`)](adr/0233-v2-32-0-flowstorm-call-graph-and-io-lens.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

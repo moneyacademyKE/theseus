@@ -1725,4 +1725,29 @@
                           (not (str/includes? ms "sk-1234567890"))))
                    (finally
                      (stop! ws)
+                     (fs/delete-tree ws)))))
+   (run-probe :repl-trace-graph-and-domain-io-lens-derive-mermaid-and-redacted-io-events
+              #(let [ws (str (fs/create-temp-dir {:prefix "theseus-chaos-v2320-gl-"}))
+                     run-repl! (requiring-resolve 'bb-agent.repl/run-repl-tool!)
+                     stop! (requiring-resolve 'bb-agent.repl-session/stop-server!)]
+                 (try
+                   (fs/create-dirs (fs/path ws "src" "demo"))
+                   (spit (str (fs/path ws "bb.edn")) "{:paths [\"src\"]}\n")
+                   (spit (str (fs/path ws "src" "demo" "io2.clj"))
+                         "(ns demo.io2)\n(defn sqlite-q [s] [s])\n(defn http-post [r] (sqlite-q \"SELECT 1\") {:status 201})\n")
+                   (let [r (run-repl! {:action "trace" :op "run" :target "demo.io2"
+                                       :code "(demo.io2/http-post {:url \"https://x.io?k=sk-1234567890abcdefghij123456\"})"
+                                       :cwd ws :session/id "c-v2320"})
+                         g (run-repl! {:action "trace" :op "graph" :cwd ws :session/id "c-v2320"})
+                         l (run-repl! {:action "trace" :op "lens" :cwd ws :session/id "c-v2320"})
+                         hev (first (filter (fn [e] (= :http (:kind e))) (:events l)))]
+                     (and (= :ok (:status r))
+                          (= 2 (:node-count g))
+                          (= 1 (:edge-count g))
+                          (str/includes? (str (:mermaid g)) "flowchart LR")
+                          (= {:http 1 :sql 1} (:counts l))
+                          (= 201 (:status hev))
+                          (not (str/includes? (str (:url hev)) "sk-1234567890"))))
+                   (finally
+                     (stop! ws)
                      (fs/delete-tree ws)))))])

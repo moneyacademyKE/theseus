@@ -102,6 +102,103 @@
       (str/replace "</" "<\\/")
       (str/replace "<!--" "<\\!--")))
 
+(defn- mermaid-id [idx] (str "N" idx))
+
+(defn build-call-graph
+  "Pure: derive a weighted directed execution call-flow graph (`:nodes`, `:edges`,
+   and `:mermaid` flowchart LR) from recorded timeline `frames` (ADR 0233)."
+  [frames]
+  (let [fs* (vec frames)
+        by-idx (into {} (map (juxt :idx identity) fs*))
+        rnd (fn [x] (/ (double (Math/round (* (double x) 1000.0))) 1000.0))
+        nodes (->> (group-by :fn fs*)
+                   (map (fn [[f xs]]
+                          {:fn (str (or f "<unknown>"))
+                           :calls (count xs)
+                           :errors (count (filter :error xs))
+                           :total-ms (rnd (reduce + 0.0 (map #(double (or (:ms %) 0.0)) xs)))
+                           :threads (vec (sort (distinct (keep :thread xs))))}))
+                   (sort-by (comp - :total-ms)) vec)
+        id-map (into {} (map-indexed (fn [i n] [(:fn n) (mermaid-id i)]) nodes))
+        edges (->> fs*
+                   (keep (fn [f]
+                           (when-let [p (some-> (:parent-idx f) by-idx)]
+                             {:from (str (or (:fn p) "<unknown>"))
+                              :to (str (or (:fn f) "<unknown>"))
+                              :ms (double (or (:ms f) 0.0))
+                              :err? (boolean (:error f))})))
+                   (group-by (juxt :from :to))
+                   (map (fn [[[from to] xs]]
+                          {:from from :to to :calls (count xs)
+                           :errors (count (filter :err? xs))
+                           :total-ms (rnd (reduce + 0.0 (map :ms xs)))}))
+                   (sort-by (comp - :calls)) vec)
+        m-lines (concat
+                 ["flowchart LR"]
+                 (for [{:keys [fn calls errors total-ms]} nodes]
+                   (let [nid (get id-map fn)
+                         lbl (str fn " (" calls "x, " total-ms "ms" (when (pos? errors) (str ", " errors " err")) ")")]
+                     (str "  " nid "[\"" (str/replace lbl "\"" "'") "\"]"
+                          (when (pos? errors) (str "\n  style " nid " fill:#3d1616,stroke:#f85149")))))
+                 (for [{:keys [from to calls total-ms]} edges]
+                   (str "  " (get id-map from) " -->|\"" calls "x / " total-ms "ms\"| " (get id-map to))))]
+    {:node-count (count nodes) :edge-count (count edges)
+     :nodes nodes :edges edges :mermaid (str/join "\n" m-lines)}))
+
+(defn- classify-io-frame [f]
+  (let [fn-l (str/lower-case (str (or (:fn f) "")))
+        a0 (first (:args f))
+        ret (:ret f)]
+    (cond
+      (or (str/includes? fn-l "http") (str/includes? fn-l "provider/chat") (str/includes? fn-l "telegram/api"))
+      (let [url (or (when (string? a0) a0) (when (map? a0) (or (:uri a0) (:url a0))))
+            method (or (when (map? a0) (:method a0)) (last (str/split fn-l #"/")))]
+        {:kind :http :method (str/upper-case (name (or method "req")))
+         :url (session/redact-secrets (clip (or url "") 200))
+         :status (when (map? ret) (:status ret))})
+
+      (or (str/includes? fn-l "sqlite") (str/includes? fn-l "datalog/q") (str/includes? fn-l "jdbc"))
+      (let [q (first (filter #(or (string? %) (vector? %)) (:args f)))]
+        {:kind :sql :query (session/redact-secrets (clip (or q "") 240))})
+
+      (or (str/includes? fn-l "handle-tool-request") (str/includes? fn-l "tool/run") (str/includes? fn-l "tool."))
+      (let [tname (or (when (map? a0) (or (:tool/name a0) (:name a0))) (:fn f))]
+        {:kind :tool :tool (str tname)
+         :status (when (map? ret) (:status ret))})
+
+      :else nil)))
+
+(defn extract-io-lens
+  "Pure: extract domain I/O events (`:http`, `:sql`, `:tool`) from recorded `frames`
+   with parent-request causal attribution and mandatory secret redaction (ADR 0233)."
+  [frames {:keys [kind]}]
+  (let [fs* (vec frames)
+        by-idx (into {} (map (juxt :idx identity) fs*))
+        k-filt (when (and kind (not= "auto" (str/lower-case (name kind))))
+                 (keyword (str/lower-case (name kind))))
+        root-of (fn [f]
+                  (loop [cur f seen #{}]
+                    (let [p (some-> (:parent-idx cur) by-idx)]
+                      (if (or (nil? p) (contains? seen (:idx p)))
+                        cur
+                        (recur p (conj seen (:idx cur)))))))
+        events (->> fs*
+                    (keep (fn [f]
+                            (when-let [io (classify-io-frame f)]
+                              (when (or (nil? k-filt) (= k-filt (:kind io)))
+                                (let [rt (root-of f)
+                                      par (some-> (:parent-idx f) by-idx)]
+                                  (cond-> (merge io {:idx (:idx f) :fn (:fn f) :ms (:ms f)
+                                                     :thread (:thread f) :root-idx (:idx rt) :root-fn (:fn rt)})
+                                    par (assoc :parent-idx (:idx par) :parent-fn (:fn par))
+                                    (:error f) (assoc :error (session/redact-secrets (clip (:error f) 180)))))))))
+                    vec)]
+    {:kind (or k-filt :auto)
+     :total-frames (count fs*)
+     :event-count (count events)
+     :counts (frequencies (map :kind events))
+     :events events}))
+
 (defn render-markdown
   "Render a secret-redacted GFM Markdown Flowbook from `{:title :notes :frames}`."
   [{:keys [title notes frames]}]
@@ -132,6 +229,9 @@
       (doseq [{:keys [fn calls errors total-ms mean-ms p95-ms max-ms]} stats]
         (.append sb (str "| `" fn "` | " calls " | " errors " | " total-ms " | " mean-ms " | " p95-ms " | " max-ms " |\n")))
       (.append sb "\n"))
+    (let [g (build-call-graph fs*)]
+      (when (pos? (:edge-count g))
+        (.append sb (str "## Call Flow Graph\n\n```mermaid\n" (:mermaid g) "\n```\n\n"))))
     (.append sb "## Execution Timeline\n\n")
     (doseq [f fs*]
       (let [indent (apply str (repeat (min 12 (long (or (:depth f) 0))) "  "))]

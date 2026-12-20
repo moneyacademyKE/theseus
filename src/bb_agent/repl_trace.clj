@@ -445,9 +445,19 @@
                  :trace/file (:file exp) :trace/format (:format exp)
                  :trace/frame-count (:frame-count exp) :trace/bytes (:bytes exp)))))))
 
+(defn- op-graph! [opts]
+  (let [r (fetch-edn-frames! opts)]
+    (if-not (:ok? r) (assoc r :action :trace :trace/op :graph)
+      (merge (dissoc r :parsed) {:action :trace :trace/op :graph} (flowbook/build-call-graph (:parsed r))))))
+
+(defn- op-lens! [opts kind]
+  (let [r (fetch-edn-frames! opts)]
+    (if-not (:ok? r) (assoc r :action :trace :trace/op :lens)
+      (merge (dissoc r :parsed) {:action :trace :trace/op :lens} (flowbook/extract-io-lens (:parsed r) {:kind kind})))))
+
 (defn handle-trace!
   "Dispatch `repl_eval {:action \"trace\" :op ...}` operations."
-  [{:keys [op target code keep? fn-filter thread-filter query only-errors? idx from-idx to-idx field path def-sym file title notes format limit] :as opts}]
+  [{:keys [op target code keep? fn-filter thread-filter query only-errors? idx from-idx to-idx field path def-sym file title notes format kind limit] :as opts}]
   (let [norm-op (some-> (or op "status") name str/lower-case (str/replace "_" "-"))]
     (case norm-op
       "trace" (op-trace! opts target)
@@ -463,13 +473,14 @@
       "save" (op-save! opts file title notes)
       "load" (op-load! opts file)
       "flowbook" (op-flowbook! opts {:file file :title title :notes notes :format format})
+      "graph" (op-graph! opts)
+      "lens" (op-lens! opts kind)
       "clear" (op-clear! opts)
       "status" (op-status! opts)
-      {:ok? false :action :trace :error (str "Unknown trace op: " norm-op " (use: trace, untrace, run, timeline, inspect, diff, stack, stats, find, save, load, flowbook, clear, status)")})))
+      {:ok? false :action :trace :error (str "Unknown trace op: " norm-op " (use: trace, untrace, run, timeline, inspect, diff, stack, stats, find, save, load, flowbook, graph, lens, clear, status)")})))
 
 (defn- arg* [m k]
-  (let [n (name k)
-        u (str/replace n "-" "_")]
+  (let [n (name k), u (str/replace n "-" "_")]
     (some #(when (contains? m %) (get m %)) [k n (keyword u) u])))
 
 (defn handle-trace-args!
@@ -483,5 +494,5 @@
     :idx (arg* args :idx) :from-idx (arg* args :from-idx) :to-idx (arg* args :to-idx)
     :field (arg* args :field) :path (arg* args :path) :def-sym (arg* args :def)
     :file (arg* args :file) :title (arg* args :title) :notes (arg* args :notes)
-    :format (arg* args :format) :limit (arg* args :limit) :ns (arg* args :ns)
+    :format (arg* args :format) :kind (arg* args :kind) :limit (arg* args :limit) :ns (arg* args :ns)
     :cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port}))
