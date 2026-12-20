@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v1.190.0 - 2026-12-20
+
+### Added — Live REPL Namespace Dependency & Dependent Introspection (`repl_eval` `inspect` `ns-deps`, ADR 0191)
+
+- **RDD — `repl_eval` `action: "inspect"` `kind: "ns-deps"` (`src/bb_agent/repl.clj`, `src/bb_agent/tools.clj`):** Inspect any namespace by `:target` name or `:file` path in the active nREPL session to retrieve exact lexical `:ns/aliases`, non-core `:ns/refers`, and live loaded reverse `:ns/dependents` (`:ns/dependent-count`, `:ns/truncated?`, `:ns/dependents-scope :loaded-nrepl`) with zero new dependencies. See [ADR 0191](docs/adr/0191-v1-190-0-repl-ns-deps-introspection.md).
+- **Before / After Receipt:** Baseline (`v1.189.0`) rejected `kind: "ns-deps"` with `:status :error`; `v1.190.0` returns `:status :ok` for both `:target "demo.core"` and `:file "src/demo/core.clj"` with exact `:ns/aliases {"s" "clojure.string"}`, `:ns/refers {"clojure.set" ["union"]}`, and `:ns/dependents ["demo.app"]` (`1` loaded dependent).
+- **Tests & Chaos:** Added `inspect-ns-deps-returns-aliases-refers-and-live-dependents` in `test/bb_agent/v1109_full_rdd_test.clj` and deterministic chaos probe `:rdd-inspect-ns-deps-returns-aliases-refers-and-live-dependents` in `src/bb_agent/chaos_probes_ops.clj` (`222/222`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 5, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 222, :total 222, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1159, :assertions 7071, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.189.0 - 2026-12-20
 
 ### Fixed — Decomplect Telegram Flow Stream Accumulation, Round Breaks & 4096 Preview Bound (ADR 0190)
