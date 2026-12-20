@@ -210,6 +210,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0216 — `search` Zero-Match Recovery Diagnostics (`v2.15.0`)](adr/0216-v2-15-0-search-zero-match-diagnostics.md)
 - [ADR 0217 — Symbolic Clojure Var Caller Finder (`repl_eval` `inspect` `kind: "callers"`, `v2.16.0`)](adr/0217-v2-16-0-repl-inspect-callers.md)
 - [ADR 0218 — Cross-Session Transcript Search (`session_search` Tool & `bb sessions`, `v2.17.0`)](adr/0218-v2-17-0-cross-session-transcript-search.md)
+- [ADR 0219 — Subagent Git Worktree Diff Capture, Branch Retention & Pruning (`v2.18.0`)](adr/0219-v2-18-0-subagent-worktree-diff-and-branch-retention.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

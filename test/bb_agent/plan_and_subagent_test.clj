@@ -150,3 +150,36 @@
         (is (false? (:subagent/handoff-attached? r2)))
         (is (= 0 (:subagent/handoff-chars r2)))
         (is (= "Clean room check" (second @seen)))))))
+
+(deftest subagent-worktree-captures-diff-and-supports-keep-worktree-branch
+  (let [sh (requiring-resolve 'babashka.process/sh)
+        home (str (fs/create-temp-dir {:prefix "theseus-v2180-h-"}))
+        repo (str (fs/create-temp-dir {:prefix "theseus-v2180-r-"}))]
+    (try
+      (sh {:dir repo} "git" "init")
+      (sh {:dir repo} "git" "config" "user.email" "t@e.com")
+      (sh {:dir repo} "git" "config" "user.name" "T")
+      (spit (str (fs/path repo "a.txt")) "hello\n")
+      (sh {:dir repo} "git" "add" "a.txt")
+      (sh {:dir repo} "git" "commit" "-m" "init")
+      (with-redefs [config/home (constantly home)]
+        (let [r1 (subagent/run-subagent!
+                  {:prompt "edit" :worktree true}
+                  {:cwd repo :subagent/runner (fn [c _] (spit (str (fs/path (:cwd c) "a.txt")) "hello world\n") {:assistant/final "ok" :turn/ok true})})
+              r2 (subagent/run-subagent!
+                  {:prompt "edit2" :worktree true :keep_worktree true}
+                  {:cwd repo :subagent/runner (fn [c _] (spit (str (fs/path (:cwd c) "a.txt")) "kept edit\n") {:assistant/final "ok2" :turn/ok true})})]
+          (is (= :ok (:status r1)))
+          (is (= ["a.txt"] (:worktree/changed-files r1)))
+          (is (str/includes? (str (:worktree/diff r1)) "+hello world"))
+          (is (nil? (:worktree/path r1)))
+          (is (= :ok (:status r2)))
+          (is (fs/directory? (:worktree/path r2)))
+          (is (str/starts-with? (str (:worktree/branch r2)) "theseus/wt-"))
+          (is (= "hello\n" (slurp (str (fs/path repo "a.txt")))))
+          (let [prn-res (subagent/prune-worktrees! repo {:remove-paths [(:worktree/path r2)]})]
+            (is (true? (:ok? prn-res)))
+            (is (not (fs/exists? (:worktree/path r2)))))))
+      (finally
+        (fs/delete-tree home)
+        (fs/delete-tree repo)))))

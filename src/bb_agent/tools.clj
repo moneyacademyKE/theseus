@@ -165,7 +165,8 @@
      {:type "object"
       :properties {"prompt" {:type "string" :description "Clear task brief for the subagent"}
                    "role" {:type "string" :description "Optional talk-grounded archetype or legacy role preset: hammock-architect (architect), repl-scientist (tester), scientific-debugger, component-architect, spec-auditor (reviewer), dependency-steward (release-manager), dataflow-optimizer, first-principles-scout (researcher), security-auditor"}
-                   "worktree" {:type "boolean" :description "Isolate execution in a temporary detached git worktree (default false)"}
+                   "worktree" {:type "boolean" :description "Isolate execution in a git worktree and return changed files + diff (default false)"}
+                   "keep_worktree" {:type "boolean" :description "When worktree=true, retain the named branch worktree (theseus/wt-<id>) for merge/inspection (default false)"}
                    "include_handoff" {:type "boolean" :description "Attach priority-bounded parent checkpoint handoff (modified files, failed attempts, decisions) when available (default true; set false for clean-room child tasks)"}
                    "max_rounds" {:type "integer" :description "Optional max tool rounds (1-12, default 8)"}}
       :required ["prompt"]}}}

@@ -124,14 +124,18 @@
          (zero? (:exit (p/sh {:dir dir} "git" "rev-parse" "--is-inside-work-tree")))
          (catch Exception _ false))))
 
-(defn- create-worktree! [repo-dir id]
-  (let [wt-dir (str (fs/create-temp-dir {:prefix (str "theseus-wt-" id "-")}))]
-    (platform/delete-tree-safe! wt-dir)
-    (let [res (p/sh {:dir repo-dir} "git" "worktree" "add" "--detach" wt-dir "HEAD")]
-      (if (zero? (:exit res))
-        wt-dir
-        (throw (ex-info (str "git worktree add failed: " (str/trim (str (:err res))))
-                        {:exit (:exit res)}))))))
+(defn- create-worktree!
+  ([repo-dir id] (create-worktree! repo-dir id nil))
+  ([repo-dir id branch]
+   (let [wt-dir (str (fs/create-temp-dir {:prefix (str "theseus-wt-" id "-")}))
+         _ (platform/delete-tree-safe! wt-dir)
+         res (if branch
+               (p/sh {:dir repo-dir} "git" "worktree" "add" "-b" branch wt-dir "HEAD")
+               (p/sh {:dir repo-dir} "git" "worktree" "add" "--detach" wt-dir "HEAD"))]
+     (if (zero? (:exit res))
+       wt-dir
+       (throw (ex-info (str "git worktree add failed: " (str/trim (str (:err res))))
+                       {:exit (:exit res)}))))))
 
 (defn- remove-worktree! [repo-dir wt-dir]
   (try
@@ -139,6 +143,38 @@
     (catch Exception e (recovered/report! :bb-agent.subagent/remove-worktree! e)))
   (when (fs/exists? wt-dir)
     (try (platform/delete-tree-safe! wt-dir) (catch Exception e (recovered/report! :bb-agent.subagent/remove-worktree! e)))))
+
+(def ^:private max-worktree-diff-chars 8000)
+
+(defn capture-worktree-diff
+  "Inspect `wt-dir` via git status/diff and return bounded {:worktree/changed-files :worktree/diff-stat :worktree/diff}."
+  [wt-dir]
+  (try
+    (let [st (p/sh {:dir wt-dir} "git" "status" "--short")
+          changed (->> (str/split-lines (str (:out st)))
+                       (remove str/blank?)
+                       (mapv #(str/trim (if (> (count %) 3) (subs % 3) %))))
+          stat-out (str/trim (str (:out (p/sh {:dir wt-dir} "git" "diff" "--stat"))))
+          raw-diff (str (:out (p/sh {:dir wt-dir} "git" "diff")))
+          clipped (if (> (count raw-diff) max-worktree-diff-chars)
+                    (str (subs raw-diff 0 max-worktree-diff-chars) "\n... [diff truncated]")
+                    raw-diff)]
+      (cond-> {:worktree/changed-files changed}
+        (not (str/blank? stat-out)) (assoc :worktree/diff-stat stat-out)
+        (not (str/blank? clipped)) (assoc :worktree/diff clipped)))
+    (catch Exception e
+      (recovered/report! :bb-agent.subagent/capture-worktree-diff e)
+      {:worktree/changed-files []})))
+
+(defn prune-worktrees!
+  "Run `git worktree prune` in `repo-dir` and remove stale `theseus-wt-*` temp worktrees."
+  ([repo-dir] (prune-worktrees! repo-dir {}))
+  ([repo-dir {:keys [remove-paths]}]
+   (when (git-repo? repo-dir)
+     (doseq [wt (or remove-paths [])]
+       (remove-worktree! repo-dir wt))
+     (let [res (p/sh {:dir repo-dir} "git" "worktree" "prune")]
+       {:ok? (zero? (:exit res)) :removed (count (or remove-paths []))}))))
 
 (def default-max-depth 3)
 
@@ -183,7 +219,7 @@
    parent checkpoint handoff (:include_handoff, default true), inherits parent
    :security/exposure taint, and enforces :subagent/max-depth &
    :subagent/max-concurrent."
-  [{:keys [prompt worktree max_rounds read_only role include_handoff]} cfg]
+  [{:keys [prompt worktree keep_worktree max_rounds read_only role include_handoff]} cfg]
   (let [role-spec (resolve-role role)
         raw-prompt (str/trim (str (or prompt "")))
         include-handoff? (if (nil? include_handoff) true (boolean include_handoff))
@@ -217,6 +253,8 @@
             parent-exp (:security/exposure cfg)
             parent-cwd (or (:cwd cfg) (str (config/home)))
             use-wt? (boolean (and worktree (git-repo? parent-cwd)))
+            keep-wt? (boolean (and use-wt? keep_worktree))
+            wt-branch (when keep-wt? (str "theseus/wt-" id))
             now-ms (System/currentTimeMillis)
             stale-ms (long (or (:subagent/claim-ttl-ms cfg) 900000))
             claimed-ok? (atom false)
@@ -244,7 +282,7 @@
                 owner-id (str "worker-" id)
                 lease-res-a (atom nil)]
             (try
-              (let [wt-dir (when use-wt? (let [d (create-worktree! parent-cwd id)] (reset! wt-dir-a d) d))
+              (let [wt-dir (when use-wt? (let [d (create-worktree! parent-cwd id wt-branch)] (reset! wt-dir-a d) d))
                     child-cwd (or wt-dir parent-cwd)
                     runner (or (:subagent/runner cfg)
                                (requiring-resolve 'bb-agent.core/run-turn!))
@@ -262,23 +300,26 @@
                      (catch Exception e
                        (binding [*out* *err*] (println (str "[subagent] lease acquire: " (.getMessage e))))))
                 (let [turn (runner child-cfg prompt-s)
-                      final-text (str (or (:assistant/final turn) ""))]
+                      final-text (str (or (:assistant/final turn) ""))
+                      wt-summary (when wt-dir (capture-worktree-diff wt-dir))]
                   (complete! id final-text)
                   (try (blackboard/post-mail! owner-id "coordinator"
                                               (str "Subagent " id " completed: "
                                                    (subs final-text 0 (min 120 (count final-text)))))
                        (catch Exception e
                          (binding [*out* *err*] (println (str "[subagent] mail: " (.getMessage e))))))
-                  (cond-> {:tool/name "spawn_subagent"
-                           :status :ok
-                           :executed? true
-                           :subagent/id id
-                           :worktree? use-wt?
-                           :subagent/handoff-attached? (boolean handoff-text)
-                           :subagent/handoff-chars (count (or handoff-text ""))
-                           :assistant/final final-text
-                           :turn/ok (not (false? (:turn/ok turn)))}
-                    read-only? (assoc :read-only? true))))
+                  (cond-> (merge {:tool/name "spawn_subagent"
+                                  :status :ok
+                                  :executed? true
+                                  :subagent/id id
+                                  :worktree? use-wt?
+                                  :subagent/handoff-attached? (boolean handoff-text)
+                                  :subagent/handoff-chars (count (or handoff-text ""))
+                                  :assistant/final final-text
+                                  :turn/ok (not (false? (:turn/ok turn)))}
+                                 wt-summary)
+                    read-only? (assoc :read-only? true)
+                    keep-wt? (assoc :worktree/path wt-dir :worktree/branch wt-branch))))
               (catch Throwable e
                 (fail! id (or (ex-message e) (str (class e))))
                 (when-not (instance? Exception e) (throw e))
@@ -294,4 +335,5 @@
                        (catch Exception e
                          (binding [*out* *err*] (println (str "[subagent] lease release: " (.getMessage e)))))))
                 (when-let [wd @wt-dir-a]
-                  (remove-worktree! parent-cwd wd))))))))))
+                  (when-not keep-wt?
+                    (remove-worktree! parent-cwd wd)))))))))))

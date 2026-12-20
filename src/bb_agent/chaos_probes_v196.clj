@@ -1482,4 +1482,26 @@
                      (let [r (search "deploy" {:session-prefix "tg-"})]
                        (and (= 1 (:count r))
                             (not (str/includes? (:snippet (first (:hits r))) "sk-1234567890")))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :subagent-worktree-captures-diff-and-supports-keep-worktree-branch
+              #(let [sh (requiring-resolve 'babashka.process/sh)
+                     run-sub! (requiring-resolve 'bb-agent.subagent/run-subagent!)
+                     prune! (requiring-resolve 'bb-agent.subagent/prune-worktrees!)
+                     home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2180-h-"}))
+                     repo (str (fs/create-temp-dir {:prefix "theseus-chaos-v2180-r-"}))]
+                 (try
+                   (sh {:dir repo} "git" "init")
+                   (sh {:dir repo} "git" "config" "user.email" "t@e.com")
+                   (sh {:dir repo} "git" "config" "user.name" "T")
+                   (spit (str (fs/path repo "a.txt")) "hi\n")
+                   (sh {:dir repo} "git" "add" "a.txt")
+                   (sh {:dir repo} "git" "commit" "-m" "init")
+                   (with-redefs [config/home (constantly home)]
+                     (let [r (run-sub! {:prompt "ed" :worktree true :keep_worktree true}
+                                       {:cwd repo :subagent/runner (fn [c _] (spit (str (fs/path (:cwd c) "a.txt")) "ok\n") {:assistant/final "ok" :turn/ok true})})
+                           prn-res (prune! repo {:remove-paths [(:worktree/path r)]})]
+                       (and (= ["a.txt"] (:worktree/changed-files r))
+                            (str/includes? (str (:worktree/diff r)) "+ok")
+                            (str/starts-with? (str (:worktree/branch r)) "theseus/wt-")
+                            (true? (:ok? prn-res)))))
+                   (finally (fs/delete-tree home) (fs/delete-tree repo)))))])
