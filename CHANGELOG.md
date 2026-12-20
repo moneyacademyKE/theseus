@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v2.3.0 - 2026-12-20
+
+### Added — Fuzzy & Cross-Directory Path Recovery + Retired-Tool Crystallizer Hygiene (Pillar 4 — Agent Effectiveness, ADR 0204)
+
+- **Fuzzy & Cross-Directory Path Recovery (`src/bb_agent/canonical_roots.clj`, wired into `read_file`, `edit_file`, `clj_edit`, `hashline_edit`, `patch_file` via `path/not-found-error`, ADR 0204):** Upgraded `nearest-candidates` with Clojure hyphen↔underscore stem folding (`fold-sep`), pure in-process Levenshtein typo/pluralization matching (`edit-distance`, `<= 2` edits), and a strictly bounded repo-root BFS fallback (`max-depth 5`, `max-entries 2000`, skipping `noise-dirs` and `autofs-roots`) that runs only when direct/swap/sibling lookups miss.
+  - *Empirical before/after (4/4 common LLM path mistakes):* `src/bb_agent/tool/files.clj` → `file.clj` (`0.79 ms`), `src/bb_agent/taste-loop.clj` → `taste_loop.clj` (`4.06 ms`), `src/bb_agent/crystalizer.clj` → `crystallizer.clj` (`4.28 ms`), `src/bb_agent/file_io.clj` → `tool/file_io.clj` (`22.29 ms`) — **0/4 → 4/4** single-call recovery.
+- **Retired-Tool Crystallizer Hygiene (`src/bb_agent/crystallizer.clj`, ADR 0204):** Excluded retired tools (`#{"launch_goal"}`) from `extract-turn-recoveries` and `record-recovery!`; re-ran live `bb crystallize backfill && bb crystallize sync` to purge `launch_goal` (`24 → 0` wins) from `recipes.edn` and `brain/knowledge/crystallized-recoveries.md`.
+- **Tests & Chaos:** Added `fuzzy-hyphen-typo-and-cross-directory-recovery-test` in `test/bb_agent/p1_canonical_roots_test.clj`, retired-tool exclusion assertions in `test/bb_agent/v1199_sensor_crystallizer_test.clj`, and deterministic chaos probe `:fuzzy-path-recovery-repairs-hyphen-typo-and-wrong-subdir` in `src/bb_agent/chaos_probes_v196.clj` (`238/238`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 279, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/canonical_roots.clj src/bb_agent/crystallizer.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 238, :total 238, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `p1-canonical-roots-test` + `v1199-sensor-crystallizer-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 49, :assertions 236, :failures 0, :errors 0, :exit 0}`
+
 ## v2.2.0 - 2026-12-20
 
 ### Added — Closed-Loop Taste Compliance Telemetry, Poison-Immune Extraction & Human-Session Backfill (Pillar 2 — Learning Taste Effectively, ADR 0203)
