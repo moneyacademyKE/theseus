@@ -144,3 +144,18 @@
           (is (nil? (taste/get-rule (:id stale))))
           (is (some? (taste/get-rule (:id pinned))) "pinned rule is immortal")
           (is (some? (taste/get-rule (:id fresh))) "fresh rule survives"))))))
+
+(deftest live-violation-captures-bad-exemplar-and-syncs-markdown-profile
+  (with-tmp-home
+    (fn [_home]
+      (let [r (taste/record! {:rule "Never use npm" :polarity :avoid :domain :code :avoid-terms ["npm"]})]
+        (tl/observe-output! {:prompt "install npm deps"
+                             :reply-text "First run npm install to set up packages."})
+        (let [updated (taste/get-rule (:id r))
+              synced (tl/sync-knowledge!)
+              md (slurp (:path synced))]
+          (is (= ["First run npm install to set up packages."] (get-in updated [:examples :bad])))
+          (is (= 1 (:count synced)))
+          (is (str/includes? md "# Learned Taste Profile"))
+          (is (str/includes? md "Never use npm"))
+          (is (str/includes? md "Avoid: \"First run npm install to set up packages.\"")))))))

@@ -1365,4 +1365,18 @@
                             (= 1 (:pruned-count prn-res)))))
                    (finally
                      (clr!)
-                     (fs/delete-tree home)))))])
+                     (fs/delete-tree home)))))
+   (run-probe :taste-loop-captures-bad-exemplars-and-syncs-markdown-profile
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2100-ts-"}))
+                     obs! (requiring-resolve 'bb-agent.taste-loop/observe-output!)
+                     sync! (requiring-resolve 'bb-agent.taste-loop/sync-knowledge!)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (let [r (taste/record! {:rule "Never use npm" :polarity :avoid :domain :code :avoid-terms ["npm"]})]
+                       (obs! {:prompt "npm setup" :reply-text "Try npm install first."})
+                       (let [s (sync! {})
+                             md (slurp (:path s))]
+                         (and (= ["Try npm install first."] (get-in (taste/get-rule (:id r)) [:examples :bad]))
+                              (= 1 (:count s))
+                              (str/includes? md "Try npm install first.")))))
+                   (finally (fs/delete-tree home)))))])

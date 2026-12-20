@@ -467,6 +467,9 @@
       (let [res ((requiring-resolve 'bb-agent.taste-loop/prune-stale!)
                  {:dry-run? (boolean (:dry_run args)) :min-effective (:min_effective args)})]
         (common/ok-result "taste_profile" (assoc res :output (pr-str res))))
+      "sync"
+      (let [res ((requiring-resolve 'bb-agent.taste-loop/sync-knowledge!))]
+        (common/ok-result "taste_profile" (assoc res :output (str "Synced " (:count res) " taste rule(s) -> " (:path res)))))
       "forget"
       (let [res (forget! (str (:id args)) {:force? (boolean (:force args))})]
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
@@ -488,5 +491,7 @@
                                    {:dry-run? (boolean (some #{"--dry-run"} more))})))
       "prune" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/prune-stale!)
                                 {:dry-run? (boolean (some #{"--dry-run"} more))})))
+      "sync" (let [{:keys [path count]} ((requiring-resolve 'bb-agent.taste-loop/sync-knowledge!))]
+               (println (str "Synced " count " taste rule(s) -> " path)))
       "forget" (println (pr-str (forget! arg {:force? true})))
       (println (format-report)))))
