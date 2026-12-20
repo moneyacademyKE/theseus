@@ -190,6 +190,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0196 — Deterministic Best-of-N Candidate Ranking & Bad-Exemplar Drift Check (`v1.195.0`)](adr/0196-v1-195-0-taste-candidate-ranking.md)
 - [ADR 0197 — Close the RSI Post-Fix Regression Feedback Loop (`v1.196.0`)](adr/0197-v1-196-0-rsi-fix-regression-loop.md)
 - [ADR 0198 — Duration-Bounded H.264 Bitrate Cap & Bot API Fast-Path for Social Video (`v1.197.0`)](adr/0198-v1-197-0-social-video-bitrate-bound-and-fastpath.md)
+- [ADR 0199 — Structured Live `find-doc` Introspection in `repl_eval` (`v1.198.0`)](adr/0199-v1-198-0-repl-inspect-find-doc.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

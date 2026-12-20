@@ -7,6 +7,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.repl :as repl]
             [bb-agent.repl-session :as rs]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -72,3 +73,21 @@
           (is (= :reload-all (:reload-mode r2)))
           (is (= :ok (:status ev)))
           (is (str/includes? (str (:value ev)) "hello-v2 moe")))))))
+
+(deftest inspect-find-doc-searches-docstrings-and-ranks-project-vars-before-core
+  (testing "inspect find-doc matches docstring concepts and ranks project namespaces ahead of clojure.core"
+    (with-rdd-workspace
+      (fn [tmp src-file]
+        (spit src-file
+              (str "(ns rdd-demo.core)\n"
+                   "(defn warp \"Applies amber-compass telemetry folding.\" [x] x)\n"))
+        (let [sid "v1118-find-doc"
+              _ (repl/run-repl-tool! {:action "reload" :file src-file :cwd tmp :session/id sid})
+              res (repl/run-repl-tool! {:action "inspect" :kind "find-doc" :target "amber-compass"
+                                        :cwd tmp :session/id sid})
+              hits (edn/read-string (str (:value res)))]
+          (is (= :ok (:status res)) (pr-str res))
+          (is (= 1 (count hits)))
+          (is (= "rdd-demo.core/warp" (:symbol (first hits))))
+          (is (= "([x])" (:arglists (first hits))))
+          (is (str/includes? (:doc (first hits)) "amber-compass")))))))

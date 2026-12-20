@@ -356,7 +356,7 @@
 
 (defn inspect!
   "Live runtime introspection in the nREPL session.
-   `kind`: `doc` | `source` | `dir` | `apropos` | `meta` | `ns-vars` | `sample` | `macroexpand-1` | `macroexpand` | `last-error`."
+   `kind`: `doc` | `source` | `dir` | `apropos` | `find-doc` | `meta` | `ns-vars` | `sample` | `macroexpand-1` | `macroexpand` | `last-error`."
   [{:keys [kind target ns cwd session-id timeout-ms nrepl-port]
     :or {kind "doc" timeout-ms 10000}}]
   (let [k (keyword (str/replace (str/lower-case (str (or kind "doc"))) "_" "-"))
@@ -376,12 +376,8 @@
                                "       (sort-by key)"
                                "       (take 100)"
                                "       (mapv (fn [[sym v]]"
-                               "               (let [m (meta v)"
-                               "                     val (try (deref v) (catch Exception _e ::unbound))"
-                               "                     k (cond (:macro m) :macro"
-                               "                             (instance? clojure.lang.IDeref val) :atom"
-                               "                             (fn? val) :fn"
-                               "                             :else :value)]"
+                               "               (let [m (meta v) val (try (deref v) (catch Exception _e ::unbound))"
+                               "                     k (cond (:macro m) :macro (instance? clojure.lang.IDeref val) :atom (fn? val) :fn :else :value)]"
                                "                 (cond-> {:name (name sym) :kind k :private? (boolean (:private m))}"
                                "                   (:arglists m) (assoc :arglists (str (:arglists m))))))))"
                                "  {:error \"namespace not found: " t "\"}))"))
@@ -397,6 +393,14 @@
                               "  {:error \"var not found: " t "\"}))"))
                :apropos (when (and t (not (str/blank? t)))
                           (str "(do (require 'clojure.repl) (vec (take 50 (clojure.repl/apropos " (pr-str t) "))))"))
+               :find-doc (when (and t (not (str/blank? t)))
+                           (str "(let [q (clojure.string/lower-case " (pr-str t) ")] "
+                                "(->> (all-ns) (mapcat (fn [n] (let [ns-s (str (ns-name n))] "
+                                "(keep (fn [[sym v]] (let [m (meta v) d (str (or (:doc m) \"\")) s (str ns-s \"/\" (name sym))] "
+                                "(when (or (clojure.string/includes? (clojure.string/lower-case s) q) (clojure.string/includes? (clojure.string/lower-case d) q)) "
+                                "(cond-> {:symbol s :core? (clojure.string/starts-with? ns-s \"clojure.\")} (:arglists m) (assoc :arglists (str (:arglists m))) "
+                                "(not (clojure.string/blank? d)) (assoc :doc (let [c (clojure.string/replace (clojure.string/trim d) #\"\\s+\" \" \")] (if (> (count c) 140) (str (subs c 0 140) \"…\") c))))))) (ns-publics n))))) "
+                                "(sort-by (juxt :core? :symbol)) (take 25) (mapv #(dissoc % :core?))))"))
                :meta (when (valid-sym-str? t)
                        (str "(do " req-pre "(select-keys (meta (resolve '" t ")) [:name :ns :arglists :doc :line :file :macro :private]))"))
                :macroexpand-1 (macroexpand-code "macroexpand-1" t)
@@ -404,15 +408,9 @@
                :last-error "(if *e (let [m (Throwable->map *e)] {:cause (:cause m) :phase (:phase m) :via (mapv (fn [v] (cond-> {:type (str (:type v)) :message (:message v)} (:data v) (assoc :data (:data v)))) (:via m)) :trace (vec (take 10 (map str (:trace m))))}) {:none true})"
                nil)]
     (if-not code
-      {:ok? false :action :inspect
-       :error (str "Invalid inspect request (kind=" (name k) ", target=" (pr-str target) ")")}
-      (let [res (rs/eval-in-session! {:code code
-                                      :ns ns
-                                      :cwd cwd
-                                      :session-id session-id
-                                      :timeout-ms timeout-ms
-                                      :nrepl-port nrepl-port})]
-        (assoc res :action :inspect :inspect/kind k :inspect/target t)))))
+      {:ok? false :action :inspect :error (str "Invalid inspect request (kind=" (name k) ", target=" (pr-str target) ")")}
+      (assoc (rs/eval-in-session! {:code code :ns ns :cwd cwd :session-id session-id :timeout-ms timeout-ms :nrepl-port nrepl-port})
+             :action :inspect :inspect/kind k :inspect/target t))))
 
 (defn try-reload-file-ns!
   "If a live nREPL server is ALREADY active for `cwd`, reload the namespace

@@ -21,6 +21,7 @@
             [bb-agent.tool.path :as tpath]
             [bb-agent.tool.process :as tproc]
             [cheshire.core :as json]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [org.httpkit.server :as hk]))
 
@@ -463,4 +464,25 @@
                       (= 3500 (rate-fn 30))
                       (= 500 (rate-fn 1200))
                       (str/includes? args "-maxrate 782k -bufsize 1564k")
-                      (= 180000 (to-fn "/nonexistent.mp4")))))])
+                      (= 180000 (to-fn "/nonexistent.mp4")))))
+   (run-probe :rdd-inspect-find-doc-ranks-project-vars-before-core
+              #(let [tmp (str (fs/create-temp-dir {:prefix "theseus-chaos-finddoc-"}))
+                     home (str (fs/create-temp-dir {:prefix "theseus-chaos-finddoc-home-"}))]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (fs/create-dirs (fs/path tmp "src" "demo"))
+                     (spit (str (fs/path tmp "bb.edn")) (pr-str {:paths ["src"]}))
+                     (spit (str (fs/path tmp "src" "demo" "util.clj"))
+                           "(ns demo.util)\n(defn zap \"Unique quartz-lantern helper for RDD.\" [x] x)\n")
+                     (repl/run-repl-tool! {:action "eval" :code "(require (quote demo.util))" :cwd tmp :session/id "c-fd"})
+                     (let [r (repl/run-repl-tool! {:action "inspect" :kind "find-doc" :target "quartz-lantern"
+                                                   :cwd tmp :session/id "c-fd"})
+                           hits (edn/read-string (str (:value r)))]
+                       (and (= :ok (:status r))
+                            (= 1 (count hits))
+                            (= "demo.util/zap" (:symbol (first hits)))
+                            (str/includes? (:doc (first hits)) "quartz-lantern"))))
+                   (finally
+                     (rsession/stop-server! tmp)
+                     (fs/delete-tree tmp)
+                     (fs/delete-tree home)))))])
