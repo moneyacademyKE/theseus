@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.17.0 - 2026-12-20
+
+### Added — Cross-Session Transcript Search (`session_search` Tool & `bb sessions`, Pillar 3/4 — Orca Steal #1, ADR 0218)
+
+- **Recency-Ordered, Secret-Redacted Transcript Search (`src/bb_agent/session_search.clj`, `src/bb_agent/workspace_tool_schemas.clj`, `src/bb_agent/autonomy_wiring.clj`, `bb.edn`, ADR 0218):** Scans `<home>/state/sessions/*.edn` newest-first with a raw substring pre-filter before EDN parsing, `max-file-bytes` (`12 MB`) mega-file guard, hard `1500 ms` deadline, optional `:session_prefix` and `:role` filters, and mandatory `session/redact-secrets` on every `<= 180`-char excerpt (`365.3 ms` live on 213 sessions). Exposed as both native `session_search` tool and `bb sessions search <query>` CLI.
+- **Tests & Chaos:** Added `test/bb_agent/session_search_test.clj` (registered in `bb.edn`) and deterministic chaos probe `:session-search-finds-redacted-excerpts-and-respects-prefix-and-corrupt-files` in `src/bb_agent/chaos_probes_v196.clj` (`252/252`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 284, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/session_search.clj src/bb_agent/workspace_tool_schemas.clj src/bb_agent/autonomy_wiring.clj`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 252, :total 252, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `session-search-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 33, :assertions 174, :failures 0, :errors 0, :exit 0}`
+
 ## v2.16.0 - 2026-12-20
 
 ### Added — Symbolic Clojure Var Caller Finder (`repl_eval` `inspect` `kind: "callers"`, Pillar 1 — RDD, ADR 0217)
