@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v1.193.0 - 2026-12-20
+
+### Added — Wire Structured Parent Checkpoint Handoffs into `spawn_subagent` (ADR 0194)
+
+- **Agent Effectiveness — Live Subagent Checkpoint Handoff (`src/bb_agent/subagent.clj`, `src/bb_agent/tools.clj`):** Wired the previously unwired `bb-agent.compression/build-handoff-packet` directly into `subagent/run-subagent!` so child subagents automatically inherit a priority-bounded (`<= 1600` chars) parent checkpoint handoff (`:files`, `:failed`, `:decisions`, `:pending`) when the parent session has a saved compaction checkpoint, with explicit `include_handoff: false` opt-out for clean-room tasks and `:subagent/handoff-attached?` / `:subagent/handoff-chars` receipts. See [ADR 0194](docs/adr/0194-v1-193-0-subagent-checkpoint-handoff-wiring.md).
+- **Before / After Receipt:** Baseline (`v1.192.0`) delivered `0/2` parent checkpoint facts (`:files`, `:failed`) to spawned subagents; `v1.193.0` delivers `2/2` (`src/a.clj`, `regex-patch`, `162` chars) with `:subagent/handoff-attached? true`, while `include_handoff: false` delivers the bare prompt cleanly (`:subagent/handoff-attached? false`, `0` chars).
+- **Tests & Chaos:** Added `spawn-subagent-attaches-bounded-parent-checkpoint-handoff` in `test/bb_agent/plan_and_subagent_test.clj` and deterministic chaos probe `:subagent-attaches-bounded-parent-checkpoint-handoff-and-respects-opt-out` in `src/bb_agent/chaos_probes_ops.clj` (`225/225`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 314, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop` (modified files): `{:score 0, :files 5, :findings 0, :exit 0}`
+- `bb chaos`: `{:passed 225, :total 225, :exit 0}`
+- `bb test:bb-agent`: `{:tests 1163, :assertions 7106, :failures 0, :errors 0, :exit 0}`
+- `bb test:fast`: `{:tests 126, :assertions 661, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram`: `{:tests 76, :assertions 386, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:telegram-commands`: `{:tests 17, :assertions 54, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:tool-advertisement`: `{:tests 4, :assertions 27, :failures 0, :errors 0, :exit 0}`
+- `bb test:e2e:provider-wire`: `{:tests 9, :assertions 48, :failures 0, :errors 0, :exit 0}`
+
 ## v1.192.0 - 2026-12-20
 
 ### Added — Surface Recurring Failure Signatures in `rsi/analyze` & `rsi/propose!` (ADR 0193)
