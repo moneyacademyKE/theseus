@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.6.0 - 2026-12-20
+
+### Added — Tiered Half-Life Temporal Decay & Stale-Rule Pruning for Learned Taste (Pillar 2 — Learning Taste Effectively, ADR 0207)
+
+- **Tiered Half-Life Temporal Decay (`src/bb_agent/taste_recall.clj` `half-life-days` & `effective-confidence`, wired into `taste/select-rules` & `taste_recall/ranked-matches`, ADR 0207):** Ranks and filters active taste rules by time-decayed `effective-confidence`: pinned rules are immortal ($\infty$ half-life), `:explicit` rules decay on a 180-day half-life, and `:distilled` rules decay on a 60-day half-life (+30d per extra reinforcement, capped at 365d). Prevents old one-off guesses from crowding fresh habits out of the 900-char prompt budget.
+- **Deliberate Forgetting / Stale-Rule Pruning (`src/bb_agent/taste_loop.clj` `prune-stale!`, `bb taste prune [--dry-run]`, `taste_profile` action `"prune"`, ADR 0207):** Surfaces and deletes unpinned rules whose `effective-confidence` decays below `0.25` (configurable `:min-effective`) while preserving `:pinned? true` rules unconditionally.
+- **Tests & Chaos:** Added `temporal-decay-ranks-fresh-ahead-of-stale-and-prunes-unpinned-only` in `test/bb_agent/taste_loop_test.clj` and deterministic chaos probe `:taste-temporal-decay-ranks-fresh-and-prunes-stale-while-preserving-pinned` in `src/bb_agent/chaos_probes_v196.clj` (`241/241`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 280, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/taste.clj src/bb_agent/taste_recall.clj src/bb_agent/taste_loop.clj`: `{:score 0, :files 3, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 241, :total 241, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `taste-test` + `taste-loop-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 54, :assertions 459, :failures 0, :errors 0, :exit 0}`
+
 ## v2.5.0 - 2026-12-20
 
 ### Added — Closing the Taste-Drift Feedback Loop Inside RSI (Pillar 3 — RSI, ADR 0206)
