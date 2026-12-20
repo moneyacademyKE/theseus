@@ -1804,4 +1804,23 @@
                      r (prune msgs {:min-chars 400 :protect-recent 1 :cache-prefix-end 2})]
                  (and (= [2] (:pruned-indices r))
                       (true? (:cache-prefix-untouched? r))
-                      (> (:saved-chars r) 500))))])
+                      (> (:saved-chars r) 500))))
+   (run-probe :directives-engine-validates-dry-runs-executes-and-wires-self-heal
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v2350-dir-"}))
+                     mk (requiring-resolve 'bb-agent.directives/directive)
+                     exec! (requiring-resolve 'bb-agent.directives/execute!)
+                     fs-h (requiring-resolve 'bb-agent.directives/default-fs-handlers)
+                     heal! (requiring-resolve 'bb-agent.self-heal/heal!)]
+                 (try
+                   (with-redefs [config/home (constantly home)]
+                     (fs/create-dirs (fs/path home "state"))
+                     (spit (str (fs/path home "state" "episodic.edn")) "{:bad")
+                     (let [bad (exec! [(mk :unknown/op {})] (fs-h))
+                           dry (heal! {:apply? false})
+                           app (heal! {:apply? true})]
+                       (and (false? (:ok? bad))
+                            (= 0 (:executed bad))
+                            (some (fn [d] (= :fs/quarantine-and-init (:directive/op d))) (:directives dry))
+                            (= 1 (count (:quarantined app)))
+                            (= "[]" (slurp (str (fs/path home "state" "episodic.edn")))))))
+                   (finally (fs/delete-tree home)))))])

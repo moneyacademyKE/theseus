@@ -11,6 +11,7 @@
             [bb-agent.blackboard :as blackboard]
             [bb-agent.checkpoints :as checkpoints]
             [bb-agent.config :as config]
+            [bb-agent.directives :as directives]
             [bb-agent.episodic :as episodic]
             [bb-agent.eval-harness :as eval-harness]
             [bb-agent.outbox :as outbox]
@@ -178,6 +179,28 @@
       :stale-tool-outputs stale-outs
       :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
 
+(defn plan-fs-directives
+  "Pure: translate a `diagnose` map into a vector of pure filesystem repair directives (ADR 0236)."
+  [diag home now-ms]
+  (let [schema-by-path (into {} (map (fn [[rel empty-val]] [(str (fs/path home rel)) empty-val])
+                                     known-edn-schemas))]
+    (vec
+     (concat
+      (for [d (:missing-dirs diag)]
+        (directives/directive :fs/mkdir {:path d :tag :missing-dir}))
+      (for [p (:corrupt-edn diag)]
+        (directives/directive :fs/quarantine-and-init
+                              {:path p :backup (str p ".corrupt-" now-ms ".bak")
+                               :content (pr-str (get schema-by-path p {})) :tag :corrupt-edn}))
+      (for [l (:stale-locks diag)]
+        (directives/directive :fs/delete {:path l :tag :stale-lock}))
+      (for [f (:stale-tool-outputs diag)]
+        (directives/directive :fs/delete {:path f :tag :stale-tool-output}))
+      (for [f (:stale-recipe-runs diag)]
+        (directives/directive :fs/delete {:path f :tag :stale-recipe-run}))
+      (for [f (:stale-timelines diag)]
+        (directives/directive :fs/delete {:path f :tag :stale-timeline}))))))
+
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
   ([] (heal! {}))
@@ -193,7 +216,8 @@
           now-ms (System/currentTimeMillis)
           replay-dead? false
           purge-dead? false}}]
-   (let [diag (diagnose {:stale-lock-ms stale-lock-ms
+   (let [home (config/home)
+         diag (diagnose {:stale-lock-ms stale-lock-ms
                          :tool-output-ttl-ms tool-output-ttl-ms
                          :checkpoint-ttl-ms checkpoint-ttl-ms
                          :recipe-run-ttl-ms recipe-run-ttl-ms
@@ -201,33 +225,20 @@
                          :max-log-bytes max-log-bytes
                          :now-ms now-ms
                          :retention-policy retention-policy
-                         :boot? boot?})]
+                         :boot? boot?})
+         fs-plan (plan-fs-directives diag home now-ms)]
      (if-not apply?
-       (assoc diag :applied? false :dry-run? true)
-       (let [home (config/home)
-             schema-by-path (into {} (map (fn [[rel empty-val]] [(str (fs/path home rel)) empty-val])
-                                          known-edn-schemas))
-             _ (doseq [d (:missing-dirs diag)] (fs/create-dirs d))
-             quarantined (vec (for [p (:corrupt-edn diag)
-                                    :let [bak (str p ".corrupt-" now-ms ".bak")
-                                          empty-val (get schema-by-path p {})]]
-                                (do
-                                  (fs/move p bak {:replace-existing true})
-                                  (aio/write-private-file! p (pr-str empty-val))
-                                  {:file p :backup bak})))
-             removed-locks (vec (for [l (:stale-locks diag)
-                                      :when (fs/exists? l)]
-                                  (do (fs/delete l) l)))
-             pruned-outs (vec (for [f (:stale-tool-outputs diag)
-                                    :when (fs/exists? f)]
-                                (do (fs/delete f) f)))
+       (assoc diag :applied? false :dry-run? true :directives fs-plan)
+       (let [exec-r (directives/execute! fs-plan (directives/default-fs-handlers) {:dry-run? false})
+             by-tag (group-by (fn [[d _]] (:tag d)) (map vector fs-plan (:results exec-r)))
+             quarantined (mapv (comp :result second) (get by-tag :corrupt-edn))
+             removed-locks (vec (keep (fn [[_ r]] (when (get-in r [:result :deleted?]) (get-in r [:result :path])))
+                                      (get by-tag :stale-lock)))
+             pruned-outs (vec (keep (fn [[_ r]] (when (get-in r [:result :deleted?]) (get-in r [:result :path])))
+                                    (get by-tag :stale-tool-output)))
              pruned-cps (:pruned (checkpoints/prune-stale-repos! {:apply? true :ttl-ms checkpoint-ttl-ms :now-ms now-ms}))
-             pruned-rrs (count (for [f (:stale-recipe-runs diag)
-                                     :when (fs/exists? f)]
-                                 (do (fs/delete f) f)))
-             pruned-tls (count (for [f (:stale-timelines diag)
-                                     :when (fs/exists? f)]
-                                 (do (fs/delete f) f)))
+             pruned-rrs (count (filter #(get-in (second %) [:result :deleted?]) (get by-tag :stale-recipe-run)))
+             pruned-tls (count (filter #(get-in (second %) [:result :deleted?]) (get by-tag :stale-timeline)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
              pruned-pts (pending-turns/prune-stale! (pending-turn-staleness now-ms boot?))
