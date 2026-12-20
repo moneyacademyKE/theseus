@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.20.0 - 2026-12-20
+
+### Added — Provenance & Taint-Gated Memory and Taste Writes (Pillar 2/4 — OpenClaw Steal #1, ADR 0221)
+
+- **Sibling-Complete Prompt-Injection & Provenance Gate (`src/bb_agent/episodic.clj` `remember!`, `src/bb_agent/taste.clj` `record!`, ADR 0221):** Extends `security/memory-trust-verdict` from `memory.clj` to both `episodic/remember!` and `taste/record!` — blocking instruction-like prompt-injection payloads and unauthored tainted writes (`{:blocked? true :reason ...}`), stamping `:provenance` + `:trust-tier`, and clamping untrusted `:web` / `:group` writes to `:working` and `:pinned? false`.
+- **Tests & Chaos:** Added `episodic-and-taste-block-prompt-injection-and-clamp-untrusted-provenance` in `test/bb_agent/taste_loop_test.clj` and deterministic chaos probe `:episodic-and-taste-block-prompt-injection-and-clamp-untrusted-provenance` in `src/bb_agent/chaos_probes_v196.clj` (`255/255`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 284, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/episodic.clj src/bb_agent/taste.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 255, :total 255, :score 100, :grade "A+", :certified true, :exit 0}`
+- `taste-loop-test` + `taste-test`: `{:tests 25, :assertions 320, :failures 0, :errors 0, :exit 0}`
+
 ## v2.19.0 - 2026-12-20
 
 ### Added — Provider Rate-Limit Reset-Window Tracking & Cooldown-Aware Fallback Routing (Pillar 4 — Orca Steal #3, ADR 0220)
