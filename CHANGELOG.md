@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.19.0 - 2026-12-20
+
+### Added — Provider Rate-Limit Reset-Window Tracking & Cooldown-Aware Fallback Routing (Pillar 4 — Orca Steal #3, ADR 0220)
+
+- **`x-ratelimit-reset*` Header Parsing (`src/bb_agent/provider.clj` `parse-duration-ms`, `parse-retry-after-ms`, ADR 0220):** Extends `parse-retry-after-ms` to parse case-insensitive `x-ratelimit-reset-requests`, `x-ratelimit-reset-tokens`, and `x-ratelimit-reset` (Go duration strings like `"1m30s"`, `"250ms"`, `"12.5s"`, plus Unix epoch seconds).
+- **Cooldown-Aware Fallback Routing (`src/bb_agent/fallback.clj` `record-rate-limit!`, `cooldown-status`, `reorder-avoiding-cooldowns`, `try-chain`, ADR 0220):** Records active `[provider model]` reset windows (`1s..300s`) on HTTP 429 / `:rate-limit` failures and demotes cooling primaries to the tail of the chain on subsequent turns (automatically restoring primary order once `now >= reset-at-ms`, never dropping steps).
+- **Tests & Chaos:** Added `ratelimit-reset-headers-and-cooldown-aware-fallback-routing-test` in `test/bb_agent/llm_stability_test.clj` and deterministic chaos probe `:fallback-tracks-ratelimit-reset-cooldown-and-demotes-cooling-primary` in `src/bb_agent/chaos_probes_v196.clj` (`254/254`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 284, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/fallback.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 254, :total 254, :score 100, :grade "A+", :certified true, :exit 0}`
+- `llm-stability-test` + `e2e.provider-wire-test`: `{:tests 17, :assertions 113, :failures 0, :errors 0, :exit 0}`
+
 ## v2.18.0 - 2026-12-20
 
 ### Added — Subagent Git Worktree Diff Capture, Branch Retention & Pruning (Pillar 4 — Orca Steal #2, ADR 0219)
