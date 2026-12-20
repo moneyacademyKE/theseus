@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.16.0 - 2026-12-20
+
+### Added — Symbolic Clojure Var Caller Finder (`repl_eval` `inspect` `kind: "callers"`, Pillar 1 — RDD, ADR 0217)
+
+- **AST-Aware Symbolic Caller Finder (`src/bb_agent/repl_retest.clj` `find-var-callers`, `inspect-callers!`, `src/bb_agent/repl.clj`, ADR 0217):** Adds `kind: "callers"` to `repl_eval {:action "inspect"}` — pre-filtering and walking `edamame` ASTs across `src/` and `test/` to resolve `:as` aliases, `:refer` imports, and same-namespace references while ignoring comments, string literals, and same-named vars in unrelated namespaces (`53.72 ms` across `482` live Theseus files with zero daemon and zero new dependencies).
+- **Tests & Chaos:** Added `repl-eval-inspect-callers-resolves-aliases-refers-and-ignores-comments` in `test/bb_agent/repl_retest_test.clj` and deterministic chaos probe `:repl-inspect-callers-resolves-aliases-refers-and-ignores-comments` in `src/bb_agent/chaos_probes_v196.clj` (`251/251`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 283, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/repl_retest.clj src/bb_agent/repl.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 251, :total 251, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `repl-retest-test` + `chaos-certification-test` + 4 e2e suites: `{:tests 36, :assertions 190, :failures 0, :errors 0, :exit 0}`
+
 ## v2.15.0 - 2026-12-20
 
 ### Added — `search` Zero-Match Recovery Diagnostics (Pillar 4 — Agent Effectiveness, ADR 0216)
