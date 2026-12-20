@@ -340,13 +340,39 @@
                 :suggestion (format "failure-signature: %s recurred %d times on %s — run `bb rsi evidence <activation> --signature %s` and fix the defect class"
                                     fkey count (or tool "unknown") fkey)}))))
 
+(defn evidence-regression-opportunities
+  "Pure: convert measured post-fix regressions (`:status :measured-window` with
+   regressed tools or worsened/new receipt signatures) into `:fix-regression`
+   RSI opportunities. Ignores `:pending` and `:invalid-marker`."
+  [observed]
+  (->> (:fixes observed)
+       (filter #(= :measured-window (:status %)))
+       (keep (fn [{:keys [id comparison]}]
+               (let [reg-tools (vec (sort (:regressed-tools comparison)))
+                     {:keys [worsened new]} (:signature-deltas comparison)
+                     worsened* (vec (sort worsened))
+                     new* (vec (sort new))
+                     parts (remove nil?
+                                   [(when (seq reg-tools) (str "regressed tools: " (str/join ", " reg-tools)))
+                                    (when (seq worsened*) (str "worsened signatures: " (str/join ", " (take 3 worsened*))))
+                                    (when (seq new*) (str "new signatures: " (str/join ", " (take 3 new*))))])]
+                 (when (seq parts)
+                   (let [summary-txt (str/join "; " parts)]
+                     {:kind :fix-regression :fix/id id
+                      :regressed-tools reg-tools :worsened-signatures worsened* :new-signatures new*
+                      :detail (str "fix " id " observed regression (" summary-txt ")")
+                      :suggestion (str "fix-regression: " id " — " summary-txt
+                                       " (observed window, not proof of causation; inspect diff or consider rollback)")})))))
+       vec))
+
 (defn analyze
-  "Derive opportunities from the usage ledger and recurring action-receipt
-   failure signatures. Blocked below :min-events — small samples make liars of
-   rates. Returns {:blocked msg} or {:opportunities [...]}."
+  "Derive opportunities from the usage ledger, recurring action-receipt
+   failure signatures, and optional measured post-fix evidence regressions.
+   Blocked below :min-events — small samples make liars of rates.
+   Returns {:blocked msg} or {:opportunities [...]}."
   ([]
    (analyze {}))
-  ([{:keys [min-events events failure-clusters min-signature-count]}]
+  ([{:keys [min-events events failure-clusters min-signature-count evidence]}]
    (let [min-events* (or min-events default-min-events)
          min-sig* (or min-signature-count default-min-signature-count)
          events (or events (usage/load-events))
@@ -362,6 +388,7 @@
                                 (concat (fallback-pressure-opportunity turns))
                                 (concat (keep tool-failure-opportunity (:tools summary)))
                                 (concat (failure-signature-opportunities clusters min-sig*))
+                                (concat (evidence-regression-opportunities evidence))
                                 (concat (friction-signal-opportunities turns))
                                 (vec))]
          {:opportunities opportunities})))))
@@ -454,15 +481,17 @@
         evidence-lines (evidence/summary-lines observed)
         base (cond-> {:evidence observed :evidence-lines evidence-lines}
                propose? (assoc :digest-path (str (write-digest! (assoc summary :evidence-lines evidence-lines)))))
-        analysis (analyze {:min-events min-events :events events})]
+        analysis (analyze {:min-events min-events :events events :evidence observed})]
     (if-let [blocked (:blocked analysis)]
       (assoc base :blocked blocked)
       (let [{:keys [added skipped]} (if propose?
-                                     (propose! {:min-events min-events :events events})
+                                     (propose! {:min-events min-events :events events :evidence observed})
                                      {:added 0 :skipped 0})
-            ops (:opportunities analysis)]
+            ops (:opportunities analysis)
+            fix-regs (count (filter #(= :fix-regression (:kind %)) ops))]
         (cond-> (merge base {:events (:events summary) :tools (:tools summary)
-                             :opportunities (count ops) :added added :skipped skipped})
+                             :opportunities (count ops) :fix-regressions fix-regs
+                             :added added :skipped skipped})
           (pos? (:unverified-fallback-tags summary))
           (assoc :unverified-fallback-tags (:unverified-fallback-tags summary))
           (empty? ops) (assoc :nearest-signals (nearest-signals summary)))))))

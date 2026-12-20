@@ -436,4 +436,18 @@
                             (str/includes? (welcome res) "Alerts")
                             (true? (allowed? (:cfg res) ch))
                             (true? (respond? (:cfg res) {:id 7 :username "sly_bot"} ch)))))
-                   (finally (fs/delete-tree tmp)))))])
+                   (finally (fs/delete-tree tmp)))))
+   (run-probe :rsi-fix-regression-loop-surfaces-measured-regressions-and-skips-pending
+              #(let [ev-fn (requiring-resolve 'bb-agent.rsi/evidence-regression-opportunities)
+                     observed {:fixes [{:id "pending-fix" :status :pending}
+                                       {:id "clean-fix" :status :measured-window
+                                        :comparison {:regressed-tools [] :signature-deltas {:worsened [] :new []}}}
+                                       {:id "bad-fix" :status :measured-window
+                                        :comparison {:regressed-tools ["shell"]
+                                                     :signature-deltas {:worsened ["shell:timeout"] :new ["shell:oom"]}}}]}
+                     ops (ev-fn observed)]
+                 (and (= 1 (count ops))
+                      (= :fix-regression (:kind (first ops)))
+                      (= "bad-fix" (:fix/id (first ops)))
+                      (= ["shell"] (:regressed-tools (first ops)))
+                      (str/includes? (:suggestion (first ops)) "bad-fix"))))])

@@ -455,3 +455,29 @@
         (is (str/includes? (:suggestion (first sig-opps)) "--signature shell:timeout"))
         (is (= {:added 1 :skipped 0} first-prop))
         (is (= {:added 0 :skipped 1} second-prop))))))
+
+(deftest analyze-and-propose-close-post-fix-regression-loop
+  ;; ADR 0197: measured post-fix regressions surface as :fix-regression opportunities
+  ;; in rsi/analyze & rsi/propose! (deduplicated), while :pending and clean fixes stay silent.
+  (with-tmp-home
+    (fn [_tmp]
+      (let [turns (vec (repeat 25 {:usage/event :turn :provider :openai :ok true}))
+            observed {:fixes [{:id "pending-fix" :status :pending}
+                              {:id "clean-fix" :status :measured-window
+                               :comparison {:regressed-tools [] :signature-deltas {:worsened [] :new []}}}
+                              {:id "v1.195.0-patch" :status :measured-window
+                               :comparison {:regressed-tools ["shell"]
+                                            :signature-deltas {:worsened ["shell:timeout"]
+                                                               :new ["shell:exit-124"]}}}]}
+            analysis (rsi/analyze {:events turns :min-events 20 :evidence observed})
+            reg-opps (filterv #(= :fix-regression (:kind %)) (:opportunities analysis))
+            first-prop (rsi/propose! {:events turns :min-events 20 :evidence observed})
+            second-prop (rsi/propose! {:events turns :min-events 20 :evidence observed})]
+        (is (= 1 (count reg-opps)))
+        (is (= "v1.195.0-patch" (:fix/id (first reg-opps))))
+        (is (= ["shell"] (:regressed-tools (first reg-opps))))
+        (is (= ["shell:timeout"] (:worsened-signatures (first reg-opps))))
+        (is (= ["shell:exit-124"] (:new-signatures (first reg-opps))))
+        (is (str/includes? (:suggestion (first reg-opps)) "v1.195.0-patch"))
+        (is (= {:added 1 :skipped 0} first-prop))
+        (is (= {:added 0 :skipped 1} second-prop))))))
