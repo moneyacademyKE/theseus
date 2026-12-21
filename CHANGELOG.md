@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.38.0 - 2026-12-21
+
+### Added & Fixed — Live REPL `spec` Introspection (ADR 0239), Consecutive-Only Loop Guard, & Serialized Flow/Plan Cards
+
+- **Live REPL `spec` Introspection (`src/bb_agent/repl_retest.clj` `inspect-spec!`, `src/bb_agent/repl.clj`, `src/bb_agent/tools.clj`, ADR 0239):** Inspect registered Clojure specs in the live nREPL via `repl_eval {:action "inspect" :kind "spec" :target ":ns/name"}` (or `ns/name`), cleanly distinguishing absent specs from invalid requests or failed lookups without loading the target namespace.
+- **Consecutive-Only Loop Guard (`src/bb_agent/core.clj`):** Expanded `mutated?` to include `clj_edit`, `run_workflow`, and `shell`, and decayed non-current keys from `seen-calls` whenever other tools intervene — eliminating false-positive turn kills on RDD edit-test-edit (`repl_eval {:action "test"}`) and periodic `plan`/`beads` checks while preserving consecutive-repeat, 2-step cyclic (`tool-repeat`), and failure-signature (`doom-loop`) protection.
+- **Telegram Flow & Plan Card Hardening (`src/bb_agent/telegram_intake.clj`, `src/bb_agent/telegram_flow.clj`):** Passed `(not (false? (:turn/ok turn)))` to `flow/settle!` at both turn-settle sites (so aborted turns settle as `❌ Failed`, never `✅ Finished`), serialized async `settle!` through the single `upsert!` worker with immediate wake on `:settled` (eliminating the `⚙️ Working` overwrite race), and cached `plan-msg-id` per `[chat-id thread-id title]` with deleted-message recovery so multi-turn sessions edit one Plan Card in place.
+- **Tests & Chaos (275 Probes):** Added unit/e2e regressions in `test/bb_agent/rdd_journal_test.clj`, `test/e2e/loop_guard_test.clj`, and `test/bb_agent/telegram_flow_test.clj`, updated stale pins in `test/bb_agent/preflight_test.clj` (retired `goal_watch.bb` → 6 guarded sites), `test/bb_agent/chaos_certification_test.clj` (`275`), and `test/e2e/telegram_flow_test.clj`, plus deterministic chaos probe `:v238-repl-spec-introspection-and-loop-guard-card-fixes` in `src/bb_agent/chaos_probes_v196.clj` (`275/275`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 292, :never-run 0, :ghost 0, :exit 0}`
+- `bb certify`: `{:passed 275, :total 275, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `e2e.telegram-flow-test` + `bb-agent.telegram-flow-test` + `e2e.loop-guard-test` + `bb-agent.rdd-journal-test` + `bb-agent.preflight-test`: `{:tests 61, :assertions 342, :failures 0, :errors 0, :exit 0}`
+
 ## v2.37.0 - 2026-12-21
 
 ### Fixed — RSI Topic Forensic Wart Fixes: `/model` Session-Override Sync, Argument Healing, & 1-Arg Workflow `parallel` (ADR 0238)
