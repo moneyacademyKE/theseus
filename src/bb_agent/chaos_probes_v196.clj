@@ -1865,4 +1865,32 @@
                  (and (false? (:ok? bad))
                       (= :spec (:inspect/kind bad))
                       (str/includes? (str (:error bad)) "qualified")
-                      (str/includes? html "❌ Failed"))))])
+                      (str/includes? html "❌ Failed"))))
+   (run-probe :v239-tiktok-channel-intake-preserves-ordinary-posts-and-records-creator
+              #(let [home (str (fs/create-temp-dir {:prefix "theseus-chaos-v239-sv-"}))
+                     parse-url (requiring-resolve 'bb-agent.telegram-social-video/parse-tiktok-video-url)
+                     rec! (requiring-resolve 'bb-agent.telegram-social-video/record-watched-creator!)
+                     part! (requiring-resolve 'bb-agent.telegram-social-video/partition-updates!)
+                     cpath (requiring-resolve 'bb-agent.telegram-social-video/channel-route-path)
+                     crpath (requiring-resolve 'bb-agent.telegram-social-video/creators-path)]
+                 (try
+                   (with-redefs [config/home (constantly home)
+                                 config/load-config (constantly {:telegram {:allowed-user-ids [33]}})]
+                     (fs/create-dirs (fs/parent (cpath)))
+                     (spit (cpath)
+                           (pr-str {:chat-id -1006088420675 :destination-kind :channel
+                                    :publisher-id 33 :user-id 33 :user-ids [33] :since 100}))
+                     (let [ord {:update_id 1 :channel_post {:chat {:id -1006088420675 :type "channel"}
+                                                            :message_id 2 :date 101 :text "plain chat"}}
+                           vid {:update_id 2 :channel_post {:chat {:id -1006088420675 :type "channel"}
+                                                            :message_id 3 :date 102
+                                                            :text "https://www.tiktok.com/@demo/video/7400000000000000009"}}
+                           [o h] (part! {:telegram {:allowed-user-ids [33]}} [ord vid])
+                           p (parse-url "https://www.tiktok.com/@Demo/video/7400000000000000009")
+                           _ (rec! (:url p))
+                           saved ((requiring-resolve 'clojure.edn/read-string) (slurp (crpath)))]
+                       (and (= [ord] o)
+                            (= [vid] h)
+                            (= "demo" (:handle p))
+                            (contains? saved "demo"))))
+                   (finally (fs/delete-tree home)))))])

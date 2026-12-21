@@ -192,3 +192,46 @@
              (is (= "sendVideo" (ffirst @api-calls)))))
          (finally
            (fs/delete-if-exists tmp-vid)))))))
+
+(deftest broadcast-channel-intake-preserves-ordinary-posts-and-records-watched-creator
+  (in-temp-home
+   (fn []
+     (let [chan-route {:chat-id -1006088420675 :destination-kind :channel
+                       :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33]}}
+           ordinary-post {:update_id 601
+                          :channel_post {:chat {:id -1006088420675 :type "channel"}
+                                         :message_id 10 :date 1234567895 :text "hello channel"}}
+           tiktok-post {:update_id 602
+                        :channel_post {:chat {:id -1006088420675 :type "channel"}
+                                       :message_id 11 :date 1234567896
+                                       :text "check https://www.tiktok.com/@creator_one/video/7400000000000000001"}}
+           tmp-vid (str (fs/create-temp-file {:prefix "sv-chan-" :suffix ".mp4"}))
+           api-calls (atom [])]
+       (try
+         (spit tmp-vid "fake-mp4")
+         (aio/write-private-file! (social/channel-route-path) (pr-str chan-route))
+         (with-redefs [config/load-config (constantly bot-cfg)
+                       video/with-video! (fn [url sink]
+                                           (sink {:path tmp-vid :width 1080 :height 1920
+                                                  :duration 8.0 :title "Clip" :resolved-url url}))
+                       delivery/post-api (fn [_ method req routing _]
+                                           (swap! api-calls conj [method req routing])
+                                           {:attempts 1 :message-id 950})]
+           (let [[ordinary handled] (social/partition-updates! bot-cfg [ordinary-post tiktok-post])]
+             (is (= [ordinary-post] ordinary)
+                 "ordinary non-TikTok channel posts must stay in ordinary for normal chat")
+             (is (= [tiktok-post] handled)
+                 "TikTok channel post is queued for download"))
+           (let [res (social/drain-one! bot-cfg)
+                 creators (aio/read-edn-safe (social/creators-path) {})
+                 seen (aio/read-edn-safe (social/creator-seen-path) {})]
+             (is (= :sent (:status res)))
+             (is (= 950 (:sent-id res)))
+             (is (= "sendVideo" (ffirst @api-calls)))
+             (is (contains? creators "creator_one")
+                 "downloaded TikTok creator is automatically recorded in creators.edn")
+             (is (= ["7400000000000000001"] (get-in seen ["creator_one" :post-ids]))
+                 "downloaded video ID is seeded into creator-seen.edn")))
+         (finally
+           (fs/delete-if-exists tmp-vid)))))))

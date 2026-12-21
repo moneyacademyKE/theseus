@@ -18,7 +18,107 @@
 
 (defn route-path [] (state-path "route.edn"))
 
-(defn- route [] (aio/read-edn-safe (route-path) nil))
+(defn channel-route-path [] (state-path "channel-route.edn"))
+
+(defn creators-path [] (state-path "creators.edn"))
+
+(defn creator-seen-path [] (state-path "creator-seen.edn"))
+
+(def ^:private tiktok-video-url-re
+  #"(?i)https?://(?:www\.|m\.)?tiktok\.com/@([A-Za-z0-9._-]+)/video/(\d+)")
+
+(defn parse-tiktok-video-url
+  "Extract {:handle :id :url :profile-url} from a canonical TikTok video URL, or nil."
+  [url]
+  (when-let [[_ handle vid] (and (string? url) (re-find tiktok-video-url-re (str/trim url)))]
+    (let [h (str/lower-case handle)]
+      {:handle h
+       :id vid
+       :url (str "https://www.tiktok.com/@" h "/video/" vid)
+       :profile-url (str "https://www.tiktok.com/@" h)})))
+
+(defn record-watched-creator!
+  "Record a TikTok creator from a channel video URL into creators.edn and seed
+   the downloaded video ID into creator-seen.edn so hourly checks never re-post it."
+  [url]
+  (when-let [{:keys [handle id profile-url]} (parse-tiktok-video-url url)]
+    (let [now (str (java.time.Instant/now))
+          cpath (creators-path)
+          spath (creator-seen-path)]
+      (aio/with-file-lock (str cpath ".lock")
+        (fn []
+          (let [creators (or (aio/read-edn-safe cpath {}) {})
+                old (get creators handle)
+                entry (merge old {:handle handle :profile-url profile-url
+                                  :added-at (or (:added-at old) now)})]
+            (aio/write-private-file! cpath (pr-str (assoc creators handle entry))))))
+      (aio/with-file-lock (str spath ".lock")
+        (fn []
+          (let [seen (or (aio/read-edn-safe spath {}) {})
+                old (get seen handle {})
+                ids (->> (cons id (:post-ids old)) (filter string?) distinct (take 500) vec)]
+            (aio/write-private-file! spath (pr-str (assoc seen handle (assoc old :post-ids ids)))))))
+      {:handle handle :id id :profile-url profile-url})))
+
+
+(defn register-channel-route!
+  "Persist a channel route only after verifying allowed-owner admin authority and bot posting permission."
+  [cfg chat-id]
+  (let [api (requiring-resolve 'bb-agent.telegram-lifecycle/api-get)
+        tg (:telegram cfg)
+        req {:headers {"accept" "application/json"}}
+        chat (get-in (api tg "getChat" (assoc req :query-params {:chat_id chat-id})) [:result])
+        admins (get-in (api tg "getChatAdministrators" (assoc req :query-params {:chat_id chat-id})) [:result])
+        owners (set (:allowed-user-ids tg))
+        publisher (some (fn [{:keys [user status]}]
+                          (when (and (contains? owners (:id user))
+                                     (contains? #{"administrator" "creator"} status))
+                            (:id user))) admins)
+        bot (get-in (api tg "getMe" req) [:result])
+        bot-member (get-in (api tg "getChatMember"
+                                (assoc req :query-params {:chat_id chat-id :user_id (:id bot)})) [:result])]
+    (when-not (and (= "channel" (:type chat)) publisher
+                   (= "administrator" (:status bot-member))
+                   (true? (:can_post_messages bot-member)))
+      (throw (ex-info "Channel route failed authority/posting preflight"
+                      {:chat-id chat-id :chat-type (:type chat)
+                       :owner-admin? (boolean publisher) :bot-status (:status bot-member)
+                       :bot-can-post? (:can_post_messages bot-member)})))
+    (let [saved {:chat-id chat-id :destination-kind :channel :publisher-id publisher
+                 :user-id publisher :user-ids [publisher]
+                 :since (quot (System/currentTimeMillis) 1000)}]
+      (aio/write-private-file! (channel-route-path) (pr-str saved))
+      (assoc saved :target {:chat-id chat-id :type :channel}))))
+
+(defn- target-route [r]
+  (assoc r :target (if (= :channel (:destination-kind r))
+                     {:chat-id (:chat-id r) :type :channel}
+                     (cond-> {:chat-id (:chat-id r)}
+                       (:topic-id r) (assoc :topic-id (:topic-id r))))))
+
+
+
+(defn- route []
+  (some-> (aio/read-edn-safe (route-path) nil) target-route))
+
+(defn- channel-route []
+  (when-let [stored (aio/read-edn-safe (channel-route-path) nil)]
+    (let [cfg (config/load-config)
+          publisher (:publisher-id stored)]
+      (when (and (= :channel (:destination-kind stored))
+                 (integer? (:chat-id stored)) (neg? (:chat-id stored))
+                 (nil? (:topic-id stored))
+                 (pos-int? publisher) (= publisher (:user-id stored))
+                 (contains? (set (get-in cfg [:telegram :allowed-user-ids])) publisher)
+                 (guard/operator? cfg publisher)
+                 (pos-int? (:since stored)))
+        (target-route stored)))))
+
+
+
+
+
+
 
 (defn- route-user-ids [{:keys [user-id user-ids] :as rule}]
   (let [ids (if (contains? rule :user-ids) user-ids [user-id])]
@@ -28,34 +128,70 @@
 (defn- route-user? [cfg rule user-id]
   (and (contains? (route-user-ids rule) user-id) (guard/operator? cfg user-id)))
 
-(defn- authorized-route? [cfg {:keys [chat-id topic-id publisher-id since] :as rule}]
-  (and (integer? chat-id) (neg? chat-id)
-       (integer? topic-id) (<= 2 topic-id Integer/MAX_VALUE)
-       (pos-int? since) (or (nil? publisher-id) (pos-int? publisher-id))
-       (some #(guard/operator? cfg %) (route-user-ids rule))))
 
-(defn- pinned-message? [{:keys [chat-id topic-id since]}
+(defn- authorized-route? [cfg {:keys [chat-id topic-id publisher-id since destination-kind target] :as rule}]
+  (let [channel? (= :channel destination-kind)
+        user-ids (route-user-ids rule)]
+    (and (integer? chat-id) (neg? chat-id)
+         (if channel?
+           (and (nil? topic-id) (= :channel (:type target))
+                (= chat-id (:chat-id target)) (pos-int? publisher-id)
+                (route-user? cfg rule publisher-id))
+           (and (integer? topic-id) (<= 2 topic-id Integer/MAX_VALUE)))
+         (pos-int? since) (or (nil? publisher-id) (pos-int? publisher-id))
+         (seq user-ids) (some #(guard/operator? cfg %) user-ids))))
+
+(defn- active-routes [cfg]
+  (filter #(authorized-route? cfg %) (keep identity [(route) (channel-route)])))
+
+(defn- route-for-update [cfg update]
+  (let [message (or (:channel_post update) (:message update))
+        chat-id (get-in message [:chat :id])]
+    (some #(when (= chat-id (:chat-id %)) %) (active-routes cfg))))
+
+
+(defn- pinned-message? [{:keys [chat-id topic-id since destination-kind]}
                         {:keys [chat date message_id from sender_chat] :as message}]
-  (and (= chat-id (:id chat)) (= "supergroup" (:type chat))
-       (= topic-id (group/topic-id message))
-       (not (:is_bot from)) (nil? sender_chat)
-       (pos-int? message_id) (integer? date) (>= date since)))
+  (let [channel? (= :channel destination-kind)
+        destination? (if channel?
+                       (and (= "channel" (:type chat))
+                            (or (nil? sender_chat) (= chat-id (:id sender_chat))))
+                       (and (= "supergroup" (:type chat))
+                            (= topic-id (group/topic-id message))))]
+    (and (= chat-id (:id chat)) destination?
+         (if channel? true (and (not (:is_bot from)) (nil? sender_chat)))
+         (pos-int? message_id) (integer? date) (>= date since))))
 
 (defn- publisher-video? [{:keys [publisher-id] :as rule} message]
   (and (some? publisher-id) (= publisher-id (get-in message [:from :id]))
        (pinned-message? rule message)
        (or (:video message) (= "video/mp4" (get-in message [:document :mime_type])))))
 
-(defn jobs-for [cfg {:keys [chat-id topic-id] :as rule} {:keys [message]}]
-  (let [{:keys [from message_id text caption entities caption_entities]} message
-        user-id (:id from)]
-    (when (and (authorized-route? cfg rule) (pinned-message? rule message)
-               (route-user? cfg rule user-id) (not (publisher-video? rule message)))
-      (let [hidden-links (keep #(when (= "text_link" (:type %)) (:url %))
-                               (concat entities caption_entities))]
-        (mapv (fn [url] {:chat-id chat-id :topic-id topic-id :message-id message_id
-                         :user-id user-id :url url})
-              (video/links (str/join " " (concat [text caption] hidden-links))))))))
+(defn jobs-for [cfg {:keys [chat-id topic-id destination-kind publisher-id since] :as rule}
+                {:keys [message channel_post]}]
+  (let [channel-post? (some? channel_post)
+        message (or channel_post message)
+        submitter-id (if (= :channel destination-kind) publisher-id (get-in message [:from :id]))]
+    (when (and (or (not channel-post?) (= :channel destination-kind))
+               (authorized-route? cfg rule)
+               (pinned-message? rule message)
+               (route-user? cfg rule submitter-id)
+               (not (publisher-video? rule message)))
+      (mapv (fn [url]
+              (cond-> {:chat-id chat-id :topic-id topic-id :message-id (:message_id message)
+                       :user-id submitter-id :url url}
+                (= :channel destination-kind)
+                (assoc :destination-kind :channel :publisher-id publisher-id :since since)))
+            (video/links (str/join " "
+                                   (concat [(:text message) (:caption message)]
+                                           (keep #(when (= "text_link" (:type %)) (:url %))
+                                                 (concat (:entities message)
+                                                         (:caption_entities message))))))))))
+
+(defn route-destination [rule]
+  (if (= :channel (:destination-kind rule))
+    (:target rule)
+    {:type :forum :chat-id (:chat-id rule) :topic-id (:topic-id rule)}))
 
 (defn- ledger-path [] (state-path "jobs.edn"))
 
@@ -82,19 +218,22 @@
 (defn- job-key [{:keys [chat-id message-id url]}] [chat-id message-id url])
 
 (defn partition-updates!
-  "Persist new work BEFORE acknowledging a request. Return [ordinary-updates
-   handled-updates]. Redeliveries and publisher videos are handled without queuing."
+  "Persist eligible TikTok posts before acknowledging them; return [ordinary handled]."
   [cfg updates]
-  (let [rule (route)]
-    (if-not (authorized-route? cfg rule)
+  (let [routes (active-routes cfg)]
+    (if (empty? routes)
       [updates []]
       (let [[ordinary handled queued]
-            (reduce (fn [[ordinary handled queued] u]
-                      (if (publisher-video? rule (:message u))
-                        [ordinary (conj handled u) queued]
-                        (if-let [requests (seq (jobs-for cfg rule u))]
-                          [ordinary (conj handled u) (into queued requests)]
-                          [(conj ordinary u) handled queued])))
+            (reduce (fn [[ordinary handled queued] update]
+                      (if-let [rule (route-for-update cfg update)]
+                        (let [message (or (:channel_post update) (:message update))
+                              requests (jobs-for cfg rule update)]
+                          (cond
+                            (seq requests) [ordinary (conj handled update) (into queued requests)]
+                            (publisher-video? rule message)
+                            [ordinary (conj handled update) queued]
+                            :else [(conj ordinary update) handled queued]))
+                        [(conj ordinary update) handled queued]))
                     [[] [] []] updates)]
         (when (seq queued)
           (change-ledger!
@@ -102,7 +241,7 @@
              (reduce (fn [s job]
                        (let [k (job-key job)]
                          (if (contains? s k) s
-                             (assoc s k (assoc job :status :queued :since (:since rule))))))
+                             (assoc s k (assoc job :status :queued :since (:since job))))))
                      state queued))))
         [ordinary handled]))))
 
@@ -120,17 +259,22 @@
    :userbot-busy "The userbot is busy. No video was posted."
    :upload-unconfirmed "I couldn’t confirm the upload. I won’t resend it automatically."})
 
-(defn notify-failure! [cfg {:keys [chat-id topic-id message-id reason]}]
+(defn notify-failure! [cfg {:keys [chat-id topic-id message-id reason destination-kind]}]
   ;; No topic fallback, no model, and no upstream error text in the group.
   (try
-    (delivery/post-api
-     (:telegram cfg) "sendMessage"
-     {:headers {"content-type" "application/json"}
-      :body (json/generate-string
-             {:chat_id chat-id :message_thread_id topic-id
-              :reply_parameters {:message_id message-id :allow_sending_without_reply true}
-              :text (get notices reason "I couldn’t prepare a playable video from that link.")})}
-     {:chat-id chat-id :thread-id topic-id} delivery/default-runtime)
+    (let [channel? (= :channel destination-kind)
+          thread-id (when-not channel? topic-id)
+          target (if channel? {:type :channel :chat-id chat-id}
+                     {:type :forum :chat-id chat-id :topic-id topic-id})]
+      (delivery/post-api
+       (:telegram cfg) "sendMessage"
+       {:headers {"content-type" "application/json"}
+        :body (json/generate-string
+               (cond-> {:chat_id chat-id
+                        :reply_parameters {:message_id message-id :allow_sending_without_reply true}
+                        :text (get notices reason "I couldn’t prepare a playable video from that link.")}
+                 thread-id (assoc :message_thread_id thread-id)))}
+       target delivery/default-runtime))
     (catch Exception _
       (binding [*out* *err*] (println "[social-video] Could not post the failure notice.")))))
 
@@ -155,27 +299,27 @@
 (def ^:private bot-api-video-max-bytes (* 45 1024 1024))
 
 (defn- send-via-bot-api!
-  "Fast HTTPS multipart upload via Telegram Bot API `sendVideo` for videos
-   <= 45 MB (avoids MTProto userbot socket stalls while keeping native
-   streaming playback in the target forum topic)."
+  "Fast HTTPS multipart upload via Telegram Bot API sendVideo."
   [cfg job {:keys [path width height duration] :as media}]
-  (let [parts (cond-> [{:name "chat_id" :content (str (:chat-id job))}
-                       {:name "message_thread_id" :content (str (:topic-id job))}
+  (let [channel? (= :channel (:destination-kind job))
+        parts (cond-> [{:name "chat_id" :content (str (:chat-id job))}
                        {:name "caption" :content (label media)}
                        {:name "supports_streaming" :content "true"}]
+                (not channel?) (conj {:name "message_thread_id" :content (str (:topic-id job))})
                 (pos-int? width) (conj {:name "width" :content (str width)})
                 (pos-int? height) (conj {:name "height" :content (str height)})
                 (and (number? duration) (pos? (double duration)))
                 (conj {:name "duration" :content (str (Math/round (double duration)))})
                 :always (conj {:name "video" :content (io/file path)}))
+        thread-id (when-not channel? (:topic-id job))
         res (delivery/post-api (:telegram cfg) "sendVideo"
                                {:multipart parts :timeout 120000}
-                               {:chat-id (:chat-id job) :thread-id (:topic-id job)}
+                               {:chat-id (:chat-id job) :thread-id thread-id}
                                delivery/default-runtime)]
     {:status :ok
-     :data {:message_id (:message-id res)
-            :topic_verified true
-            :topic_id (:topic-id job)}}))
+     :data (cond-> {:message_id (:message-id res)}
+             channel? (assoc :destination_verified true)
+             (not channel?) (assoc :topic_verified true :topic_id (:topic-id job)))}))
 
 (defn- use-bot-api-fast-path? [cfg path]
   (and (not (str/blank? (str (get-in cfg [:telegram :token]))))
@@ -184,22 +328,46 @@
        (<= (fs/size path) bot-api-video-max-bytes)))
 
 (defn- send! [cfg job {:keys [path width height duration] :as media}]
-  (if (use-bot-api-fast-path? cfg path)
+  (if (or (= :channel (:destination-kind job))
+          (use-bot-api-fast-path? cfg path))
     (send-via-bot-api! cfg job media)
     (let [args {:action "upload-video" :chat (:chat-id job) :topic_id (:topic-id job)
                 :file_path path :caption (label media) :width width :height height :duration duration}
           approved (assoc cfg :userbot/operator-approved? true)]
       (loop [attempt 1]
         (let [result (userbot/run-userbot-tool args approved)]
-          ;; Only lock contention proves the sidecar never attempted a send.
           (if (and (:lock-busy? result) (< attempt 6))
             (do (Thread/sleep 3000) (recur (inc attempt)))
             result))))))
 
 (defn- matching-route? [cfg rule job]
   (and (route-user? cfg rule (:user-id job))
-       (= (select-keys rule [:chat-id :topic-id :since])
-          (select-keys job [:chat-id :topic-id :since]))))
+       (= (:chat-id rule) (:chat-id job))
+       (= (:topic-id rule) (:topic-id job))
+       (or (nil? (:since job)) (= (:since rule) (:since job)))
+       (if (= :channel (:destination-kind rule))
+         (and (= :channel (:destination-kind job))
+              (= (:publisher-id rule) (:publisher-id job)))
+         true)))
+
+(defn deliver-channel-video!
+  "Download one video URL via `social-video/with-video!` and upload it to a
+   registered broadcast channel via Bot API `sendVideo`."
+  [cfg chat-id url]
+  (let [rule (some #(when (and (= :channel (:destination-kind %)) (= chat-id (:chat-id %))) %)
+                   (active-routes cfg))]
+    (when-not rule
+      (throw (ex-info "No authorized channel route for chat" {:chat-id chat-id})))
+    (video/with-video!
+     url
+     (fn [media]
+       (let [job {:chat-id chat-id :destination-kind :channel
+                  :user-id (:publisher-id rule) :publisher-id (:publisher-id rule)
+                  :url url}
+             res (send-via-bot-api! cfg job media)]
+         (when-not (and (= :ok (:status res)) (pos-int? (get-in res [:data :message_id])))
+           (throw (ex-info "Channel video send was not confirmed" {:result res})))
+         (get-in res [:data :message_id]))))))
 
 (defn- process-job! [cfg job]
   (let [started-send? (volatile! false)]
@@ -207,17 +375,23 @@
       (video/with-video!
        (:url job)
        (fn [media]
-         (let [rule (route)
-               live-cfg (config/load-config)]
-           (if (and (authorized-route? live-cfg rule) (matching-route? live-cfg rule job))
+         (let [live-cfg (config/load-config)
+               rule (some #(when (matching-route? live-cfg % job) %) (active-routes live-cfg))]
+           (if (and rule (authorized-route? live-cfg rule))
              (do
                (finish! job :sending {})
                (vreset! started-send? true)
-               (let [{:keys [status data lock-busy?]} (send! live-cfg job media)]
+               (let [{:keys [status data lock-busy?]} (send! live-cfg job media)
+                     delivered? (if (= :channel (:destination-kind job))
+                                  (true? (:destination_verified data))
+                                  (and (true? (:topic_verified data))
+                                       (= (:topic-id job) (:topic_id data))))]
                  (cond
-                   (and (= :ok status) (pos-int? (:message_id data))
-                        (true? (:topic_verified data)) (= (:topic-id job) (:topic_id data)))
-                   (finish! job :sent {:sent-id (:message_id data)})
+                   (and (= :ok status) (pos-int? (:message_id data)) delivered?)
+                   (do
+                     (when (= :channel (:destination-kind job))
+                       (record-watched-creator! (or (:resolved-url media) (:url job))))
+                     (finish! job :sent {:sent-id (:message_id data)}))
                    lock-busy? (fail! cfg job :failed :userbot-busy)
                    :else (fail! cfg job :unconfirmed :upload-unconfirmed))))
              (finish! job :cancelled {})))))
@@ -229,24 +403,24 @@
           (fail! cfg job :failed (or (:reason (ex-data e)) :processing)))))))
 
 (defn drain-one! [cfg]
-  (when (authorized-route? cfg (route))
+  (when (seq (active-routes cfg))
     (aio/with-file-lock (state-path "worker.lock")
       (fn []
-        (let [rule (route)]
-          (when (authorized-route? cfg rule)
-            (when-let [job (->> (jobs)
-                                (filter #(and (#{:sending :queued} (:status %))
-                                              (matching-route? cfg rule %)))
-                                (sort-by (juxt :message-id :url)) first)]
-              (if (= :sending (:status job))
-                (fail! cfg job :unconfirmed :upload-unconfirmed)
-                (process-job! cfg job)))))))))
+        (when-let [job (->> (jobs)
+                            (filter #(and (#{:sending :queued} (:status %))
+                                          (some (fn [rule] (matching-route? cfg rule %))
+                                                (active-routes cfg))))
+                            (sort-by (juxt :message-id :url)) first)]
+          (if (= :sending (:status job))
+            (fail! cfg job :unconfirmed :upload-unconfirmed)
+            (process-job! cfg job)))))))
 
 (defonce ^:private worker (delay (lane/make-lanes {:max-workers 1 :name-prefix "social-video"})))
 (defonce ^:private working? (atom false))
 
+
 (defn kick! [cfg]
-  (when (and (authorized-route? cfg (route))
+  (when (and (seq (active-routes cfg))
              (compare-and-set! working? false true))
     (lane/submit! @worker :social-video
       (fn []

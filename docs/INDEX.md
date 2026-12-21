@@ -1,5 +1,6 @@
 # Theseus Documentation Index
 
+- [ADR 0240 — Broadcast-Channel TikTok Intake & Recurring Creator Watch (v2.39.0)](adr/0240-v2-39-0-tiktok-channel-intake-and-creator-watch.md)
 - [ADR 0239 — Inspect live Clojure specs from the RDD REPL (v2.38.0)](adr/0239-v2-38-0-repl-spec-introspection.md)
 
 - [ADR 0189 — Preview the actual edit before writing (v1.186.0)](adr/0189-v1-186-0-edit-preview.md)

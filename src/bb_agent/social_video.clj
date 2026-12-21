@@ -250,9 +250,10 @@
         tools (tools!)
         dir (fs/create-temp-dir {:prefix "theseus-social-video-"})]
     (try
-      (let [{:keys [path title]} (download! tools (resolve-link! url) dir)
+      (let [resolved (resolve-link! url)
+            {:keys [path title]} (download! tools resolved dir)
             media (normalize! tools path (str (fs/path dir "video.mp4")))]
-        (f (assoc media :title title)))
+        (f (assoc media :title title :resolved-url resolved)))
       (finally
         (try (fs/delete-tree dir)
              (catch Exception _
