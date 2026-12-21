@@ -5,6 +5,7 @@
             [bb-agent.config :as config]
             [bb-agent.preflight :as preflight]
             [bb-agent.telegram-delivery :as telegram]
+            [bb-agent.telegram-social-video :as social-video]
             [cheshire.core :as json]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -387,13 +388,12 @@
                 {:method "sendMediaGroup"
                  :payload
                  {"media"
-                  (json/generate-string
-                   (mapv (fn [index item]
-                           (cond-> item
-                             (and (zero? batch-index) (zero? index)
-                                  (seq post-caption))
-                             (assoc :caption post-caption)))
-                         (range) batch))}}))
+                  (mapv (fn [index item]
+                          (cond-> item
+                            (and (zero? batch-index) (zero? index)
+                                 (seq post-caption))
+                            (assoc :caption post-caption)))
+                        (range) batch)}}))
              vec)))))
 
 (defn- state-with-seen [state post]
@@ -427,7 +427,7 @@
                             (update :pending-batches dissoc (:id post)))
                         dry-run?)
         (let [{:keys [method payload]} (nth batches index)]
-          (when-not dry-run? (send-fn method payload chat-id))
+          (send-fn method payload chat-id)
           (recur (inc index)
                  (persist-state! path
                                  (assoc-in current [:pending-batches (:id post)]
@@ -445,8 +445,12 @@
         path (or path (state-path))
         send-fn (or send-fn
                     (fn [method payload destination]
-                      (telegram/post-api telegram-config (keyword method) payload
-                                         {:chat-id destination} {})))
+                      (telegram/post-api (:telegram telegram-config) method
+                                         {:headers {"content-type" "application/json"}
+                                          :body (json/generate-string
+                                                 (assoc payload "chat_id" destination))}
+                                         {:chat-id destination}
+                                         telegram/default-runtime)))
         {:keys [mode access-token expected-username]} (validate-settings! settings)
         embed-feed (when (= :public-embed mode)
                      (fetch-public-embed! request-fn expected-username))
@@ -458,8 +462,7 @@
                    (fn [method payload destination]
                      (swap! previews conj {:method method :chat-id destination
                                            :media-items (if (= method "sendMediaGroup")
-                                                          (count (json/parse-string
-                                                                  (get payload "media") true))
+                                                          (count (get payload "media"))
                                                           1)}))
                    send-fn)]
     (when-not (= expected-username (:username account))
@@ -545,13 +548,7 @@
                 {:chat-id effective-chat-id
                  :destination-kind :channel
                  :publisher-id allowed-user}
-                (try
-                  (edn/read-string (slurp (io/file (config/home) "state" "social-video"
-                                                    "channel-route.edn")))
-                  (catch Exception e
-                    (binding [*out* *err*]
-                      (println "[instagram-watch] could not read channel-route.edn:" (.getMessage e)))
-                    nil)))
+                (social-video/instagram-channel-route app-config))
         result (run-once! {:settings settings
                            :telegram-config app-config
                            :route route

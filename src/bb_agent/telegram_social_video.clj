@@ -20,6 +20,8 @@
 
 (defn channel-route-path [] (state-path "channel-route.edn"))
 
+(defn instagram-channel-route-path [] (state-path "instagram-channel-route.edn"))
+
 (defn creators-path [] (state-path "creators.edn"))
 
 (defn creator-seen-path [] (state-path "creator-seen.edn"))
@@ -61,8 +63,8 @@
       {:handle handle :id id :profile-url profile-url})))
 
 
-(defn register-channel-route!
-  "Persist a channel route only after verifying allowed-owner admin authority and bot posting permission."
+(defn- verified-channel-route
+  "Build a route only after verifying an allowed owner's admin authority and the bot's posting permission."
   [cfg chat-id]
   (let [api (requiring-resolve 'bb-agent.telegram-lifecycle/api-get)
         tg (:telegram cfg)
@@ -77,18 +79,16 @@
         bot (get-in (api tg "getMe" req) [:result])
         bot-member (get-in (api tg "getChatMember"
                                 (assoc req :query-params {:chat_id chat-id :user_id (:id bot)})) [:result])]
-    (when-not (and (= "channel" (:type chat)) publisher
+    (when-not (and (= chat-id (:id chat)) (= "channel" (:type chat)) publisher
                    (= "administrator" (:status bot-member))
                    (true? (:can_post_messages bot-member)))
       (throw (ex-info "Channel route failed authority/posting preflight"
                       {:chat-id chat-id :chat-type (:type chat)
                        :owner-admin? (boolean publisher) :bot-status (:status bot-member)
                        :bot-can-post? (:can_post_messages bot-member)})))
-    (let [saved {:chat-id chat-id :destination-kind :channel :publisher-id publisher
-                 :user-id publisher :user-ids [publisher]
-                 :since (quot (System/currentTimeMillis) 1000)}]
-      (aio/write-private-file! (channel-route-path) (pr-str saved))
-      (assoc saved :target {:chat-id chat-id :type :channel}))))
+    {:chat-id chat-id :destination-kind :channel :publisher-id publisher
+     :user-id publisher :user-ids [publisher]
+     :since (quot (System/currentTimeMillis) 1000)}))
 
 (defn- target-route [r]
   (assoc r :target (if (= :channel (:destination-kind r))
@@ -96,15 +96,9 @@
                      (cond-> {:chat-id (:chat-id r)}
                        (:topic-id r) (assoc :topic-id (:topic-id r))))))
 
-
-
-(defn- route []
-  (some-> (aio/read-edn-safe (route-path) nil) target-route))
-
-(defn- channel-route []
-  (when-let [stored (aio/read-edn-safe (channel-route-path) nil)]
-    (let [cfg (config/load-config)
-          publisher (:publisher-id stored)]
+(defn- channel-route-for [cfg path]
+  (when-let [stored (aio/read-edn-safe path nil)]
+    (let [publisher (:publisher-id stored)]
       (when (and (= :channel (:destination-kind stored))
                  (integer? (:chat-id stored)) (neg? (:chat-id stored))
                  (nil? (:topic-id stored))
@@ -114,11 +108,47 @@
                  (pos-int? (:since stored)))
         (target-route stored)))))
 
+(defn- persist-channel-route! [path saved]
+  (aio/write-private-file! path (pr-str saved))
+  (target-route saved))
+
+
+
+(defn- route []
+  (some-> (aio/read-edn-safe (route-path) nil) target-route))
+
+(defn- channel-route [cfg]
+  (channel-route-for cfg (channel-route-path)))
 
 
 
 
 
+
+
+(defn instagram-channel-route
+  "Read the separately registered Instagram channel; never fall back to the shared channel."
+  [cfg]
+  (some-> (channel-route-for cfg (instagram-channel-route-path))
+          (assoc :platform :instagram)))
+
+(defn register-channel-route!
+  "Verify and persist the shared social-video channel."
+  [cfg chat-id]
+  (persist-channel-route! (channel-route-path) (verified-channel-route cfg chat-id)))
+
+(defn register-instagram-channel-route!
+  "Verify and persist an Instagram-only channel without altering the shared route."
+  [cfg chat-id]
+  (when (= chat-id (:chat-id (channel-route cfg)))
+    (throw (ex-info "Instagram requires a separate channel" {:chat-id chat-id})))
+  (let [path (instagram-channel-route-path)
+        saved (verified-channel-route cfg chat-id)
+        existing (instagram-channel-route cfg)]
+    (if (= (select-keys saved [:chat-id :publisher-id])
+           (select-keys existing [:chat-id :publisher-id]))
+      existing
+      (persist-channel-route! path (assoc saved :platform :instagram)))))
 
 (defn- route-user-ids [{:keys [user-id user-ids] :as rule}]
   (let [ids (if (contains? rule :user-ids) user-ids [user-id])]
@@ -142,7 +172,8 @@
          (seq user-ids) (some #(guard/operator? cfg %) user-ids))))
 
 (defn- active-routes [cfg]
-  (filter #(authorized-route? cfg %) (keep identity [(route) (channel-route)])))
+  (filter #(authorized-route? cfg %)
+          (keep identity [(instagram-channel-route cfg) (route) (channel-route cfg)])))
 
 (defn- route-for-update [cfg update]
   (let [message (or (:channel_post update) (:message update))
@@ -167,6 +198,13 @@
        (pinned-message? rule message)
        (or (:video message) (= "video/mp4" (get-in message [:document :mime_type])))))
 
+(defn- accepts-url? [rule url]
+  ;; `video/links` emits canonical www.instagram.com URLs for Instagram posts.
+  (case (:platform rule)
+    nil true
+    :instagram (and (string? url) (str/starts-with? url "https://www.instagram.com/"))
+    false))
+
 (defn jobs-for [cfg {:keys [chat-id topic-id destination-kind publisher-id since] :as rule}
                 {:keys [message channel_post]}]
   (let [channel-post? (some? channel_post)
@@ -177,11 +215,13 @@
                (pinned-message? rule message)
                (route-user? cfg rule submitter-id)
                (not (publisher-video? rule message)))
-      (mapv (fn [url]
-              (cond-> {:chat-id chat-id :topic-id topic-id :message-id (:message_id message)
-                       :user-id submitter-id :url url}
-                (= :channel destination-kind)
-                (assoc :destination-kind :channel :publisher-id publisher-id :since since)))
+      (into []
+            (comp (filter #(accepts-url? rule %))
+                  (map (fn [url]
+                         (cond-> {:chat-id chat-id :topic-id topic-id :message-id (:message_id message)
+                                  :user-id submitter-id :url url}
+                           (= :channel destination-kind)
+                           (assoc :destination-kind :channel :publisher-id publisher-id :since since)))))
             (video/links (str/join " "
                                    (concat [(:text message) (:caption message)]
                                            (keep #(when (= "text_link" (:type %)) (:url %))
@@ -344,6 +384,7 @@
   (and (route-user? cfg rule (:user-id job))
        (= (:chat-id rule) (:chat-id job))
        (= (:topic-id rule) (:topic-id job))
+       (accepts-url? rule (:url job))
        (or (nil? (:since job)) (= (:since rule) (:since job)))
        (if (= :channel (:destination-kind rule))
          (and (= :channel (:destination-kind job))
@@ -351,13 +392,13 @@
          true)))
 
 (defn deliver-channel-video!
-  "Download one video URL via `social-video/with-video!` and upload it to a
-   registered broadcast channel via Bot API `sendVideo`."
+  "Download and upload a supported video URL to a registered broadcast channel."
   [cfg chat-id url]
-  (let [rule (some #(when (and (= :channel (:destination-kind %)) (= chat-id (:chat-id %))) %)
+  (let [url (first (video/links url))
+        rule (some #(when (and (= :channel (:destination-kind %)) (= chat-id (:chat-id %))) %)
                    (active-routes cfg))]
-    (when-not rule
-      (throw (ex-info "No authorized channel route for chat" {:chat-id chat-id})))
+    (when-not (and rule url (accepts-url? rule url))
+      (throw (ex-info "No authorized channel route for this video" {:chat-id chat-id})))
     (video/with-video!
      url
      (fn [media]
