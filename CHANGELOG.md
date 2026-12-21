@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v2.41.0 - 2026-12-21
+
+### Added & Fixed — Progress-Aware Anti-Runaway Watchdog, Stuck-Job Autoheal, & Boot Plan Resume Age Gate (ADR 0242)
+
+- **Progress Guard (`src/bb_agent/progress_guard.clj`, `src/bb_agent/core.clj`, ADR 0242):** Pure zero-progress churn detector wired into `run-turn!`:
+  - **Same-file edit churn:** 6 consecutive edits to the same file without passing verification/plan advance → progress nudge + model escalation; 10 → 1-round graceful final synthesis.
+  - **Rolling error-ratio / syntax-thrash breaker:** 5 consecutive failing `clj_edit`/`repl_eval` calls OR `>=60%` errors over a 10-call window (catching distinct syntax errors that evade identical-signature `doom-loop`) → nudge + escalate, then graceful synthesis if persistent.
+  - **Stagnant-plan watchdog:** 25 rounds with an active plan and zero step completion → nudge; 40 → graceful synthesis.
+  - **Wall-clock deadline (`:max-turn-ms`, default 15 min) + graceful synthesis:** routes both `:max-turn-ms` and `:synthesize` verdicts through 1-round final summary synthesis when `:graceful-max-rounds? true`.
+- **Boot Plan Auto-Resume Age Gate (`src/bb_agent/telegram_lifecycle.clj`):** `collect-resumable-plan-turns` now skips active plans idle for >10 minutes so daemon restarts never resurrect stale plans into background spins.
+- **Included since `v2.40.0`:** daemon-free `theseus beads` CLI route (`94de5ef`, `bd-40c4`), `:review-only` bucket in `brain/recall-lessons` (`746ecb4`), stuck social-video job autoheal in `self_heal.clj` (`27125bb`), and channel-pinned `instagram_watch.clj` (`5618561`).
+- **Tests & Chaos (278 Probes):** Added `test/bb_agent/progress_guard_test.clj` (registered in `bb.edn`, `293/293`), deterministic chaos probe `:v241-progress-guard-edit-churn-syntax-thrash-and-boot-age-gate` in `src/bb_agent/chaos_probes_v196.clj`, and updated `test/bb_agent/chaos_certification_test.clj` (`278/278`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 293, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/progress_guard.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 278, :total 278, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `progress-guard-test` + `e2e.loop-guard-test` + `restart-checkpoint-test`: `{:tests 11, :assertions 43, :failures 0, :errors 0, :exit 0}`
+
 ## v2.40.0 - 2026-12-21
 
 ### Fixed — Telegram Flow/Plan Card Timeouts & Poll Errors: IPv4 Preference, Resettable HTTP/1.1 Client, & Shared Backoff (ADR 0241)
