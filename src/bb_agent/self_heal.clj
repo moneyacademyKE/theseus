@@ -161,7 +161,13 @@
          stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
          stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))
          stale-pts (pending-turns/stale-entries (pending-turn-staleness now-ms boot?))
-         big-logs (oversized-logs home max-log-bytes)]
+         big-logs (oversized-logs home max-log-bytes)
+         sv-jobs-path (fs/path home "state" "social-video" "jobs.edn")
+         sv-jobs (when (fs/regular-file? sv-jobs-path)
+                   (aio/read-edn-safe (str sv-jobs-path) nil))
+         stuck-sv (if (map? sv-jobs)
+                    (count (filter (fn [[_ v]] (contains? #{:sending :unconfirmed} (:status v))) sv-jobs))
+                    0)]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
@@ -170,6 +176,7 @@
       :dead-letters (outbox/dead-count {})
       :stale-dead-letters stale-dead
       :stale-pending-turns stale-pts
+      :stuck-social-video-jobs stuck-sv
       :stale-trajectories stale-trajs
       :stale-checkpoints stale-cps
       :stale-recipe-runs stale-rrs
@@ -177,7 +184,7 @@
       :oversized-logs big-logs
       :retention-reclaimable reclaimable
       :stale-tool-outputs stale-outs
-      :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases))})))
+      :healthy? (and (empty? corrupt) (empty? locks) (zero? expired-leases) (zero? stuck-sv))})))
 
 (defn plan-fs-directives
   "Pure: translate a `diagnose` map into a vector of pure filesystem repair directives (ADR 0236)."
@@ -258,6 +265,24 @@
              purged-dead (if (and purge-dead? (pos? (long (outbox/dead-count {}))))
                            (:purged (outbox/purge-dead! {} {:apply? true}))
                            0)
+             requeued-sv (if (pos? (long (or (:stuck-social-video-jobs diag) 0)))
+                           (let [jpath (str (fs/path home "state" "social-video" "jobs.edn"))
+                                 cnt (atom 0)]
+                             (aio/with-file-lock (str jpath ".lock")
+                               (fn []
+                                 (let [jobs (aio/read-edn-safe jpath nil)]
+                                   (when (map? jobs)
+                                     (let [updated (into {}
+                                                         (map (fn [[k v]]
+                                                                (if (contains? #{:sending :unconfirmed} (:status v))
+                                                                  (do (swap! cnt inc)
+                                                                      [k (-> v (dissoc :reason) (assoc :status :queued))])
+                                                                  [k v])))
+                                                         jobs)]
+                                       (when (pos? @cnt)
+                                         (aio/write-private-file! jpath (pr-str updated))))))))
+                             @cnt)
+                           0)
              ep-cons (episodic/consolidate! {:now-ms now-ms})]
          (cond-> {:applied? true
                   :dry-run? false
@@ -271,6 +296,7 @@
                   :pruned-dead-letters pruned-dead
                   :purged-dead-letters purged-dead
                   :pruned-pending-turns pruned-pts
+                  :requeued-social-video-jobs requeued-sv
                   :pruned-trajectories pruned-trajs
                   :trimmed-logs trimmed-logs
                   :swept-leases (long (:swept lease-sweep))
@@ -284,7 +310,8 @@
     (let [trimmed (long (or (:trimmed-logs res) 0))
           pruned-dead (long (or (:pruned-dead-letters res) 0))
           purged-dead (long (or (:purged-dead-letters res) 0))
-          pruned-pts (long (or (:pruned-pending-turns res) 0))]
+          pruned-pts (long (or (:pruned-pending-turns res) 0))
+          requeued-sv (long (or (:requeued-social-video-jobs res) 0))]
       (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
            "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
            "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s)"
@@ -292,10 +319,12 @@
            (when (pos? pruned-dead) (str ", pruned-dead-letters=`" pruned-dead "`"))
            (when (pos? purged-dead) (str ", purged-dead-letters=`" purged-dead "`"))
            (when (pos? pruned-pts) (str ", pruned-pending-turns=`" pruned-pts "`"))
+           (when (pos? requeued-sv) (str ", requeued-social-video-jobs=`" requeued-sv "`"))
            "."))
     (let [big-logs (count (:oversized-logs res))
           stale-dead (long (or (:stale-dead-letters res) 0))
-          stale-pts (count (:stale-pending-turns res))]
+          stale-pts (count (:stale-pending-turns res))
+          stuck-sv (long (or (:stuck-social-video-jobs res) 0))]
       (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
            "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
            "stale-locks=`" (count (:stale-locks res)) "`, "
@@ -305,6 +334,7 @@
            (when (pos? big-logs) (str ", oversized-logs=`" big-logs "`"))
            (when (pos? stale-dead) (str ", stale-dead-letters=`" stale-dead "`"))
            (when (pos? stale-pts) (str ", stale-pending-turns=`" stale-pts "`"))
+           (when (pos? stuck-sv) (str ", stuck-social-video-jobs=`" stuck-sv "`"))
            "."))))
 
 (defn -main [& args]
