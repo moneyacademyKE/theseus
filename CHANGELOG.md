@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.40.0 - 2026-12-21
+
+### Fixed — Telegram Flow/Plan Card Timeouts & Poll Errors: IPv4 Preference, Resettable HTTP/1.1 Client, & Shared Backoff (ADR 0241)
+
+- **IPv4 Preference & Resettable HTTP/1.1 Telegram Client (`src/bb_agent/cli.clj`, `src/bb_agent/telegram_delivery.clj`, `src/bb_agent/telegram_lifecycle.clj`, ADR 0241):** Sets `java.net.preferIPv4Stack=true` before `HttpClient` initialization (eliminating `api.telegram.org` IPv6 blackhole timeouts) and routes both `getUpdates` (`api-get`) and outbound Bot API POSTs (`default-runtime`) through a dedicated HTTP/1.1 client (`5s` connect timeout) that automatically resets on `HttpTimeoutException` or `IOException` so stale connections never wedge into `telegram poll error #30` loops.
+- **Async Plan Card & Shared Timeout Backoff (`src/bb_agent/telegram_flow.clj`, `src/bb_agent/telegram_delivery.clj`):** Added `:timeout-ms` support (`8000ms` for live Flow/Plan Card edits), wired `upsert-plan-card!` to share `:backoff-until` with `do-upsert!`, and dispatched Plan Card updates asynchronously via `delight/run-parallel!` when `:async?` is true so slow Telegram edits never stall the turn thread.
+- **Tests & Chaos (277 Probes):** Added `telegram-http-client-resets-and-plan-card-shares-backoff` in `test/bb_agent/telegram_flow_test.clj`, deterministic chaos probe `:v240-telegram-http-client-reset-and-plan-card-shared-backoff` in `src/bb_agent/chaos_probes_v196.clj`, and updated `test/bb_agent/chaos_certification_test.clj` (`277/277`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 292, :never-run 0, :ghost 0, :exit 0}`
+- `bb certify`: `{:passed 277, :total 277, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb test:fast`: `{:tests 12, :assertions 103, :failures 0, :errors 0, :exit 0}`
+- `bb-agent.telegram-flow-test` + `e2e.telegram-flow-test` + `e2e.telegram-test` + `e2e.telegram-commands-test`: `{:tests 37, :assertions 153, :failures 0, :errors 0, :exit 0}`
+
 ## v2.39.0 - 2026-12-21
 
 ### Added — Broadcast-Channel TikTok Intake & Recurring Creator Watch (ADR 0240)
