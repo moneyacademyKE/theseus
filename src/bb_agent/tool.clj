@@ -165,7 +165,19 @@
                    ;; cwd-relative tool already receives.
                    (and (:cwd cfg)
                         (= "launch_goal" (:tool/name request)))
-                   (assoc-in [:tool/args :cwd] (:cwd cfg)))
+                   (assoc-in [:tool/args :cwd] (:cwd cfg))
+                   ;; Clamp foreground shell / bb_eval timeouts to the remaining
+                   ;; parent turn deadline so a late command cannot overshoot
+                   ;; :max-turn-ms by a full 60s default timeout.
+                   (and (number? (:turn/deadline-ms cfg))
+                        (contains? #{"shell" "bb_eval"} (:tool/name request))
+                        (not (get-in request [:tool/args :background])))
+                   (assoc-in [:tool/args :timeout-ms]
+                             (let [remaining-ms (max 1000 (- (long (:turn/deadline-ms cfg))
+                                                             (System/currentTimeMillis)))
+                                   requested-ms (let [t (get-in request [:tool/args :timeout-ms])]
+                                                  (if (number? t) (long t) 60000))]
+                               (min requested-ms remaining-ms))))
          approver (:approval/ask cfg)
          ;; Only an omitted request policy may inherit a configured mode.
          decision-request (if (and (nil? requested-policy)

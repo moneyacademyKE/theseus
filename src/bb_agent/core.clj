@@ -467,8 +467,18 @@
         cfg (saver/apply-cfg cfg saver-state)
         max-rounds (or (:max-tool-rounds cfg) (:max-rounds cfg) default-max-tool-rounds)
         max-turn-ms (if (contains? cfg :max-turn-ms) (:max-turn-ms cfg) default-max-turn-ms)
-        turn-deadline-ms (when (and (number? max-turn-ms) (pos? (long max-turn-ms)))
-                           (+ (System/currentTimeMillis) (long max-turn-ms)))
+        own-deadline-ms (when (and (number? max-turn-ms) (pos? (long max-turn-ms)))
+                          (+ (System/currentTimeMillis) (long max-turn-ms)))
+        parent-deadline-ms (when (number? (:turn/deadline-ms cfg))
+                             (long (:turn/deadline-ms cfg)))
+        turn-deadline-ms (cond
+                           (and own-deadline-ms parent-deadline-ms) (min own-deadline-ms parent-deadline-ms)
+                           own-deadline-ms own-deadline-ms
+                           parent-deadline-ms parent-deadline-ms
+                           :else nil)
+        deadline-expired? (fn []
+                            (boolean (and turn-deadline-ms
+                                          (>= (System/currentTimeMillis) turn-deadline-ms))))
         nudge-interval (:nudge-interval cfg)
         nudge-final-rounds (or (:nudge-final-rounds cfg) default-nudge-final-rounds)
         id (:session/id cfg)
@@ -604,9 +614,9 @@
                         (assoc turn :turn/ok true :turn/cancelled? true)
                         "🛑 Stopped." nil)
 
-           (and turn-deadline-ms (>= (System/currentTimeMillis) turn-deadline-ms))
+           (deadline-expired?)
            (let [fallback-txt (str "⏱️ Turn stopped after reaching the "
-                                   (quot (long max-turn-ms) 60000)
+                                   (quot (long (or max-turn-ms default-max-turn-ms)) 60000)
                                    "-minute wall-clock limit ("
                                    (- max-rounds rounds-left)
                                    " tool rounds used). Saved work is retained — send `continue` or narrow the task.")
@@ -627,7 +637,9 @@
                                                        :provider/tools []}
                                                 @infered-tier (assoc :infered/tier @infered-tier))]
                                 (try (complete-chain active-cfg synth-req)
-                                     (catch Exception _ nil))))
+                                     (catch Exception e
+                                       (recovered/report! :bb-agent.core/deadline-synthesis e)
+                                       nil))))
                  final-txt (or (not-empty (str/trim (str (:content synth-resp)))) fallback-txt)]
              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                           (assoc turn :turn/ok false :turn/timed-out? true
@@ -684,6 +696,10 @@
                                (nil? (:repl/evals active-cfg)) (assoc :repl/evals repl-evals)
                                true (assoc :repl/enforce repl-enforce?)
                                true (assoc :turn/tool-calls (count (:tool/results turn)))
+                               turn-deadline-ms (assoc :turn/deadline-ms turn-deadline-ms
+                                                       :turn/cancelled? (fn []
+                                                                          (boolean (or (turn-cancelled? active-cfg)
+                                                                                       (deadline-expired?)))))
                                (seq discovered-tools) (assoc :tools/discovered discovered-tools))
                    round-tools (if (or (seq discovered-tools)
                                        (not= (:tools/mode round-cfg) (:tools/mode cfg)))
@@ -874,6 +890,19 @@
                                   k [tname (canonical-args (:tool/args req))]
                                   cacheable? (contains? cacheable-read-tools tname)]
                               (cond
+                                (or (turn-cancelled? active-cfg) (deadline-expired?))
+                                (do (safe-emit active-cfg {:status :tool/done :tool tname :args {:ok? false :cancelled? true}})
+                                    {:results (conj results
+                                                    {:tool/name tname
+                                                     :status :error
+                                                     :executed? false
+                                                     :cancelled? true
+                                                     :error/message (if (deadline-expired?)
+                                                                      "Skipped: turn wall-clock deadline reached."
+                                                                      "Skipped: turn cancelled.")})
+                                     :cache cache
+                                     :exp exp})
+
                                 ;; A repeat of a read whose result is already in
                                 ;; hand returns that result instead of an error
                                 ;; (session audit 2026-12-08, P2-6: 62 loop-guard
@@ -1081,7 +1110,9 @@
                                                                        :provider/tools []}
                                                                 @infered-tier (assoc :infered/tier @infered-tier))]
                                                 (try (complete-chain active-cfg* synth-req)
-                                                     (catch Exception _ nil))))
+                                                     (catch Exception e
+                                                       (recovered/report! :bb-agent.core/progress-guard-synthesis e)
+                                                       nil))))
                                  final-txt (or (not-empty (str/trim (str (:content synth-resp)))) fallback-txt)]
                              (finish-turn id active-cfg* prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false :turn/progress-halted? true

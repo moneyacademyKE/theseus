@@ -1,9 +1,14 @@
 (ns bb-agent.progress-guard-test
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
+            [bb-agent.core :as core]
+            [bb-agent.doctor :as doctor]
             [bb-agent.plan :as plan]
             [bb-agent.progress-guard :as pg]
+            [bb-agent.provider :as provider]
+            [bb-agent.subagent :as subagent]
             [bb-agent.telegram-lifecycle :as tg]
+            [bb-agent.tool :as tool]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest same-file-edit-churn-nudges-escalates-halts-and-resets-on-test
@@ -73,5 +78,85 @@
         (let [resumed (tg/collect-resumable-plan-turns #{})]
           (is (= ["telegram--1001"] (mapv :session/id resumed))
               "only plans active within 10 minutes auto-resume at boot")))
+      (finally
+        (fs/delete-tree home)))))
+
+(deftest doctor-accepts-max-turn-ms-config-key
+  (let [check-fn @#'doctor/check-unknown-config-keys
+        res (check-fn {:max-turn-ms 900000 :max-tool-rounds 200 :graceful-max-rounds? true})]
+    (is (= :ok (:status res)) (:message res))))
+
+(deftest subagent-inherits-parent-turn-deadline-ms
+  (let [captured (atom nil)
+        parent-deadline (+ (System/currentTimeMillis) 5000)
+        res (subagent/run-subagent!
+             {:prompt "check status"
+              :role "research"}
+             {:cwd (System/getProperty "user.dir")
+              :max-turn-ms 900000
+              :turn/deadline-ms parent-deadline
+              :subagent/runner (fn [child-cfg _prompt]
+                                 (reset! captured child-cfg)
+                                 {:assistant/final "done" :turn/ok true})})]
+    (is (= :ok (:status res)))
+    (is (= parent-deadline (:turn/deadline-ms @captured)))
+    (is (<= (:max-turn-ms @captured) 5000)
+        "child subagent must inherit remaining budget, not a fresh 15-min clock")))
+
+(deftest tool-request-clamps-shell-timeout-to-remaining-deadline
+  (let [deadline (+ (System/currentTimeMillis) 2500)
+        res (tool/handle-tool-request
+             {:tool/name "shell"
+              :tool/args {:cmd "echo ok" :timeout-ms 60000}
+              :approval/policy :auto-all}
+             {:cwd (System/getProperty "user.dir")
+              :turn/deadline-ms deadline})]
+    (is (= :ok (:status res)))
+    (is (number? (:timeout-ms res)))
+    (is (<= (:timeout-ms res) 2500)
+        "shell timeout-ms must be clamped to remaining turn deadline")))
+
+(deftest core-propagates-deadline-and-short-circuits-mid-round-tools
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-deadline-prop-"}))
+        seen-cfgs (atom [])
+        executed (atom [])]
+    (try
+      (with-redefs [config/home (constantly home)
+                    provider/complete (fn [_provider _req]
+                                        {:content nil
+                                         :tool/requests [{:tool/name "shell"
+                                                          :approval/policy :auto-all
+                                                          :tool/args {:cmd "echo one"}}
+                                                         {:tool/name "shell"
+                                                          :approval/policy :auto-all
+                                                          :tool/args {:cmd "echo two"}}]})
+                    tool/handle-tool-request (fn [req cfg]
+                                               (swap! seen-cfgs conj cfg)
+                                               (swap! executed conj (:tool/name req))
+                                               (Thread/sleep 120)
+                                               {:tool/name (:tool/name req)
+                                                :status :ok
+                                                :executed? true
+                                                :stdout "ok"})]
+        (let [turn (core/run-turn!
+                    {:provider :anthropic
+                     :model "test-model"
+                     :session/id "deadline-prop-test"
+                     :cwd home
+                     :max-tool-rounds 5
+                     :max-turn-ms 80
+                     :graceful-max-rounds? false
+                     :approval/mode :auto}
+                    "run two tools")]
+          (is (true? (:turn/timed-out? turn)))
+          (is (= 1 (count @executed))
+              "second sequential tool must be skipped once wall-clock deadline expires mid-round")
+          (is (number? (:turn/deadline-ms (first @seen-cfgs))))
+          (is (fn? (:turn/cancelled? (first @seen-cfgs))))
+          (is (true? ((:turn/cancelled? (first @seen-cfgs))))
+              "round-cfg :turn/cancelled? must report true after deadline expires")
+          (is (= 2 (count (:tool/results turn)))
+              "skipped tool still emits a tool_result so history stays schema-valid")
+          (is (true? (:cancelled? (second (:tool/results turn)))))))
       (finally
         (fs/delete-tree home)))))

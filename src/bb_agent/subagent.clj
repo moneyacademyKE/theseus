@@ -286,11 +286,18 @@
                     child-cwd (or wt-dir parent-cwd)
                     runner (or (:subagent/runner cfg)
                                (requiring-resolve 'bb-agent.core/run-turn!))
+                    parent-deadline-ms (when (number? (:turn/deadline-ms cfg))
+                                         (long (:turn/deadline-ms cfg)))
+                    remaining-turn-ms (when parent-deadline-ms
+                                        (max 1000 (- parent-deadline-ms (System/currentTimeMillis))))
                     child-cfg (cond-> (dissoc cfg :subagent/runner :plan/gate-after-tool-calls)
                                 true (assoc :session/id (str "subagent-" id)
                                             :cwd child-cwd
                                             :subagent/depth (inc depth)
                                             :max-tool-rounds (min 36 (max 1 (long (or max_rounds 24)))))
+                                parent-deadline-ms (assoc :turn/deadline-ms parent-deadline-ms
+                                                          :max-turn-ms (min (long (or (:max-turn-ms cfg) remaining-turn-ms))
+                                                                            remaining-turn-ms))
                                 read-only? (assoc :mode :plan)
                                 (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
                                 parent-exp (assoc :security/exposure parent-exp))

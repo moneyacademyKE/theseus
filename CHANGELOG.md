@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.42.0 - 2026-12-21
+
+### Fixed — End-to-End Turn Deadline Propagation, Mid-Round Tool Short-Circuit, & Timeout Clamping (ADR 0243)
+
+- **`bb doctor` `:config-keys` fix (`src/bb_agent/doctor.clj`):** Registered `:max-turn-ms` in `known-config-keys`, restoring `bb doctor` to `13/13 [OK]`.
+- **Deadline Propagation to Workflows & Subagents (`src/bb_agent/core.clj`, `src/bb_agent/subagent.clj`):** `run-turn!` now honors an incoming `:turn/deadline-ms` (taking the earlier of own and parent deadlines), attaches `:turn/deadline-ms` and a deadline-aware `:turn/cancelled?` predicate onto `round-cfg` (so `run_workflow` aborts immediately on expiry), and `subagent/run-subagent!` clamps child `:max-turn-ms` to remaining parent budget instead of granting a fresh 15-minute clock.
+- **Mid-Round Sequential Short-Circuit & Shell/Eval Clamping (`src/bb_agent/core.clj`, `src/bb_agent/tool.clj`):** Sequential tool execution in `core.clj` now checks cancellation/deadline before each tool (emitting a schema-valid `:cancelled? true` result for skipped calls), and `tool/handle-tool-request` clamps foreground `shell` and `bb_eval` `:timeout-ms` to remaining turn deadline. Replaced two empty synthesis `catch` blocks with `recovered/report!`.
+- **Tests (`test/bb_agent/progress_guard_test.clj`):** Added 4 regression tests covering `doctor` `:max-turn-ms`, subagent deadline inheritance, `shell` timeout clamping, and mid-round sequential short-circuit + `round-cfg` cancellation propagation (`8 tests, 33 assertions`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 13, :errors 0, :exit 0}`
+- `bb test-roster`: `{:files 293, :never-run 0, :ghost 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+- `progress-guard-test` + `e2e.subagent-test` + `e2e.doctor-test` + `bb-agent.workflow-test`: `{:tests 37, :assertions 148, :failures 0, :errors 0, :exit 0}`
+
 ## v2.41.0 - 2026-12-21
 
 ### Added & Fixed — Progress-Aware Anti-Runaway Watchdog, Stuck-Job Autoheal, & Boot Plan Resume Age Gate (ADR 0242)
