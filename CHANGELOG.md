@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.43.0 - 2026-12-21
+
+### Added & Fixed — Zero-Login Instagram Public Embed Watcher & Preflight Outbound Guard (ADR 0244)
+
+- **Zero-Login `:public-embed` Mode (`src/bb_agent/instagram_watch.clj`, ADR 0244):** Added a public profile embed adapter (`https://www.instagram.com/{username}/embed/`) with an O(n) linear `contextJSON` scanner, full `GraphImage`/`GraphSidecar` carousel normalization, graceful `GraphVideo` poster + permalink fallback, pinned-post-safe slice filtering, and `--public-embed` / `--username` / `--chat-id` CLI flags. Keeps `:graph-api` mode intact when OAuth credentials exist.
+- **Latent Bug & Preflight Fixes (`src/bb_agent/instagram_watch.clj`, `test/bb_agent/preflight_test.clj`):** Fixed `(apply max-key identity instants)` `ClassCastException` on multi-post baselines (`sort last`), added `preflight/inspect-outbound!` caption guard before Telegram sends, and updated the reviewed outbound site pin (`6` → `7`).
+- **Tests (`test/bb_agent/instagram_watch_test.clj`, `bb.edn`):** Added deterministic unit + baseline/delivery/idempotency tests (`294/294` test roster) and wired live hourly `"instagram-rcnairobi-watch"` cron (`15 * * * *`) for `@rcnairobisouth` → `-1003893041237`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 294, :never-run 0, :ghost 0, :exit 0}`
+- `bb-agent.instagram-watch-test` + `bb-agent.preflight-test`: `{:tests 31, :assertions 189, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.42.0 - 2026-12-21
 
 ### Fixed — End-to-End Turn Deadline Propagation, Mid-Round Tool Short-Circuit, & Timeout Clamping (ADR 0243)

@@ -181,7 +181,7 @@
   ;; deliberately recall-biased — a prose row costs one human look, while a
   ;; precision-tuned regex that missed a real send is a silent hole (zeph's
   ;; pattern was empirically broken in both directions at once).
-  (is (= 6 (count (p/outbound-sites (repo-root))))
+  (is (= 7 (count (p/outbound-sites (repo-root))))
       "the outbound-site count moved: a send path appeared or went away. Re-review it, then move this number."))
 
 (deftest inspect-outbound-lives-in-preflight-test

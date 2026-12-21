@@ -3,6 +3,7 @@
   (:require [babashka.http-client :as http]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.preflight :as preflight]
             [bb-agent.telegram-delivery :as telegram]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -19,6 +20,7 @@
 (def media-fields
   "id,caption,media_type,media_url,permalink,timestamp,thumbnail_url,children{id,media_type,media_url,thumbnail_url}")
 (def instagram-base "https://graph.instagram.com")
+(def instagram-web-base "https://www.instagram.com")
 (def max-pages 10)
 (def max-seen-ids 1000)
 
@@ -91,16 +93,121 @@
       (validate-settings! settings))))
 
 (defn validate-settings!
-  "Validate that Instagram Login credentials are for the account the channel subscribed to."
-  [{:keys [access-token expected-username] :as settings}]
-  (let [username (some-> expected-username str/trim (str/replace-first "^@" "") str/lower-case)]
+  "Validate Instagram watch settings for either :public-embed (zero-login) or :graph-api."
+  [{:keys [mode access-token expected-username] :as settings}]
+  (let [username (some-> expected-username str/trim (str/replace-first "^@" "") str/lower-case)
+        resolved-mode (or mode (if (and (string? access-token) (not (str/blank? access-token)))
+                                 :graph-api
+                                 :public-embed))]
     (when-not (and (map? settings)
-                   (string? access-token) (not (str/blank? access-token))
-                   (= expected-username username)
-                   (= username expected-username))
-      (fail "Instagram credentials must name the configured Rotary account"
-            {:reason :invalid-credentials}))
-    (assoc settings :expected-username username)))
+                   (contains? #{:graph-api :public-embed} resolved-mode)
+                   (string? username) (not (str/blank? username))
+                   (or (= :public-embed resolved-mode)
+                       (and (string? access-token) (not (str/blank? access-token)))))
+      (fail "Instagram watch settings are invalid"
+            {:reason :invalid-credentials :mode resolved-mode}))
+    (assoc settings :mode resolved-mode :expected-username username)))
+
+(defn extract-json-string
+  "Linear-scan extraction of a JSON string value immediately following `key-marker`.
+   Avoids regex backtracking on large HTML embeds."
+  [^String html ^String key-marker]
+  (when (and (string? html) (string? key-marker))
+    (let [idx (.indexOf html key-marker)]
+      (when (nat-int? idx)
+        (let [start (+ idx (count key-marker))]
+          (loop [i start escaped? false]
+            (when (< i (.length html))
+              (let [ch (.charAt html i)]
+                (cond
+                  escaped? (recur (inc i) false)
+                  (= ch \\) (recur (inc i) true)
+                  (= ch \") (json/parse-string (subs html (dec start) (inc i)))
+                  :else (recur (inc i) false))))))))))
+
+(defn- normalize-embed-child [edge]
+  (let [node (or (:node edge) edge)
+        video-url (:video_url node)
+        display-url (:display_url node)]
+    {:id (str (:id node))
+     :media_type (if (and (:is_video node) (string? video-url) (not (str/blank? video-url)))
+                   "VIDEO"
+                   "IMAGE")
+     :media_url (or (when (and (:is_video node) (string? video-url) (not (str/blank? video-url)))
+                      video-url)
+                    display-url)}))
+
+(defn- normalize-embed-media [item]
+  (let [sm (or (:shortcode_media item) item)
+        shortcode (:shortcode sm)
+        typename (:__typename sm)
+        ts-sec (:taken_at_timestamp sm)
+        caption-text (get-in sm [:edge_media_to_caption :edges 0 :node :text])
+        video-url (:video_url sm)
+        display-url (:display_url sm)
+        sidecar-edges (get-in sm [:edge_sidecar_to_children :edges])
+        base {:id (str (:id sm))
+              :caption caption-text
+              :permalink (when (seq shortcode)
+                           (str instagram-web-base "/p/" shortcode "/"))
+              :timestamp (when (number? ts-sec)
+                           (str (Instant/ofEpochSecond (long ts-sec))))}]
+    (cond
+      (and (= "GraphSidecar" typename) (seq sidecar-edges))
+      (assoc base
+             :media_type "CAROUSEL_ALBUM"
+             :children {:data (mapv normalize-embed-child sidecar-edges)})
+
+      (and (or (= "GraphVideo" typename) (:is_video sm))
+           (string? video-url) (not (str/blank? video-url)))
+      (assoc base :media_type "VIDEO" :media_url video-url)
+
+      :else
+      (assoc base :media_type "IMAGE" :media_url display-url))))
+
+(defn parse-public-embed-html
+  "Parse Instagram's public /{username}/embed/ HTML into {:account ... :posts [...]}."
+  [html expected-user]
+  (let [raw (extract-json-string html "\"contextJSON\":\"")
+        ctx (when (string? raw)
+              (try (json/parse-string raw true)
+                   (catch Exception _ nil)))
+        profile (:context ctx)
+        username (some-> (:username profile) str/lower-case)
+        user-id (some-> (or (:id profile)
+                            (get-in profile [:graphql_media 0 :shortcode_media :owner :id])
+                            username)
+                        str)
+        raw-media (:graphql_media profile)]
+    (when-not (and (map? profile) (string? username) (vector? raw-media))
+      (fail "Instagram public embed did not contain readable profile media"
+            {:reason :instagram-embed-parse-error}))
+    (when-not (= expected-user username)
+      (fail "Instagram public embed username did not match subscription"
+            {:reason :instagram-account-mismatch :expected expected-user :actual username}))
+    {:account {:user-id user-id :username username}
+     :posts (mapv normalize-embed-media raw-media)}))
+
+(defn- fetch-public-embed! [request-fn username]
+  (let [response
+        (try
+          (request-fn {:uri (str instagram-web-base "/" username "/embed/")
+                       :method :get
+                       :headers {"Accept" "text/html,application/xhtml+xml"
+                                 "User-Agent" "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
+                       :timeout 15000
+                       :throw false})
+          (catch Exception _
+            (fail "Instagram public embed request failed"
+                  {:reason :instagram-transport-error})))
+        status (:status response)
+        body (if (string? (:body response))
+               (:body response)
+               (when (:body response) (slurp (:body response))))]
+    (when-not (and (integer? status) (<= 200 status 299) (string? body))
+      (fail "Instagram public embed returned a non-2xx response"
+            {:reason :instagram-embed-http-error :status status}))
+    (parse-public-embed-html body username)))
 
 (defn- request-json! [request-fn access-token path params]
   (let [response
@@ -297,7 +404,18 @@
 (defn- persist-state! [path state dry-run?]
   (if dry-run? state (save-state! path state)))
 
+(defn- inspect-post-caption! [post]
+  (let [text (caption post)]
+    (when (seq text)
+      (let [tmp (java.io.File/createTempFile "ig-caption-" ".txt")]
+        (try
+          (spit tmp text)
+          (preflight/inspect-outbound! (.getPath tmp) {:instagram-watch/caption? true})
+          (finally
+            (.delete tmp)))))))
+
 (defn- deliver-post! [state path post send-fn chat-id dry-run?]
+  (inspect-post-caption! post)
   (let [batches (post-batches post)
         start (get-in state [:pending-batches (:id post)] 0)]
     (when-not (and (integer? start) (<= 0 start (count batches)))
@@ -329,8 +447,12 @@
                     (fn [method payload destination]
                       (telegram/post-api telegram-config (keyword method) payload
                                          {:chat-id destination} {})))
-        {:keys [access-token expected-username]} (validate-settings! settings)
-        account (account! request-fn access-token)
+        {:keys [mode access-token expected-username]} (validate-settings! settings)
+        embed-feed (when (= :public-embed mode)
+                     (fetch-public-embed! request-fn expected-username))
+        account (if (= :public-embed mode)
+                  (:account embed-feed)
+                  (account! request-fn access-token))
         previews (atom [])
         deliver! (if dry-run?
                    (fn [method payload destination]
@@ -349,27 +471,39 @@
        (let [saved (read-state path)]
          (same-account! saved account)
          (if-not saved
-           (let [page (fetch-page request-fn access-token (:user-id account) nil)
-                 media (media-in-feed! (:data page))
+           (let [media (if (= :public-embed mode)
+                         (media-in-feed! (:posts embed-feed))
+                         (media-in-feed! (:data (fetch-page request-fn access-token (:user-id account) nil))))
                  initial {:version 1
                           :instagram-user-id (:user-id account)
                           :username (:username account)
                           :seen-ids (mapv :id media)
                           :pending-batches {}
-                          :watermark (some->> media (map timestamp) seq
-                                              (apply max-key identity) str)
+                          :watermark (some->> media (map timestamp) seq sort last str)
                           :initialized-at (str (now))}]
              (persist-state! path initial dry-run?)
              {:status (if dry-run? :dry-run :initialized)
+              :mode mode
               :account (:username account)
               :baseline-posts (count media)
               :destination-chat-id chat-id})
            (let [boundary {:seen-ids (set (:seen-ids saved))
                            :watermark (some-> (:watermark saved) Instant/parse)}
-                 posts (posts-since request-fn access-token account boundary)
+                 posts (if (= :public-embed mode)
+                         ;; Public embed returns at most 6 posts and may lead with
+                         ;; pinned posts, so scan the entire slice rather than
+                         ;; stopping at the first seen ID.
+                         (->> (media-in-feed! (:posts embed-feed))
+                              (remove #(or (contains? (:seen-ids boundary) (:id %))
+                                           (and (:watermark boundary)
+                                                (.isBefore (timestamp %) ^Instant (:watermark boundary)))))
+                              (sort-by (juxt timestamp :id))
+                              vec)
+                         (posts-since request-fn access-token account boundary))
                  updated (reduce #(deliver-post! %1 path %2 deliver! chat-id dry-run?)
                                  saved posts)]
              {:status (if dry-run? :dry-run :ok)
+              :mode mode
               :account (:username account)
               :new-posts (count posts)
               :destination-chat-id chat-id
@@ -377,21 +511,49 @@
                          {:posts (mapv :id posts) :batches @previews})
               :state updated})))))))
 
+(defn- parse-cli-args [args]
+  (loop [[flag & more] args opts {}]
+    (if-not flag
+      opts
+      (case flag
+        "--dry-run" (recur more (assoc opts :dry-run? true))
+        "--public-embed" (recur more (assoc opts :mode :public-embed))
+        "--username" (recur (rest more) (assoc opts :username (first more)))
+        "--chat-id" (recur (rest more) (assoc opts :chat-id (some-> (first more) parse-long)))
+        (recur more opts)))))
+
 (defn -main
-  "Run one authenticated poll; pass --dry-run to inspect without sending or changing state."
+  "Run one Instagram poll (:public-embed zero-login or :graph-api); pass --dry-run to inspect."
   [& args]
-  (let [dry-run? (boolean (some #{"--dry-run"} args))
-        settings (private-settings! (settings-path))
+  (let [{:keys [dry-run? mode username chat-id]} (parse-cli-args args)
         app-config (config/load-config)
-        route (try
-                (edn/read-string (slurp (io/file (config/home) "state" "social-video"
-                                                  "channel-route.edn")))
-                (catch Exception e
-                  (binding [*out* *err*]
-                    (println "[instagram-watch] could not read channel-route.edn:" (.getMessage e)))
-                  nil))
+        settings-file (io/file (settings-path))
+        settings (cond
+                   (= :public-embed mode)
+                   {:mode :public-embed
+                    :expected-username (or username expected-username)}
+
+                   (.isFile settings-file)
+                   (private-settings! (settings-path))
+
+                   :else
+                   {:mode :public-embed
+                    :expected-username (or username expected-username)})
+        effective-chat-id (or chat-id (:chat-id settings))
+        allowed-user (first (get-in app-config [:telegram :allowed-user-ids]))
+        route (if effective-chat-id
+                {:chat-id effective-chat-id
+                 :destination-kind :channel
+                 :publisher-id allowed-user}
+                (try
+                  (edn/read-string (slurp (io/file (config/home) "state" "social-video"
+                                                    "channel-route.edn")))
+                  (catch Exception e
+                    (binding [*out* *err*]
+                      (println "[instagram-watch] could not read channel-route.edn:" (.getMessage e)))
+                    nil)))
         result (run-once! {:settings settings
                            :telegram-config app-config
                            :route route
-                           :dry-run? dry-run?})]
+                           :dry-run? (boolean dry-run?)})]
     (println (pr-str (dissoc result :state)))))
