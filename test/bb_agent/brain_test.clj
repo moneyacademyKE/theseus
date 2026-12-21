@@ -74,3 +74,14 @@
       (is (not (str/includes? ctx "WIN-BODY")))
       (is (< (count ctx) 2000)))))
 
+(deftest recall-lessons-separates-single-token-matches-as-review-only
+  (let [d (tmp-brain)
+        kd (fs/path d "knowledge")]
+    (spit (str (fs/path kd "high.md")) "Owns: alpha beta gamma. Detailed rules for alpha beta gamma.")
+    (spit (str (fs/path kd "weak.md")) "Owns: alpha. Only alpha is covered here.")
+    (let [result (brain/recall-lessons d "alpha beta gamma" {:max-pages 2 :max-chars 4000})]
+      (is (= ["high.md"] (mapv :name (:pages result))))
+      (is (= ["weak.md"] (mapv :name (:review-only result))))
+      (is (= :review-only (:match-quality (first (:review-only result)))))
+      (is (<= (count (:review-only result)) 2)))))
+
