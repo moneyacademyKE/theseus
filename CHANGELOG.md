@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v2.39.0 - 2026-12-21
+
+### Added — Broadcast-Channel TikTok Intake & Recurring Creator Watch (ADR 0240)
+
+- **Resolved URL Propagation (`src/bb_agent/social_video.clj`):** `with-video!` now attaches `:resolved-url` to the media map so short TikTok share links resolve cleanly to canonical `/@handle/video/<id>` URLs.
+- **Broadcast-Channel Intake & Auto-Creator Watch (`src/bb_agent/telegram_social_video.clj`, ADR 0240):** Added `channel-route-path`, `register-channel-route!` (verifying owner admin authority + bot `can_post_messages` via Telegram Bot API), `parse-tiktok-video-url`, `record-watched-creator!`, and `deliver-channel-video!`. Fixed `partition-updates!` so ordinary non-TikTok `channel_post`s stay in `ordinary` for normal chat, fixed `process-job!` & `kick!` to match `(active-routes live-cfg)` (both forum topics and broadcast channels), and wired automatic creator recording into `creators.edn` + `creator-seen.edn` on every successful channel download.
+- **Hourly TikTok Creator Watcher (`ops/tiktok-watch/run.clj`):** Clean Babashka runner reusing `bb-agent.telegram-social-video/deliver-channel-video!` and `aio/with-file-lock`, quietly baselining newly watched creators on first check and delivering strictly newer public posts into the registered broadcast channel.
+- **Tests & Chaos (276 Probes):** Added `broadcast-channel-intake-preserves-ordinary-posts-and-records-watched-creator` in `test/bb_agent/telegram_social_video_test.clj`, deterministic chaos probe `:v239-tiktok-channel-intake-preserves-ordinary-posts-and-records-creator` in `src/bb_agent/chaos_probes_v196.clj`, and updated `test/bb_agent/chaos_certification_test.clj` (`276/276`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb test-roster`: `{:files 292, :never-run 0, :ghost 0, :exit 0}`
+- `bb anti-slop src/bb_agent/telegram_social_video.clj ops/tiktok-watch/run.clj`: `{:score 0, :files 2, :findings 0, :exit 0}`
+- `bb certify`: `{:passed 276, :total 276, :score 100, :grade "A+", :certified true, :exit 0}`
+- `bb-agent.telegram-social-video-test` + `bb-agent.social-video-test`: `{:tests 14, :assertions 108, :failures 0, :errors 0, :exit 0}`
+
 ## v2.38.0 - 2026-12-21
 
 ### Added & Fixed — Live REPL `spec` Introspection (ADR 0239), Consecutive-Only Loop Guard, & Serialized Flow/Plan Cards
