@@ -15,6 +15,7 @@
             [bb-agent.model :as model]
             [bb-agent.plan :as plan]
             [bb-agent.prefetch :as prefetch]
+            [bb-agent.progress-guard :as progress-guard]
             [bb-agent.provider :as provider]
             [bb-agent.queued-fold :as queued-fold]
             [bb-agent.redact :as redact]
@@ -536,6 +537,7 @@
         repl-evals (or (:repl/evals cfg) (atom 0))
         repl-enforce? (if (contains? cfg :repl/enforce) (:repl/enforce cfg) true)
         doom-tracker (atom (doom-loop/new-tracker))
+        progress-tracker (atom (progress-guard/new-tracker))
         repeat-tracker (tool-repeat/create-tracker)
         infered-tier (atom (:infered/tier cfg))
         tool-error-streak (atom 0)
@@ -603,14 +605,34 @@
                         "🛑 Stopped." nil)
 
            (and turn-deadline-ms (>= (System/currentTimeMillis) turn-deadline-ms))
-           (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                        (assoc turn :turn/ok false :turn/timed-out? true)
-                        (str "⏱️ Turn stopped after reaching the "
-                             (quot (long max-turn-ms) 60000)
-                             "-minute wall-clock limit ("
-                             (- max-rounds rounds-left)
-                             " tool rounds used). Saved work is retained — send `continue` or narrow the task.")
-                        nil)
+           (let [fallback-txt (str "⏱️ Turn stopped after reaching the "
+                                   (quot (long max-turn-ms) 60000)
+                                   "-minute wall-clock limit ("
+                                   (- max-rounds rounds-left)
+                                   " tool rounds used). Saved work is retained — send `continue` or narrow the task.")
+                 synth-resp (when (:graceful-max-rounds? active-cfg)
+                              (let [active-provider (:provider active-cfg)
+                                    synth-msgs (conj (if (> (compression/count-chars messages) live-budget)
+                                                       (compression/prune-old-tool-results messages live-tool-keep-recent)
+                                                       messages)
+                                                     {:role :user
+                                                      :content (str "[System: " fallback-txt
+                                                                    " Do NOT call any more tools. Summarize concisely what you completed, what files changed, and what remains.]")})
+                                    synth-req (cond-> {:provider active-provider
+                                                       :model (:model active-cfg)
+                                                       :session/id id
+                                                       :messages synth-msgs
+                                                       :memory/matches memory-matches
+                                                       :provider/config (provider-config-for active-cfg active-provider)
+                                                       :provider/tools []}
+                                                @infered-tier (assoc :infered/tier @infered-tier))]
+                                (try (complete-chain active-cfg synth-req)
+                                     (catch Exception _ nil))))
+                 final-txt (or (not-empty (str/trim (str (:content synth-resp)))) fallback-txt)]
+             (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                          (assoc turn :turn/ok false :turn/timed-out? true
+                                 :turn/synthesized? (boolean (seq (:content synth-resp))))
+                          final-txt (:usage synth-resp)))
 
            (and (neg? rounds-left) (:graceful-max-rounds? active-cfg))
            (let [active-provider (:provider active-cfg)
@@ -973,6 +995,13 @@
                        (finish-turn id active-cfg prompt memory-matches semantic-ctx turn* (tool-results-summary tool-results) (:usage response))
                        (let [doom-res (doom-loop/observe-results @doom-tracker tool-results)
                              _ (reset! doom-tracker (:tracker doom-res))
+                             prog-res (progress-guard/observe-round
+                                       @progress-tracker
+                                       tool-requests
+                                       tool-results
+                                       {:plan-active? (boolean (and id (= :active (:status (plan/load-plan id)))))
+                                        :opts (:progress-guard active-cfg)})
+                             _ (reset! progress-tracker (:tracker prog-res))
                              cycle-nudge (some (fn [req]
                                                  (let [obs (tool-repeat/observe! repeat-tracker
                                                                                  (:tool/name req)
@@ -1002,11 +1031,13 @@
                              budget-escalate? (and (>= max-rounds 6)
                                                    (>= (inc consumed) (max 4 (long (Math/ceil (* 0.6 max-rounds))))))
                              should-escalate? (or (= :nudge (:verdict doom-res))
+                                                  (:escalate? prog-res)
                                                   (some? cycle-nudge)
                                                   plan-escalate?
                                                   err-escalate?
                                                   budget-escalate?)
                              esc-reason (cond
+                                          (:escalate? prog-res) (or (:reason prog-res) :progress-guard)
                                           plan-escalate? :plan-step-stall
                                           cycle-nudge :cycle-2
                                           (= :nudge (:verdict doom-res)) :doom-loop-nudge
@@ -1023,11 +1054,41 @@
                              active-cfg* (cond-> active-cfg
                                            promote-hybrid? (assoc :tools/mode auto-target)
                                            (and should-escalate? esc-model) (assoc :model esc-model))]
-                         (if (= :trip (:verdict doom-res))
+                         (cond
+                           (= :trip (:verdict doom-res))
                            (finish-turn id active-cfg* prompt memory-matches semantic-ctx
                                         (assoc turn* :turn/ok false :turn/doom-loop? true
                                                :doom-loop/failure-key (:failure-key doom-res))
                                         (:message doom-res) (:usage response))
+
+                           (= :synthesize (:verdict prog-res))
+                           (let [next-msgs (continue-messages messages response tool-results)
+                                 fallback-txt (str "⚠️ " (:message prog-res))
+                                 synth-resp (when (:graceful-max-rounds? active-cfg*)
+                                              (let [active-provider (:provider active-cfg*)
+                                                    synth-msgs (conj (if (> (compression/count-chars next-msgs) live-budget)
+                                                                       (compression/prune-old-tool-results next-msgs live-tool-keep-recent)
+                                                                       next-msgs)
+                                                                     {:role :user
+                                                                      :content (str "[System: " (:message prog-res)
+                                                                                    " Do NOT call any more tools. Summarize concisely what you accomplished and what is blocking progress.]")})
+                                                    synth-req (cond-> {:provider active-provider
+                                                                       :model (:model active-cfg*)
+                                                                       :session/id id
+                                                                       :messages synth-msgs
+                                                                       :memory/matches memory-matches
+                                                                       :provider/config (provider-config-for active-cfg* active-provider)
+                                                                       :provider/tools []}
+                                                                @infered-tier (assoc :infered/tier @infered-tier))]
+                                                (try (complete-chain active-cfg* synth-req)
+                                                     (catch Exception _ nil))))
+                                 final-txt (or (not-empty (str/trim (str (:content synth-resp)))) fallback-txt)]
+                             (finish-turn id active-cfg* prompt memory-matches semantic-ctx
+                                          (assoc turn* :turn/ok false :turn/progress-halted? true
+                                                 :progress-guard/reason (:reason prog-res))
+                                          final-txt (or (:usage synth-resp) (:usage response))))
+
+                           :else
                            (let [steer-msg (when-let [drain (:turn/drain-steer active-cfg*)]
                                              (drain))
                                  steered? (and (string? steer-msg) (not (str/blank? steer-msg)))
@@ -1043,6 +1104,8 @@
                              (recur (cond-> (continue-messages messages response tool-results)
                                       (= :nudge (:verdict doom-res))
                                       (conj {:role :user :content (:nudge doom-res)})
+                                      (= :nudge (:verdict prog-res))
+                                      (conj {:role :user :content (:message prog-res)})
                                       cycle-nudge
                                       (conj {:role :user :content cycle-nudge})
                                       steered? (conj {:role :user

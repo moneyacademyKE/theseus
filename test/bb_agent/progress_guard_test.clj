@@ -1,0 +1,77 @@
+(ns bb-agent.progress-guard-test
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.plan :as plan]
+            [bb-agent.progress-guard :as pg]
+            [bb-agent.telegram-lifecycle :as tg]
+            [clojure.test :refer [deftest is testing]]))
+
+(deftest same-file-edit-churn-nudges-escalates-halts-and-resets-on-test
+  (testing "6 edits to same file nudges+escalates; 10 triggers synthesis"
+    (let [req {:tool/name "clj_edit" :tool/args {:path "src/a.clj"}}
+          res {:tool/name "clj_edit" :status :ok}
+          after-5 (nth (iterate #(pg/observe-round (:tracker %) [req] [res]) {:tracker (pg/new-tracker)}) 5)
+          r6 (pg/observe-round (:tracker after-5) [req] [res])
+          after-9 (nth (iterate #(pg/observe-round (:tracker %) [req] [res]) r6) 3)
+          r10 (pg/observe-round (:tracker after-9) [req] [res])]
+      (is (= :ok (:verdict after-5)))
+      (is (= :nudge (:verdict r6)))
+      (is (true? (:escalate? r6)))
+      (is (= :same-file-edit-churn (:reason r6)))
+      (is (= :synthesize (:verdict r10)))
+      (is (= :same-file-edit-churn (:reason r10)))))
+  (testing "passing test resets edit churn counter"
+    (let [edit-req {:tool/name "edit_file" :tool/args {:path "src/a.clj"}}
+          edit-res {:tool/name "edit_file" :status :ok}
+          after-5 (nth (iterate #(pg/observe-round (:tracker %) [edit-req] [edit-res]) {:tracker (pg/new-tracker)}) 5)
+          after-test (pg/observe-round (:tracker after-5)
+                                       [{:tool/name "repl_eval" :tool/args {:action "test" :file "a_test.clj"}}]
+                                       [{:tool/name "repl_eval" :status :ok}])]
+      (is (= {} (:file-edits (:tracker after-test)))))))
+
+(deftest syntax-thrash-breaker-catches-distinct-errors
+  (let [req {:tool/name "repl_eval" :tool/args {:code "(bad"}}
+        err {:tool/name "repl_eval" :status :error :error/message "syntax"}
+        after-4 (nth (iterate #(pg/observe-round (:tracker %) [req] [err]) {:tracker (pg/new-tracker)}) 4)
+        r5 (pg/observe-round (:tracker after-4) [req] [err])
+        r6 (pg/observe-round (:tracker r5) [req] [err])]
+    (is (= :ok (:verdict after-4)))
+    (is (= :nudge (:verdict r5)))
+    (is (= :error-thrash (:reason r5)))
+    (is (true? (:escalate? r5)))
+    (is (= :synthesize (:verdict r6)))
+    (is (= :error-thrash (:reason r6)))))
+
+(deftest stagnant-plan-watchdog-nudges-stops-and-resets-on-complete
+  (let [req {:tool/name "read_file" :tool/args {:path "a.clj"}}
+        res {:tool/name "read_file" :status :ok}
+        after-24 (nth (iterate #(pg/observe-round (:tracker %) [req] [res] {:plan-active? true})
+                               {:tracker (pg/new-tracker)}) 24)
+        r25 (pg/observe-round (:tracker after-24) [req] [res] {:plan-active? true})
+        after-39 (nth (iterate #(pg/observe-round (:tracker %) [req] [res] {:plan-active? true}) r25) 14)
+        r40 (pg/observe-round (:tracker after-39) [req] [res] {:plan-active? true})
+        reset-r (pg/observe-round (:tracker r25)
+                                  [{:tool/name "plan" :tool/args {:action "complete" :step 1}}]
+                                  [{:tool/name "plan" :status :ok}]
+                                  {:plan-active? true})]
+    (is (= :ok (:verdict after-24)))
+    (is (= :nudge (:verdict r25)))
+    (is (= :stagnant-plan (:reason r25)))
+    (is (= :synthesize (:verdict r40)))
+    (is (= 0 (:rounds-since-plan-progress (:tracker reset-r))))))
+
+(deftest boot-plan-auto-resume-skips-stale-plans
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-boot-age-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (plan/init-plan! "telegram--1001" "Fresh plan" ["One"])
+        (plan/init-plan! "telegram--1002" "Old plan" ["One"])
+        (let [old-p (plan/load-plan "telegram--1002")
+              stale-ts (- (System/currentTimeMillis) (* 60 60 1000))
+              pfile (str (fs/path home "state" "plans" "telegram--1002.edn"))]
+          (spit pfile (pr-str (assoc old-p :created-at stale-ts))))
+        (let [resumed (tg/collect-resumable-plan-turns #{})]
+          (is (= ["telegram--1001"] (mapv :session/id resumed))
+              "only plans active within 10 minutes auto-resume at boot")))
+      (finally
+        (fs/delete-tree home)))))

@@ -1903,4 +1903,18 @@
                  (and (= "true" (System/getProperty "java.net.preferIPv4Stack"))
                       (some? c1)
                       (some? c2)
-                      (not (identical? c1 c2)))))])
+                      (not (identical? c1 c2)))))
+   (run-probe :v241-progress-guard-edit-churn-syntax-thrash-and-boot-age-gate
+              #(let [new-t (requiring-resolve 'bb-agent.progress-guard/new-tracker)
+                     obs (requiring-resolve 'bb-agent.progress-guard/observe-round)
+                     req {:tool/name "clj_edit" :tool/args {:path "x.clj"}}
+                     ok {:tool/name "clj_edit" :status :ok}
+                     err {:tool/name "clj_edit" :status :error}
+                     r6 (nth (iterate (fn [r] (obs (:tracker r) [req] [ok])) {:tracker (new-t)}) 6)
+                     r10 (nth (iterate (fn [r] (obs (:tracker r) [req] [ok])) r6) 4)
+                     s5 (nth (iterate (fn [r] (obs (:tracker r) [req] [err])) {:tracker (new-t)}) 5)]
+                 (and (= :nudge (:verdict r6))
+                      (= :same-file-edit-churn (:reason r6))
+                      (= :synthesize (:verdict r10))
+                      (= :nudge (:verdict s5))
+                      (= :error-thrash (:reason s5)))))])

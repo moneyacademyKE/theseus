@@ -480,25 +480,40 @@
       (when-let [[_ chat-str thread-str] (re-matches #"^(-?\d+)(?:-(?:topic-)?(\d+))?$" rest-str)]
         [(parse-long chat-str) (when thread-str (parse-long thread-str))]))))
 
+(def default-boot-plan-resume-max-age-ms (* 10 60 1000))
+
+(defn- plan-last-activity-ms [p]
+  (let [step-ts (mapcat (fn [s] [(:started-at s) (:completed-at s) (:skipped-at s)]) (:steps p))
+        all-ts (filter number? (cons (:created-at p) step-ts))]
+    (when (seq all-ts) (apply max all-ts))))
+
 (defn collect-resumable-plan-turns
   "Find active resumable Plan Engine v2 plans for Telegram sessions not already
-   being resumed by pending-turns, record a resume attempt (bounded by
-   :max-resumes), and return turn descriptors ready for telegram-lanes."
-  [already-resuming-sids]
-  (let [skip (set (or already-resuming-sids #{}))]
-    (->> (plan/resumable-plans)
-         (keep (fn [p]
-                 (let [sid (or (:session/id p) (:session-id p))]
-                   (when (and sid (not (contains? skip sid)))
-                     (when-let [[chat-id thread-id] (telegram-session-lane sid)]
-                       (when-let [updated (plan/record-resume! sid)]
-                         (when-let [prompt (plan/resume-prompt updated)]
-                           {:session/id sid
-                            :chat-id chat-id
-                            :thread-id thread-id
-                            :title (:title p)
-                            :prompt prompt})))))))
-         vec)))
+   being resumed by pending-turns, age-gated to plans active within
+   `max-age-ms` (default 10 min) so daemon restarts never resurrect stale old
+   plans into zombie background spins."
+  ([already-resuming-sids]
+   (collect-resumable-plan-turns already-resuming-sids {}))
+  ([already-resuming-sids {:keys [now-ms max-age-ms]
+                           :or {now-ms (System/currentTimeMillis)
+                                max-age-ms default-boot-plan-resume-max-age-ms}}]
+   (let [skip (set (or already-resuming-sids #{}))]
+     (->> (plan/resumable-plans)
+          (keep (fn [p]
+                  (let [sid (or (:session/id p) (:session-id p))
+                        last-ms (plan-last-activity-ms p)
+                        fresh? (or (nil? max-age-ms)
+                                   (and last-ms (<= (- (long now-ms) (long last-ms)) (long max-age-ms))))]
+                    (when (and sid fresh? (not (contains? skip sid)))
+                      (when-let [[chat-id thread-id] (telegram-session-lane sid)]
+                        (when-let [updated (plan/record-resume! sid)]
+                          (when-let [prompt (plan/resume-prompt updated)]
+                            {:session/id sid
+                             :chat-id chat-id
+                             :thread-id thread-id
+                             :title (:title p)
+                             :prompt prompt})))))))
+          vec))))
 
 (defn poll-loop!
   "Continuous polling with a sleep between cycles. Stop with ctrl-c.
