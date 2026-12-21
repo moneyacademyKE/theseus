@@ -59,5 +59,31 @@
            (let [turn (core/run-turn! {:provider :fake :model "m"
                                        :react-ack false}
                                       "run three different echoes")]
-             (is (= "all done" (:assistant/final turn))
-                 "normal completion, no guard message"))))))))
+              (is (= "all done" (:assistant/final turn))
+                  "normal completion, no guard message"))))))))
+
+(deftest non-consecutive-test-or-status-calls-never-trip-loop-guard
+  (testing "interleaved repl_eval test / plan status calls across edits never trip loop guard"
+    (with-temp-home
+     (fn []
+       (let [seq-calls (atom [{:tool/name "plan" :tool/args {:action "status"}}
+                              {:tool/name "clj_edit" :tool/args {:path "a.clj" :op "replace_form" :symbol "f" :form "(def f 1)"}}
+                              {:tool/name "repl_eval" :tool/args {:action "test" :file "a_test.clj"}}
+                              {:tool/name "plan" :tool/args {:action "status"}}
+                              {:tool/name "clj_edit" :tool/args {:path "a.clj" :op "replace_form" :symbol "f" :form "(def f 2)"}}
+                              {:tool/name "repl_eval" :tool/args {:action "test" :file "a_test.clj"}}
+                              {:tool/name "plan" :tool/args {:action "status"}}
+                              {:tool/name "clj_edit" :tool/args {:path "a.clj" :op "replace_form" :symbol "f" :form "(def f 3)"}}
+                              {:tool/name "repl_eval" :tool/args {:action "test" :file "a_test.clj"}}])]
+         (with-redefs [provider/complete
+                       (fn [_provider _request]
+                         (if-let [req (first @seq-calls)]
+                           (do (swap! seq-calls rest)
+                               {:content nil :tool/requests [req]})
+                           {:content "verified after 3 edit-test cycles"}))
+                       tool/handle-tool-request
+                       (fn [req _cfg] {:status :ok :tool/name (:tool/name req) :output "ok"})]
+           (let [turn (core/run-turn! {:provider :fake :model "m" :react-ack false}
+                                      "iterate on a.clj")]
+             (is (= "verified after 3 edit-test cycles" (:assistant/final turn)))
+             (is (not (false? (:turn/ok turn)))))))))))

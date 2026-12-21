@@ -146,6 +146,58 @@
     (is (= :ok (:status taps-res)))
     (is (some #(str/includes? (str (:val %)) "first-tap-dogfood") (:taps taps-res)))))
 
+(deftest inspect-spec-resolves-qualified-keyword-and-symbol-targets
+  (let [home (fs/create-temp-dir {:prefix "spec-session-"})
+        cwd (str home)
+        run #(repl/run-repl-tool! (assoc % :cwd cwd :session/id "spec-lookup"))
+        inspect #(run {:action "inspect" :kind "spec" :target %})]
+    (try
+      (with-redefs [config/home (constantly cwd)]
+        (is (= :ok (:status (run {:action "eval"
+                                  :code "(require '[clojure.spec.alpha :as s]) (s/def :theseus-rdd-regression/id pos-int?) :defined"}))))
+        (doseq [target [":theseus-rdd-regression/id" "theseus-rdd-regression/id"]]
+          (let [result (inspect target)]
+            (is (= :ok (:status result)))
+            (is (= [:spec target] ((juxt :inspect/kind :inspect/target) result)))
+            (is (= {:spec/target :theseus-rdd-regression/id :spec/registered? true
+                    :spec/value 'pos-int?} (:value result)))))
+        (let [missing (inspect ":theseus-rdd-regression/absent")]
+          (is (= :ok (:status missing)))
+          (is (= {:spec/target :theseus-rdd-regression/absent :spec/registered? false}
+                 (:value missing))))
+        (testing "the ordinary sample still returns the original nREPL value and tags"
+          (let [sample (run {:action "inspect" :kind "sample" :target "clojure.core/+"})]
+            (is (= [:ok :sample "clojure.core/+"] ((juxt :status :inspect/kind :inspect/target) sample)))
+            (is (= "clojure.core/+" (:var (edn/read-string (:value sample))))))))
+      (finally
+        (repl-session/stop-server! cwd)
+        (fs/delete-tree home)))))
+
+(deftest inspect-spec-rejects-malformed-targets-before-evaluation
+  (let [calls (atom 0)]
+    (with-redefs [repl-session/eval-in-session! (fn [_] (swap! calls inc) {:ok? false :error "unexpected eval"})]
+      (doseq [target [nil "" "id" ":id" "a/" "/b" "a/b/c" "::a/b" "a /b" "a/ b" "a/(b)"]]
+        (is (= :error (:status (repl/run-repl-tool! {:action "inspect" :kind "spec" :target target})))
+            (pr-str target)))
+      (is (zero? @calls)))))
+
+(deftest inspect-spec-distinguishes-bad-replies-from-an-absent-spec
+  (let [inspect (fn [reply]
+                  (with-redefs [repl-session/eval-in-session! (constantly reply)]
+                    (repl/run-repl-tool! {:action "inspect" :kind "spec" :target "probe/id"})))]
+    (doseq [raw ["nil" "{:spec/target :other/id :spec/registered? false}"
+                 "{:spec/target :probe/id :spec/registered? true}"
+                 "{:spec/target :probe/id :spec/registered? false :spec/value pos-int?}"]]
+      (let [result (inspect {:ok? true :value raw})]
+        (is (= :error (:status result)))
+        (is (not (contains? result :value)))))
+    (let [truncated (inspect {:ok? true :value "{:spec/target"})]
+      (is (= :error (:status truncated)))
+      (is (seq (:decode-error truncated))))
+    (let [failed (inspect {:ok? false :error "session closed"})]
+      (is (= [:error "session closed" :spec]
+             ((juxt :status :error/message :inspect/kind) failed))))))
+
 (deftest modes-encode-talk-grounded-rdd-overlays-test
   (testing "built-in modes encode Halloway RDD, Scientific Method, and Hickey Design/Spec-ulation"
     (is (str/includes? (str/lower-case (:overlay (:code modes/builtin-modes))) "repl_eval"))

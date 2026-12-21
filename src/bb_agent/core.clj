@@ -933,21 +933,23 @@
                                  base))
                        mutated? (some (fn [r]
                                         (and (= :ok (:status r))
-                                             (contains? #{"write_file" "edit_file" "hashline_edit" "patch_file"}
+                                             (contains? #{"write_file" "edit_file" "clj_edit"
+                                                          "hashline_edit" "patch_file"
+                                                          "run_workflow" "shell"}
                                                         (:tool/name r))))
                                       (or tool-results []))
                        _ (when mutated? (tool-repeat/reset! repeat-tracker))
                        current-keys (set (map (fn [req] [(:tool/name req) (canonical-args (:tool/args req))])
                                               (or tool-requests [])))
-                       base-seen (cond
-                                   mutated? (select-keys seen-calls current-keys)
-                                   (seq current-keys)
-                                   (into {}
-                                         (remove (fn [[k _]]
-                                                   (and (contains? cacheable-read-tools (first k))
-                                                        (not (contains? current-keys k)))))
-                                         seen-calls)
-                                   :else seen-calls)
+                       ;; Loop guard tracks consecutive identical calls only: any
+                       ;; intervening different tool call (e.g. edit-test-edit with
+                       ;; `repl_eval {:action "test"}`, or periodic `plan status` /
+                       ;; `beads` checks across a long turn) resets non-current keys.
+                       ;; Alternating 2-step cycles are caught independently by
+                       ;; `tool-repeat`, and repeated errors by `doom-loop`.
+                       base-seen (if (seq current-keys)
+                                   (select-keys seen-calls current-keys)
+                                   seen-calls)
                        seen-calls* (reduce (fn [m req]
                                              (update m [(:tool/name req) (canonical-args (:tool/args req))]
                                                      (fnil inc 0)))

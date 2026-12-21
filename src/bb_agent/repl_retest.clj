@@ -235,6 +235,39 @@
       (merge {:ok? true} tags (find-var-callers cwd tns tsym {:limit limit}))
       (assoc tags :ok? false :error "inspect callers requires a qualified 'ns/var' :target (or unqualified :target with :ns)"))))
 
+(defn- spec-key [target]
+  (when-let [[_ space id] (and (string? target) (re-matches #":?([^:/\s]+)/([^:/\s]+)" (str/trim target)))]
+    (when (every? repl-ops/valid-sym-str? [space id])
+      (keyword space id))))
+
+(defn- spec-lookup-code [k]
+  ;; The spec namespace is data, not a namespace to load.
+  (str "(do (require 'clojure.spec.alpha) "
+       "(let [k " (pr-str k) " spec (clojure.spec.alpha/get-spec k)] "
+       "  (cond-> {:spec/target k :spec/registered? (some? spec)} "
+       "    spec (assoc :spec/value (clojure.spec.alpha/describe spec)))))"))
+
+(defn- spec-reply [k raw]
+  (try
+    (let [m (edn/read-string raw)]
+      (if (and (map? m) (= k (:spec/target m))
+               (= (:spec/registered? m) (contains? m :spec/value)))
+        {:value m}
+        {:ok? false :error "Unexpected live spec reply"}))
+    (catch Exception e
+      {:ok? false :error "Unreadable live spec description" :decode-error (ex-message e)})))
+
+(defn inspect-spec!
+  "Describe one registered keyword spec in the caller's live nREPL session."
+  [{:keys [target] :as opts}]
+  (let [tags {:action :inspect :inspect/kind :spec :inspect/target target}]
+    (if-let [k (spec-key target)]
+      (let [res (merge (rs/eval-in-session! (assoc opts :code (spec-lookup-code k))) tags)]
+        (if (:ok? res)
+          (merge (dissoc res :value) (spec-reply k (:value res)))
+          res))
+      (assoc tags :ok? false :error "inspect spec requires a qualified :namespace/name or namespace/name target"))))
+
 (defn inspect-deps!
   "Inspect workspace `bb.edn` pinned `:deps`, `:pods`, `:paths`, and live
    Babashka/GraalVM runtime versions (Tidewave steal, v2.34.0, ADR 0235)."

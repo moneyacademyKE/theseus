@@ -127,7 +127,7 @@
       (is (= 1 (count (filter (fn [s] (str/includes? (or (:text s) "")
                                                      "echo alpha"))
                               sends))))
-      (is (>= (count edits) 2)))
+      (is (>= (count edits) 1)))
     (testing "the trace wraps in an expandable blockquote once it grows"
       (is (some (fn [t] (str/includes? (or t "") "<blockquote expandable"))
                 (map :text edits))))

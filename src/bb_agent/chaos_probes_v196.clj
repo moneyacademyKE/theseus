@@ -1853,4 +1853,16 @@
                       (= :ok (:status w1))
                       (= [3 12] (:result w1))
                       (= :error (:status w2))
-                      (str/includes? (str (:error/message w2)) "t/read-file"))))])
+                      (str/includes? (str (:error/message w2)) "t/read-file"))))
+   (run-probe :v238-repl-spec-introspection-and-loop-guard-card-fixes
+              #(let [inspect-spec! (requiring-resolve 'bb-agent.repl-retest/inspect-spec!)
+                     render-flow (requiring-resolve 'bb-agent.telegram-flow/render-flow)
+                     bad (inspect-spec! {:target "unqualified"})
+                     html (render-flow {:entries [{:name "shell" :context "bb test" :status :failed}
+                                                  {:name "read_file" :context "a.clj" :status :ok}]
+                                        :started-ms (System/currentTimeMillis)
+                                        :settled {:ok? false}})]
+                 (and (false? (:ok? bad))
+                      (= :spec (:inspect/kind bad))
+                      (str/includes? (str (:error bad)) "qualified")
+                      (str/includes? html "❌ Failed"))))])

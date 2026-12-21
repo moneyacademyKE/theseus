@@ -1,5 +1,7 @@
 # Theseus Documentation Index
 
+- [ADR 0239 — Inspect live Clojure specs from the RDD REPL (v2.38.0)](adr/0239-v2-38-0-repl-spec-introspection.md)
+
 - [ADR 0189 — Preview the actual edit before writing (v1.186.0)](adr/0189-v1-186-0-edit-preview.md)
 
 - [ADR 0188 — Add the OpenCrabs provider with a custom model list (v1.187.0)](adr/0188-v1-187-0-opencrabs-provider-custom-model-list.md)

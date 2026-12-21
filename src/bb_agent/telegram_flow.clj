@@ -18,8 +18,7 @@
      clean message at the bottom;
    - contexts are redacted and middle-truncated; a flow failure never
      blocks the turn (try/catch at every Telegram call)."
-  (:require [bb-agent.recovered-failure :as recovered]
-            [bb-agent.plan :as plan]
+  (:require [bb-agent.plan :as plan]
             [bb-agent.session :as session]
             [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-delivery :as delivery]
@@ -377,7 +376,8 @@
             (if mid
               (do
                 (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
-                (presence/typing! telegram-cfg chat-id {:thread-id thread-id})
+                (when-not (:settled state)
+                  (presence/typing! telegram-cfg chat-id {:thread-id thread-id}))
                 (swap! flow assoc
                        :last-sent-html html
                        :last-edit-ms (System/currentTimeMillis)
@@ -433,34 +433,69 @@
                            (do (vreset! run? true) (assoc s :dirty? false))
                            (do (vreset! run? false) (assoc s :worker-running? false)))))
                 (when @run?
-                  (let [{:keys [msg-id last-edit-ms]} @flow
-                        wait-ms (when msg-id
+                  (let [{:keys [msg-id last-edit-ms settled]} @flow
+                        wait-ms (when (and msg-id (not settled))
                                   (- min-async-edit-interval-ms
                                      (- (System/currentTimeMillis) (long (or last-edit-ms 0)))))]
                     (when (and wait-ms (pos? wait-ms))
-                      (Thread/sleep wait-ms)))
+                      (let [until (+ (System/currentTimeMillis) wait-ms)]
+                        (loop []
+                          (let [rem (- until (System/currentTimeMillis))]
+                            (when (and (pos? rem) (not (:settled @flow)))
+                              (Thread/sleep (min 20 rem))
+                              (recur)))))))
                   (do-upsert! flow telegram-cfg chat-id thread-id)
                   (recur))))
             (catch Throwable _
               (swap! flow assoc :worker-running? false))))))
     (do-upsert! flow telegram-cfg chat-id thread-id)))
 
+(defonce ^:private session-plan-msg-ids (atom {}))
+
+(defn clear-plan-card-cache!
+  "Clear cached cross-turn Telegram Plan Card message IDs (used by tests)."
+  []
+  (reset! session-plan-msg-ids {}))
+
 (defn- upsert-plan-card!
   "Send or edit in place a dedicated Telegram checklist card for `:plan/update`
-   events (ADR 0136) with HTML deduplication. Fail-open: never throws into the turn."
+   events (ADR 0136) with HTML deduplication and cross-turn message reuse so
+   multi-turn sessions update one live Plan Card instead of posting duplicates.
+   Fail-open: never throws into the turn."
   [flow telegram-cfg chat-id thread-id p]
   (when-let [html (plan/render-plan-card-html p)]
-    (let [{:keys [plan-msg-id last-plan-html]} @flow]
-      (when-not (and plan-msg-id (= html last-plan-html))
+    (let [plan-key [chat-id thread-id (:title p)]
+          {:keys [plan-msg-id last-plan-html]} @flow
+          effective-id (or plan-msg-id (get @session-plan-msg-ids plan-key))]
+      (when-not (and effective-id (= html last-plan-html))
         (try
-          (if plan-msg-id
-            (do
-              (delivery/edit-message-text! telegram-cfg chat-id plan-msg-id html {:parse-mode "HTML"})
-              (swap! flow assoc :last-plan-html html))
+          (if effective-id
+            (try
+              (delivery/edit-message-text! telegram-cfg chat-id effective-id html {:parse-mode "HTML"})
+              (swap! flow assoc :plan-msg-id effective-id :last-plan-html html)
+              (catch Exception e
+                (let [low (str/lower-case (str (or (.getMessage e) "")))]
+                  (cond
+                    (= :not-modified (:kind (classify-telegram-error e 1)))
+                    (swap! flow assoc :plan-msg-id effective-id :last-plan-html html)
+
+                    (or (str/includes? low "message to edit not found")
+                        (str/includes? low "message_id_invalid"))
+                    (do
+                      (swap! session-plan-msg-ids dissoc plan-key)
+                      (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
+                                                                         {:thread-id thread-id
+                                                                          :parse-mode "HTML"})]
+                        (when message-id
+                          (swap! session-plan-msg-ids assoc plan-key message-id)
+                          (swap! flow assoc :plan-msg-id message-id :last-plan-html html))))
+
+                    :else (throw e)))))
             (let [{:keys [message-id]} (delivery/send-message! telegram-cfg chat-id html
                                                                {:thread-id thread-id
                                                                 :parse-mode "HTML"})]
               (when message-id
+                (swap! session-plan-msg-ids assoc plan-key message-id)
                 (swap! flow assoc :plan-msg-id message-id :last-plan-html html))))
           (catch Exception e
             (when-not (= :not-modified (:kind (classify-telegram-error e 1)))
@@ -582,8 +617,8 @@
 (defn settle!
   "Final flow edit: the footer becomes ✅ Finished / ❌ Failed with the
    turn's wall-clock duration. No-op when the turn never called a tool.
-   When :async? is true, runs in a background future and respects
-   :backoff-until so an unreachable Telegram API never stalls reply delivery."
+   When :async? is true, routes through the same serialized `upsert!` worker
+   so an in-flight pre-settled edit can never overwrite the settled card."
   [flow telegram-cfg chat-id ok?]
   (swap! flow assoc :settled {:ok? ok?})
   (when-let [rid (:reply-to-id @flow)]
@@ -591,13 +626,16 @@
      #(delight/react-phase! (:reaction-tracker @flow) telegram-cfg chat-id rid
                             (delight/phase-emoji nil (if ok? :settled-ok :settled-fail)))))
   (if (:async? @flow)
-    (when (seq (:entries @flow))
-      (future
-        (try
-          (when (and (nil? (:msg-id @flow)) (:worker-running? @flow))
-            (Thread/sleep 100))
-          (do-settle! flow telegram-cfg chat-id)
-          (catch Throwable e (recovered/report! :bb-agent.telegram-flow/settle! e)))))
+    (when (or (:msg-id @flow) (seq (:entries @flow)))
+      (upsert! flow telegram-cfg chat-id nil)
+      ;; Give the serialized worker a short bounded window to flush the settled
+      ;; edit before the final reply lands, without stalling on slow/down APIs.
+      (let [until (+ (System/currentTimeMillis) 200)]
+        (loop []
+          (when (and (:worker-running? @flow)
+                     (< (System/currentTimeMillis) until))
+            (Thread/sleep 10)
+            (recur)))))
     (do-settle! flow telegram-cfg chat-id)))
 
 (defn with-flow!

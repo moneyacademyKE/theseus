@@ -796,7 +796,7 @@
                      (assoc turn-cfg
                             :approval/ask (approver-for-turn turn-cfg telegram-cfg session-id chat-id thread-id))
                      (group/agent-input bot (assoc edited :text text)))))]
-        (flow/settle! turn-flow telegram-cfg chat-id true)
+        (flow/settle! turn-flow telegram-cfg chat-id (not (false? (:turn/ok turn))))
         (delivery/edit-html-splitting! telegram-cfg chat-id prior-reply-id
                                        (tr/to-html (:assistant/final turn))))
       (catch Exception e
@@ -888,7 +888,7 @@
                  (unregister-turn-cancel! session-id)
                  (try (pending-turns/complete! session-id {:channel :telegram})
                       (catch Exception e (recovered/report! :bb-agent.telegram-intake/clear-turn-state e)))))]
-    (flow/settle! turn-flow telegram-cfg chat-id true)
+    (flow/settle! turn-flow telegram-cfg chat-id (not (false? (:turn/ok turn))))
     (let [delivered (upload/deliver-turn-reply!
                      telegram-cfg chat-id
                      (:assistant/final turn)

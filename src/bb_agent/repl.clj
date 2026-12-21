@@ -456,6 +456,7 @@
                             "ns-deps" (inspect-ns-deps! (assoc opts :file (arg args :file)))
                             "bench" (repl-retest/inspect-bench! (assoc opts :iterations (arg args :limit)))
                             "callers" (repl-retest/inspect-callers! (assoc opts :limit (arg args :limit)))
+                            "spec" (repl-retest/inspect-spec! opts)
                             "deps" (repl-retest/inspect-deps! opts)
                             (repl-ops/inspect! opts)))
               "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})

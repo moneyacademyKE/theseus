@@ -241,3 +241,53 @@
        (emit {:status :text/delta :delta "Checking the router state."})
        (is (= "Checking the router state." (:stream-preview @f))
            "identical consecutive paragraph across round break is not duplicated")))))
+
+(deftest plan-card-reuses-message-id-across-turns
+  (flow/clear-plan-card-cache!)
+  (let [ops (atom [])]
+    (with-redefs [bb-agent.telegram-delivery/send-message!
+                  (fn [_cfg _chat text _opts]
+                    (swap! ops conj [:send text])
+                    {:message-id 777})
+                  bb-agent.telegram-delivery/edit-message-text!
+                  (fn [_cfg _chat mid text _opts]
+                    (swap! ops conj [:edit mid text])
+                    {:message-id mid})
+                  bb-agent.telegram-presence/typing! (fn [& _] nil)]
+      (let [p1 {:title "Ship TikTok watch" :status :active
+                :steps [{:index 1 :title "Check" :status :in-progress}]}
+            p2 {:title "Ship TikTok watch" :status :active
+                :steps [{:index 1 :title "Check" :status :done}]}
+            f1 (flow/make-flow)
+            f2 (flow/make-flow)]
+        ((flow/flow-emit f1 {:token "t"} 999 42) {:status :plan/update :plan p1})
+        ((flow/flow-emit f2 {:token "t"} 999 42) {:status :plan/update :plan p2})
+        (is (= [:send :edit] (mapv first @ops))
+            "second turn edits existing Plan Card in place instead of posting a duplicate")
+        (is (= 777 (second (second @ops))))))))
+
+(deftest async-settle-never-reverts-to-working
+  (let [edits (atom [])]
+    (with-redefs [bb-agent.telegram-delivery/send-message!
+                  (fn [_cfg _chat text _opts]
+                    (swap! edits conj text)
+                    {:message-id 555})
+                  bb-agent.telegram-delivery/edit-message-text!
+                  (fn [_cfg _chat _mid text _opts]
+                    (Thread/sleep 20)
+                    (swap! edits conj text)
+                    {:message-id 555})
+                  bb-agent.telegram-presence/typing! (fn [& _] nil)]
+      (let [f (flow/make-flow {:async? true})
+            emit (flow/flow-emit f {:token "t"} 123 nil)]
+        (emit {:status :tool/call :tool "read_file" :args {:path "a.clj"}})
+        (emit {:status :tool/done :tool "read_file" :args {:ok? true}})
+        (emit {:status :tool/call :tool "shell" :args {:cmd "bb test"}})
+        (emit {:status :tool/done :tool "shell" :args {:ok? false}})
+        (flow/settle! f {:token "t"} 123 false)
+        (loop [i 0]
+          (when (and (< i 40) (:worker-running? @f))
+            (Thread/sleep 50)
+            (recur (inc i))))
+        (is (str/includes? (last @edits) "❌ Failed")
+            "final async Flow Card edit is settled ❌ Failed and never overwritten by Working")))))
