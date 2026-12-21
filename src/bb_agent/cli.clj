@@ -495,6 +495,7 @@
       "telegram" (handle-telegram-command rest-args)
       "ui" (handle-ui-command rest-args)
       "acp" (apply (requiring-resolve 'bb-agent.acp/-main) rest-args)
+      "beads" (apply (requiring-resolve 'bb-agent.beads/-main) rest-args)
       (cli-agent/run-prompt! (if command (cons command rest-args) [])
                             #(resolve-agent-cwd (config/load-config))
                             usage!))))
