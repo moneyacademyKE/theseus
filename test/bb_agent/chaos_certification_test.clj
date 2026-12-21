@@ -8,9 +8,9 @@
 
 (deftest chaos-harness-runs-all-fault-injection-probes-cleanly
   (let [res (chaos/run-all-probes)]
-    (is (= 276 (count (:results res))) "all 276 deterministic chaos probes execute")
+    (is (= 277 (count (:results res))) "all 277 deterministic chaos probes execute")
     (is (= 0 (:failed res)) (str "failed probes: " (pr-str (remove :ok? (:results res)))))
-    (is (= 276 (:passed res)))
+    (is (= 277 (:passed res)))
     (is (pos? (count (chaos/format-chaos-report res))))))
 
 (deftest certification-audits-deps-loc-slop-chaos-and-scores-cleanly

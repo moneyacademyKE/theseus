@@ -44,11 +44,18 @@
        "/bot" token "/" method))
 
 (defn- api-get [cfg method opts]
-  ;; Bounded calls: an un-timed http/get hangs forever on a dead connection
-  ;; and the poll-loop wedges silently (observed 2026-09-06 under launchd).
-  (let [response (http/get (api-url cfg method)
-                           (assoc opts :throw false
-                                  :timeout (or (:timeout-ms cfg) 15000)))]
+  ;; Bounded calls on the resettable HTTP/1.1 Telegram client: an un-timed or
+  ;; wedged HTTP/2/IPv6 connection hangs the poll-loop silently.
+  (let [response (try
+                   (http/get (api-url cfg method)
+                             (assoc opts :throw false
+                                    :client (delivery/telegram-http-client)
+                                    :timeout (or (:timeout-ms cfg) 15000)))
+                   (catch Exception e
+                     (when (or (instance? java.net.http.HttpTimeoutException e)
+                               (instance? java.io.IOException e))
+                       (delivery/reset-telegram-http-client!))
+                     (throw e)))]
     (or (try (json/parse-string (:body response) keyword)
              (catch Exception e (recovered/report! :bb-agent.telegram-lifecycle/api-get e)))
         {:ok false

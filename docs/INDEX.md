@@ -1,5 +1,6 @@
 # Theseus Documentation Index
 
+- [ADR 0241 — Telegram IPv4/HTTP 1.1 Resettable Client & Shared Flow/Plan Card Backoff (v2.40.0)](adr/0241-v2-40-0-telegram-ipv4-http11-client-and-card-backoff.md)
 - [ADR 0240 — Broadcast-Channel TikTok Intake & Recurring Creator Watch (v2.39.0)](adr/0240-v2-39-0-tiktok-channel-intake-and-creator-watch.md)
 - [ADR 0239 — Inspect live Clojure specs from the RDD REPL (v2.38.0)](adr/0239-v2-38-0-repl-spec-introspection.md)
 

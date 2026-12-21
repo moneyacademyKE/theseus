@@ -291,3 +291,28 @@
             (recur (inc i))))
         (is (str/includes? (last @edits) "❌ Failed")
             "final async Flow Card edit is settled ❌ Failed and never overwritten by Working")))))
+
+(deftest telegram-http-client-resets-and-plan-card-shares-backoff
+  (let [c1 (bb-agent.telegram-delivery/telegram-http-client)
+        _ (bb-agent.telegram-delivery/reset-telegram-http-client!)
+        c2 (bb-agent.telegram-delivery/telegram-http-client)]
+    (is (some? c1))
+    (is (some? c2))
+    (is (not (identical? c1 c2))
+        "reset-telegram-http-client! forces a fresh HTTP/1.1 client instance"))
+  (flow/clear-plan-card-cache!)
+  (let [attempts (atom 0)]
+    (with-redefs [bb-agent.telegram-delivery/send-message!
+                  (fn [& _]
+                    (swap! attempts inc)
+                    (throw (ex-info "request timed out" {})))
+                  bb-agent.telegram-presence/typing! (fn [& _] nil)]
+      (let [f (flow/make-flow)
+            emit (flow/flow-emit f {:token "t"} 888 nil)
+            p {:title "Backoff Plan" :status :active
+               :steps [{:index 1 :title "One" :status :in-progress}]}]
+        (emit {:status :plan/update :plan p})
+        (emit {:status :plan/update :plan (assoc-in p [:steps 0 :status] :done)})
+        (is (= 1 @attempts)
+            "second plan card update respects shared backoff-until instead of hammering timed-out API")
+        (is (> (:backoff-until @f) (System/currentTimeMillis)))))))

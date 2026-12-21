@@ -375,7 +375,7 @@
           (try
             (if mid
               (do
-                (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML"})
+                (delivery/edit-message-text! telegram-cfg chat-id mid html {:parse-mode "HTML" :timeout-ms 8000})
                 (when-not (:settled state)
                   (presence/typing! telegram-cfg chat-id {:thread-id thread-id}))
                 (swap! flow assoc
@@ -457,22 +457,22 @@
   []
   (reset! session-plan-msg-ids {}))
 
-(defn- upsert-plan-card!
-  "Send or edit in place a dedicated Telegram checklist card for `:plan/update`
-   events (ADR 0136) with HTML deduplication and cross-turn message reuse so
-   multi-turn sessions update one live Plan Card instead of posting duplicates.
-   Fail-open: never throws into the turn."
+(defn- do-upsert-plan-card!
   [flow telegram-cfg chat-id thread-id p]
   (when-let [html (plan/render-plan-card-html p)]
-    (let [plan-key [chat-id thread-id (:title p)]
-          {:keys [plan-msg-id last-plan-html]} @flow
+    (let [now (System/currentTimeMillis)
+          {:keys [plan-msg-id last-plan-html backoff-until]} @flow
+          plan-key [chat-id thread-id (:title p)]
           effective-id (or plan-msg-id (get @session-plan-msg-ids plan-key))]
-      (when-not (and effective-id (= html last-plan-html))
+      (when (and (>= now (long (or backoff-until 0)))
+                 (not (and effective-id (= html last-plan-html))))
         (try
           (if effective-id
             (try
-              (delivery/edit-message-text! telegram-cfg chat-id effective-id html {:parse-mode "HTML"})
-              (swap! flow assoc :plan-msg-id effective-id :last-plan-html html)
+              (delivery/edit-message-text! telegram-cfg chat-id effective-id html
+                                           {:parse-mode "HTML" :timeout-ms 8000})
+              (swap! flow assoc :plan-msg-id effective-id :last-plan-html html
+                     :consecutive-errors 0 :backoff-until 0)
               (catch Exception e
                 (let [low (str/lower-case (str (or (.getMessage e) "")))]
                   (cond
@@ -496,11 +496,27 @@
                                                                 :parse-mode "HTML"})]
               (when message-id
                 (swap! session-plan-msg-ids assoc plan-key message-id)
-                (swap! flow assoc :plan-msg-id message-id :last-plan-html html))))
+                (swap! flow assoc :plan-msg-id message-id :last-plan-html html
+                       :consecutive-errors 0 :backoff-until 0))))
           (catch Exception e
-            (when-not (= :not-modified (:kind (classify-telegram-error e 1)))
-              (binding [*out* *err*]
-                (println (str "telegram plan card upsert failed: " (.getMessage e)))))))))))
+            (let [n (inc (long (or (:consecutive-errors @flow) 0)))
+                  {:keys [kind backoff-ms]} (classify-telegram-error e n)]
+              (when-not (= :not-modified kind)
+                (swap! flow assoc
+                       :consecutive-errors n
+                       :backoff-until (+ (System/currentTimeMillis) backoff-ms))
+                (binding [*out* *err*]
+                  (println (str "telegram plan card upsert failed: " (.getMessage e))))))))))))
+
+(defn- upsert-plan-card!
+  "Send or edit in place a dedicated Telegram checklist card for `:plan/update`
+   events (ADR 0136) with HTML deduplication, shared backoff, and cross-turn
+   message reuse. Runs asynchronously when `:async?` is true so Telegram stalls
+   never block the turn thread."
+  [flow telegram-cfg chat-id thread-id p]
+  (if (:async? @flow)
+    (delight/run-parallel! #(do-upsert-plan-card! flow telegram-cfg chat-id thread-id p))
+    (do-upsert-plan-card! flow telegram-cfg chat-id thread-id p)))
 
 (defn- push-break-entry! [flow entry]
   (swap! flow (fn [s]

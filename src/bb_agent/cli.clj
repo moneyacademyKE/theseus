@@ -26,6 +26,9 @@
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
+(when (nil? (System/getProperty "java.net.preferIPv4Stack"))
+  (System/setProperty "java.net.preferIPv4Stack" "true"))
+
 (defn- usage! [message exit-code]
   (binding [*out* *err*]
     (println message))

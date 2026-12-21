@@ -1893,4 +1893,14 @@
                             (= [vid] h)
                             (= "demo" (:handle p))
                             (contains? saved "demo"))))
-                   (finally (fs/delete-tree home)))))])
+                   (finally (fs/delete-tree home)))))
+   (run-probe :v240-telegram-http-client-reset-and-plan-card-shared-backoff
+              #(let [get-c (requiring-resolve 'bb-agent.telegram-delivery/telegram-http-client)
+                     reset-c! (requiring-resolve 'bb-agent.telegram-delivery/reset-telegram-http-client!)
+                     c1 (get-c)
+                     _ (reset-c!)
+                     c2 (get-c)]
+                 (and (= "true" (System/getProperty "java.net.preferIPv4Stack"))
+                      (some? c1)
+                      (some? c2)
+                      (not (identical? c1 c2)))))])

@@ -19,6 +19,27 @@
 
 (def default-timeout-ms 15000)
 
+;; Prefer IPv4 when not explicitly overridden: api.telegram.org publishes AAAA
+;; records that stall on IPv6-blackholed networks, causing 15s HttpTimeoutExceptions.
+(when (nil? (System/getProperty "java.net.preferIPv4Stack"))
+  (System/setProperty "java.net.preferIPv4Stack" "true"))
+
+(defonce ^:private tg-http-client (atom nil))
+
+(defn telegram-http-client
+  "Dedicated HTTP/1.1 client for Telegram Bot API calls (5s connect timeout).
+   Avoids half-open HTTP/2 multiplexed stream wedging in the shared default client."
+  []
+  (or @tg-http-client
+      (swap! tg-http-client
+             #(or % (http/client {:version :http1.1 :connect-timeout 5000})))))
+
+(defn reset-telegram-http-client!
+  "Drop the cached Telegram HTTP client after a timeout/IO failure so the next
+   request opens a fresh TCP connection."
+  []
+  (reset! tg-http-client nil))
+
 (def ^:private send-grace-ms
   ;; Don't let the drain overlap a live request still on the 429 retry ladder.
   (+ (* max-attempts default-timeout-ms)
@@ -27,9 +48,16 @@
 
 (def default-runtime
   {:transport (fn [url request]
-                (http/post url (merge {:timeout default-timeout-ms}
-                                      request
-                                      {:throw false})))
+                (try
+                  (http/post url (merge {:timeout default-timeout-ms
+                                         :client (telegram-http-client)}
+                                        request
+                                        {:throw false}))
+                  (catch Exception e
+                    (when (or (instance? java.net.http.HttpTimeoutException e)
+                              (instance? java.io.IOException e))
+                      (reset-telegram-http-client!))
+                    (throw e))))
    :sleep-fn (fn [ms] (Thread/sleep (long ms)))})
 
 (defn- safe-long
@@ -230,15 +258,16 @@
    empty `{}` so a decided approval or settled flow clears buttons). Rides
    the bounded ladder."
   ([cfg chat-id message-id text] (edit-message-text! cfg chat-id message-id text {}))
-  ([cfg chat-id message-id text {:keys [parse-mode reply-markup] :as opts}]
+  ([cfg chat-id message-id text {:keys [parse-mode reply-markup timeout-ms] :as opts}]
    (post-api cfg "editMessageText"
-             {:headers {"content-type" "application/json"}
-              :body (json/generate-string
-                     (cond-> {:chat_id chat-id
-                              :message_id message-id
-                              :text text
-                              :reply_markup (or reply-markup {})}
-                       parse-mode (assoc :parse_mode parse-mode)))}
+             (cond-> {:headers {"content-type" "application/json"}
+                      :body (json/generate-string
+                             (cond-> {:chat_id chat-id
+                                      :message_id message-id
+                                      :text text
+                                      :reply_markup (or reply-markup {})}
+                               parse-mode (assoc :parse_mode parse-mode)))}
+               timeout-ms (assoc :timeout timeout-ms))
              {:chat-id chat-id}
              (merge default-runtime (select-keys opts [:transport :sleep-fn])))))
 
