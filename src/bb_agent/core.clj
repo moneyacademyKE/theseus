@@ -34,6 +34,7 @@
             [clojure.string :as str]))
 
 (def ^:private default-max-tool-rounds 24)
+(def ^:private default-max-turn-ms (* 15 60 1000))
 
 (def ^:private default-nudge-final-rounds
   "Extension window when the budget runs out: one converge-NOW message
@@ -464,6 +465,9 @@
         saver-state (saver/evaluate cfg)
         cfg (saver/apply-cfg cfg saver-state)
         max-rounds (or (:max-tool-rounds cfg) (:max-rounds cfg) default-max-tool-rounds)
+        max-turn-ms (if (contains? cfg :max-turn-ms) (:max-turn-ms cfg) default-max-turn-ms)
+        turn-deadline-ms (when (and (number? max-turn-ms) (pos? (long max-turn-ms)))
+                           (+ (System/currentTimeMillis) (long max-turn-ms)))
         nudge-interval (:nudge-interval cfg)
         nudge-final-rounds (or (:nudge-final-rounds cfg) default-nudge-final-rounds)
         id (:session/id cfg)
@@ -597,6 +601,16 @@
            (finish-turn id active-cfg prompt memory-matches semantic-ctx
                         (assoc turn :turn/ok true :turn/cancelled? true)
                         "🛑 Stopped." nil)
+
+           (and turn-deadline-ms (>= (System/currentTimeMillis) turn-deadline-ms))
+           (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                        (assoc turn :turn/ok false :turn/timed-out? true)
+                        (str "⏱️ Turn stopped after reaching the "
+                             (quot (long max-turn-ms) 60000)
+                             "-minute wall-clock limit ("
+                             (- max-rounds rounds-left)
+                             " tool rounds used). Saved work is retained — send `continue` or narrow the task.")
+                        nil)
 
            (and (neg? rounds-left) (:graceful-max-rounds? active-cfg))
            (let [active-provider (:provider active-cfg)
