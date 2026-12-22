@@ -83,6 +83,13 @@ printf 'Manifest-Version: 1.0\nMain-Class: bb-agent.launcher\n' \
   > "$STAGE/META-INF/MANIFEST.MF"
 
 mkdir -p "$OUT"
+# Social implementations deliberately remain outside the executable.
+# Ship a version-matched installable sidecar snapshot beside each build.
+SOCIAL_MODULE="$OUT/theseus-$TAG-social-video"
+if [ -d "$STAGE/modules/social-video" ]; then
+  rm -rf "$SOCIAL_MODULE"
+  cp -R "$STAGE/modules/social-video" "$SOCIAL_MODULE"
+fi
 APP="$OUT/theseus-$TAG-app.zip"
 rm -f "$APP"
 ( cd "$STAGE/src" && zip -qr "$APP" . )   # classpath root: the namespaces
@@ -103,7 +110,7 @@ BB_EXCEL_JAR="$(bb print-deps --format classpath | tr ':' '\n' | grep 'bb-excel-
 ( cd "$STAGE" && unzip -qo "$BB_EXCEL_JAR" -d app-deps && rm -rf app-deps/META-INF && cd app-deps && zip -qr "$APP" . )
 # The local sqlite pod is a native sidecar; ship it beside the archive and
 # point BABASHKA_PODS_DIR at that directory at runtime.
-POD_BIN="$ROOT/../.pods/pod-babashka-go-sqlite3"
+POD_BIN="${BABASHKA_PODS_DIR:-$ROOT/../.pods}/pod-babashka-go-sqlite3"
 [ -x "$POD_BIN" ] || { echo "FATAL: sqlite pod missing: $POD_BIN" >&2; exit 1; }
 cp "$POD_BIN" "$OUT/pod-babashka-go-sqlite3"
 chmod +x "$OUT/pod-babashka-go-sqlite3"
@@ -130,10 +137,10 @@ fi
 T="$(mktemp -d)"
 PODS="$(mktemp -d)"
 cp "$OUT/pod-babashka-go-sqlite3" "$PODS/pod-babashka-go-sqlite3"
-V="$(env -i THESEUS_HOME="$T" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" --version)"
+V="$(env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" --version)"
 [ "$V" = "theseus $VERSION" ] || { echo "FATAL: smoke failed: got '$V'" >&2; exit 1; }
-env -i THESEUS_HOME="$T" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" --help >/dev/null
-env -i THESEUS_HOME="$T" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" session list >/dev/null
+env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" --help >/dev/null
+env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" session list >/dev/null
 rm -rf "$T" "$PODS"
 
 shasum -a 256 "$EXE" | tee "$EXE.sha256"

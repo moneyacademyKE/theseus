@@ -101,7 +101,20 @@
      cost-guard {:doc "Inspect real-time 24h/session USD spend vs configured Cost Guard budgets. Usage: bb cost-guard"
                  :requires ([bb-agent.cost-guard :as cg])
                  :task (apply cg/-main *command-line-args*)}
-     lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
+     social-video:install {:doc "Verify and atomically install social-video without rebuilding Theseus"
+                        :task (load-file "script/install-social-video.clj")}
+  social-video:test {:doc "Run the independently deployed social-video module suite"
+                     :task (do (babashka.classpath/add-classpath "test")
+                               (require 'clojure.test)
+                               (let [tests '[bb-agent.social-video-module-test
+                                             bb-agent.social-video-test
+                                             bb-agent.telegram-social-video-test
+                                             bb-agent.instagram-watch-test]]
+                                 (doseq [n tests] (require n))
+                                 (let [result (apply clojure.test/run-tests tests)]
+                                   (when (pos? (+ (:fail result) (:error result)))
+                                     (System/exit 1)))))}
+  lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
            :requires ([babashka.fs :as fs])
            :task (let [bin (or (System/getenv "KONDO_BIN")
                                (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
@@ -109,7 +122,7 @@
                                (when (.exists (java.io.File. "../.tools/bin/clj-kondo.exe"))
                                  "../.tools/bin/clj-kondo.exe")
                                (some-> (fs/which "clj-kondo") str))
-                       targets (if (seq *command-line-args*) *command-line-args* ["src" "test"])]
+                       targets (if (seq *command-line-args*) *command-line-args* ["src" "modules/social-video/src" "test"])]
                    (when-not (and bin (.exists (java.io.File. bin)))
                      (println "clj-kondo binary missing:" (or bin "<not found>"))
                      (System/exit 2))

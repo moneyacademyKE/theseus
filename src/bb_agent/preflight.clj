@@ -285,7 +285,7 @@
   "What counts as 'this file routes through the guarded door'."
   ["inspect-outbound!" "send-file!"])
 
-(def outbound-scan-roots ["src" "scripts"])
+(def outbound-scan-roots ["src" "scripts" "modules/social-video/src"])
 (def outbound-scan-exts #{"clj" "cljc" "cljs" "bb" "sh"})
 (def outbound-skip-re
   "Tests and snapshots are not live paths: a test's fake curl is a fixture, and

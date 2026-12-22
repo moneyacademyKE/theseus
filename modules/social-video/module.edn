@@ -1,0 +1,4 @@
+{:module :social-video
+ :api-version 1
+ :namespaces [bb-agent.instagram-media bb-agent.instagram-subscriptions
+              bb-agent.social-video bb-agent.telegram-social-video bb-agent.instagram-watch]}
