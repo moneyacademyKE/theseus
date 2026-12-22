@@ -1086,6 +1086,8 @@
                              esc-model (or (:escalation/model active-cfg) (:plan/escalation-model active-cfg))
                              active-cfg* (cond-> active-cfg
                                            promote-hybrid? (assoc :tools/mode auto-target)
+                                           (and should-escalate? (= "low" (:reasoning-effort active-cfg)))
+                                           (assoc :reasoning-effort "high")
                                            (and should-escalate? esc-model) (assoc :model esc-model))]
                          (cond
                            (= :trip (:verdict doom-res))

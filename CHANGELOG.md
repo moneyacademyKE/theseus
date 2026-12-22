@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## v2.46.0 - 2026-12-22
+
+### Added & Optimized — Round-1 Code Mode (92.5% Smaller Schemas), Compound Batch Primitives, & Dynamic Reasoning Effort (ADR 0247)
+
+- **Round-1 Code Mode & Zero Cache-Bust (`src/bb_agent/doctor.clj`, `config.edn`, ADR 0247):** Registered `:tools/mode` in `doctor.clj` `known-config-keys` and enabled `:tools/mode :codemode` from Round 1 (`2,780` chars vs `36,987` chars in `:classic` — **92.5% smaller tool schemas** and zero Round-3 KV-cache invalidation).
+- **Dynamic Reasoning Effort (`src/bb_agent/core.clj`, `config.edn`):** Cruises at `:reasoning-effort "low"` on normal rounds (~3–5s/round) and automatically promotes `"low"` → `"high"` when `should-escalate?` triggers on a real snag.
+- **Compound Batch Primitives (`src/bb_agent/workflow.clj`, `src/bb_agent/tools.clj`):** Added `(inspect-repo dir)`, `(grep-many patterns dir)`, and `(edit-many edits)` to `workflow.clj`'s SCI bindings and `codemode-prompt-block`, verified in `test/bb_agent/progress_guard_test.clj`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 13, :errors 0, :exit 0}`
+- `bb-agent.progress-guard-test` + `bb-agent.workflow-test`: `{:tests 22, :assertions 88, :failures 0, :errors 0, :exit 0}`
+
 ## v2.45.0 - 2026-12-22
 
 ### Added & Improved — Turbo Code Mode: Inline SDK Cheat-Sheet, 8-Wide Batch Helpers, & Inner-Call Progress Credit (ADR 0246)

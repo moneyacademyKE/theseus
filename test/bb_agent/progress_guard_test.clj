@@ -10,6 +10,7 @@
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
             [bb-agent.workflow :as workflow]
+            [cheshire.core :as json]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest same-file-edit-churn-nudges-escalates-halts-and-resets-on-test
@@ -85,7 +86,7 @@
 (deftest doctor-accepts-max-turn-ms-config-key
   (let [check-fn @#'doctor/check-unknown-config-keys
         res (check-fn {:max-turn-ms 900000 :max-stagnant-ms 480000 :pacing-nudge-ms 600000
-                       :max-tool-rounds 200 :graceful-max-rounds? true})]
+                       :tools/mode :codemode :max-tool-rounds 200 :graceful-max-rounds? true})]
     (is (= :ok (:status res)) (:message res))))
 
 (deftest sliding-progress-clock-resets-on-milestones-and-halts-on-stagnation
@@ -192,10 +193,16 @@
 
 (deftest workflow-turbo-codemode-aliases-batch-helpers-and-progress-credit
   (let [res (workflow/run-workflow!
-             {:script "(let [files (read-many [\"a.clj\" \"b.clj\"])
+             {:script "(let [repo (inspect-repo \".\")
+                             files (read-many [\"a.clj\" \"b.clj\"])
+                             greps (grep-many [\"foo\" \"bar\"] \".\")
+                             edits (edit-many [{:path \"a.clj\" :old \"x\" :new \"y\"}])
                              checks (sh-many [\"bb lint\"])]
                          {:joined (str/join \",\" (sort (keys files)))
-                          :json (json/generate-string {:n (count checks)})})"
+                          :json (json/generate-string {:n (count checks)
+                                                       :g (count greps)
+                                                       :e (count edits)
+                                                       :has-repo (boolean (:git-status repo))})})"
               :description "turbo smoke"}
              {:workflow/call-tool (fn [tname targs]
                                     {:tool/name tname
@@ -204,8 +211,9 @@
                                      :output "ok"})})]
     (is (= :ok (:status res)) (:error/message res))
     (is (= "a.clj,b.clj" (get-in res [:result :joined])))
-    (is (= "{\"n\":1}" (get-in res [:result :json])))
-    (is (= 3 (count (:workflow/inner-calls res))))
+    (is (= {:n 1 :g 2 :e 1 :has-repo true}
+           (json/parse-string (get-in res [:result :json]) true)))
+    (is (= 9 (count (:workflow/inner-calls res))))
     (testing "progress_guard credits passing tests/lint inside run_workflow"
       (let [t0 1000000
             tr0 (pg/new-tracker t0)

@@ -399,6 +399,30 @@
                                               (call-tool-fn "shell"
                                                             (cond-> {:cmd (str c)}
                                                               cwd (assoc :cwd (str cwd))))))))
+            grep-many-fn (fn grep-many-fn
+                           ([patterns] (grep-many-fn patterns nil))
+                           ([patterns dir]
+                            (into {}
+                                  (map vector patterns
+                                       (parallel-fn patterns
+                                                    (fn [pat]
+                                                      (call-tool-fn "search"
+                                                                    (cond-> {:pattern (str pat)}
+                                                                      dir (assoc :path (str dir))))))))))
+            edit-many-fn (fn [edits]
+                           (mapv (fn [e]
+                                   (check-cancel!)
+                                   (call-tool-fn "edit_file" (if (map? e) e {})))
+                                 edits))
+            inspect-repo-fn (fn inspect-repo-fn
+                              ([] (inspect-repo-fn (:cwd cfg)))
+                              ([dir]
+                               (let [d (str (or dir (:cwd cfg) "."))
+                                     [st lg ls] (parallel-fn
+                                                 [(fn [] (call-tool-fn "git_status" {:cwd d}))
+                                                  (fn [] (call-tool-fn "git_log" {:cwd d :limit 5 :oneline true}))
+                                                  (fn [] (call-tool-fn "list_files" {:path d :max_depth 2 :max_results 60}))])]
+                                 {:git-status st :git-log lg :files ls})))
             str-ns {'trim str/trim
                     'lower-case str/lower-case
                     'upper-case str/upper-case
@@ -441,7 +465,10 @@
                              'parallel parallel-fn
                              'pipeline pipeline-fn
                              'read-many read-many-fn
-                             'sh-many sh-many-fn}})
+                             'sh-many sh-many-fn
+                             'grep-many grep-many-fn
+                             'edit-many edit-many-fn
+                             'inspect-repo inspect-repo-fn}})
             healed-script (heal-invalid-string-escapes (str script))
             fut (future
                   (try
