@@ -278,7 +278,7 @@
             (instagram/inspect-post-caption! post)
             (instagram/post-batches post)
             (f {:instagram-post post :resolved-url resolved}))
-          (with-video! resolved f)))
+          (with-video! resolved (fn [media] (f (cond-> media post (assoc :instagram-post post)))))))
       (with-video! resolved f))))
 
 (defn -main [& [url output]]

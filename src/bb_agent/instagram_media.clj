@@ -51,6 +51,8 @@
         display-url (:display_url sm)
         sidecar-edges (get-in sm [:edge_sidecar_to_children :edges])
         base {:id (str (:id sm))
+              :owner (when-let [owner (:owner sm)]
+                       {:id (some-> (:id owner) str) :username (:username owner)})
               :caption caption-text
               :permalink (when (seq shortcode)
                            (str instagram-web-base "/p/" shortcode "/"))

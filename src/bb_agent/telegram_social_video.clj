@@ -6,6 +6,7 @@
             [bb-agent.session-lane :as lane]
             [bb-agent.social-video :as video]
             [bb-agent.instagram-media :as instagram]
+            [bb-agent.instagram-subscriptions :as subscriptions]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-group :as group]
             [bb-agent.telegram-guard :as guard]
@@ -442,6 +443,7 @@
                        (pos-int? (get-in result [:data :message_id]))
                        (seq (get-in result [:data :message_ids])))
           (throw (ex-info "Instagram channel post was not confirmed" {:result result})))
+        (subscriptions/record-delivery! post chat-id)
         (get-in result [:data :message_id]))
       (video/with-video!
        url
@@ -467,7 +469,7 @@
              (do
                (finish! job :sending {})
                (vreset! started-send? true)
-               (let [{:keys [status data lock-busy?]} (if-let [post (:instagram-post media)]
+               (let [{:keys [status data lock-busy?]} (if-let [post (when-not (:path media) (:instagram-post media))]
                                                       (send-instagram-post! live-cfg job post)
                                                       (send! live-cfg job media))
                      delivered? (if (= :channel (:destination-kind job))
@@ -475,7 +477,10 @@
                                   (and (true? (:topic_verified data)) (= (:topic-id job) (:topic_id data))))]
                  (cond
                    (and (= :ok status) (pos-int? (:message_id data)) delivered?)
-                   (do (when (= :channel (:destination-kind job)) (record-watched-creator! (:url job)))
+                   (do (when (= :channel (:destination-kind job))
+                         (if (= :instagram (:platform job))
+                           (subscriptions/record-delivery! (:instagram-post media) (:chat-id job))
+                           (record-watched-creator! (:url job))))
                        (finish! job :sent {:sent-id (:message_id data) :sent-ids (:message_ids data)}))
                    lock-busy? (fail! cfg job :failed :userbot-busy)
                    :else (fail! cfg job :unconfirmed :upload-unconfirmed))))))))

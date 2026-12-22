@@ -4,6 +4,7 @@
             [bb-agent.config :as config]
             [bb-agent.social-video :as video]
             [bb-agent.instagram-media :as instagram]
+            [bb-agent.instagram-subscriptions :as subscriptions]
             [cheshire.core :as json]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-social-video :as social]
@@ -333,3 +334,31 @@
            (is (= :unconfirmed (:status (social/drain-one! cfg))))
            (is (nil? (social/drain-one! cfg)))
            (is (= 4 (count @calls)))))))))
+
+(deftest instagram-reel-subscribes-owner-only-after-confirmed-delivery
+  (in-temp-home
+   (fn []
+     (let [post {:id "321" :media_type "VIDEO" :owner {:id "42" :username "Creator.One"}}
+           rule {:chat-id -100456 :destination-kind :channel :platform :instagram
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           receipt (atom nil)
+           queue! (fn [id]
+                    (social/partition-updates!
+                     cfg [{:channel_post {:chat {:id -100456 :type "channel"}
+                                          :message_id id :date 1234567891
+                                          :text "https://www.instagram.com/reel/example/"}}]))]
+       (aio/write-private-file! (social/instagram-channel-route-path) (pr-str rule))
+       (with-redefs-fn {#'instagram/fetch-post! (constantly post)
+                        #'video/with-video! (fn [_ f] (f {:path "reel.mp4"}))
+                        #'social/send! (fn [_ _ _] @receipt)
+                        #'social/notify-failure! (fn [& _])}
+         (fn []
+           (queue! 901)
+           (is (= :unconfirmed (:status (social/drain-one! cfg))))
+           (is (empty? (subscriptions/creators)))
+           (reset! receipt {:status :ok :data {:message_id 905 :destination_verified true}})
+           (queue! 902)
+           (is (= :sent (:status (social/drain-one! cfg))))
+           (is (= {:user-id "42" :chat-id -100456 :seen-ids ["321"]}
+                  (select-keys (get (subscriptions/creators) "creator.one")
+                               [:user-id :chat-id :seen-ids])))))))))

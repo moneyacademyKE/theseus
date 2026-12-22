@@ -4,6 +4,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.instagram-media :as media]
+            [bb-agent.instagram-subscriptions :as subscriptions]
             [bb-agent.telegram-delivery :as telegram]
             [bb-agent.telegram-social-video :as social-video]
             [cheshire.core :as json]
@@ -315,7 +316,7 @@
 
 (defn run-once!
   "Poll once; the first poll establishes a no-backfill baseline, and --dry-run never sends or writes state."
-  [{:keys [settings telegram-config route path request-fn send-fn now dry-run?]
+  [{:keys [settings telegram-config route path request-fn send-fn now dry-run? subscription]
     :or {request-fn http/request
          now #(Instant/now)
          dry-run? false}}]
@@ -350,7 +351,12 @@
     (aio/with-file-lock
      (str path ".lock")
      (fn []
-       (let [saved (read-state path)]
+       (let [saved (or (read-state path)
+                       (when subscription
+                         {:version 1 :instagram-user-id (:user-id subscription)
+                          :username (:username subscription) :seen-ids (:seen-ids subscription)
+                          :pending-batches {} :watermark (:added-at subscription)
+                          :initialized-at (str (now))}))]
          (same-account! saved account)
          (if-not saved
            (let [media (if (= :public-embed mode)
@@ -369,8 +375,8 @@
               :account (:username account)
               :baseline-posts (count media)
               :destination-chat-id chat-id})
-           (let [boundary {:seen-ids (set (:seen-ids saved))
-                           :watermark (some-> (:watermark saved) Instant/parse)}
+           (let [boundary {:seen-ids (set (concat (:seen-ids saved) (:seen-ids subscription)))
+                           :watermark (some-> (or (:watermark saved) (:added-at subscription)) Instant/parse)}
                  posts (if (= :public-embed mode)
                          ;; Public embed returns at most 6 posts and may lead with
                          ;; pinned posts, so scan the entire slice rather than
@@ -382,8 +388,9 @@
                               (sort-by (juxt timestamp :id))
                               vec)
                          (posts-since request-fn access-token account boundary))
-                 updated (reduce #(deliver-post! %1 path %2 deliver! chat-id dry-run?)
-                                 saved posts)]
+                 updated (persist-state! path
+                                         (reduce #(deliver-post! %1 path %2 deliver! chat-id dry-run?)
+                                                 saved posts) dry-run?)]
              {:status (if dry-run? :dry-run :ok)
               :mode mode
               :account (:username account)
@@ -393,12 +400,33 @@
                          {:posts (mapv :id posts) :batches @previews})
               :state updated})))))))
 
+(defn run-all!
+  [{:keys [route settings] :as opts}]
+  (let [primary (run-once! opts)
+        entries (->> (vals (subscriptions/creators))
+                     (filter #(and (= (:chat-id route) (:chat-id %))
+                                   (not= (:expected-username settings) (:username %))))
+                     (sort-by :username))]
+    {:primary (dissoc primary :state)
+     :creators (mapv (fn [{:keys [username] :as entry}]
+                       (try
+                         (-> (run-once! (assoc opts
+                                               :settings {:mode :public-embed :expected-username username}
+                                               :path (subscriptions/creator-state-path username)
+                                               :subscription entry))
+                             (dissoc :state))
+                         (catch Exception e
+                           {:status :failed :account username
+                            :reason (or (:reason (ex-data e)) :poll-failed)})))
+                     entries)}))
+
 (defn- parse-cli-args [args]
   (loop [[flag & more] args opts {}]
     (if-not flag
       opts
       (case flag
         "--dry-run" (recur more (assoc opts :dry-run? true))
+        "--all-creators" (recur more (assoc opts :all-creators? true))
         "--public-embed" (recur more (assoc opts :mode :public-embed))
         "--username" (recur (rest more) (assoc opts :username (first more)))
         "--chat-id" (recur (rest more) (assoc opts :chat-id (some-> (first more) parse-long)))
@@ -407,7 +435,7 @@
 (defn -main
   "Run one Instagram poll (:public-embed zero-login or :graph-api); pass --dry-run to inspect."
   [& args]
-  (let [{:keys [dry-run? mode username chat-id]} (parse-cli-args args)
+  (let [{:keys [dry-run? mode username chat-id all-creators?]} (parse-cli-args args)
         app-config (config/load-config)
         settings-file (io/file (settings-path))
         settings (cond
@@ -428,8 +456,7 @@
                  :destination-kind :channel
                  :publisher-id allowed-user}
                 (social-video/instagram-channel-route app-config))
-        result (run-once! {:settings settings
-                           :telegram-config app-config
-                           :route route
-                           :dry-run? (boolean dry-run?)})]
+        opts {:settings settings :telegram-config app-config :route route
+              :dry-run? (boolean dry-run?)}
+        result (if all-creators? (run-all! opts) (run-once! opts))]
     (println (pr-str (dissoc result :state)))))
