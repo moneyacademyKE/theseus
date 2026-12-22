@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.46.1 - 2026-12-22
 
 - Subscribe verified Instagram creators after confirmed Insta uploads, and support hourly polling without backfill.
 
