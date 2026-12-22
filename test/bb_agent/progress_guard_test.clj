@@ -83,8 +83,36 @@
 
 (deftest doctor-accepts-max-turn-ms-config-key
   (let [check-fn @#'doctor/check-unknown-config-keys
-        res (check-fn {:max-turn-ms 900000 :max-tool-rounds 200 :graceful-max-rounds? true})]
+        res (check-fn {:max-turn-ms 900000 :max-stagnant-ms 480000 :pacing-nudge-ms 600000
+                       :max-tool-rounds 200 :graceful-max-rounds? true})]
     (is (= :ok (:status res)) (:message res))))
+
+(deftest sliding-progress-clock-resets-on-milestones-and-halts-on-stagnation
+  (let [t0 1000000
+        read-req {:tool/name "read_file" :tool/args {:path "a.clj"}}
+        read-ok {:tool/name "read_file" :status :ok}
+        test-req {:tool/name "repl_eval" :tool/args {:action "test"}}
+        test-ok {:tool/name "repl_eval" :status :ok}
+        tr0 (pg/new-tracker t0)
+        ;; 6 min of reads: still under 8 min stagnant cap
+        r1 (pg/observe-round tr0 [read-req] [read-ok] {:now-ms (+ t0 (* 6 60 1000))})
+        ;; 7 min: passing test resets last-progress-ms!
+        r2 (pg/observe-round (:tracker r1) [test-req] [test-ok] {:now-ms (+ t0 (* 7 60 1000))})
+        ;; 12 min total (only 5 min since test): NOT halted, fires one-shot 10-min pacing nudge!
+        r3 (pg/observe-round (:tracker r2) [read-req] [read-ok] {:now-ms (+ t0 (* 12 60 1000))})
+        ;; 13 min total (6 min since test): pacing nudge does NOT repeat
+        r4 (pg/observe-round (:tracker r3) [read-req] [read-ok] {:now-ms (+ t0 (* 13 60 1000))})
+        ;; 15 min total (8 min since test with zero progress): halts with :stagnant-clock
+        r5 (pg/observe-round (:tracker r4) [read-req] [read-ok] {:now-ms (+ t0 (* 15 60 1000))})]
+    (is (= :ok (:verdict r1)))
+    (is (= :ok (:verdict r2)))
+    (is (= (+ t0 (* 7 60 1000)) (:last-progress-ms (:tracker r2))))
+    (is (= :nudge (:verdict r3)))
+    (is (= :pacing-nudge (:reason r3)))
+    (is (false? (:escalate? r3)))
+    (is (= :ok (:verdict r4)) "pacing nudge must fire at most once per turn")
+    (is (= :synthesize (:verdict r5)))
+    (is (= :stagnant-clock (:reason r5)))))
 
 (deftest subagent-inherits-parent-turn-deadline-ms
   (let [captured (atom nil)

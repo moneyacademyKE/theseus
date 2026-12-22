@@ -18,6 +18,9 @@
 (def ^:private syntax-tools
   #{"clj_edit" "repl_eval"})
 
+(def ^:private delivery-tools
+  #{"telegram_send_file" "web_send_file"})
+
 (def default-opts
   {:edit-nudge-threshold 6
    :edit-stop-threshold 10
@@ -25,16 +28,27 @@
    :error-ratio-threshold 0.6
    :syntax-streak-threshold 5
    :stagnant-plan-nudge 25
-   :stagnant-plan-stop 40})
+   :stagnant-plan-stop 40
+   ;; Sliding no-progress clock (8 min): resets on every verified milestone
+   ;; (passing test, plan advance, non-churn file mutation, or file delivery).
+   ;; Never kills a healthy turn mid-finish; stops genuine spins quickly.
+   :max-stagnant-ms (* 8 60 1000)
+   ;; One-shot finish-up pacing nudge (10 min): accelerates slow turns to wrap
+   ;; up and close the deliverable instead of starting exploratory side quests.
+   :pacing-nudge-ms (* 10 60 1000)})
 
 (defn new-tracker
   "Create a fresh pure progress-guard tracker."
-  []
-  {:file-edits {}
-   :recent-outcomes []
-   :syntax-err-streak 0
-   :rounds-since-plan-progress 0
-   :nudged-reasons #{}})
+  ([] (new-tracker (System/currentTimeMillis)))
+  ([now-ms]
+   {:file-edits {}
+    :recent-outcomes []
+    :syntax-err-streak 0
+    :rounds-since-plan-progress 0
+    :nudged-reasons #{}
+    :started-at-ms (long now-ms)
+    :last-progress-ms (long now-ms)
+    :pacing-nudged? false}))
 
 (defn- verification-passed? [req res]
   (and (= :ok (:status res))
@@ -52,6 +66,10 @@
        (contains? #{"complete" "skip" "init" "verify_all"}
                   (some-> (get-in req [:tool/args :action]) str str/lower-case))))
 
+(defn- delivery-succeeded? [req res]
+  (and (= :ok (:status res))
+       (contains? delivery-tools (:tool/name req))))
+
 (defn- edit-path [req]
   (when (contains? edit-tools (:tool/name req))
     (let [a (:tool/args req)]
@@ -63,14 +81,18 @@
             :reason kw-or-nil :message string-or-nil}."
   ([tracker tool-requests tool-results]
    (observe-round tracker tool-requests tool-results {}))
-  ([tracker tool-requests tool-results {:keys [plan-active? opts]}]
+  ([tracker tool-requests tool-results {:keys [plan-active? opts now-ms]}]
    (let [{:keys [edit-nudge-threshold edit-stop-threshold error-window
                  error-ratio-threshold syntax-streak-threshold
-                 stagnant-plan-nudge stagnant-plan-stop]}
+                 stagnant-plan-nudge stagnant-plan-stop
+                 max-stagnant-ms pacing-nudge-ms]}
          (merge default-opts opts)
+         now (long (or now-ms (System/currentTimeMillis)))
+         started-at (long (or (:started-at-ms tracker) now))
          pairs (map vector (or tool-requests []) (or tool-results []))
          verified? (boolean (some (fn [[req res]] (verification-passed? req res)) pairs))
          progressed? (boolean (some (fn [[req res]] (plan-progressed? req res)) pairs))
+         delivered? (boolean (some (fn [[req res]] (delivery-succeeded? req res)) pairs))
          file-edits* (if (or verified? progressed?)
                        {}
                        (reduce (fn [m [req _res]]
@@ -79,6 +101,23 @@
                                    m))
                                (:file-edits tracker)
                                pairs))
+         productive-mutation? (boolean
+                               (some (fn [[req res]]
+                                       (when (and (= :ok (:status res)) (edit-path req))
+                                         (<= (long (get file-edits* (str (edit-path req)) 0)) 3)))
+                                     pairs))
+         last-progress* (if (or verified? progressed? delivered? productive-mutation?)
+                          now
+                          (long (or (:last-progress-ms tracker) started-at)))
+         stagnant-ms (- now last-progress*)
+         elapsed-ms (- now started-at)
+         stagnant-clock-hit? (and (number? max-stagnant-ms)
+                                  (pos? (long max-stagnant-ms))
+                                  (>= stagnant-ms (long max-stagnant-ms)))
+         pacing-nudge-due? (and (not (:pacing-nudged? tracker))
+                                (number? pacing-nudge-ms)
+                                (pos? (long pacing-nudge-ms))
+                                (>= elapsed-ms (long pacing-nudge-ms)))
          outcomes* (let [batch (mapv (fn [r] (if (= :ok (:status r)) :ok :err))
                                      (or tool-results []))
                          combined (into (vec (:recent-outcomes tracker)) batch)]
@@ -109,8 +148,19 @@
                :recent-outcomes outcomes*
                :syntax-err-streak syntax-streak*
                :rounds-since-plan-progress stagnant*
-               :nudged-reasons nudged}]
+               :nudged-reasons nudged
+               :started-at-ms started-at
+               :last-progress-ms last-progress*
+               :pacing-nudged? (boolean (:pacing-nudged? tracker))}]
      (cond
+       stagnant-clock-hit?
+       {:tracker base
+        :verdict :synthesize
+        :escalate? true
+        :reason :stagnant-clock
+        :message (str "Progress guard: " (quot stagnant-ms 60000)
+                      " minutes elapsed with zero verified progress (no passing test, plan advance, new file edit, or delivery). Stop and summarize current state and blocker now.")}
+
        (and hot-count (>= hot-count edit-stop-threshold))
        {:tracker base
         :verdict :synthesize
@@ -160,6 +210,14 @@
         :reason :stagnant-plan
         :message (str "⚠️ Progress guard: " stagnant*
                       " tool rounds elapsed with no plan step completed. Either complete the current step with measured evidence or pause and report what is blocking it.")}
+
+       pacing-nudge-due?
+       {:tracker (assoc base :pacing-nudged? true)
+        :verdict :nudge
+        :escalate? false
+        :reason :pacing-nudge
+        :message (str "⏱️ Pacing check (" (quot elapsed-ms 60000)
+                      " min elapsed): stop exploratory reads or side quests, batch remaining checks into one call, and finish + verify the active deliverable now.")}
 
        :else
        {:tracker base

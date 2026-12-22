@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v2.44.0 - 2026-12-22
+
+### Changed & Added — Sliding No-Progress Clock & Finish-Up Pacing Nudge (ADR 0245)
+
+- **Decomplected Progress from Wall-Clock Time (`src/bb_agent/core.clj`, `src/bb_agent/progress_guard.clj`, ADR 0245):**
+  - Disabled fixed 15-minute `default-max-turn-ms` (`nil` by default; explicit `:max-turn-ms` remains opt-in with full `v2.42.0` propagation & clamping) so healthy multi-step turns are never killed 3 seconds before finishing.
+  - Added **Sliding No-Progress Clock (`:max-stagnant-ms`, default 8 min):** resets on every verified milestone (passing test/lint/certify, plan step advance, file delivery, or non-churn file mutation) and halts with graceful synthesis (`:stagnant-clock`) only when 8 full minutes elapse with zero progress.
+  - Added **One-Shot Finish-Up Pacing Nudge (`:pacing-nudge-ms`, default 10 min):** nudges slow turns once at 10 minutes to stop exploratory side-quests, batch checks, and finish the active deliverable cleanly.
+- **Doctor & Tests (`src/bb_agent/doctor.clj`, `test/bb_agent/progress_guard_test.clj`):** Registered `:max-stagnant-ms` and `:pacing-nudge-ms` in `known-config-keys` and added deterministic tests for milestone clock resets, one-shot pacing nudge, and `:stagnant-clock` synthesis (`9 tests, 42 assertions`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 13, :errors 0, :exit 0}`
+- `bb anti-slop src/bb_agent/progress_guard.clj`: `{:score 0, :files 1, :findings 0, :exit 0}`
+- `bb-agent.progress-guard-test`: `{:tests 9, :assertions 42, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.43.0 - 2026-12-21
 
 ### Added & Fixed — Zero-Login Instagram Public Embed Watcher & Preflight Outbound Guard (ADR 0244)
