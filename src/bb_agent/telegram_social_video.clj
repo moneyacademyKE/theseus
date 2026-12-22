@@ -42,8 +42,7 @@
        :profile-url (str "https://www.tiktok.com/@" h)})))
 
 (defn record-watched-creator!
-  "Record a TikTok creator from a channel video URL into creators.edn and seed
-   the downloaded video ID into creator-seen.edn so hourly checks never re-post it."
+  "Record a creator and seed the seen ledger with the submitted post ID."
   [url]
   (when-let [{:keys [handle id profile-url]} (parse-tiktok-video-url url)]
     (let [now (str (java.time.Instant/now))
@@ -262,7 +261,30 @@
 
 (defn jobs [] (vals (read-ledger)))
 
-(defn- job-key [{:keys [chat-id message-id url]}] [chat-id message-id url])
+(defn- job-key [{:keys [chat-id message-id url]}]
+  (if-let [{:keys [handle id]} (parse-tiktok-video-url url)]
+    [chat-id :tiktok handle id]
+    [chat-id message-id url]))
+
+(def ^:private in-flight-or-delivered-statuses
+  #{:queued :sending :sent :unconfirmed})
+
+(defn- same-tiktok-post? [a b]
+  (let [pa (parse-tiktok-video-url (:url a))
+        pb (parse-tiktok-video-url (:url b))]
+    (and pa pb
+         (= (:handle pa) (:handle pb))
+         (= (:id pa) (:id pb)))))
+
+(defn- already-delivered-tiktok? [state job]
+  (let [{:keys [handle id]} (parse-tiktok-video-url (:url job))]
+    (boolean
+     (or (some (fn [previous]
+                 (and (contains? in-flight-or-delivered-statuses (:status previous))
+                      (same-tiktok-post? previous job)))
+               (vals state))
+         (some #(= id %)
+               (:post-ids (get (or (aio/read-edn-safe (creator-seen-path) {}) {}) handle)))))))
 
 (defn partition-updates!
   "Persist eligible link requests and acknowledge publisher echoes; return [ordinary handled]."
@@ -287,8 +309,10 @@
            (fn [state]
              (reduce (fn [s job]
                        (let [k (job-key job)]
-                         (if (contains? s k) s
-                             (assoc s k (assoc job :status :queued :since (:since job))))))
+                         (if (or (contains? s k)
+                                 (already-delivered-tiktok? s job))
+                           s
+                           (assoc s k (assoc job :status :queued :since (:since job))))))
                      state queued))))
         [ordinary handled]))))
 
@@ -427,7 +451,7 @@
          true)))
 
 (defn deliver-channel-video!
-  "Download and upload a supported channel post; preserve Instagram albums."
+  "Download and upload a supported channel post once per TikTok video ID."
   [cfg chat-id url]
   (let [url (first (video/links url))
         rule (some #(when (and (= :channel (:destination-kind %)) (= chat-id (:chat-id %))) %)
@@ -445,16 +469,44 @@
           (throw (ex-info "Instagram channel post was not confirmed" {:result result})))
         (subscriptions/record-delivery! post chat-id)
         (get-in result [:data :message_id]))
-      (video/with-video!
-       url
-       (fn [media]
-         (let [job {:chat-id chat-id :destination-kind :channel
-                    :user-id (:publisher-id rule) :publisher-id (:publisher-id rule)
-                    :url url}
-               res (send-via-bot-api! cfg job media)]
-           (when-not (and (= :ok (:status res)) (pos-int? (get-in res [:data :message_id])))
-             (throw (ex-info "Channel video send was not confirmed" {:result res})))
-           (get-in res [:data :message_id])))))))
+      (let [job {:chat-id chat-id :message-id 0 :destination-kind :channel
+                 :platform :tiktok :user-id (:publisher-id rule)
+                 :publisher-id (:publisher-id rule) :url url}
+            key (job-key job)
+            claimed? (volatile! false)]
+        ;; Claim under the ledger lock: two callers cannot both pass the
+        ;; duplicate check and race into Telegram with the same video.
+        (change-ledger!
+         (fn [state]
+           (if (or (contains? state key)
+                   (already-delivered-tiktok? state job))
+             state
+             (do
+               (vreset! claimed? true)
+               (assoc state key (assoc job :status :sending
+                                        :sent-at (str (java.time.Instant/now))))))))
+        (when @claimed?
+          (let [send-started? (volatile! false)]
+            (try
+              (video/with-video!
+               url
+               (fn [media]
+                 (vreset! send-started? true)
+                 (let [res (send-via-bot-api! cfg job media)]
+                   (when-not (and (= :ok (:status res))
+                                  (pos-int? (get-in res [:data :message_id])))
+                     (change-ledger! (fn [state] (assoc-in state [key :status] :unconfirmed)))
+                     (throw (ex-info "Channel video send was not confirmed" {:result res})))
+                   (record-watched-creator! url)
+                   (change-ledger! (fn [state] (assoc-in state [key :status] :sent)))
+                   (change-ledger! (fn [state] (assoc-in state [key :sent-id]
+                                                          (get-in res [:data :message_id]))))
+                   (get-in res [:data :message_id]))))
+              (catch Exception e
+                (if @send-started?
+                  (change-ledger! (fn [state] (assoc-in state [key :status] :unconfirmed)))
+                  (change-ledger! (fn [state] (dissoc state key))))
+                (throw e)))))))))
 
 (defn- process-job! [cfg job]
   (let [started-send? (volatile! false)]

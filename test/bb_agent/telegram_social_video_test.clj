@@ -283,6 +283,51 @@
          (finally
            (fs/delete-if-exists tmp-vid)))))))
 
+(deftest direct-channel-tiktok-delivery-records-and-suppresses-the-video-id
+  (in-temp-home
+   (fn []
+     (let [chat-id -1006088420675
+           url "https://www.tiktok.com/@creator_one/video/7400000000000000001?foo=bar"
+           rule {:chat-id chat-id :destination-kind :channel
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33]}}
+           tmp-vid (str (fs/create-temp-file {:prefix "sv-direct-" :suffix ".mp4"}))
+           sends (atom 0)]
+       (try
+         (spit tmp-vid "fake-mp4")
+         (aio/write-private-file! (social/channel-route-path) (pr-str rule))
+         (with-redefs [config/load-config (constantly bot-cfg)
+                       video/with-video! (fn [_ sink]
+                                           (sink {:path tmp-vid :width 1080 :height 1920
+                                                  :duration 8.0 :title "Clip"}))
+                       delivery/post-api (fn [_ _ _ _ _]
+                                           (swap! sends inc)
+                                           {:attempts 1 :message-id 950})]
+           (is (= 950 (social/deliver-channel-video! bot-cfg chat-id url)))
+           (is (nil? (social/deliver-channel-video! bot-cfg chat-id
+                                                  "https://m.tiktok.com/@creator_one/video/7400000000000000001")))
+           (is (= 1 @sends) "a duplicate direct request must not upload again")
+           (is (= :sent (:status (first (social/jobs)))))
+           (is (= ["7400000000000000001"]
+                  (get-in (aio/read-edn-safe (social/creator-seen-path) {})
+                          ["creator_one" :post-ids]))))
+         (finally
+           (fs/delete-if-exists tmp-vid)))))))
+
+(deftest duplicate-tiktok-post-in-a-new-telegram-message-is-not-uploaded-again
+  (in-temp-home
+   (fn []
+     (let [url "https://www.tiktok.com/@creator_one/video/7400000000000000001?foo=bar"
+           first-job {:chat-id -1006088420675 :message-id 12 :url url}
+           second-job {:chat-id -1006088420675 :message-id 13
+                       :url "https://m.tiktok.com/@creator_one/video/7400000000000000001"}
+           job-key-fn (ns-resolve 'bb-agent.telegram-social-video 'job-key)
+           state {(job-key-fn first-job) (assoc first-job :status :sent)}
+           duplicate? (ns-resolve 'bb-agent.telegram-social-video 'already-delivered-tiktok?)]
+       (is (= (job-key-fn first-job) (job-key-fn second-job)))
+       (is (duplicate? state second-job))
+       (is (not (duplicate? state (assoc second-job :url "https://m.tiktok.com/@creator_one/video/7400000000000000002"))))))))
+
 (deftest instagram-photos-and-complete-mixed-carousels-use-checked-media-delivery
   (in-temp-home
    (fn []
