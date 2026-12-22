@@ -13,6 +13,22 @@
     (fs/create-dirs d)
     d))
 
+(deftest healing-never-requeues-a-possibly-delivered-social-upload
+  (let [home (tmp-dir "social-upload")
+        ledger (fs/path home "state" "social-video" "jobs.edn")
+        jobs {:waiting {:status :queued}
+              :interrupted {:status :sending}
+              :uncertain {:status :unconfirmed :reason :upload-unconfirmed}
+              :delivered {:status :sent :sent-id 42}}]
+    (try
+      (fs/create-dirs (fs/parent ledger))
+      (with-redefs [config/home (constantly home)]
+        (doseq [boot? [false true]]
+          (spit (str ledger) (pr-str jobs))
+          (is (:applied? (heal/heal! {:apply? true :boot? boot?})))
+          (is (= jobs (edn/read-string (slurp (str ledger)))))))
+      (finally (fs/delete-tree home)))))
+
 (deftest dry-run-diagnoses-without-mutating-corrupt-edn-or-locks
   (let [home (tmp-dir "dry")]
     (with-redefs [config/home (constantly home)]

@@ -265,24 +265,8 @@
              purged-dead (if (and purge-dead? (pos? (long (outbox/dead-count {}))))
                            (:purged (outbox/purge-dead! {} {:apply? true}))
                            0)
-             requeued-sv (if (pos? (long (or (:stuck-social-video-jobs diag) 0)))
-                           (let [jpath (str (fs/path home "state" "social-video" "jobs.edn"))
-                                 cnt (atom 0)]
-                             (aio/with-file-lock (str jpath ".lock")
-                               (fn []
-                                 (let [jobs (aio/read-edn-safe jpath nil)]
-                                   (when (map? jobs)
-                                     (let [updated (into {}
-                                                         (map (fn [[k v]]
-                                                                (if (contains? #{:sending :unconfirmed} (:status v))
-                                                                  (do (swap! cnt inc)
-                                                                      [k (-> v (dissoc :reason) (assoc :status :queued))])
-                                                                  [k v])))
-                                                         jobs)]
-                                       (when (pos? @cnt)
-                                         (aio/write-private-file! jpath (pr-str updated))))))))
-                             @cnt)
-                           0)
+             ;; The upload worker owns recovery. An interrupted or unconfirmed
+             ;; upload might already be visible on Telegram; never requeue it.
              ep-cons (episodic/consolidate! {:now-ms now-ms})]
          (cond-> {:applied? true
                   :dry-run? false
@@ -296,7 +280,6 @@
                   :pruned-dead-letters pruned-dead
                   :purged-dead-letters purged-dead
                   :pruned-pending-turns pruned-pts
-                  :requeued-social-video-jobs requeued-sv
                   :pruned-trajectories pruned-trajs
                   :trimmed-logs trimmed-logs
                   :swept-leases (long (:swept lease-sweep))
@@ -310,8 +293,7 @@
     (let [trimmed (long (or (:trimmed-logs res) 0))
           pruned-dead (long (or (:pruned-dead-letters res) 0))
           purged-dead (long (or (:purged-dead-letters res) 0))
-          pruned-pts (long (or (:pruned-pending-turns res) 0))
-          requeued-sv (long (or (:requeued-social-video-jobs res) 0))]
+          pruned-pts (long (or (:pruned-pending-turns res) 0))]
       (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
            "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
            "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s)"
@@ -319,7 +301,6 @@
            (when (pos? pruned-dead) (str ", pruned-dead-letters=`" pruned-dead "`"))
            (when (pos? purged-dead) (str ", purged-dead-letters=`" purged-dead "`"))
            (when (pos? pruned-pts) (str ", pruned-pending-turns=`" pruned-pts "`"))
-           (when (pos? requeued-sv) (str ", requeued-social-video-jobs=`" requeued-sv "`"))
            "."))
     (let [big-logs (count (:oversized-logs res))
           stale-dead (long (or (:stale-dead-letters res) 0))
