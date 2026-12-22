@@ -3,6 +3,8 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.social-video :as video]
+            [bb-agent.instagram-media :as instagram]
+            [cheshire.core :as json]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-social-video :as social]
             [bb-agent.userbot :as userbot]
@@ -279,3 +281,55 @@
                  "downloaded video ID is seeded into creator-seen.edn")))
          (finally
            (fs/delete-if-exists tmp-vid)))))))
+
+(deftest instagram-photos-and-complete-mixed-carousels-use-checked-media-delivery
+  (in-temp-home
+   (fn []
+     (let [rule {:chat-id -100456 :destination-kind :channel :platform :instagram
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           item (fn [i] {:media_type (if (odd? i) "VIDEO" "IMAGE")
+                         :media_url (str "https://s.cdninstagram.com/" i ".jpg")})
+           photo (assoc (item 0) :caption "Photo")
+           album {:media_type "CAROUSEL_ALBUM" :caption "Album"
+                  :children {:data (mapv item (range 11))}}
+           calls (atom [])
+           next-id (atom 900)
+           incomplete? (atom false)]
+       (aio/write-private-file! (social/instagram-channel-route-path) (pr-str rule))
+       (with-redefs [instagram/fetch-post! (fn [url] (if (re-find #"photo" url) photo album))
+                     delivery/default-runtime
+                     {:transport (fn [_ request]
+                                   (let [body (json/parse-string (:body request) true)
+                                         items (:media body)
+                                         ids (mapv (fn [_] {:message_id (swap! next-id inc)})
+                                                   (if items items [body]))]
+                                     (swap! calls conj body)
+                                     {:status 200 :body (json/generate-string
+                                                        {:ok true :result (if items
+                                                                           (if @incomplete? (pop ids) ids)
+                                                                           (first ids))})}))
+                      :sleep-fn (fn [_] (throw (AssertionError. "must not retry ambiguous uploads")))}
+                     video/with-video! (fn [& _] (throw (AssertionError. "photos must not reach video extractor")))
+                     social/notify-failure! (fn [& _]) ]
+         (let [queue! (fn [id url]
+                        (social/partition-updates! cfg
+                         [{:channel_post {:chat {:id -100456 :type "channel"}
+                                          :message_id id :date 1234567891 :text url}}]))]
+           (queue! 901 "https://www.instagram.com/p/photo/")
+           (is (= :sent (:status (social/drain-one! cfg))))
+           (is (string? (:photo (first @calls))))
+           (queue! 902 "https://www.instagram.com/p/album/")
+           (let [result (social/drain-one! cfg)
+                 batches (rest @calls)
+                 media (mapcat :media batches)]
+             (is (= :sent (:status result)))
+             (is (= 11 (count (:sent-ids result))))
+             (is (= [9 2] (mapv #(count (:media %)) batches)))
+             (is (= (mapv :media_url (get-in album [:children :data])) (mapv :media media)))
+             (is (= ["photo" "video"] (mapv :type (take 2 media))))
+             (is (= 1 (count (filter :caption media)))))
+           (queue! 903 "https://www.instagram.com/p/incomplete/")
+           (reset! incomplete? true)
+           (is (= :unconfirmed (:status (social/drain-one! cfg))))
+           (is (nil? (social/drain-one! cfg)))
+           (is (= 4 (count @calls)))))))))

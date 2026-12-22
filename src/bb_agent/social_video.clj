@@ -3,6 +3,7 @@
   (:require [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
             [babashka.http-client :as http]
+            [bb-agent.instagram-media :as instagram]
             [babashka.process :as proc]
             [cheshire.core :as json]
             [clojure.string :as str])
@@ -258,6 +259,27 @@
         (try (fs/delete-tree dir)
              (catch Exception _
                (binding [*out* *err*] (println "Could not remove temporary video files."))))))))
+
+(defn with-media!
+  "Dispatch Instagram photos/carousels without the video extractor; keep other videos unchanged."
+  [url f]
+  (let [canonical (or (canonical-url url) (throw (failure :unsupported "Unsupported social media link.")))
+        resolved (resolve-link! canonical)]
+    (if (str/starts-with? resolved "https://www.instagram.com/")
+      (let [post (try
+                   (instagram/fetch-post! resolved)
+                   (catch Exception e
+                     (if (and (re-find #"/(?:reel|tv)/" resolved)
+                              (#{:no-media :network :unavailable} (:reason (ex-data e))))
+                       nil
+                       (throw e))))]
+        (if (and post (not= "VIDEO" (:media_type post)))
+          (do
+            (instagram/inspect-post-caption! post)
+            (instagram/post-batches post)
+            (f {:instagram-post post :resolved-url resolved}))
+          (with-video! resolved f)))
+      (with-video! resolved f))))
 
 (defn -main [& [url output]]
   (when-not (and url output)

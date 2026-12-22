@@ -96,7 +96,8 @@
                  (< status 300))]
     (if ok?
       {:ok true
-       :message-id (get-in parsed [:result :message_id])}
+       :message-id (get-in parsed [:result :message_id])
+       :message-ids (when (vector? (:result parsed)) (mapv :message_id (:result parsed)))}
       {:ok false
        :status (if (and (<= 200 status 299) (false? (:ok parsed)))
                  (or (safe-long (:error_code parsed)) status)
@@ -131,7 +132,8 @@
                               (assoc request :throw false)))]
       (cond
         (:ok failure)
-        {:attempts attempt :message-id (:message-id failure)}
+        (cond-> {:attempts attempt :message-id (:message-id failure)}
+          (:message-ids failure) (assoc :message-ids (:message-ids failure)))
 
         (and (rate-limit? failure) (< attempt max-attempts))
         (do (sleep-fn (min (* 1000 (or (:retry-after failure) 5))
