@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.45.0 - 2026-12-22
+
+### Added & Improved — Turbo Code Mode: Inline SDK Cheat-Sheet, 8-Wide Batch Helpers, & Inner-Call Progress Credit (ADR 0246)
+
+- **Zero-Discovery Code Mode Prompt (`src/bb_agent/tools.clj`, ADR 0246):** Upgraded `codemode-prompt-block` with compact parameter signatures for the top 10 workhorse `t/*` tools (`read-file`, `search`, `list-files`, `shell`, `clj-edit`, `edit-file`, `write-file`, `repl-eval`, `git-status`, `plan`), `read-many`/`sh-many` batch shortcuts, and a Batch-First + Skip-Ceremony rule for 1–3 file tasks (eliminating `t/help` rounds).
+- **Faster `run_workflow` SCI Sandbox (`src/bb_agent/workflow.clj`):** Raised `default-max-concurrency` `4` → `8`, pre-aliased `str`, `set`, `edn`, and `json` namespaces (eliminating `str/join` resolution errors), added `read-many` and `sh-many` parallel batch helpers, and attached `:workflow/inner-calls` to workflow results.
+- **Progress Guard Inner-Call Visibility (`src/bb_agent/progress_guard.clj`):** Expanded `:workflow/inner-calls` in `observe-round` so passing tests, edits, and deliveries inside `run_workflow` reset the sliding `:max-stagnant-ms` clock and edit-churn counters.
+- **Live Config (`config.edn`) & Tests (`test/bb_agent/progress_guard_test.clj`):** Tuned `:reasoning-effort` `"max"` → `"medium"` and added `workflow-turbo-codemode-aliases-batch-helpers-and-progress-credit` (`22 tests, 88 assertions` across `progress-guard-test` + `workflow-test`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 13, :errors 0, :exit 0}`
+- `bb-agent.progress-guard-test` + `bb-agent.workflow-test`: `{:tests 22, :assertions 88, :failures 0, :errors 0, :exit 0}`
+
 ## v2.44.0 - 2026-12-22
 
 ### Changed & Added — Sliding No-Progress Clock & Finish-Up Pacing Nudge (ADR 0245)

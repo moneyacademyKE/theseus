@@ -9,6 +9,7 @@
             [bb-agent.subagent :as subagent]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
+            [bb-agent.workflow :as workflow]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest same-file-edit-churn-nudges-escalates-halts-and-resets-on-test
@@ -188,3 +189,31 @@
           (is (true? (:cancelled? (second (:tool/results turn)))))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest workflow-turbo-codemode-aliases-batch-helpers-and-progress-credit
+  (let [res (workflow/run-workflow!
+             {:script "(let [files (read-many [\"a.clj\" \"b.clj\"])
+                             checks (sh-many [\"bb lint\"])]
+                         {:joined (str/join \",\" (sort (keys files)))
+                          :json (json/generate-string {:n (count checks)})})"
+              :description "turbo smoke"}
+             {:workflow/call-tool (fn [tname targs]
+                                    {:tool/name tname
+                                     :status :ok
+                                     :args targs
+                                     :output "ok"})})]
+    (is (= :ok (:status res)) (:error/message res))
+    (is (= "a.clj,b.clj" (get-in res [:result :joined])))
+    (is (= "{\"n\":1}" (get-in res [:result :json])))
+    (is (= 3 (count (:workflow/inner-calls res))))
+    (testing "progress_guard credits passing tests/lint inside run_workflow"
+      (let [t0 1000000
+            tr0 (pg/new-tracker t0)
+            t1 (+ t0 (* 6 60 1000))
+            obs (pg/observe-round tr0
+                                  [{:tool/name "run_workflow" :tool/args {}}]
+                                  [res]
+                                  {:now-ms t1})]
+        (is (= :ok (:verdict obs)))
+        (is (= t1 (:last-progress-ms (:tracker obs)))
+            "inner passing `bb lint` inside run_workflow must reset stagnant clock")))))

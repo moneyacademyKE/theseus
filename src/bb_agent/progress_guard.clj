@@ -89,7 +89,18 @@
          (merge default-opts opts)
          now (long (or now-ms (System/currentTimeMillis)))
          started-at (long (or (:started-at-ms tracker) now))
-         pairs (map vector (or tool-requests []) (or tool-results []))
+         raw-pairs (map vector (or tool-requests []) (or tool-results []))
+         pairs (vec (mapcat (fn [[_req res :as pair]]
+                              (if-let [inner (seq (:workflow/inner-calls res))]
+                                (cons pair
+                                      (map (fn [ic]
+                                             [{:tool/name (:tool/name ic)
+                                               :tool/args (:tool/args ic)}
+                                              {:tool/name (:tool/name ic)
+                                               :status (:status ic)}])
+                                           inner))
+                                [pair]))
+                            raw-pairs))
          verified? (boolean (some (fn [[req res]] (verification-passed? req res)) pairs))
          progressed? (boolean (some (fn [[req res]] (plan-progressed? req res)) pairs))
          delivered? (boolean (some (fn [[req res]] (delivery-succeeded? req res)) pairs))

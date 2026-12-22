@@ -34,7 +34,7 @@
 (def ^:private max-timeout-ms 600000)
 (def ^:private default-max-tool-calls 192)
 (def ^:private default-max-agents 12)
-(def ^:private default-max-concurrency 4)
+(def ^:private default-max-concurrency 8)
 (def ^:private max-concurrency-cap 8)
 (def ^:private max-output-chars 16384)
 
@@ -293,6 +293,7 @@
             max-tools (max 1 (long (or (:workflow/max-tool-calls cfg) default-max-tool-calls)))
             max-agents (max 1 (long (or (:workflow/max-agents cfg) default-max-agents)))
             tool-count (atom 0)
+            inner-calls (atom [])
             agent-count (atom 0)
             logs (atom [])
             cur-phase (atom nil)
@@ -357,6 +358,7 @@
                                 (throw (ex-info (str "Workflow exceeded max-tool-calls (" max-tools ")") {:limit max-tools})))
                               (let [args-m (if (map? targs) targs {})
                                     res (call-tool-impl nm args-m)]
+                                (swap! inner-calls conj {:tool/name nm :tool/args args-m :status (:status res)})
                                 (swap! exposure (fn [e] (first (security/note-exposure e nm res))))
                                 (cond-> res
                                   (= :denied (:status res)) (assoc :denied? true))))))
@@ -386,24 +388,43 @@
             parallel-fn (make-parallel-fn futs check-cancel!)
             pipeline-fn (fn [items f]
                           (mapv (fn [item] (check-cancel!) (f item)) items))
+            read-many-fn (fn [paths]
+                           (into {}
+                                 (map vector paths
+                                      (parallel-fn paths #(call-tool-fn "read_file" {:path (str %)})))))
+            sh-many-fn (fn sh-many-fn
+                         ([cmds] (sh-many-fn cmds nil))
+                         ([cmds cwd]
+                          (parallel-fn cmds (fn [c]
+                                              (call-tool-fn "shell"
+                                                            (cond-> {:cmd (str c)}
+                                                              cwd (assoc :cwd (str cwd))))))))
+            str-ns {'trim str/trim
+                    'lower-case str/lower-case
+                    'upper-case str/upper-case
+                    'split str/split
+                    'split-lines str/split-lines
+                    'join str/join
+                    'replace str/replace
+                    'includes? str/includes?
+                    'starts-with? str/starts-with?
+                    'ends-with? str/ends-with?
+                    'blank? str/blank?}
+            set-ns {'union cset/union
+                    'intersection cset/intersection
+                    'difference cset/difference}
+            edn-ns {'read-string edn/read-string}
+            json-ns {'parse-string json/parse-string
+                     'generate-string json/generate-string}
             ctx (sci/init
-                 {:namespaces {'clojure.string {'trim str/trim
-                                                'lower-case str/lower-case
-                                                'upper-case str/upper-case
-                                                'split str/split
-                                                'split-lines str/split-lines
-                                                'join str/join
-                                                'replace str/replace
-                                                'includes? str/includes?
-                                                'starts-with? str/starts-with?
-                                                'ends-with? str/ends-with?
-                                                'blank? str/blank?}
-                               'clojure.set {'union cset/union
-                                             'intersection cset/intersection
-                                             'difference cset/difference}
-                               'clojure.edn {'read-string edn/read-string}
-                               'cheshire.core {'parse-string json/parse-string
-                                               'generate-string json/generate-string}
+                 {:namespaces {'clojure.string str-ns
+                               'str str-ns
+                               'clojure.set set-ns
+                               'set set-ns
+                               'clojure.edn edn-ns
+                               'edn edn-ns
+                               'cheshire.core json-ns
+                               'json json-ns
                                't (build-tools-ns call-tool-fn)}
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
@@ -418,7 +439,9 @@
                              'make-agent make-agent-fn
                              'trajectory trajectory-fn
                              'parallel parallel-fn
-                             'pipeline pipeline-fn}})
+                             'pipeline pipeline-fn
+                             'read-many read-many-fn
+                             'sh-many sh-many-fn}})
             healed-script (heal-invalid-string-escapes (str script))
             fut (future
                   (try
@@ -461,6 +484,7 @@
                        :ms ms
                        :tool-calls @tool-count
                        :agent-calls @agent-count
+                       :workflow/inner-calls @inner-calls
                        :logs @logs
                        :output text}
                 (not oversized?) (assoc :result val)

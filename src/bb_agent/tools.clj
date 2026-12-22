@@ -403,12 +403,19 @@
    `:tools/mode` is `:codemode` or `:hybrid`, or nil in `:classic` mode."
   [cfg]
   (when (#{:codemode :hybrid} (:tools/mode cfg))
-    (str "## CODE MODE TOOLCALLS (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
-         "Use `run_workflow` to batch multi-step reads, searches, loops, and parallel fan-outs in ONE round using the auto-generated `t/*` Clojure SDK:\n"
-         "- `(t/list)` / `(t/search \"git\")` / `(t/help \"read_file\")` — inspect any tool schema on demand.\n"
-         "- `(t/read-file {:path \"bb.edn\"})`, `(t/search {:pattern \"foo\"})`, `(t/tg-userbot {:action \"whoami\"})` — snake_case -> kebab-case.\n"
-         "- `(t/ok! (t/read-file {:path \"bb.edn\"}))` or `(call-tool! \"read_file\" {:path \"bb.edn\"})` — unwrap `:output`/`:data` or fail fast.\n"
-         "- `(parallel files #(t/ok! (t/read-file {:path %})))` — bounded concurrent fan-out; filter/summarize before returning so intermediate data never bloats context.")))
+    (str "## TURBO CODE MODE (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
+         "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + tests + lint into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`repo_map`/`skill_manage` ceremony on small 1-3 file tasks.\n"
+         "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
+         "Instant batch helpers (8-wide concurrency):\n"
+         "- `(read-many [\"a.clj\" \"b.clj\"])` -> `{path result}`\n"
+         "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` -> `[res ...]`\n"
+         "- `(parallel xs f)` / `(t/ok! res)` / `(call-tool! \"name\" args)`\n"
+         "Core `t/*` signatures (no `t/help` needed):\n"
+         "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
+         "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000})` | `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})`\n"
+         "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"fn-name\" :code \"(defn ...)\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
+         "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
+         "- `(t/plan {:action \"complete\" :step 1})` | Other tools: `(t/list)` / `(t/help \"name\")`.")))
 
 (defn deferred-definitions
   "Tools deferred behind `discover_tools`: opted-in optional tools (under
