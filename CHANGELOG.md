@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Subscribe verified Instagram creators after confirmed Insta uploads, and support hourly polling without backfill.
+
 ## v2.46.0 - 2026-12-22
 
 ### Added & Optimized — Round-1 Code Mode (92.5% Smaller Schemas), Compound Batch Primitives, & Dynamic Reasoning Effort (ADR 0247)
