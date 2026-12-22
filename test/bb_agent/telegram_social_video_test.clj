@@ -77,6 +77,50 @@
               (social/partition-updates! cfg [native document update-2])))
        (is (= [800] (mapv :message-id (social/jobs))))))))
 
+(deftest instagram-channel-accepts-link-posts-but-never-reprocesses-upload-captions
+  (in-temp-home
+   (fn []
+     (let [chat-id -100456
+           channel-rule {:chat-id chat-id :destination-kind :channel :platform :instagram
+                         :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           tiktok-chat -100457
+           legacy-rule (-> channel-rule (dissoc :platform) (assoc :chat-id tiktok-chat))
+           link "https://www.instagram.com/reel/DhEG83BxN5d/"
+           tiktok-link "https://www.tiktok.com/@creator_one/video/7400000000000000001"
+           base {:chat {:id chat-id :type "channel"}
+                 :sender_chat {:id chat-id :type "channel"}
+                 :date 1234567891}
+           post (fn [id fields]
+                  {:update_id id :channel_post (merge base {:message_id id} fields)})
+           request (post 601 {:text link})
+           entity-request (post 602 {:text "Reel" :entities [{:type "text_link" :url link}]})
+           echoes [(post 603 {:caption link :video {:file_id "native"}})
+                   (post 604 {:photo [{:file_id "photo"}]
+                              :caption_entities [{:type "text_link" :url link}]})
+                   (post 605 {:caption link :document {:mime_type "video/mp4"}})
+                   (post 606 {:caption link :media_group_id "album-1"
+                              :video {:file_id "album-video"}})
+                   (post 607 {:media_group_id "album-1" :photo [{:file_id "album-photo"}]})]
+           unaffected [(post 608 {:text "ordinary post"})
+                       (post 609 {:text tiktok-link})
+                       (update-in (post 610 {:caption link :video {:file_id "foreign"}})
+                                  [:channel_post :sender_chat :id] dec)
+                       (assoc-in (post 611 {:caption link :video {:file_id "old"}})
+                                 [:channel_post :date] 1234567889)]
+           legacy-request (-> (post 612 {:text tiktok-link})
+                              (assoc-in [:channel_post :chat :id] tiktok-chat)
+                              (assoc-in [:channel_post :sender_chat :id] tiktok-chat))]
+       (aio/write-private-file! (social/instagram-channel-route-path) (pr-str channel-rule))
+       (aio/write-private-file! (social/channel-route-path) (pr-str legacy-rule))
+       (doseq [echo echoes]
+         (is (empty? (social/jobs-for cfg (social/instagram-channel-route cfg) echo))))
+       (let [requests [request entity-request legacy-request]
+             updates (into (into requests echoes) unaffected)]
+         (is (= [unaffected (into requests echoes)]
+                (social/partition-updates! cfg updates)))
+         (is (= {601 link 602 link 612 tiktok-link}
+                (into {} (map (juxt :message-id :url)) (social/jobs)))))))))
+
 (deftest migration-preserves-queued-work-and-revocation-is-checked-again-before-upload
   (in-temp-home
    (fn []

@@ -193,10 +193,14 @@
          (if channel? true (and (not (:is_bot from)) (nil? sender_chat)))
          (pos-int? message_id) (integer? date) (>= date since))))
 
-(defn- publisher-video? [{:keys [publisher-id] :as rule} message]
-  (and (some? publisher-id) (= publisher-id (get-in message [:from :id]))
-       (pinned-message? rule message)
-       (or (:video message) (= "video/mp4" (get-in message [:document :mime_type])))))
+(defn- publisher-echo? [{:keys [publisher-id destination-kind platform] :as rule} message]
+  (and (pinned-message? rule message)
+       (if (and (= :channel destination-kind) (= :instagram platform))
+         ;; Channel updates can omit :from. In Insta, only text posts request
+         ;; downloads; captions belong to attachments, not the request lane.
+         (some message [:caption :caption_entities :media_group_id :photo :video :document])
+         (and (some? publisher-id) (= publisher-id (get-in message [:from :id]))
+              (or (:video message) (= "video/mp4" (get-in message [:document :mime_type])))))))
 
 (defn- accepts-url? [rule url]
   ;; `video/links` emits canonical www.instagram.com URLs for Instagram posts.
@@ -214,7 +218,7 @@
                (authorized-route? cfg rule)
                (pinned-message? rule message)
                (route-user? cfg rule submitter-id)
-               (not (publisher-video? rule message)))
+               (not (publisher-echo? rule message)))
       (into []
             (comp (filter #(accepts-url? rule %))
                   (map (fn [url]
@@ -258,7 +262,7 @@
 (defn- job-key [{:keys [chat-id message-id url]}] [chat-id message-id url])
 
 (defn partition-updates!
-  "Persist eligible TikTok posts before acknowledging them; return [ordinary handled]."
+  "Persist eligible link requests and acknowledge publisher echoes; return [ordinary handled]."
   [cfg updates]
   (let [routes (active-routes cfg)]
     (if (empty? routes)
@@ -270,7 +274,7 @@
                               requests (jobs-for cfg rule update)]
                           (cond
                             (seq requests) [ordinary (conj handled update) (into queued requests)]
-                            (publisher-video? rule message)
+                            (publisher-echo? rule message)
                             [ordinary (conj handled update) queued]
                             :else [(conj ordinary update) handled queued]))
                         [(conj ordinary update) handled queued]))
