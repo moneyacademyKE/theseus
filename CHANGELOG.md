@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.47.0 - 2026-12-23
 
 - Install TikTok and Instagram updates independently of Theseus. v2.47.0 needs the matching binary and [social-video module](modules/social-video/README.md); later compatible module updates only need an install and a Telegram restart. Installs verify a new snapshot before switching `current` and retain the previous snapshot for rollback.
 - Avoid duplicate TikTok uploads after an ambiguous delivery. The worker does not retry a post that Telegram may already have accepted. Malformed Instagram public embeds now return a typed parse error without advancing the watcher.
