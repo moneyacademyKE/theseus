@@ -186,465 +186,8 @@
                                                                           'bb-agent.telegram-docs-test)]
                                      (when (pos? (+ fail error)) (System/exit 1)))}
      test:bb-agent {:doc "Run bb_agent unit tests (notify listener, brain, autonomy)."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [bb-agent.clean-test]
-                               [bb-agent.telegram-flow-test]
-                               [bb-agent.tool-goal-test]
-                               [bb-agent.brain-test]
-                               [bb-agent.autonomy-test]
-                               [bb-agent.core-test]
-                               [bb-agent.boot-health-test]
-                               [bb-agent.release-test]
-                               [bb-agent.digest-test]
-                               [bb-agent.what-changed-test]
-                               [bb-agent.schedule-test]
-                               [bb-agent.stress-test]
-                               [bb-agent.session-test]
-                               [bb-agent.telegram-lifecycle-test]
-                               [bb-agent.social-video-test]
-                               [bb-agent.telegram-social-video-test]
-                               [bb-agent.delivery-target-test]
-                               [bb-agent.v1109-full-rdd-test]
-                               [bb-agent.v1110-rdd-bottlenecks-test]
-                               [bb-agent.knowledge-test]
-                               [bb-agent.preflight-test]
-                               [bb-agent.coordinates-test]
-                               [bb-agent.coordinates-externals-test]
-                               [bb-agent.tool-heal-test]
-                               [bb-agent.net-search-test]
-                               [bb-agent.tool-ledger-test]
-                               [bb-agent.mcp-client-test]
-                               [bb-agent.test-roster-test]
-                               [bb-agent.browser-tool-test]
-                               [bb-agent.shell-failure-classification-test]
-                               [bb-agent.edit-ambiguous-context-test]
-                              [bb-agent.session-search-test]
-                              [bb-agent.dream-test]
-                              [bb-agent.link-preview-test]
-                              [bb-agent.skill-manage-test]
-                              [bb-agent.osc7501-test]
-                               [bb-agent.a2a-client-test]
-                               [bb-agent.test-fast-test]
-                               [bb-agent.test-gate-test]
-                               [bb-agent.atomic-io-test]
-                               [bb-agent.security-test]
-                               [bb-agent.economics-test]
-                               [bb-agent.turn-integrity-test]
-                               [bb-agent.learning-test]
-                               [bb-agent.surgical-io-test]
-                               [bb-agent.workflow-mechanics-test]
-                               [bb-agent.plan-and-subagent-test]
-                               [bb-agent.opencrabs-polish-test]
-                               [bb-agent.duskbot-tier1-test]
-                               [bb-agent.duskbot-tier2-test]
-                               [bb-agent.duskbot-tier3-test]
-                               [bb-agent.datalog-test]
-                               [bb-agent.robustness-17-test]
-                               [bb-agent.robustness-wave2-test]
-                               [bb-agent.repl-test]
-                               [bb-agent.repl-retest-test]
-                               [bb-agent.repl-trace-test]
-                               [bb-agent.repl-flowbook-test]
-                               [bb-agent.elixir-steals-test]
-                               [bb-agent.directives-test]
-                               [bb-agent.clj-delims-test]
-                               [bb-agent.archetypes-test]
-                               [bb-agent.archetype-live-wiring-test]
-                               [bb-agent.mechanized-rules-test]
-                               [bb-agent.telegram-md-offload-test]
-                               [bb-agent.telegram-delight-test]
-                               [bb-agent.telegram-stickers-polls-zine-test]
-                               [bb-agent.autonomous-modes-parallel-delight-test]
-                               [bb-agent.rdd-journal-test]
-                               [bb-agent.component-wiring-test]
-                               [bb-agent.audit-wave1-test]
-                               [bb-agent.launchd-abandon-pgroup-test]
-                              [bb-agent.rsi-backlog-test]
-                              [bb-agent.rsi-backlog-2-test]
-                              [bb-agent.v1114-hot-path-caching-test]
-                              [bb-agent.v1115-edit-search-ergonomics-test]
-                              [bb-agent.v1116-wal-and-outbox-resilience-test]
-                              [bb-agent.v1117-precision-rce-exfil-hardening-test]
-                              [bb-agent.v1118-rdd-introspection-reload-test]
-                              [bb-agent.v1199-sensor-crystallizer-test]
-                              [bb-agent.v200-ultraflagship-test]
-                               [bb-agent.tool-name-heal-test]
-                               [bb-agent.tool-repeat-test]
-                               [bb-agent.progress-guard-test]
-                               [bb-agent.instagram-watch-test]
-                               [bb-agent.read-state-test]
-                               [bb-agent.bash-failure-test]
-                               [bb-agent.brain-hints-test]
-                               [bb-agent.truncation-test]
-                               [bb-agent.session-lane-test]
-                               [bb-agent.llm-stability-test]
-                               [bb-agent.stress-17-test]
-                               [bb-agent.workflow-test]
-                               [bb-agent.gaslighting-test]
-                               [bb-agent.pressure-nudge-test]
-                               [bb-agent.loop-break-test]
-                               [bb-agent.stop-intent-test]
-                               [bb-agent.queued-fold-test]
-                               [bb-agent.path-lock-test]
-                               [bb-agent.behavioral-wiring-test]
-                               [bb-agent.telegram-auto-register-test]
-                               [bb-agent.turn-diagnostics-test]
-                               [bb-agent.knowledge-usage-test]
-                               [bb-agent.conflict-blocks-test]
-                               [bb-agent.rework-control-test]
-                               [bb-agent.loopforge-wave3-test]
-                               [bb-agent.acp-test]
-                               [bb-agent.autoresume-async-test]
-                               [bb-agent.restart-checkpoint-test]
-                               [bb-agent.orchestrator-test]
-                               [bb-agent.ops-observability-test]
-                               [bb-agent.anti-slop-test]
-                               [bb-agent.recovered-failure-test]
-                               [bb-agent.repo-map-test]
-                               [bb-agent.aci-test]
-                               [bb-agent.beads-test]
-                               [bb-agent.modes-test]
-                               [bb-agent.time-travel-test]
-                               [bb-agent.episodic-test]
-                              [bb-agent.taste-test]
-                              [bb-agent.taste-loop-test]
-                              [bb-agent.rsi-empirical-test]
-                              [bb-agent.compaction-effectiveness-test]
-                              [bb-agent.rdd-macroexpand-read-form-test]
-                              [bb-agent.tool-efficiency-test]
-                              [bb-agent.inline-model-switch-test]
-                              [bb-agent.plan-goal-parity-test]
-                              [bb-agent.plan-engine-v2-test]
-                             [bb-agent.goal-retirement-wiring-test]
-                             [bb-agent.userbot-test]
-                             [bb-agent.codemode-v2-test]
-                             [bb-agent.compound-aci-prefetch-test]
-                               [bb-agent.telegram-cockpit-test]
-                               [bb-agent.telegram-vision-intake-test]
-                               [bb-agent.vision-resume-test]
-                               [bb-agent.vision-chain-test]
-                               [bb-agent.chaos-certification-test]
-                               [bb-agent.hooks-test]
-                               [bb-agent.policy-test]
-                               [bb-agent.rules-test]
-                               [bb-agent.context-budget-test]
-                               [bb-agent.eval-harness-test]
-                               [bb-agent.review-queue-test]
-                               [bb-agent.recipes-test]
-                               [bb-agent.blackboard-test]
-                               [bb-agent.self-heal-test]
-                               [bb-agent.full-autonomy-wiring-test]
-                               [bb-agent.v132-guardrails-test]
-                               [bb-agent.v133-hardening-test]
-                               [bb-agent.v134-hashline-dlq-test]
-                              [bb-agent.v135-check-first-compaction-test]
-                              [bb-agent.v136-breaker-velocity-test]
-                              [bb-agent.v137-output-scrub-test]
-                              [bb-agent.v138-episodic-hygiene-test]
-                              [bb-agent.v139-waves-breakers-test]
-                              [bb-agent.v140-traj-gc-test]
-                              [bb-agent.v141-ssrf-guard-test]
-                              [bb-agent.v142-shell-env-hygiene-test]
-                              [bb-agent.v143-schedule-json-heal-test]
-                              [bb-agent.v144-cyclic-loop-guard-test]
-                              [bb-agent.v145-session-stability-test]
-                              [bb-agent.v145-infered-router-test]
-                              [bb-agent.v146-friction-fixes-test]
-                              [bb-agent.v147-long-horizon-hillclimb-test]
-                              [bb-agent.v148-context-cache-test]
-                              [bb-agent.v149-stale-read-guard-test]
-                              [bb-agent.v150-error-spillover-and-edit-guard-test]
-                              [bb-agent.v151-search-hygiene-test]
-                              [bb-agent.v152-noninteractive-shell-and-blank-reply-test]
-                              [bb-agent.v153-billing-fast-fail-and-param-aliases-test]
-                              [bb-agent.v154-git-control-write-guard-and-subagent-bounds-test]
-                              [bb-agent.v155-destructive-git-and-crlf-bom-test]
-                              [bb-agent.v156-read-pagination-and-bom-taint-test]
-                              [bb-agent.v157-mcp-truncation-and-browser-cli-breaker-test]
-                              [bb-agent.v158-ssrf-symlink-and-browser-cli-security-test]
-                              [bb-agent.v159-timeout-partial-output-and-edit-diagnostics-test]
-                              [bb-agent.v160-hook-env-and-binary-guard-parity-test]
-                              [bb-agent.v161-recipe-safety-and-write-guard-test]
-                              [bb-agent.v162-checkpoint-excludes-and-self-heal-gc-test]
-                              [bb-agent.v163-retry-after-and-browser-ssrf-test]
-                              [bb-agent.v165-shell-pipe-wrappers-and-atomic-fsync-test]
-                              [bb-agent.v166-reverse-shell-and-mcp-sanitization-test]
-                              [bb-agent.v167-mcp-redirect-creds-and-atomic-fsync-test]
-                              [bb-agent.compression-prune-test]
-                              [bb-agent.provider-max-tokens-test]
-                              [bb-agent.v169-session-cap-retry-after-and-read-offset-test]
-                              [bb-agent.v170-edit-noop-and-sse-cap-test]
-                              [bb-agent.v171-perms-cron-floor-and-artifact-csp-test]
-                              [bb-agent.v172-regression-audit-fixes-test]
-                              [bb-agent.v173-search-speed-path-cache-and-gate-dedup-test]
-                             [bb-agent.v174-multi-edit-and-search-context-test]
-                             [bb-agent.v176-env-hijack-and-mcp-write-guard-test]
-                             [bb-agent.v178-list-files-and-search-files-only-test]
-                             [bb-agent.v179-tilde-expansion-and-schedule-lock-isolation-test]
-                             [bb-agent.v180-a2a-ssrf-unicode-and-shell-profile-guard-test]
-                             [bb-agent.v181-scanner-prefilter-speed-and-parity-test]
-                             [bb-agent.v182-git-diff-tool-test]
-                            [bb-agent.v183-outbox-dlq-and-self-heal-logs-test]
-                            [bb-agent.v184-ide-launchagent-and-git-guards-test]
-                            [bb-agent.v185-repo-map-and-security-fastpaths-test]
-                            [bb-agent.v186-git-log-tool-test]
-                            [bb-agent.v187-session-atomic-and-tail-recovery-test]
-                            [bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test]
-                            [bb-agent.v189-redact-and-token-estimate-fastpaths-test]
-                            [bb-agent.v190-repo-map-file-outline-test]
-                            [bb-agent.v191-pending-turn-heartbeat-and-zombie-reaper-test]
-                            [bb-agent.v192-gitspawn-and-tee-persistence-guard-test]
-                            [bb-agent.v193-search-and-list-files-fastpath-test]
-                            [bb-agent.v194-telegram-group-resilience-and-rst-stream-test]
-                            [bb-agent.v195-real-context-telemetry-and-rot-accounting-test]
-                            [bb-agent.v196-systemic-blindspots-sweep-test]
-                            [bb-agent.v197-shell-subcmd-and-proc-sub-guard-test]
-                            [bb-agent.v198-lossless-truncation-offload-test]
-                            [bb-agent.v199-zero-lossiness-test]
-                            [bb-agent.v1100-hot-path-caches-test]
-                            [bb-agent.v1101-brainfile-disciplines-test]
-                            [bb-agent.class-of-defect-rule-test]
-                            [bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test]
-                            [bb-agent.v1103-http-timeout-hardening-test]
-                            [bb-agent.v1104-precision-hardening-test]
-                            [bb-agent.v1105-hot-path-speed-test]
-                            [bb-agent.p1-background-jobs-test]
-                            [bb-agent.p1-bb-eval-test]
-                            [bb-agent.p1-canonical-roots-test]
-                            [bb-agent.denial-message-test]
-                            [bb-agent.platform-test]
-                            [bb-agent.opencrabs-provider-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'bb-agent.clean-test
-                                             'bb-agent.telegram-flow-test
-                                             'bb-agent.tool-goal-test
-                                             'bb-agent.brain-test
-                                             'bb-agent.autonomy-test
-                                             'bb-agent.core-test
-                                             'bb-agent.release-test
-                                             'bb-agent.digest-test
-                                             'bb-agent.what-changed-test
-                                             'bb-agent.schedule-test
-                                             'bb-agent.stress-test
-                                             'bb-agent.session-test
-                                             'bb-agent.telegram-lifecycle-test
-                                             'bb-agent.social-video-test
-                                             'bb-agent.telegram-social-video-test
-                                             'bb-agent.boot-health-test
-                                             'bb-agent.knowledge-test
-                                             'bb-agent.preflight-test
-                                             'bb-agent.coordinates-test
-                                             'bb-agent.coordinates-externals-test
-                                             'bb-agent.tool-heal-test
-                                             'bb-agent.net-search-test
-                                             'bb-agent.tool-ledger-test
-                                             'bb-agent.mcp-client-test
-                                             'bb-agent.test-roster-test
-                                             'bb-agent.browser-tool-test
-                                             'bb-agent.shell-failure-classification-test
-                                             'bb-agent.edit-ambiguous-context-test
-                                            'bb-agent.session-search-test
-                                            'bb-agent.dream-test
-                                            'bb-agent.link-preview-test
-                                            'bb-agent.skill-manage-test
-                                            'bb-agent.osc7501-test
-                                             'bb-agent.a2a-client-test
-                                             'bb-agent.test-fast-test
-                                             'bb-agent.test-gate-test
-                                             'bb-agent.atomic-io-test
-                                             'bb-agent.security-test
-                                             'bb-agent.economics-test
-                                             'bb-agent.turn-integrity-test
-                                             'bb-agent.learning-test
-                                             'bb-agent.surgical-io-test
-                                             'bb-agent.workflow-mechanics-test
-                                             'bb-agent.plan-and-subagent-test
-                                             'bb-agent.opencrabs-polish-test
-                                             'bb-agent.duskbot-tier1-test
-                                             'bb-agent.duskbot-tier2-test
-                                             'bb-agent.duskbot-tier3-test
-                                             'bb-agent.datalog-test
-                                             'bb-agent.robustness-17-test
-                                             'bb-agent.robustness-wave2-test
-                                             'bb-agent.repl-test
-                                             'bb-agent.repl-retest-test
-                                             'bb-agent.repl-trace-test
-                                             'bb-agent.repl-flowbook-test
-                                             'bb-agent.elixir-steals-test
-                                             'bb-agent.directives-test
-                                             'bb-agent.clj-delims-test
-                                             'bb-agent.archetypes-test
-                                             'bb-agent.archetype-live-wiring-test
-                                             'bb-agent.mechanized-rules-test
-                                             'bb-agent.telegram-md-offload-test
-                                             'bb-agent.telegram-delight-test
-                                             'bb-agent.telegram-stickers-polls-zine-test
-                                             'bb-agent.autonomous-modes-parallel-delight-test
-                                             'bb-agent.rdd-journal-test
-                                             'bb-agent.component-wiring-test
-                                             'bb-agent.audit-wave1-test
-                                             'bb-agent.launchd-abandon-pgroup-test
-                                            'bb-agent.rsi-backlog-test
-                                            'bb-agent.rsi-backlog-2-test
-                                             'bb-agent.v1114-hot-path-caching-test
-                                            'bb-agent.v1115-edit-search-ergonomics-test
-                                            'bb-agent.v1116-wal-and-outbox-resilience-test
-                                            'bb-agent.v1117-precision-rce-exfil-hardening-test
-                                            'bb-agent.v1118-rdd-introspection-reload-test
-                                            'bb-agent.v1199-sensor-crystallizer-test
-                                            'bb-agent.v200-ultraflagship-test
-                                             'bb-agent.tool-name-heal-test
-                                             'bb-agent.tool-repeat-test
-                                             'bb-agent.progress-guard-test
-                                             'bb-agent.instagram-watch-test
-                                             'bb-agent.read-state-test
-                                             'bb-agent.bash-failure-test
-                                             'bb-agent.brain-hints-test
-                                             'bb-agent.truncation-test
-                                             'bb-agent.session-lane-test
-                                             'bb-agent.llm-stability-test
-                                             'bb-agent.stress-17-test
-                                             'bb-agent.workflow-test
-                                             'bb-agent.gaslighting-test
-                                             'bb-agent.pressure-nudge-test
-                                             'bb-agent.loop-break-test
-                                             'bb-agent.stop-intent-test
-                                             'bb-agent.queued-fold-test
-                                             'bb-agent.path-lock-test
-                                             'bb-agent.behavioral-wiring-test
-                                             'bb-agent.telegram-auto-register-test
-                                             'bb-agent.turn-diagnostics-test
-                                             'bb-agent.knowledge-usage-test
-                                             'bb-agent.conflict-blocks-test
-                                             'bb-agent.rework-control-test
-                                             'bb-agent.loopforge-wave3-test
-                                             'bb-agent.acp-test
-                                             'bb-agent.autoresume-async-test
-                                             'bb-agent.restart-checkpoint-test
-                                             'bb-agent.orchestrator-test
-                                             'bb-agent.ops-observability-test
-                                             'bb-agent.anti-slop-test
-                                             'bb-agent.recovered-failure-test
-                                             'bb-agent.repo-map-test
-                                             'bb-agent.aci-test
-                                             'bb-agent.beads-test
-                                             'bb-agent.modes-test
-                                             'bb-agent.time-travel-test
-                                             'bb-agent.episodic-test
-                                            'bb-agent.taste-test
-                                            'bb-agent.taste-loop-test
-                                            'bb-agent.rsi-empirical-test
-                                            'bb-agent.compaction-effectiveness-test
-                                            'bb-agent.rdd-macroexpand-read-form-test
-                                            'bb-agent.tool-efficiency-test
-                                            'bb-agent.inline-model-switch-test
-                                            'bb-agent.plan-goal-parity-test
-                                            'bb-agent.plan-engine-v2-test
-                                           'bb-agent.goal-retirement-wiring-test
-                                           'bb-agent.userbot-test
-                                           'bb-agent.codemode-v2-test
-                                           'bb-agent.compound-aci-prefetch-test
-                                             'bb-agent.telegram-cockpit-test
-                                             'bb-agent.telegram-vision-intake-test
-                                             'bb-agent.vision-resume-test
-                                             'bb-agent.vision-chain-test
-                                             'bb-agent.chaos-certification-test
-                                             'bb-agent.hooks-test
-                                             'bb-agent.policy-test
-                                             'bb-agent.rules-test
-                                             'bb-agent.context-budget-test
-                                             'bb-agent.eval-harness-test
-                                             'bb-agent.review-queue-test
-                                             'bb-agent.recipes-test
-                                             'bb-agent.blackboard-test
-                                             'bb-agent.self-heal-test
-                                             'bb-agent.full-autonomy-wiring-test
-                                             'bb-agent.v132-guardrails-test
-                                             'bb-agent.v133-hardening-test
-                                             'bb-agent.v134-hashline-dlq-test
-                                            'bb-agent.v135-check-first-compaction-test
-                                            'bb-agent.v136-breaker-velocity-test
-                                            'bb-agent.v137-output-scrub-test
-                                            'bb-agent.v138-episodic-hygiene-test
-                                            'bb-agent.v139-waves-breakers-test
-                                            'bb-agent.v140-traj-gc-test
-                                            'bb-agent.v141-ssrf-guard-test
-                                            'bb-agent.v142-shell-env-hygiene-test
-                                            'bb-agent.v143-schedule-json-heal-test
-                                            'bb-agent.v144-cyclic-loop-guard-test
-                                            'bb-agent.v145-session-stability-test
-                                            'bb-agent.v145-infered-router-test
-                                            'bb-agent.v146-friction-fixes-test
-                                            'bb-agent.v147-long-horizon-hillclimb-test
-                                            'bb-agent.v148-context-cache-test
-                                            'bb-agent.v149-stale-read-guard-test
-                                            'bb-agent.v150-error-spillover-and-edit-guard-test
-                                            'bb-agent.v151-search-hygiene-test
-                                            'bb-agent.v152-noninteractive-shell-and-blank-reply-test
-                                            'bb-agent.v153-billing-fast-fail-and-param-aliases-test
-                                            'bb-agent.v154-git-control-write-guard-and-subagent-bounds-test
-                                            'bb-agent.v155-destructive-git-and-crlf-bom-test
-                                            'bb-agent.v156-read-pagination-and-bom-taint-test
-                                            'bb-agent.v157-mcp-truncation-and-browser-cli-breaker-test
-                                            'bb-agent.v158-ssrf-symlink-and-browser-cli-security-test
-                                            'bb-agent.v159-timeout-partial-output-and-edit-diagnostics-test
-                                            'bb-agent.v160-hook-env-and-binary-guard-parity-test
-                                            'bb-agent.v161-recipe-safety-and-write-guard-test
-                                            'bb-agent.v162-checkpoint-excludes-and-self-heal-gc-test
-                                            'bb-agent.v163-retry-after-and-browser-ssrf-test
-                                            'bb-agent.v165-shell-pipe-wrappers-and-atomic-fsync-test
-                                            'bb-agent.v166-reverse-shell-and-mcp-sanitization-test
-                                            'bb-agent.v167-mcp-redirect-creds-and-atomic-fsync-test
-                                            'bb-agent.compression-prune-test
-                                            'bb-agent.provider-max-tokens-test
-                                            'bb-agent.v169-session-cap-retry-after-and-read-offset-test
-                                            'bb-agent.v170-edit-noop-and-sse-cap-test
-                                            'bb-agent.v171-perms-cron-floor-and-artifact-csp-test
-                                            'bb-agent.v172-regression-audit-fixes-test
-                                            'bb-agent.v173-search-speed-path-cache-and-gate-dedup-test
-                                           'bb-agent.v174-multi-edit-and-search-context-test
-                                           'bb-agent.v176-env-hijack-and-mcp-write-guard-test
-                                           'bb-agent.v178-list-files-and-search-files-only-test
-                                           'bb-agent.v179-tilde-expansion-and-schedule-lock-isolation-test
-                                           'bb-agent.v180-a2a-ssrf-unicode-and-shell-profile-guard-test
-                                           'bb-agent.v181-scanner-prefilter-speed-and-parity-test
-                                           'bb-agent.v182-git-diff-tool-test
-                                          'bb-agent.v183-outbox-dlq-and-self-heal-logs-test
-                                          'bb-agent.v184-ide-launchagent-and-git-guards-test
-                                          'bb-agent.v185-repo-map-and-security-fastpaths-test
-                                          'bb-agent.v186-git-log-tool-test
-                                          'bb-agent.v187-session-atomic-and-tail-recovery-test
-                                          'bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test
-                                          'bb-agent.v189-redact-and-token-estimate-fastpaths-test
-                                          'bb-agent.v190-repo-map-file-outline-test
-                                          'bb-agent.v191-pending-turn-heartbeat-and-zombie-reaper-test
-                                          'bb-agent.v192-gitspawn-and-tee-persistence-guard-test
-                                          'bb-agent.v193-search-and-list-files-fastpath-test
-                                          'bb-agent.v194-telegram-group-resilience-and-rst-stream-test
-                                          'bb-agent.v195-real-context-telemetry-and-rot-accounting-test
-                                          'bb-agent.v196-systemic-blindspots-sweep-test
-                                          'bb-agent.v197-shell-subcmd-and-proc-sub-guard-test
-                                          'bb-agent.v198-lossless-truncation-offload-test
-                                          'bb-agent.v199-zero-lossiness-test
-                                          'bb-agent.v1100-hot-path-caches-test
-                                          'bb-agent.v1101-brainfile-disciplines-test
-                                          'bb-agent.class-of-defect-rule-test
-                                          'bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test
-                                          'bb-agent.v1103-http-timeout-hardening-test
-                                          'bb-agent.v1104-precision-hardening-test
-                                          'bb-agent.v1105-hot-path-speed-test
-                                          'bb-agent.p1-background-jobs-test
-                                          'bb-agent.p1-bb-eval-test
-                                          'bb-agent.p1-canonical-roots-test
-                                          'bb-agent.denial-message-test
-                                          'bb-agent.platform-test
-                                          'bb-agent.delivery-target-test
-                                          'bb-agent.v1109-full-rdd-test
-                                          'bb-agent.v1110-rdd-bottlenecks-test
-                                          'bb-agent.opencrabs-provider-test)]
-                                 (when (pos? (+ fail error))
-                                   (System/exit 1)))}
+                    :requires ([bb-agent.unit-runner :as unit])
+                    :task (unit/run-unit!)}
      acp {:doc "Run Theseus as an Agent Client Protocol (ACP v1) stdio provider (e.g. for T3 Code)."
           :requires ([bb-agent.acp :as acp])
           :task (apply acp/-main *command-line-args*)}
@@ -730,482 +273,200 @@
        :requires ([bb-agent.cli :as cli])
        :task (apply cli/-main "ui" *command-line-args*)}
    test:e2e:cli-agent {:doc "Run CLI agent e2e tests."
-                       :extra-paths ["test"]
-                       :requires ([clojure.test :as t]
-                                  [e2e.cli-agent-test])
-                       :task (let [{:keys [fail error]}
-                                   (t/run-tests 'e2e.cli-agent-test)]
-                                (when (pos? (+ fail error))
-                                  (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.cli-agent-test])
+     :task (suites/run-suites! 'e2e.cli-agent-test)}
    test:e2e:telegram-group-context {:doc "Run Telegram group history-context e2e tests."
-                                    :extra-paths ["test"]
-                                    :requires ([clojure.test :as t]
-                                               [e2e.telegram-group-context-test])
-                                    :task (let [{:keys [fail error]}
-                                                (t/run-tests 'e2e.telegram-group-context-test)]
-                                            (when (pos? (+ fail error))
-                                              (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-group-context-test])
+     :task (suites/run-suites! 'e2e.telegram-group-context-test)}
    test:e2e:session-persistence {:doc "Session persistence: locked appends + corrupt-history archival."
-                                 :extra-paths ["test"]
-                                 :requires ([clojure.test :as t]
-                                            [e2e.session-persistence-test])
-                                 :task (let [{:keys [fail error]}
-                                             (t/run-tests 'e2e.session-persistence-test)]
-                                         (when (pos? (+ fail error))
-                                           (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.session-persistence-test])
+     :task (suites/run-suites! 'e2e.session-persistence-test)}
    test:e2e:tools {:doc "Run tool protocol e2e tests."
-                   :extra-paths ["test"]
-                   :requires ([clojure.test :as t]
-                              [e2e.tools-test])
-                   :task (let [{:keys [fail error]}
-                               (t/run-tests 'e2e.tools-test)]
-                           (when (pos? (+ fail error))
-                             (System/exit 1)))}
-    test:e2e:memory {:doc "Run memory e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.memory-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.memory-test)]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
-    test:e2e:model-switching {:doc "Run model switching e2e tests."
-                              :extra-paths ["test"]
-                              :requires ([clojure.test :as t]
-                                         [e2e.model-switching-test])
-                              :task (let [{:keys [fail error]}
-                                          (t/run-tests 'e2e.model-switching-test)]
-                                      (when (pos? (+ fail error))
-                                        (System/exit 1)))}
-    test:e2e:anthropic {:doc "Run Anthropic provider e2e tests."
-                        :extra-paths ["test"]
-                        :requires ([clojure.test :as t]
-                                   [e2e.anthropic-test])
-                        :task (let [{:keys [fail error]}
-                                    (t/run-tests 'e2e.anthropic-test)]
-                                (when (pos? (+ fail error))
-                                  (System/exit 1)))}
-    test:e2e:config {:doc "Run config doctor e2e tests."
-                     :extra-paths ["test"]
-                     :requires ([clojure.test :as t]
-                                [e2e.config-test])
-                     :task (let [{:keys [fail error]}
-                                 (t/run-tests 'e2e.config-test)]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.tools-test])
+     :task (suites/run-suites! 'e2e.tools-test)}
+   test:e2e:memory {:doc "Run memory e2e tests."
+     :requires ([test-suites :as suites] [e2e.memory-test])
+     :task (suites/run-suites! 'e2e.memory-test)}
+   test:e2e:model-switching {:doc "Run model switching e2e tests."
+     :requires ([test-suites :as suites] [e2e.model-switching-test])
+     :task (suites/run-suites! 'e2e.model-switching-test)}
+   test:e2e:anthropic {:doc "Run Anthropic provider e2e tests."
+     :requires ([test-suites :as suites] [e2e.anthropic-test])
+     :task (suites/run-suites! 'e2e.anthropic-test)}
+   test:e2e:config {:doc "Run config doctor e2e tests."
+     :requires ([test-suites :as suites] [e2e.config-test])
+     :task (suites/run-suites! 'e2e.config-test)}
    test:e2e:state-hygiene {:doc "Gate: state/ holds allowlisted durable entries only."
-                           :extra-paths ["test"]
-                           :requires ([clojure.test :as t]
-                                      [e2e.state-hygiene-test])
-                           :task (let [{:keys [fail error]}
-                                       (t/run-tests 'e2e.state-hygiene-test)]
-                                   (when (pos? (+ fail error))
-                                     (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.state-hygiene-test])
+     :task (suites/run-suites! 'e2e.state-hygiene-test)}
    test:e2e:telegram-state {:doc "Gate: poll-cursor offset/seen/reply semantics (audit F6)."
-                            :extra-paths ["test"]
-                            :requires ([clojure.test :as t]
-                                       [e2e.telegram-state-test])
-                            :task (let [{:keys [fail error]}
-                                        (t/run-tests 'e2e.telegram-state-test)]
-                                    (when (pos? (+ fail error))
-                                      (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-state-test])
+     :task (suites/run-suites! 'e2e.telegram-state-test)}
    test:e2e:ops-stats {:doc "Gate: bb stats reads existing ledgers only (audit F5)."
-                       :extra-paths ["test"]
-                       :requires ([clojure.test :as t]
-                                  [e2e.ops-stats-test])
-                       :task (let [{:keys [fail error]}
-                                   (t/run-tests 'e2e.ops-stats-test)]
-                               (when (pos? (+ fail error))
-                                 (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.ops-stats-test])
+     :task (suites/run-suites! 'e2e.ops-stats-test)}
    test:e2e:doctor {:doc "Run doctor + last-good config swap e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.doctor-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.doctor-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.doctor-test])
+     :task (suites/run-suites! 'e2e.doctor-test)}
    test:e2e:scheduler {:doc "Run scheduler e2e tests."
-                       :extra-paths ["test"]
-                       :requires ([clojure.test :as t]
-                                  [e2e.scheduler-test]
-                                  [e2e.schedule-command-test])
-                       :task (let [{:keys [fail error]}
-                                   (t/run-tests 'e2e.scheduler-test
-                                                'e2e.schedule-command-test)]
-                               (when (pos? (+ fail error))
-                                 (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.scheduler-test] [e2e.schedule-command-test])
+     :task (suites/run-suites! 'e2e.scheduler-test 'e2e.schedule-command-test)}
    test:e2e:telegram-edits {:doc "Run Telegram edited-message e2e tests."
-                            :extra-paths ["test"]
-                            :requires ([clojure.test :as t]
-                                       [e2e.telegram-edits-test])
-                            :task (let [{:keys [fail error]}
-                                        (t/run-tests 'e2e.telegram-edits-test)]
-                                    (when (pos? (+ fail error))
-                                      (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-edits-test])
+     :task (suites/run-suites! 'e2e.telegram-edits-test)}
    test:e2e:model-commands {:doc "Run Telegram model configuration command tests."
-                            :extra-paths ["test"]
-                            :requires ([clojure.test :as t]
-                                       [e2e.model-commands-test])
-                            :task (let [{:keys [fail error]}
-                                        (t/run-tests 'e2e.model-commands-test)]
-                                    (when (pos? (+ fail error))
-                                      (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.model-commands-test])
+     :task (suites/run-suites! 'e2e.model-commands-test)}
    test:e2e:telegram {:doc "Run Telegram e2e tests."
-                      :extra-paths ["test"]
-                      :requires ([clojure.test :as t]
-                                 [e2e.telegram-test]
-                                 [e2e.telegram-delivery-test]
-                                 [e2e.outbox-test]
-                                 [e2e.telegram-attachment-test]
-                                 [e2e.telegram-extract-test]
-                                 [e2e.telegram-presence-test]
-                                 [e2e.telegram-media-test]
-                                 [e2e.telegram-send-file-test]
-                                 [e2e.telegram-voice-test]
-                                 [e2e.telegram-approvals-test]
-                                 [e2e.telegram-media-only-test]
-                                 [e2e.telegram-turn-status-test]
-                                 [e2e.telegram-edits-test]
-                                 [e2e.telegram-flow-test]
-                                 [e2e.telegram-group-context-test])
-                      :task (let [{:keys [fail error]}
-                                  (t/run-tests 'e2e.telegram-test
-                                               'e2e.telegram-delivery-test
-                                               'e2e.outbox-test
-                                               'e2e.telegram-attachment-test
-                                               'e2e.telegram-extract-test
-                                               'e2e.telegram-presence-test
-                                               'e2e.telegram-media-test
-                                               'e2e.telegram-send-file-test
-                                               'e2e.telegram-voice-test
-                                               'e2e.telegram-approvals-test
-                                               'e2e.telegram-media-only-test
-                                               'e2e.telegram-turn-status-test
-                                               'e2e.telegram-edits-test
-                                               'e2e.telegram-flow-test
-                                               'e2e.telegram-group-context-test)]
-                              (when (pos? (+ fail error))
-                                (System/exit 1)))}
+     :requires ([test-suites :as suites]
+                [e2e.telegram-test]
+                [e2e.telegram-delivery-test]
+                [e2e.outbox-test]
+                [e2e.telegram-attachment-test]
+                [e2e.telegram-extract-test]
+                [e2e.telegram-presence-test]
+                [e2e.telegram-media-test]
+                [e2e.telegram-send-file-test]
+                [e2e.telegram-voice-test]
+                [e2e.telegram-approvals-test]
+                [e2e.telegram-media-only-test]
+                [e2e.telegram-turn-status-test]
+                [e2e.telegram-edits-test]
+                [e2e.telegram-flow-test]
+                [e2e.telegram-group-context-test])
+     :task (suites/run-suites! 'e2e.telegram-test
+             'e2e.telegram-delivery-test
+             'e2e.outbox-test
+             'e2e.telegram-attachment-test
+             'e2e.telegram-extract-test
+             'e2e.telegram-presence-test
+             'e2e.telegram-media-test
+             'e2e.telegram-send-file-test
+             'e2e.telegram-voice-test
+             'e2e.telegram-approvals-test
+             'e2e.telegram-media-only-test
+             'e2e.telegram-turn-status-test
+             'e2e.telegram-edits-test
+             'e2e.telegram-flow-test
+             'e2e.telegram-group-context-test)}
    test:e2e:telegram-approvals {:doc "Run Telegram inline-button approval tests."
-                                :extra-paths ["test"]
-                                :requires ([clojure.test :as t]
-                                           [e2e.telegram-approvals-test])
-                                :task (let [{:keys [fail error]}
-                                            (t/run-tests 'e2e.telegram-approvals-test)]
-                                        (when (pos? (+ fail error))
-                                          (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-approvals-test])
+     :task (suites/run-suites! 'e2e.telegram-approvals-test)}
    test:e2e:telegram-send-file {:doc "Run Telegram outbound send-file tests."
-                                :extra-paths ["test"]
-                                :requires ([clojure.test :as t]
-                                           [e2e.telegram-send-file-test])
-                                :task (let [{:keys [fail error]}
-                                            (t/run-tests 'e2e.telegram-send-file-test)]
-                                        (when (pos? (+ fail error))
-                                          (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-send-file-test])
+     :task (suites/run-suites! 'e2e.telegram-send-file-test)}
    test:e2e:telegram-voice {:doc "Run Telegram voice-note tests."
-                            :extra-paths ["test"]
-                            :requires ([clojure.test :as t]
-                                       [e2e.telegram-voice-test])
-                            :task (let [{:keys [fail error]}
-                                        (t/run-tests 'e2e.telegram-voice-test)]
-                                    (when (pos? (+ fail error))
-                                      (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-voice-test])
+     :task (suites/run-suites! 'e2e.telegram-voice-test)}
    test:e2e:telegram-media {:doc "Run Telegram media batching e2e tests."
-                            :extra-paths ["test"]
-                            :requires ([clojure.test :as t]
-                                       [e2e.telegram-media-test])
-                            :task (let [{:keys [fail error]}
-                                        (t/run-tests 'e2e.telegram-media-test)]
-                                    (when (pos? (+ fail error))
-                                      (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-media-test])
+     :task (suites/run-suites! 'e2e.telegram-media-test)}
    test:e2e:telegram-media-only {:doc "Run caption-less media e2e tests."
-                                 :extra-paths ["test"]
-                                 :requires ([clojure.test :as t]
-                                            [e2e.telegram-media-only-test])
-                                 :task (let [{:keys [fail error]}
-                                             (t/run-tests 'e2e.telegram-media-only-test)]
-                                         (when (pos? (+ fail error))
-                                           (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-media-only-test])
+     :task (suites/run-suites! 'e2e.telegram-media-only-test)}
    test:e2e:telegram-turn-status {:doc "Run turn-status (tool lines, typing, failure) e2e tests."
-                                  :extra-paths ["test"]
-                                  :requires ([clojure.test :as t]
-                                             [e2e.telegram-turn-status-test])
-                                  :task (let [{:keys [fail error]}
-                                              (t/run-tests 'e2e.telegram-turn-status-test)]
-                                          (when (pos? (+ fail error))
-                                            (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-turn-status-test])
+     :task (suites/run-suites! 'e2e.telegram-turn-status-test)}
    test:e2e:session-redaction {:doc "Run session persistence redaction e2e tests."
-                               :extra-paths ["test"]
-                               :requires ([clojure.test :as t]
-                                          [e2e.session-redaction-test])
-                               :task (let [{:keys [fail error]}
-                                           (t/run-tests 'e2e.session-redaction-test)]
-                                       (when (pos? (+ fail error))
-                                         (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.session-redaction-test])
+     :task (suites/run-suites! 'e2e.session-redaction-test)}
    test:e2e:telegram-flow {:doc "Run Telegram flow (one growing message) e2e tests."
-                           :extra-paths ["test"]
-                           :requires ([clojure.test :as t]
-                                      [e2e.telegram-flow-test])
-                           :task (let [{:keys [fail error]}
-                                       (t/run-tests 'e2e.telegram-flow-test)]
-                                   (when (pos? (+ fail error))
-                                     (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-flow-test])
+     :task (suites/run-suites! 'e2e.telegram-flow-test)}
    test:e2e:phase6 {:doc "Run Phase 6 extension e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.phase6-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.phase6-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.phase6-test])
+     :task (suites/run-suites! 'e2e.phase6-test)}
    verify:rewrite-docs {:doc "Verify Babashka rewrite planning docs."
                         :task (load-file "script/verify-babashka-rewrite-docs.bb")}
    test:e2e:compression {:doc "Run context compression e2e tests."
-                         :extra-paths ["test"]
-                         :requires ([clojure.test :as t]
-                                    [e2e.compression-test])
-                         :task (let [{:keys [fail error]}
-                                     (t/run-tests 'e2e.compression-test)]
-                                 (when (pos? (+ fail error))
-                                   (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.compression-test])
+     :task (suites/run-suites! 'e2e.compression-test)}
    test:e2e:resilience {:doc "Run circuit breaker + error classifier e2e tests."
-                        :extra-paths ["test"]
-                        :requires ([clojure.test :as t]
-                                   [e2e.resilience-test])
-                        :task (let [{:keys [fail error]}
-                                    (t/run-tests 'e2e.resilience-test)]
-                                (when (pos? (+ fail error))
-                                  (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.resilience-test])
+     :task (suites/run-suites! 'e2e.resilience-test)}
    test:e2e:retry {:doc "Run retry/backoff executor e2e tests."
-                   :extra-paths ["test"]
-                   :requires ([clojure.test :as t]
-                              [e2e.retry-test])
-                   :task (let [{:keys [fail error]}
-                               (t/run-tests 'e2e.retry-test)]
-                           (when (pos? (+ fail error))
-                             (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.retry-test])
+     :task (suites/run-suites! 'e2e.retry-test)}
    test:e2e:subagent {:doc "Run subagent ledger e2e tests."
-                      :extra-paths ["test"]
-                      :requires ([clojure.test :as t]
-                                 [e2e.subagent-test])
-                      :task (let [{:keys [fail error]}
-                                  (t/run-tests 'e2e.subagent-test)]
-                              (when (pos? (+ fail error))
-                                (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.subagent-test])
+     :task (suites/run-suites! 'e2e.subagent-test)}
    benchmark {:doc "Exit-0 benchmark harness (offline scenarios)."
               :task (load-file "script/benchmark.bb")}
    test:e2e:stats {:doc "Run provider attribution stats e2e tests."
-                   :extra-paths ["test"]
-                   :requires ([clojure.test :as t]
-                              [e2e.stats-test])
-                   :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.stats-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.stats-test])
+     :task (suites/run-suites! 'e2e.stats-test)}
    test:e2e:brain {:doc "Run brain files context e2e tests."
-                   :extra-paths ["test"]
-                   :requires ([clojure.test :as t]
-                              [e2e.brain-test])
-                   :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.brain-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.brain-test])
+     :task (suites/run-suites! 'e2e.brain-test)}
    test:e2e:cron-edge {:doc "Run cron matcher edge-case tests (DST, catch-up, drift)."
-                       :extra-paths ["test"]
-                       :requires ([clojure.test :as t]
-                                  [e2e.cron-edge-test])
-                       :task (let [{:keys [fail error]}
-                                   (t/run-tests 'e2e.cron-edge-test)]
-                                (when (pos? (+ fail error))
-                                  (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.cron-edge-test])
+     :task (suites/run-suites! 'e2e.cron-edge-test)}
    test:e2e:fallback {:doc "Run provider fallback chain e2e tests."
-                      :extra-paths ["test"]
-                      :requires ([clojure.test :as t]
-                                 [e2e.fallback-test])
-                      :task (let [{:keys [fail error]}
-                                  (t/run-tests 'e2e.fallback-test)]
-                              (when (pos? (+ fail error))
-                                (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.fallback-test])
+     :task (suites/run-suites! 'e2e.fallback-test)}
    test:e2e:cron-schedule {:doc "Run cron executor gating e2e tests (due windows, catch-up)."
-                          :extra-paths ["test"]
-                          :requires ([clojure.test :as t]
-                                     [e2e.cron-schedule-test])
-                          :task (let [{:keys [fail error]}
-                                      (t/run-tests 'e2e.cron-schedule-test)]
-                                  (when (pos? (+ fail error))
-                                    (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.cron-schedule-test])
+     :task (suites/run-suites! 'e2e.cron-schedule-test)}
    test:e2e:semantic-memory {:doc "Run cross-session semantic memory e2e tests."
-                             :extra-paths ["test"]
-                             :requires ([clojure.test :as t]
-                                        [e2e.semantic-memory-test])
-                             :task (let [{:keys [fail error]}
-                                         (t/run-tests 'e2e.semantic-memory-test)]
-                                      (when (pos? (+ fail error))
-                                        (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.semantic-memory-test])
+     :task (suites/run-suites! 'e2e.semantic-memory-test)}
    test:e2e:rtk {:doc "Run RTK output-filter e2e tests (compactor, shell seam)."
-                 :extra-paths ["test"]
-                 :requires ([clojure.test :as t]
-                            [e2e.rtk-test])
-                 :task (let [{:keys [fail error]}
-                             (t/run-tests 'e2e.rtk-test)]
-                          (when (pos? (+ fail error))
-                            (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.rtk-test])
+     :task (suites/run-suites! 'e2e.rtk-test)}
    test:e2e:rsi {:doc "Run RSI digest/analyze/propose e2e tests."
-                 :extra-paths ["test"]
-                 :requires ([clojure.test :as t]
-                            [e2e.rsi-test]
-                            [e2e.rsi-tools-test])
-                 :task (let [{:keys [fail error]}
-                             (t/run-tests 'e2e.rsi-test
-                                          'e2e.rsi-tools-test)]
-                          (when (pos? (+ fail error))
-                            (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.rsi-test] [e2e.rsi-tools-test])
+     :task (suites/run-suites! 'e2e.rsi-test 'e2e.rsi-tools-test)}
    test:e2e:rsi-learn {:doc "Run RSI learn (GitHub self-learning scout) e2e tests."
-                 :extra-paths ["test"]
-                 :requires ([clojure.test :as t]
-                            [e2e.rsi-learn-test]
-                            ;; registered in BOTH requires and the run-tests
-                            ;; vector: a test no task runs is a test nobody runs
-                            ;; (the 2026-10-12 lesson).
-                            [e2e.rsi-learn-idgate-test])
-                 :task (let [{:keys [fail error]}
-                             (t/run-tests 'e2e.rsi-learn-test
-                                          'e2e.rsi-learn-idgate-test)]
-                          (when (pos? (+ fail error))
-                            (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.rsi-learn-test] [e2e.rsi-learn-idgate-test])
+     :task (suites/run-suites! 'e2e.rsi-learn-test 'e2e.rsi-learn-idgate-test)}
    test:e2e:tool-advertisement {:doc "Run tool advertisement e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.tool-advertisement-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.tool-advertisement-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))},
+     :requires ([test-suites :as suites] [e2e.tool-advertisement-test])
+     :task (suites/run-suites! 'e2e.tool-advertisement-test)}
    test:e2e:telegram-rich {:doc "Run telegram rich-text e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.telegram-rich-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.telegram-rich-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))},
+     :requires ([test-suites :as suites] [e2e.telegram-rich-test])
+     :task (suites/run-suites! 'e2e.telegram-rich-test)}
    test:e2e:telegram-guard {:doc "Run telegram allowlist guard e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.telegram-guard-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.telegram-guard-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))},
+     :requires ([test-suites :as suites] [e2e.telegram-guard-test])
+     :task (suites/run-suites! 'e2e.telegram-guard-test)}
    test:e2e:telegram-group {:doc "Run Telegram group/forum-topic e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.telegram-group-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.telegram-group-test)]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))},
+     :requires ([test-suites :as suites] [e2e.telegram-group-test])
+     :task (suites/run-suites! 'e2e.telegram-group-test)}
    test:e2e:skill {:doc "Run skill-system e2e tests."
-                   :extra-paths ["test"]
-                   :requires ([clojure.test :as t]
-                              [e2e.skill-test])
-                   :task (let [{:keys [fail error]}
-                               (t/run-tests 'e2e.skill-test)]
-                           (when (pos? (+ fail error))
-                             (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.skill-test])
+     :task (suites/run-suites! 'e2e.skill-test)}
    test:e2e:loop-guard {:doc "Run repetition-aware loop guard e2e tests."
-                        :extra-paths ["test"]
-                        :requires ([clojure.test :as t]
-                                   [e2e.loop-guard-test])
-                        :task (let [{:keys [fail error]}
-                                    (t/run-tests 'e2e.loop-guard-test)]
-                                (when (pos? (+ fail error))
-                                  (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.loop-guard-test])
+     :task (suites/run-suites! 'e2e.loop-guard-test)}
    test:e2e:telegram-commands {:doc "Run Telegram session-command (/new /usage /models) and command-menu e2e tests."
-                               :extra-paths ["test"]
-                               :requires ([clojure.test :as t]
-                                          [e2e.telegram-commands-test]
-                                          [e2e.telegram-bot-commands-test])
-                               :task (let [{:keys [fail error]}
-                                           (t/run-tests 'e2e.telegram-commands-test
-                                                        'e2e.telegram-bot-commands-test)]
-                                       (when (pos? (+ fail error))
-                                         (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-commands-test] [e2e.telegram-bot-commands-test])
+     :task (suites/run-suites! 'e2e.telegram-commands-test 'e2e.telegram-bot-commands-test)}
    test:e2e:telegram-reactions {:doc "Run Telegram incoming-reaction context e2e tests."
-                                :extra-paths ["test"]
-                                :requires ([clojure.test :as t]
-                                           [e2e.telegram-reactions-test])
-                                :task (let [{:keys [fail error]}
-                                            (t/run-tests 'e2e.telegram-reactions-test)]
-                                        (when (pos? (+ fail error))
-                                          (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.telegram-reactions-test])
+     :task (suites/run-suites! 'e2e.telegram-reactions-test)}
    test:e2e:skill-research {:doc "Run skill autoresearch e2e tests."
-                            :extra-paths ["test"]
-                            :requires ([clojure.test :as t]
-                                       [e2e.skill-research-test]
-                                       [e2e.skill-research-cli-test])
-                            :task (let [{:keys [fail error]}
-                                        (t/run-tests 'e2e.skill-research-test
-                                                     'e2e.skill-research-cli-test)]
-                                    (when (pos? (+ fail error))
-                                      (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.skill-research-test] [e2e.skill-research-cli-test])
+     :task (suites/run-suites! 'e2e.skill-research-test 'e2e.skill-research-cli-test)}
    test:e2e:provider-wire {:doc "Run provider wire-format e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.provider-wire-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.provider-wire-test)]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.provider-wire-test])
+     :task (suites/run-suites! 'e2e.provider-wire-test)}
    test:e2e:provider-timeout {:doc "Run provider timeout e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.provider-timeout-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.provider-timeout-test)]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.provider-timeout-test])
+     :task (suites/run-suites! 'e2e.provider-timeout-test)}
    test:e2e:vision {:doc "Run provider vision (multimodal) e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.vision-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests 'e2e.vision-test)]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.vision-test])
+     :task (suites/run-suites! 'e2e.vision-test)}
    test:e2e:history {:doc "Run session-history replay + compaction e2e tests."
-                     :extra-paths ["test"]
-                     :requires ([clojure.test :as t]
-                                [e2e.history-test])
-                     :task (let [{:keys [fail error]}
-                                 (t/run-tests 'e2e.history-test)]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.history-test])
+     :task (suites/run-suites! 'e2e.history-test)}
    test:e2e:store {:doc "Run usage sqlite-index e2e tests."
-                   :extra-paths ["test"]
-                   :requires ([clojure.test :as t]
-                              [e2e.store-test])
-                   :task (let [{:keys [fail error]}
-                               (t/run-tests (quote e2e.store-test))]
-                            (when (pos? (+ fail error))
-                              (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.store-test])
+     :task (suites/run-suites! 'e2e.store-test)}
    test:e2e:kondo {:doc "Run clj-kondo static-gate e2e tests."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.kondo-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests (quote e2e.kondo-test))]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.kondo-test])
+     :task (suites/run-suites! 'e2e.kondo-test)}
    test:e2e:boot-load {:doc "Boot load-chain regression: fresh bb process analyzes service chains."
-                    :extra-paths ["test"]
-                    :requires ([clojure.test :as t]
-                               [e2e.boot-load-test])
-                    :task (let [{:keys [fail error]}
-                                (t/run-tests (quote e2e.boot-load-test))]
-                             (when (pos? (+ fail error))
-                               (System/exit 1)))}
+     :requires ([test-suites :as suites] [e2e.boot-load-test])
+     :task (suites/run-suites! 'e2e.boot-load-test)}
    archetypes {:doc "List talk-grounded agent archetypes, read-only flags, and primary lineages."
                :requires ([bb-agent.archetypes :as arch])
                :task (doseq [line (arch/summary-lines)] (println line))}
