@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Install TikTok and Instagram updates independently of Theseus. v2.47.0 needs the matching binary and [social-video module](modules/social-video/README.md); later compatible module updates only need an install and a Telegram restart. Installs verify a new snapshot before switching `current` and retain the previous snapshot for rollback.
+- Avoid duplicate TikTok uploads after an ambiguous delivery. The worker does not retry a post that Telegram may already have accepted. Malformed Instagram public embeds now return a typed parse error without advancing the watcher.
+- Offline eval reports only compare pass rates when both runs used the same cases and scoring criteria.
+- CI now runs for module and installer changes, and the unit runner explicitly includes the module contract tests. See [ADR 0248](docs/adr/0248-external-social-video-module.md) for the runtime boundary.
+
 ## v2.46.1 - 2026-12-22
 
 - Subscribe verified Instagram creators after confirmed Insta uploads, and support hourly polling without backfill.
