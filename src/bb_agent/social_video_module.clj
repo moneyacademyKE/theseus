@@ -1,6 +1,7 @@
 (ns bb-agent.social-video-module
   "Stable disk boundary for the separately installed social-video module."
-  (:require [babashka.fs :as fs]
+  (:require [babashka.classpath :as classpath]
+            [babashka.fs :as fs]
             [bb-agent.config :as config]
             [clojure.string :as str]
             [clojure.edn :as edn]))
@@ -32,6 +33,8 @@
                      (= namespaces (:namespaces manifest)))
         (throw (ex-info "Social-video module API does not match this binary."
                         {:reason :social-video-module-incompatible :root root})))
+      ;; Private module namespaces must resolve against the same pinned snapshot.
+      (classpath/add-classpath (str (fs/path root "src")))
       root)))
 
 (defn namespace-file [root ns-sym]

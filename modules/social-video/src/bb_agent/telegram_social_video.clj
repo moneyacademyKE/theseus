@@ -6,13 +6,12 @@
             [bb-agent.session-lane :as lane]
             [bb-agent.social-video :as video]
             [bb-agent.instagram-media :as instagram]
+            [bb-agent.telegram-social-upload :as upload]
             [bb-agent.instagram-subscriptions :as subscriptions]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-group :as group]
             [bb-agent.telegram-guard :as guard]
-            [bb-agent.userbot :as userbot]
             [cheshire.core :as json]
-            [clojure.java.io :as io]
             [clojure.string :as str]))
 
 (defn- state-path [name]
@@ -63,7 +62,6 @@
             (aio/write-private-file! spath (pr-str (assoc seen handle (assoc old :post-ids ids)))))))
       {:handle handle :id id :profile-url profile-url})))
 
-
 (defn- verified-channel-route
   "Build a route only after verifying an allowed owner's admin authority and the bot's posting permission."
   [cfg chat-id]
@@ -113,19 +111,11 @@
   (aio/write-private-file! path (pr-str saved))
   (target-route saved))
 
-
-
 (defn- route []
   (some-> (aio/read-edn-safe (route-path) nil) target-route))
 
 (defn- channel-route [cfg]
   (channel-route-for cfg (channel-route-path)))
-
-
-
-
-
-
 
 (defn instagram-channel-route
   "Read the separately registered Instagram channel; never fall back to the shared channel."
@@ -159,7 +149,6 @@
 (defn- route-user? [cfg rule user-id]
   (and (contains? (route-user-ids rule) user-id) (guard/operator? cfg user-id)))
 
-
 (defn- authorized-route? [cfg {:keys [chat-id topic-id publisher-id since destination-kind target] :as rule}]
   (let [channel? (= :channel destination-kind)
         user-ids (route-user-ids rule)]
@@ -180,7 +169,6 @@
   (let [message (or (:channel_post update) (:message update))
         chat-id (get-in message [:chat :id])]
     (some #(when (= chat-id (:chat-id %)) %) (active-routes cfg))))
-
 
 (defn- pinned-message? [{:keys [chat-id topic-id since destination-kind]}
                         {:keys [chat date message_id from sender_chat] :as message}]
@@ -360,84 +348,8 @@
     (notify-failure! cfg record)
     record))
 
-(defn- label [{:keys [title width height fps]}]
-  (let [title (str/trim (str/replace (or title "Video") #"[\p{Cntrl}\s]+" " "))
-        title (if (str/blank? title) "Video" title)
-        res (when (and width height) (str (min width height) "p"))]
-    (str (subs title 0 (min 180 (count title)))
-         (when res (str " · " res (when (and fps (>= fps 48)) (Math/round (double fps))))))))
-
-(def ^:private bot-api-video-max-bytes (* 45 1024 1024))
-
-(defn- send-via-bot-api!
-  "Fast HTTPS multipart upload via Telegram Bot API sendVideo."
-  [cfg job {:keys [path width height duration] :as media}]
-  (let [channel? (= :channel (:destination-kind job))
-        parts (cond-> [{:name "chat_id" :content (str (:chat-id job))}
-                       {:name "caption" :content (label media)}
-                       {:name "supports_streaming" :content "true"}]
-                (not channel?) (conj {:name "message_thread_id" :content (str (:topic-id job))})
-                (pos-int? width) (conj {:name "width" :content (str width)})
-                (pos-int? height) (conj {:name "height" :content (str height)})
-                (and (number? duration) (pos? (double duration)))
-                (conj {:name "duration" :content (str (Math/round (double duration)))})
-                :always (conj {:name "video" :content (io/file path)}))
-        thread-id (when-not channel? (:topic-id job))
-        res (delivery/post-api (:telegram cfg) "sendVideo"
-                               {:multipart parts :timeout 120000}
-                               {:chat-id (:chat-id job) :thread-id thread-id}
-                               delivery/default-runtime)]
-    {:status :ok
-     :data (cond-> {:message_id (:message-id res)}
-             channel? (assoc :destination_verified true)
-             (not channel?) (assoc :topic_verified true :topic_id (:topic-id job)))}))
-
-(defn- use-bot-api-fast-path? [cfg path]
-  (and (not (str/blank? (str (get-in cfg [:telegram :token]))))
-       (string? path)
-       (fs/regular-file? path)
-       (<= (fs/size path) bot-api-video-max-bytes)))
-
-(defn- send-instagram-post! [cfg job post]
-  (instagram/inspect-post-caption! post)
-  (let [channel? (= :channel (:destination-kind job))
-        ids (reduce
-             (fn [confirmed {:keys [method payload]}]
-               (let [expected (if (= method "sendMediaGroup") (count (get payload "media")) 1)
-                     body (cond-> (assoc payload "chat_id" (:chat-id job))
-                            (not channel?) (assoc "message_thread_id" (:topic-id job)))
-                     result (delivery/post-api (:telegram cfg) method
-                                               {:headers {"content-type" "application/json"
-                                                          "x-no-retry-on-ambiguous" "true"}
-                                                :body (json/generate-string body) :timeout 120000}
-                                               {:chat-id (:chat-id job)
-                                                :thread-id (when-not channel? (:topic-id job))}
-                                               delivery/default-runtime)
-                     batch-ids (or (:message-ids result) [(:message-id result)])]
-                 (when-not (and (= expected (count batch-ids)) (every? pos-int? batch-ids)
-                                (= expected (count (distinct batch-ids))))
-                   (throw (ex-info "Instagram upload was not completely confirmed"
-                                   {:reason :upload-unconfirmed})))
-                 (into confirmed batch-ids)))
-             [] (instagram/post-batches post))]
-    {:status :ok
-     :data (cond-> {:message_id (first ids) :message_ids ids}
-             channel? (assoc :destination_verified true)
-             (not channel?) (assoc :topic_verified true :topic_id (:topic-id job)))}))
-
-(defn- send! [cfg job {:keys [path width height duration] :as media}]
-  (if (= :channel (:destination-kind job))
-    (send-via-bot-api! cfg job media)
-    (if (use-bot-api-fast-path? cfg path)
-      (send-via-bot-api! cfg job media)
-      (let [args {:action "upload-video" :chat (:chat-id job) :topic_id (:topic-id job)
-                  :file_path path :caption (label media) :width width :height height :duration duration}
-            approved (assoc cfg :userbot/operator-approved? true)]
-        (loop [attempt 1]
-          (let [result (userbot/run-userbot-tool args approved)]
-            (if (and (:lock-busy? result) (< attempt 6))
-              (do (Thread/sleep 3000) (recur (inc attempt)))
-              result)))))))
+(defn- send! [cfg job media]
+  (upload/send-video! cfg job media))
 
 (defn- matching-route? [cfg rule job]
   (and (route-user? cfg rule (:user-id job))
@@ -462,7 +374,7 @@
       (let [post (instagram/fetch-post! url)
             job {:chat-id chat-id :destination-kind :channel :platform :instagram
                  :user-id (:publisher-id rule) :publisher-id (:publisher-id rule)}
-            result (send-instagram-post! cfg job post)]
+            result (upload/send-instagram-post! cfg job post)]
         (when-not (and (= :ok (:status result))
                        (pos-int? (get-in result [:data :message_id]))
                        (seq (get-in result [:data :message_ids])))
@@ -492,15 +404,14 @@
                url
                (fn [media]
                  (vreset! send-started? true)
-                 (let [res (send-via-bot-api! cfg job media)]
+                 (let [res (upload/send-via-bot-api! cfg job media)]
                    (when-not (and (= :ok (:status res))
                                   (pos-int? (get-in res [:data :message_id])))
                      (change-ledger! (fn [state] (assoc-in state [key :status] :unconfirmed)))
                      (throw (ex-info "Channel video send was not confirmed" {:result res})))
                    (record-watched-creator! url)
-                   (change-ledger! (fn [state] (assoc-in state [key :status] :sent)))
-                   (change-ledger! (fn [state] (assoc-in state [key :sent-id]
-                                                          (get-in res [:data :message_id]))))
+                   (change-ledger! #(update % key assoc :status :sent
+                                                   :sent-id (get-in res [:data :message_id])))
                    (get-in res [:data :message_id]))))
               (catch Exception e
                 (if @send-started?
@@ -522,7 +433,7 @@
                (finish! job :sending {})
                (vreset! started-send? true)
                (let [{:keys [status data lock-busy?]} (if-let [post (when-not (:path media) (:instagram-post media))]
-                                                      (send-instagram-post! live-cfg job post)
+                                                      (upload/send-instagram-post! live-cfg job post)
                                                       (send! live-cfg job media))
                      delivered? (if (= :channel (:destination-kind job))
                                   (true? (:destination_verified data))
@@ -556,7 +467,6 @@
 
 (defonce ^:private worker (delay (lane/make-lanes {:max-workers 1 :name-prefix "social-video"})))
 (defonce ^:private working? (atom false))
-
 
 (defn kick! [cfg]
   (when (and (seq (active-routes cfg))
