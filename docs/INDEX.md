@@ -236,6 +236,8 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0237 — Tamper-Proof RSI Evidence Gate: SHA-256 Receipt-Chain Verification Inside `rsi_evidence` & `rsi/analyze` (`v2.36.0`)](adr/0237-v2-36-0-rsi-tamper-proof-evidence-gate.md)
 - [ADR 0238 — RSI Topic Forensic Wart Fixes: `/model` Session-Override Sync, `tool/common` Alias & Array-Map Heal, and `run_workflow` 1-Arg `parallel` + Sandbox Hints (`v2.37.0`)](adr/0238-v2-37-0-rsi-topic-forensic-wart-fixes.md)
 
+- [ADR 0248 — Independently installed TikTok and Instagram module (`v2.47.0`)](adr/0248-external-social-video-module.md)
+
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
 - [Web Deck State-Machine Audit (2026-11-22)](audits/webdeck-state-machines-2026-11-22.md) — full 24-machine inventory and 15 UX/DX/AX decisions.

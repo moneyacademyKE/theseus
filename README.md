@@ -193,6 +193,8 @@ bb test:e2e:all    # full composite (includes boot-load pins, state hygiene, fak
 
 See `docs/INDEX.md` for active architecture docs, ADRs (`docs/adr/` and historical `docs/babashka-rewrite/adr/`), current audits (`docs/audits/`), and the OpenCrabs gap-analysis ledger (`docs/GAP_ANALYSIS.md`).
 
+For the first v2.47.0 upgrade, install the matching [social-video module](modules/social-video/README.md) alongside the new binary before restarting Telegram. Later compatible TikTok and Instagram updates need only a module install and restart.
+
 ## Running as a daemon (launchd)
 
 Theseus runs as its own launchd fleet — no dependency on any other agent
