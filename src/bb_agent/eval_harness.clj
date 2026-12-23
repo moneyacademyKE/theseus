@@ -147,21 +147,31 @@
     (into #{} (concat (map #(vector :missing-required %) (remove used required-tools))
                       (map #(vector :used-forbidden %) (filter used forbidden-tools))))))
 
-(defn- evaluate-assertions [traj {:keys [max-steps max-tokens max-ms anti-slop-clean? custom-pred] :as assertions}]
-  (let [steps (:steps traj)
-        violations (set (map first (tool-failures steps assertions)))
+(defn- effective-scoring
+  [{:keys [max-steps max-tokens max-ms required-tools forbidden-tools anti-slop-clean?]}]
+  {:max-steps (when max-steps (long max-steps))
+   :max-tokens (when max-tokens (long max-tokens))
+   :max-ms (when max-ms (long max-ms))
+   :required-tools (set required-tools)
+   :forbidden-tools (set forbidden-tools)
+   :anti-slop-clean? (boolean anti-slop-clean?)})
+
+(defn- evaluate-assertions [traj {:keys [custom-pred] :as assertions}]
+  (let [{:keys [max-steps max-tokens max-ms anti-slop-clean?] :as criteria} (effective-scoring assertions)
+        steps (:steps traj)
+        violations (set (map first (tool-failures steps criteria)))
         total-tok (long (or (:total-tokens traj) (reduce + 0 (map #(long (or (:tokens %) 0)) steps))))
         total-ms (long (or (:total-duration-ms traj) (reduce + 0 (map #(long (or (:duration-ms %) 0)) steps))))
         slop-hits (when anti-slop-clean?
                     (mapcat #(anti-slop/detect-file-slop "src/eval.clj" (str (:output %))) steps))
         failures (cond-> []
-                   (and max-steps (> (count steps) (long max-steps)))
+                   (and max-steps (> (count steps) max-steps))
                    (conj (str "steps " (count steps) " > max " max-steps))
 
-                   (and max-tokens (> total-tok (long max-tokens)))
+                   (and max-tokens (> total-tok max-tokens))
                    (conj (str "tokens " total-tok " > max " max-tokens))
 
-                   (and max-ms (> total-ms (long max-ms)))
+                   (and max-ms (> total-ms max-ms))
                    (conj (str "duration-ms " total-ms " > max " max-ms))
 
                    (violations :missing-required)
@@ -175,11 +185,15 @@
 
                    (and custom-pred (not (custom-pred traj)))
                    (conj "custom-pred failed"))]
-    {:ok? (empty? failures)
-     :steps (count steps)
-     :tokens total-tok
-     :duration-ms total-ms
-     :failures failures}))
+    (cond-> {:ok? (empty? failures)
+             :steps (count steps)
+             :tokens total-tok
+             :duration-ms total-ms
+             :failures failures}
+      (and (not custom-pred)
+           (every? string? (:required-tools criteria))
+           (every? string? (:forbidden-tools criteria)))
+      (assoc :scoring-criteria criteria))))
 
 (defn run-eval-suite
   "Evaluate declarative golden cases against trajectories; computes pass-rate and persists optional run."
@@ -226,8 +240,16 @@
            (remove nil?)
            vec))))
 
+(defn- scoring-issue [baseline-case candidate-case]
+  (let [base (:scoring-criteria baseline-case)
+        cand (:scoring-criteria candidate-case)]
+    (cond
+      (not (and (map? base) (map? cand))) :unverified
+      (not= base cand) :changed)))
+
 (defn compare-runs
-  "Diff `candidate` vs `baseline` eval run for newly failing cases and token inflation."
+  "Compare eval runs. A pass-rate delta requires the same cases and verified scoring.
+   Token inflation and dropped cases are reported independently of scoring."
   ([baseline candidate] (compare-runs baseline candidate {}))
   ([baseline candidate {:keys [max-token-inflation-pct] :or {max-token-inflation-pct 25.0}}]
    (let [base-by-id (into {} (map (juxt :id identity) (:cases baseline)))
@@ -236,9 +258,19 @@
                             (remove #(contains? cand-by-id %))
                             sort
                             vec)
+         added-cases (->> (keys cand-by-id) (remove #(contains? base-by-id %)) sort vec)
+         scoring-issues (into {} (for [[cid b] base-by-id
+                                        :let [c (get cand-by-id cid)
+                                              issue (when c (scoring-issue b c))]
+                                        :when issue]
+                                    [cid issue]))
+         comparable? (and (empty? dropped-cases) (empty? added-cases) (empty? scoring-issues)
+                          (= (count base-by-id) (count (:cases baseline)))
+                          (= (count cand-by-id) (count (:cases candidate))))
          newly-failing (vec (for [[cid c] cand-by-id
                                   :let [b (get base-by-id cid)]
-                                  :when (and (:ok? b) (not (:ok? c)))]
+                                  :when (and (:ok? b) (not (:ok? c))
+                                             (not (contains? scoring-issues cid)))]
                               cid))
          inflations (vec (for [[cid c] cand-by-id
                                :let [b (get base-by-id cid)
@@ -249,11 +281,14 @@
                            {:id cid :baseline-tokens (long bt) :candidate-tokens (long ct)
                             :inflation-pct pct}))
          circularity? (boolean (seq dropped-cases))]
-     {:newly-failing newly-failing
+     {:comparable? comparable?
+      :scoring-issues scoring-issues
+      :newly-failing newly-failing
       :dropped-cases dropped-cases
+      :added-cases added-cases
       :circularity-risk? circularity?
       :token-inflations inflations
-      :pass-rate-delta (- (double (:pass-rate candidate)) (double (:pass-rate baseline)))
+      :pass-rate-delta (when comparable? (- (double (:pass-rate candidate)) (double (:pass-rate baseline))))
       :regression? (boolean (or (seq newly-failing) (seq inflations) circularity?))})))
 
 (defn format-eval-report [{:keys [suite-id passed total pass-rate total-tokens cases]}]

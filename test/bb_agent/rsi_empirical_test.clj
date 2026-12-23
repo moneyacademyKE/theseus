@@ -77,24 +77,27 @@
         (is (= 1 (:count (first clusters))))))))
 
 (deftest eval-harness-compare-runs-blocks-dropped-cases-circularity
-  (let [baseline {:pass-rate 0.5
-                  :cases [{:id "c1" :ok? true :tokens 100}
-                          {:id "c2" :ok? false :tokens 120}]}
-        shrunk-candidate {:pass-rate 1.0
-                          :cases [{:id "c1" :ok? true :tokens 95}]}
-        honest-candidate {:pass-rate 1.0
-                          :cases [{:id "c1" :ok? true :tokens 100}
-                                  {:id "c2" :ok? true :tokens 110}]}
+  (let [run (fn [id traces]
+              (eh/run-eval-suite id (mapv (fn [[case-id tokens]]
+                                           {:id case-id
+                                            :assertions {:max-tokens 115}
+                                            :trajectory {:steps [] :total-tokens tokens}})
+                                         traces)))
+        baseline (run "baseline" [["c1" 100] ["c2" 120]])
+        shrunk-candidate (run "shrunk" [["c1" 95]])
+        honest-candidate (run "honest" [["c1" 100] ["c2" 110]])
         bad-diff (eh/compare-runs baseline shrunk-candidate {})
         good-diff (eh/compare-runs baseline honest-candidate {})]
     (testing "dropping a failing baseline case triggers circularity-risk and regression"
       (is (= ["c2"] (:dropped-cases bad-diff)))
+      (is (nil? (:pass-rate-delta bad-diff)))
       (is (true? (:circularity-risk? bad-diff)))
       (is (true? (:regression? bad-diff))))
     (testing "retaining all baseline cases and fixing c2 passes cleanly"
       (is (empty? (:dropped-cases good-diff)))
       (is (false? (:circularity-risk? good-diff)))
       (is (false? (:regression? good-diff)))
+      (is (true? (:comparable? good-diff)))
       (is (= 0.5 (:pass-rate-delta good-diff))))))
 
 (deftest rsi-digest-includes-failure-clusters-and-compare-digests-computes-deltas
@@ -488,12 +491,13 @@
   ;; digest.md and rsi/analyze opportunities.
   (with-tmp-home
     (fn [_tmp]
-      (let [lbl (receipts/failure-label
-                 "Auth error for moe@example.com at /Users/moe/x.clj token sk-1234567890abcdefghij123456 | line 7")]
+      (let [fixture-token (str "sk-" (apply str (repeat 24 "x")))
+            lbl (receipts/failure-label
+                 (str "Auth error for moe@example.com at /Users/moe/x.clj token " fixture-token " | line 7"))]
         (is (string? lbl))
         (is (not (str/includes? lbl "moe@example.com")))
         (is (not (str/includes? lbl "/Users/moe")))
-        (is (not (str/includes? lbl "sk-1234567890")))
+        (is (not (str/includes? lbl fixture-token)))
         (is (not (str/includes? lbl "|"))))
       (dotimes [_ 4]
         (receipts/append-receipt! {:session/id "chaos-v213-1" :tool "shell" :ok? false

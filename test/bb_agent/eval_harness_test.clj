@@ -3,6 +3,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.eval-harness :as eh]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
@@ -10,6 +11,53 @@
   (let [d (str (fs/temp-dir) "/theseus-eval-test-" tag "-" (random-uuid))]
     (fs/create-dirs d)
     d))
+
+(deftest changed-scoring-is-not-an-improvement
+  (let [run (fn [cap]
+              (eh/run-eval-suite "fixed-trace"
+                                [{:id "same" :assertions {:max-tokens cap}
+                                  :trajectory {:steps [] :total-tokens 120}}]))
+        baseline (run 100)
+        relaxed (run 150)
+        comparison (eh/compare-runs baseline relaxed)]
+    (is (= 0.0 (:pass-rate baseline)))
+    (is (= 1.0 (:pass-rate relaxed)))
+    (is (false? (:comparable? comparison)))
+    (is (= {"same" :changed} (:scoring-issues comparison)))
+    (is (nil? (:pass-rate-delta comparison)))))
+
+(deftest equivalent-checks-preserve-outcome-regressions
+  (let [run (fn [tools tokens]
+              (eh/run-eval-suite "same-checks"
+                                [{:id "same"
+                                  :assertions {:required-tools tools :max-tokens 100}
+                                  :trajectory {:steps [{:tool "shell"} {:tool "read_file"}]
+                                               :total-tokens tokens}}]))
+        baseline (run ["shell" "read_file"] 95)
+        candidate (run ["read_file" "shell" "shell"] 110)
+        reloaded (edn/read-string (pr-str baseline))
+        comparison (eh/compare-runs reloaded candidate)]
+    (is (= baseline reloaded))
+    (is (true? (:comparable? comparison)))
+    (is (empty? (:scoring-issues comparison)))
+    (is (= -1.0 (:pass-rate-delta comparison)))
+    (is (= ["same"] (:newly-failing comparison)))
+    (is (true? (:regression? comparison)))))
+
+(deftest custom-and-legacy-scoring-are-unverified
+  (let [run (fn [assertions]
+              (eh/run-eval-suite "unverified"
+                                [{:id "same" :assertions assertions :trajectory {:steps []}}]))
+        baseline (run {})
+        custom (run {:custom-pred (constantly true)})
+        legacy (update baseline :cases (fn [cases] (mapv #(dissoc % :scoring-criteria) cases)))]
+    (is (= custom (edn/read-string (pr-str custom))))
+    (is (not (contains? (first (:cases custom)) :scoring-criteria)))
+    (doseq [candidate [custom legacy]]
+      (let [comparison (eh/compare-runs baseline candidate)]
+        (is (false? (:comparable? comparison)))
+        (is (= {"same" :unverified} (:scoring-issues comparison)))
+        (is (nil? (:pass-rate-delta comparison)))))))
 
 (deftest records-scrubbed-trajectories-and-persists-cleanly
   (let [home (tmp-dir "traj")
