@@ -4,7 +4,8 @@
    Zero-dependency multi-language symbol extraction, require/import dependency
    graph + PageRank-lite hub scoring, token-budgeted compact tree rendering,
    test-to-source pairing, mtime index cache, and stale/duplicate context pruning."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.code-graph :as graph]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.platform :as platform]
             [bb-agent.tool.path :as tpath]
@@ -395,10 +396,11 @@
 (defn handlers-map
   "Tool handler map for `bb-agent.tool`."
   []
-  {"repo_map" (fn [{:keys [path file query budget_chars include_tests]}]
+  {"repo_map" (fn [{:keys [path file query budget_chars include_tests graph_op] :as args}]
                 (let [dir-or-file (or (not-empty (str path)) ".")
                       file-s (not-empty (str/trim (str (or file ""))))]
                   (cond
+                    graph_op (graph/query dir-or-file args)
                     file-s
                     (let [f-path (if (fs/absolute? file-s)
                                    (fs/path file-s)

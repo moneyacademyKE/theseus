@@ -87,10 +87,12 @@
    {:type "function"
     :function
     {:name "repo_map"
-     :description "Build a structural PageRank-ranked repository symbol & dependency map within a character budget, OR pass a single file path (or :file) for an instant line-numbered symbol outline (public + private) with optional paired test discovery (:include_tests true)."
+     :description "Use graph_op for Clojure code navigation with query=namespace/var. Otherwise build a structural PageRank-ranked repository symbol & dependency map within a character budget, OR pass a single file path (or :file) for an instant line-numbered symbol outline (public + private) with optional paired test discovery (:include_tests true)."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Root directory to map, or a single file path for an instant line-numbered symbol outline (default '.')"}
+                   "graph_op" {:type "string" :enum ["lookup" "callers" "callees" "impact" "tests" "context" "path"] :description "Static src/test graph. Callers/callees are calls; impact/tests follow reverse references."}
+                   "target" {:type "string" :description "Destination namespace/var for graph_op=path"}
                    "file" {:type "string" :description "Optional file path relative to :path for single-file symbol outline"}
                    "include_tests" {:type "boolean" :description "When outlining a file, also discover paired test files via find-related-tests (default false)"}
                    "query" {:type "string" :description "Optional search terms to boost matching files/symbols (directory mode)"}

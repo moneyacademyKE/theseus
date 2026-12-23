@@ -68,3 +68,31 @@
   (testing "repo_map tool is registered and safe-auto"
     (is (some #(= "repo_map" (get-in % [:function :name])) tools/definitions))
     (is (contains? tc/safe-auto-tools "repo_map"))))
+
+(deftest native-code-graph-navigation
+  (fs/with-temp-dir [root {}]
+    (let [src (str root "/src/a.clj") test-file (str root "/test/a_test.clj")
+          run (fn [op id & [opts]]
+                ((get (repo-map/handlers-map) "repo_map")
+                 (merge {:path (str root) :graph_op op :query id} opts)))
+          ids (fn [& args] (mapv #(first (str/split % #" "))
+                                (remove str/blank? (str/split-lines (:output (apply run args))))))]
+      (fs/create-dirs (fs/parent src))
+      (fs/create-dirs (fs/parent test-file))
+      (spit src "(ns a)\n(defn leaf [] 1)\n(def saved leaf)\n(defn mid [] (leaf))\n(defn cycle [] (cycle) (mid))")
+      (spit test-file "(ns a-test (:require [a :as x]))\n(defn check [] (x/mid))")
+      (is (str/includes? (:output (run "lookup" "a/leaf")) "src/a.clj:2"))
+      (is (= ["a/mid"] (ids "callers" "a/leaf")))
+      (is (= ["a/leaf"] (ids "callees" "a/mid")))
+      (is (= #{"a/saved" "a/mid" "a/cycle" "a-test/check"} (set (ids "impact" "a/leaf"))))
+      (is (= ["a-test/check"] (ids "tests" "a/leaf")))
+      (is (= ["a-test/check" "a/mid" "a/leaf"] (ids "path" "a-test/check" {:target "a/leaf"})))
+      (is (empty? (ids "path" "a/leaf" {:target "a/mid"})))
+      (is (str/includes? (:output (run "context" "a/leaf")) "(defn mid"))
+      (let [r (run "context" "a/leaf" {:budget_chars 12})]
+        (is (:truncated? r)) (is (= 12 (count (:output r)))))
+      (fs/delete test-file)
+      (is (empty? (ids "tests" "a/leaf")))
+      (spit src "(ns a) (def other 2)")
+      (is (= :error (:status (run "lookup" "a/leaf"))))
+      (is (= ["a/other"] (ids "lookup" "a/other"))))))
