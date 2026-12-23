@@ -91,6 +91,9 @@
       (is (str/includes? (:output (run "context" "a/leaf")) "(defn mid"))
       (let [r (run "context" "a/leaf" {:budget_chars 12})]
         (is (:truncated? r)) (is (= 12 (count (:output r)))))
+      (is (every? #(str/includes? (:output (run "tests" "a/leaf")) %) [":paired" ":namespace" ":indirect"]))
+      (spit test-file "(ns a-test (:require [a]))")
+      (is (str/includes? (:output (run "tests" "a/leaf")) ":paired"))
       (fs/delete test-file)
       (is (empty? (ids "tests" "a/leaf")))
       (spit src "(ns a) (def other 2)")
