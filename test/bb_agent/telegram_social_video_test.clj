@@ -198,6 +198,39 @@
          (is (nil? (social/drain-one! cfg)))
          (is (= 1 @sends)))))))
 
+(deftest legacy-tiktok-queue-finishes-under-its-original-key
+  (in-temp-home
+   (fn []
+     (let [url "https://www.tiktok.com/@example/video/7722108129596558606"
+           job {:chat-id -100123 :topic-id 705 :message-id 799 :user-id 33 :url url}
+           legacy [-100123 799 url]
+           duplicate [-100123 800 url]
+           canonical [-100123 :tiktok "example" "7722108129596558606"]
+           other-url "https://www.tiktok.com/@example/video/7722108129596558607"
+           interrupted [-100123 801 other-url]
+           ledger (fs/path (config/home) "state/social-video/jobs.edn")
+           read-records #(aio/read-edn-safe ledger {})
+           attempts (atom 0)]
+       (aio/write-private-file! ledger
+                                (pr-str {legacy (assoc job :status :queued)
+                                         duplicate (assoc job :status :queued :message-id 800)
+                                         interrupted (assoc job :status :sending :url other-url :message-id 801)}))
+       (with-redefs [video/with-video! (fn [_ sink] (sink {:path "video.mp4"}))
+                     social/notify-failure! (fn [& _])
+                     userbot/run-userbot-tool (fn [& _]
+                                                (swap! attempts inc)
+                                                {:status :ok :data {:message_id 812 :topic_verified true :topic_id 705}})]
+         (is (= :sent (:status (social/drain-one! cfg))))
+         (is (= :cancelled (:status (social/drain-one! cfg))))
+         (is (= :unconfirmed (:status (social/drain-one! cfg))))
+         (is (nil? (social/drain-one! cfg)))
+         (is (= 1 @attempts))
+         (let [records (read-records)]
+           (is (= 812 (get-in records [legacy :sent-id])))
+           (is (= :duplicate (get-in records [duplicate :reason])))
+           (is (= :upload-unconfirmed (get-in records [interrupted :reason])))
+           (is (not (contains? records canonical)))))))))
+
 (deftest disabling-the-route-or-removing-the-operator-prevents-draining
   (in-temp-home
    (fn []

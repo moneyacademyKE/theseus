@@ -249,10 +249,13 @@
 
 (defn jobs [] (vals (read-ledger)))
 
-(defn- job-key [{:keys [chat-id message-id url]}]
+(defn- request-key [{:keys [chat-id message-id url]}]
+  [chat-id message-id url])
+
+(defn- job-key [{:keys [chat-id url] :as job}]
   (if-let [{:keys [handle id]} (parse-tiktok-video-url url)]
     [chat-id :tiktok handle id]
-    [chat-id message-id url]))
+    (request-key job)))
 
 (def ^:private in-flight-or-delivered-statuses
   #{:queued :sending :sent :unconfirmed})
@@ -337,13 +340,13 @@
     (catch Exception _
       (binding [*out* *err*] (println "[social-video] Could not post the failure notice.")))))
 
-(defn- finish! [job status extra]
+(defn- finish! [entry-key job status extra]
   (let [record (merge job {:status status} extra)]
-    (change-ledger! #(assoc % (job-key job) record))
+    (change-ledger! #(assoc % entry-key record))
     record))
 
-(defn- fail! [cfg job status reason]
-  (let [record (finish! job status {:reason reason})]
+(defn- fail! [cfg entry-key job status reason]
+  (let [record (finish! entry-key job status {:reason reason})]
     (binding [*out* *err*] (println "[social-video]" (:message-id job) (name reason)))
     (notify-failure! cfg record)
     record))
@@ -419,7 +422,7 @@
                   (change-ledger! (fn [state] (dissoc state key))))
                 (throw e)))))))))
 
-(defn- process-job! [cfg job]
+(defn- process-job! [cfg entry-key job]
   (let [started-send? (volatile! false)]
     (try
       (video/with-media!
@@ -428,9 +431,9 @@
          (let [live-cfg (config/load-config)
                rule (some #(when (matching-route? live-cfg % job) %) (active-routes live-cfg))]
            (if-not (and rule (authorized-route? live-cfg rule))
-             (finish! job :cancelled {})
+             (finish! entry-key job :cancelled {})
              (do
-               (finish! job :sending {})
+               (finish! entry-key job :sending {})
                (vreset! started-send? true)
                (let [{:keys [status data lock-busy?]} (if-let [post (when-not (:path media) (:instagram-post media))]
                                                       (upload/send-instagram-post! live-cfg job post)
@@ -444,26 +447,35 @@
                          (if (= :instagram (:platform job))
                            (subscriptions/record-delivery! (:instagram-post media) (:chat-id job))
                            (record-watched-creator! (:url job))))
-                       (finish! job :sent {:sent-id (:message_id data) :sent-ids (:message_ids data)}))
-                   lock-busy? (fail! cfg job :failed :userbot-busy)
-                   :else (fail! cfg job :unconfirmed :upload-unconfirmed))))))))
+                       (finish! entry-key job :sent {:sent-id (:message_id data) :sent-ids (:message_ids data)}))
+                   lock-busy? (fail! cfg entry-key job :failed :userbot-busy)
+                   :else (fail! cfg entry-key job :unconfirmed :upload-unconfirmed))))))))
       (catch Exception e
         (if @started-send?
-          (fail! cfg job :unconfirmed :upload-unconfirmed)
-          (fail! cfg job :failed (or (:reason (ex-data e)) :processing)))))))
+          (fail! cfg entry-key job :unconfirmed :upload-unconfirmed)
+          (fail! cfg entry-key job :failed (or (:reason (ex-data e)) :processing)))))))
 
 (defn drain-one! [cfg]
-  (when (seq (active-routes cfg))
+  (when-let [routes (seq (active-routes cfg))]
     (aio/with-file-lock (state-path "worker.lock")
       (fn []
-        (when-let [job (->> (jobs)
-                            (filter #(and (#{:sending :queued} (:status %))
-                                          (some (fn [rule] (matching-route? cfg rule %))
-                                                (active-routes cfg))))
-                            (sort-by (juxt :message-id :url)) first)]
-          (if (= :sending (:status job))
-            (fail! cfg job :unconfirmed :upload-unconfirmed)
-            (process-job! cfg job)))))))
+        (let [ledger (read-ledger)]
+          (when-let [[entry-key job] (->> ledger
+                                         (filter (fn [[_ job]]
+                                                   (and (#{:sending :queued} (:status job))
+                                                        (not= 0 (:message-id job))
+                                                        (some #(matching-route? cfg % job) routes))))
+                                         (sort-by (fn [[k job]] [(:message-id job) (:url job) (pr-str k)]))
+                                         first)]
+            (cond
+              (= :sending (:status job))
+              (fail! cfg entry-key job :unconfirmed :upload-unconfirmed)
+
+              (already-delivered-tiktok?
+               (into {} (remove (fn [[_ j]] (= :queued (:status j)))) ledger) job)
+              (finish! entry-key job :cancelled {:reason :duplicate})
+
+              :else (process-job! cfg entry-key job))))))))
 
 (defonce ^:private worker (delay (lane/make-lanes {:max-workers 1 :name-prefix "social-video"})))
 (defonce ^:private working? (atom false))
