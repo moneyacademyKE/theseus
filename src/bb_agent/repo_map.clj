@@ -5,6 +5,9 @@
    graph + PageRank-lite hub scoring, token-budgeted compact tree rendering,
    test-to-source pairing, mtime index cache, and stale/duplicate context pruning."
   (:require [bb-agent.code-graph :as graph]
+            [bb-agent.graph-advice :as advice]
+            [bb-agent.graph-changes :as changes]
+            [bb-agent.graph-wiring :as wiring]
             [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.platform :as platform]
@@ -393,6 +396,37 @@
                :output (render-file-outline label info budget_chars)}
         rel-tests (assoc :related-tests rel-tests)))))
 
+(defn- planning-report [{:keys [defs in tests]} targets]
+  (when-not (and (seq targets) (every? defs targets))
+    (throw (ex-info "Use known qualified namespace/var targets" {})))
+  ;; Adapt the cached reverse index to the snapshot pairs without reparsing sources.
+  (changes/planning-capsule
+   {:defs defs
+    :edges (for [id targets caller (get in id)] [caller id])
+    :tests (for [[file namespaces] tests n namespaces] [n file])}
+   targets))
+
+(defn- graph-response [root {:keys [graph_op query targets mode baseline candidate budget_chars] :as args}]
+  (try
+    (let [g (delay (graph/index root))
+          report (case graph_op
+                   ("architecture" "wiring" "siblings" "observations")
+                   (wiring/report (fs/real-path root) (when-not (= graph_op "observations") @g) graph_op query)
+                   "metrics" {:metrics (advice/metrics)}
+                   "changes" (changes/analyze {:root root :mode (keyword (or mode "combined"))
+                                               :baseline baseline :candidate candidate})
+                   "planning" (planning-report @g (or targets [query]))
+                   "relationships"
+                   (do (when (str/blank? query) (throw (ex-info "Provide a namespace or qualified var" {})))
+                       {:relationships (filterv #(or (= query (:from %)) (= query (:to %))) (:edges @g))})
+                   nil)]
+      (if report
+        (let [text (pr-str report)
+              end (max 0 (min (count text) 40000 (or budget_chars 6000)))]
+          (assoc report :status :ok :executed? true :output (subs text 0 end) :truncated? (< end (count text))))
+        (graph/query root args)))
+    (catch Exception e {:status :error :executed? false :error (ex-message e)})))
+
 (defn handlers-map
   "Tool handler map for `bb-agent.tool`."
   []
@@ -400,7 +434,7 @@
                 (let [dir-or-file (or (not-empty (str path)) ".")
                       file-s (not-empty (str/trim (str (or file ""))))]
                   (cond
-                    graph_op (graph/query dir-or-file args)
+                    graph_op (graph-response dir-or-file args)
                     file-s
                     (let [f-path (if (fs/absolute? file-s)
                                    (fs/path file-s)

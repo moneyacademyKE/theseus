@@ -1,6 +1,7 @@
 (ns bb-agent.code-graph
   "Static navigation and advisory samples. Reuse versioned per-file facts across restarts."
-  (:require [bb-agent.graph-store :as store]
+  (:require [bb-agent.graph-facts :as facts]
+            [bb-agent.graph-store :as store]
             [babashka.fs :as fs]
             [babashka.process :as proc]
             [clojure.edn :as edn]
@@ -10,13 +11,18 @@
 (defonce ^:private cache (atom nil))
 
 (defn- sources [root]
-  (into (sorted-map)
-        (for [dir ["src" "test"]
-              :let [base (fs/path root dir)]
-              :when (and (fs/directory? base) (not (fs/sym-link? base)))
-              f (fs/glob base "**.{clj,cljc,cljs,bb}")
-              :when (and (fs/regular-file? f) (= f (fs/real-path f)))]
-          [(str f) [(str (fs/last-modified-time f)) (fs/size f)]])))
+  (let [modules (fs/path root "modules")
+        bases (cond-> [root]
+                (and (fs/directory? modules) (not (fs/sym-link? modules)))
+                (into (remove fs/sym-link? (fs/list-dir modules))))
+        digest (java.security.MessageDigest/getInstance "SHA-256")]
+    (into (sorted-map)
+          (for [parent bases dir ["src" "test"]
+                :let [base (fs/path parent dir)]
+                :when (and (fs/directory? base) (not (fs/sym-link? base)))
+                f (fs/glob base "**.{clj,cljc,cljs,bb}")
+                :when (and (fs/regular-file? f) (= f (fs/real-path f)))]
+            [(str f) (.encodeToString (java.util.Base64/getEncoder) (.digest digest (fs/read-all-bytes f)))]))))
 
 (def analysis-config "{:output {:format :edn :analysis true}}")
 
@@ -31,49 +37,37 @@
         (throw (ex-info "Incomplete graph: source syntax errors" {})))
       (:analysis data))))
 
-(defn- facts [{:keys [var-definitions var-usages namespace-usages]}]
-  (let [defs (for [{:keys [ns name filename row end-row]} var-definitions]
-               [filename [:def (str ns "/" name) row end-row]])
-        refs (for [{:keys [from from-var to name filename arity]} var-usages
-                   :when (and from-var to)]
-               [filename [:ref (str from "/" from-var) (str to "/" name) (some? arity)]])]
-    (reduce (fn [m [f x]] (update m f (fnil conj []) x)) {} (concat defs refs (for [{:keys [filename to]} namespace-usages] [filename [:uses (str to)]])))))
+(defonce ^:private flights (atom {}))
 
-(defn- connect [g a b call?]
-  (let [add (fn [g k x y] (update-in g [k x] (fnil conj (sorted-set)) y))]
-    (cond-> (-> g (add :out a b) (add :in b a))
-      call? (add :callees a b)
-      call? (add :callers b a))))
+(defn- remember [entries k snapshot]
+  (let [entries (assoc (if (every? vector? (keys entries)) entries {}) k (assoc snapshot :at (System/nanoTime)))]
+    (if (> (count entries) 4)
+      (dissoc entries (key (apply min-key (comp :at val) entries)))
+      entries)))
 
-(defn- assemble [root parts]
-  (let [defs (into {} (for [[file xs] (sort-by key parts)
-                            [kind id row end] xs :when (= :def kind)]
-                        [id {:file (str (fs/relativize root file)) :row row :end end}]))]
-    (reduce (fn [g [kind a b call?]]
-              (if (and (= :ref kind) (defs a) (defs b)) (connect g a b call?) g))
-            {:defs defs
-             :tests (into {} (for [[f xs] parts
-                                   :let [file (str (fs/relativize root f))]
-                                   :when (str/starts-with? file "test/")]
-                               [file (set (for [[k n] xs :when (= k :uses)] n))]))} (mapcat identity (vals parts)))))
+(defn- build [root k]
+  (let [stamp (sources root)
+        {:keys [previous parts graph]} (or (get @cache k) (store/load-index root analysis-config))]
+    (when (empty? stamp) (throw (ex-info "No Clojure sources under src/, test/ or modules/" {})))
+    (if (and graph (= stamp previous)) graph
+        (let [changed (filterv #(not= (stamp %) (get previous %)) (keys stamp))
+              retained (select-keys parts (remove (set changed) (keys stamp)))
+              next-parts (reduce merge retained (map (comp facts/facts analyze) (partition-all 150 changed)))
+              result (facts/assemble root next-parts)
+              snapshot {:previous stamp :parts next-parts}]
+          (when (not= stamp previous)
+            (when-not (= stamp (sources root))
+              (throw (ex-info "Sources changed during indexing; retry" {})))
+            (store/save! root analysis-config snapshot))
+          (swap! cache remember k (assoc snapshot :graph result))
+          result))))
 
-(defn- index [root]
-  (locking cache
-    (let [stamp (sources root)
-          mem @cache
-          hot? (= (:root mem) (str root))
-          disk (when-not hot? (store/load-index root analysis-config))
-          {:keys [previous parts graph]} (if hot? mem disk)]
-      (when (empty? stamp) (throw (ex-info "No Clojure sources under src/ or test/" {})))
-      (if (and graph (= stamp previous)) graph
-          (let [changed (remove #(= (stamp %) (get previous %)) (keys stamp))
-                retained (select-keys parts (remove (set changed) (keys stamp)))
-                next-parts (reduce merge retained (map (comp facts analyze) (partition-all 150 changed)))
-                result (assemble root next-parts)]
-            (when (not= stamp previous)
-              (store/save! root analysis-config {:previous stamp :parts next-parts}))
-            (reset! cache {:root (str root) :previous stamp :parts next-parts :graph result})
-            result)))))
+(defn index "Immutable static graph for a worktree; concurrent readers share one build." [path]
+  (let [root (fs/real-path path) k [(str root) analysis-config]
+        mine (delay (build root k))
+        flight (get (swap! flights #(if (contains? % k) % (assoc % k mine))) k)]
+    (try @flight
+         (finally (when (identical? flight mine) (swap! flights dissoc k))))))
 
 (defn- traverse [edges start]
   (loop [queue [start] i 0 parents {start nil}]
@@ -87,7 +81,7 @@
     "callers" (get-in g [:callers id])
     "callees" (get-in g [:callees id])
     "impact" (:order (traverse (:in g {}) id))
-    "tests" (filter #(re-find #"^(test/)|_test\." (:file (defs %)))
+    "tests" (filter #(re-find #"(?:^|/)test/|_test\." (:file (defs %)))
                     (:order (traverse (:in g {}) id)))
     "context" (distinct (concat [id] (get-in g [:in id]) (get-in g [:out id])))
     "path" (let [parents (:parents (traverse (:out g {}) id))]
@@ -97,7 +91,7 @@
 
 (defn- candidates [{:keys [defs tests in] :as g} seed]
   (let [ns-name (first (str/split seed #"/"))
-        base (-> (:file (defs seed)) (str/replace #"^src/" "test/") (str/replace #"\.[^.]+$" ""))
+        base (-> (:file (defs seed)) (str/replace #"^((?:modules/[^/]+/)?)src/" "$1test/") (str/replace #"\.[^.]+$" ""))
         paired (str base "_test")
         parents (:parents (traverse (or in {}) seed))
         refs (group-by #(:file (defs %)) (nodes g "tests" seed nil))]
@@ -126,8 +120,6 @@
          (when context?
            (with-open [r (io/reader (str (fs/path root file)))]
              (str (str/join "\n" (take (inc (- (or end row) row)) (drop (dec row) (line-seq r)))) "\n"))))))
-
-(defonce ^:private busy (atom false))
 
 (defn- hints [root ranges]
   (let [g (index root) small #(vec (take 3 (distinct %)))
@@ -166,19 +158,16 @@
   (try
     (or (when (and (= :ok (:status result)) (#{"read_file" "git_diff"} tool))
           (let [[root ranges] (scope tool (or (first (filter :content (:files result))) result))]
-            (when (and (some #(re-matches #"(?:src|test)/.+\.(?:cljc?|cljs|bb)" %) (keys ranges))
+            (when (and (some #(re-matches #"(?:modules/[^/]+/)?(?:src|test)/.+\.(?:cljc?|cljs|bb)" %) (keys ranges))
                        (fs/regular-file? (fs/path root "src/bb_agent/code_graph.clj")))
               (assoc result :code-graph
-                     (if (compare-and-set! busy false true)
-                       (deref (future (try (hints root ranges)
-                                           (catch Exception _ :unavailable)
-                                           (finally (reset! busy false)))) wait-ms :indexing)
-                       :busy))))) result)
+                     (deref (future (try (hints root ranges)
+                                         (catch Exception _ :unavailable))) wait-ms :indexing))))) result)
     (catch Exception _ result)))
 
 (defn release-advice []
   (try
-    (let [diff (fn [base] (:out (proc/shell {:out :string :err :string} "git" "diff" "--no-ext-diff" "--no-textconv" "-U0" base "--" "src" "test")))
+    (let [diff (fn [base] (:out (proc/shell {:out :string :err :string} "git" "diff" "--no-ext-diff" "--no-textconv" "-U0" base "--" "src" "test" "modules")))
           pending (diff "HEAD") clean? (str/blank? pending)]
       {:base (if clean? "HEAD^" "HEAD")
        :sample (:code-graph (advise "git_diff" {:status :ok :cwd "." :stdout (if clean? (diff "HEAD^") pending)} 30000) :unavailable)})
@@ -198,6 +187,6 @@
             (if (> (count s) limit)
               (recur ids (subs s 0 limit))
               (recur (next ids) s)))
-          {:status :ok :executed? true :output text :truncated? (boolean ids)
+          {:status :ok :executed? true :output text :definition (defs query) :truncated? (boolean ids)
            :coverage "Static internal var references only; dynamic dispatch, macros and unresolved uses may be missing."})))
     (catch Exception e {:status :error :executed? false :error (ex-message e)})))

@@ -1,5 +1,6 @@
 (ns bb-agent.tool
-  (:require [bb-agent.code-graph :as graph]
+  (:require [bb-agent.graph-advice :as graph]
+            [bb-agent.graph-runtime :as runtime]
             [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
             [bb-agent.bash-failure :as bash-failure]
@@ -49,6 +50,26 @@
          bb-eval/handlers
          (repo-map/handlers-map) (aw/tool-handlers)))
 
+(def ^:private handler-symbols
+  ;; Snapshot only unique named functions identical to registered handlers.
+  ;; Anonymous closures (e.g. repo_map) have no proven implementation name.
+  (let [registered (set (vals handlers))]
+    (reduce (fn [idx v]
+              (let [f @v]
+                (assoc idx f (when-not (contains? idx f) (symbol v)))))
+            {}
+            (for [n (all-ns)
+                  :when (clojure.string/starts-with? (str n) "bb-agent.")
+                  v (vals (ns-interns n))
+                  :when (and (:arglists (meta v)) (fn? @v) (registered @v))]
+              v))))
+
+(defn- observe-dispatch! [tool implementation]
+  ;; Neither request metadata nor checkout HEAD identifies this running build.
+  (try
+    (runtime/observe! {:tool tool :implementation implementation :revision nil})
+    (catch Exception _ nil)))
+
 (def ^:private known-tool-names
   (vec (distinct (concat (keys handlers)
                          ["discover_tools" "plan" "spawn_subagent"]))))
@@ -89,6 +110,7 @@
         handler (get handlers name)
         res (if handler
               (try
+                (observe-dispatch! name (get handler-symbols handler))
                 (handler args)
                 (catch Exception e
                   (common/error-result name
@@ -100,6 +122,7 @@
       healed-from (assoc :tool/healed-from healed-from))))
 
 (defn- run-discover-tools [args cfg]
+  (observe-dispatch! "discover_tools" 'bb-agent.tool/run-discover-tools)
   (let [q (or (:query args) (get args "query") "")
         matches (tools/search-deferred-tools cfg q)
         names (mapv #(get-in % [:function :name]) matches)
@@ -215,14 +238,18 @@
                                         (assoc-in req [:tool/args :path] (str (fs/path (:cwd cfg) p)))
                                         req))
                                     req)
-                              res (case (:tool/name req)
-                                    "plan" (plan/run-plan-tool (:tool/args req) cfg)
-                                    "tg_userbot" (userbot/run-userbot-tool (:tool/args req) cfg)
-                                    "generate_image" (image-gen/run-generate-image-tool (:tool/args req) cfg)
-                                    "telegram_media" (tg-delight/run-media-tool (:tool/args req) cfg)
-                                    "telegram_poll" (tg-polls/run-poll-tool (:tool/args req) cfg)
-                                    "spawn_subagent" (subagent/run-subagent! (:tool/args req) cfg)
-                                    "run_workflow" (workflow/run-workflow! (:tool/args req) cfg)
+                              handler-var (case (:tool/name req)
+                                            "plan" #'plan/run-plan-tool
+                                            "tg_userbot" #'userbot/run-userbot-tool
+                                            "generate_image" #'image-gen/run-generate-image-tool
+                                            "telegram_media" #'tg-delight/run-media-tool
+                                            "telegram_poll" #'tg-polls/run-poll-tool
+                                            "spawn_subagent" #'subagent/run-subagent!
+                                            "run_workflow" #'workflow/run-workflow!
+                                            nil)
+                              res (if handler-var
+                                    (do (observe-dispatch! (:tool/name req) (symbol handler-var))
+                                        (handler-var (:tool/args req) cfg))
                                     (execute-tool-request req))]
                           (when (and (= :ok (:status res))
                                      (:repl/evals cfg)
@@ -314,7 +341,8 @@
                                (run-request! request)
                                (deny-result request (if approver :approval :no-approver)))
                         :denied (deny-result request)))
-         redacted-result (redact/redact-deep (graph/advise (:tool/name request) raw-result 150))
+         redacted-result (redact/redact-deep (graph/advise (:tool/name request) raw-result
+                                                    (if graph/*delivery* 500 150)))
          [_exp scan] (sec/note-exposure (:security/exposure cfg) (:tool/name request) redacted-result)
          result (cond-> redacted-result
                   (:suspicious? scan)

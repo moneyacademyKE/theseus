@@ -91,11 +91,18 @@
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Root directory to map, or a single file path for an instant line-numbered symbol outline (default '.')"}
-                   "graph_op" {:type "string" :enum ["lookup" "callers" "callees" "impact" "tests" "context" "path"] :description "Static src/test graph. Callers/callees are calls; impact/tests follow reverse references."}
+                   "graph_op" {:type "string" :enum ["lookup" "callers" "callees" "impact" "tests" "context" "path"
+                                                     "architecture" "wiring" "siblings" "observations"
+                                                     "relationships" "changes" "metrics" "planning"]
+                               :description "Callers/callees follow calls; impact/tests follow references. Relationships: typed incoming/outgoing edges. Wiring: tool name. Observations: optional tool. Architecture, metrics and changes need no query."}
+                   "targets" {:type "array" :items {:type "string"} :description "Planning capsule: qualified vars (defaults to query)"}
+                   "mode" {:type "string" :enum ["combined" "staged" "unstaged" "release"] :description "Changes comparison (default combined)"}
+                   "baseline" {:type "string" :description "Required release baseline revision"}
+                   "candidate" {:type "string" :description "Release candidate revision (default HEAD)"}
                    "target" {:type "string" :description "Destination namespace/var for graph_op=path"}
                    "file" {:type "string" :description "Optional file path relative to :path for single-file symbol outline"}
                    "include_tests" {:type "boolean" :description "When outlining a file, also discover paired test files via find-related-tests (default false)"}
-                   "query" {:type "string" :description "Optional search terms to boost matching files/symbols (directory mode)"}
+                   "query" {:type "string" :description "Graph: namespace/var, namespace for requires, or tool name for wiring. Directory: search terms."}
                    "budget_chars" {:type "integer" :description "Character budget for compact map or outline output (default 6000)"}}
       :required []}}}
    {:type "function"

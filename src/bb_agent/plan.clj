@@ -9,7 +9,8 @@
    - Per-step shadow-git checkpoint & auto-rollback on `verify_cmd` failure,
      plus stall-triggered escalation (`:fail-count >= 2`).
    - Bounded post-restart auto-resume (`resumable-plans`, `record-resume!`, `resume-prompt`)."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.graph-advice :as graph-advice]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
@@ -366,7 +367,8 @@
       (if (and (sequential? steps) (seq steps))
         (let [p (init-plan! sid title steps {:verify-all-cmd verify_all_cmd})]
           (emit-plan! cfg {:status :plan/update :plan p})
-          {:tool/name "plan" :status :ok :executed? true :plan p})
+          (graph-advice/advise-plan
+           {:tool/name "plan" :status :ok :executed? true :plan p} (:cwd cfg) steps))
         {:tool/name "plan" :status :error :executed? false
          :error/message "plan init requires a non-empty :steps vector"})
 

@@ -7,7 +7,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.anti-slop :as anti-slop]
-            [bb-agent.code-graph :as graph]
+            [bb-agent.graph-changes :as graph]
             [bb-agent.chaos-harness :as chaos]
             [bb-agent.version :as version]
             [clojure.edn :as edn]

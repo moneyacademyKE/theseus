@@ -19,6 +19,7 @@
   Temporary child workflow sessions are cleaned up automatically on exit."
   (:require [bb-agent.recovered-failure :as recovered]
             [bb-agent.aci :as aci]
+            [bb-agent.graph-advice :as advice]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
@@ -84,7 +85,8 @@
     ([items f] (parallel items f {}))
     ([items f {:keys [max-concurrency]}]
      (check-cancel!)
-     (let [xs (vec items)]
+     (let [xs (vec items)
+           delivery (or advice/*delivery* (advice/delivery))]
        (if (empty? xs)
          []
          (let [workers (min max-concurrency-cap
@@ -96,7 +98,7 @@
                               (.acquire sem)
                               (try
                                 (check-cancel!)
-                                (f item)
+                                (binding [advice/*delivery* delivery] (f item))
                                 (finally (.release sem)))))
                           xs)]
            (swap! futs-atom into futs)

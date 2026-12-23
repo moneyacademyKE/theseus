@@ -52,6 +52,11 @@
           (for [f truth :let [r (ranks f)] :when (or (nil? r) (> r 3))]
             [f (or r (if (contains? (:tests before) f) :no-candidate :not-indexed))]))))
 
+(defn relevance [truth files k]
+  (let [xs (take k files) hits (count (filter truth xs))]
+    {:hits hits :outside-oracle (- (count xs) hits) :actual (count truth)
+     :abstentions (if (seq xs) 0 1)}))
+
 (defn replay [[rev seed]]
   (fs/with-temp-dir [tmp {}]
     (binding [store/*directory* (fs/path tmp "cache")]
@@ -65,7 +70,8 @@
             _ (reset! @#'g/cache nil)
             [restored disk] (with-redefs [g/analyze (fn [_] (throw (ex-info "cache miss" {})))] (timed query))
             [warm latency] (timed query)
-            {:keys [file row]} (get-in @@#'g/cache [:graph :defs id])
+            before (g/index root)
+            {:keys [file row]} (get-in before [:defs id])
             advice (when row (#'g/hints root {file [[row row]]}))
             files (mapv second (re-seq #" (test/[^:]+):" (:output warm "")))
             score (fn [n] (let [xs (take n files)] [(count (filter truth xs)) (count xs) (count truth)]))]
@@ -73,18 +79,19 @@
                        (= (:tests advice) (take 3 files)))
           (throw (ex-info "invalid replay" {:rev rev :cold (:error cold) :restored (:error restored)})))
         (prn rev (score 3) (score 5) [build disk latency] (count (pr-str advice)) (take 5 files) (:test-evidence advice) :missed (remove (set (take 3 files)) truth))
-        (let [before (:graph @@#'g/cache)
-              {ranked :files :keys [class vars]} (change root tar pre rev before)
+        (let [{ranked :files :keys [class vars]} (change root tar pre rev before)
               hits #(count (filter truth (take % ranked)))
               counts [(first (score 3)) (hits 3) (hits 5) (min 3 (count truth)) (count truth)]]
           (prn :diff rev class vars counts (diagnose before ranked truth))
-          {:class class :counts counts :scores [(score 3) (score 5)]})))))
+          {:seed files :diff ranked :truth truth :class class :counts counts :scores [(score 3) (score 5)]})))))
 
 (defn report [label cases]
   (let [rows (mapv replay cases)
         totals (mapv (fn [i] (apply mapv + (map #(nth (:scores %) i) rows))) [0 1])]
     (doseq [[k rs] (assoc (group-by :class rows) :all rows)]
       (prn label k (count rs) :seed3-diff3-diff5-ceiling3-actual (apply mapv + (map :counts rs))))
+    (doseq [method [:seed :diff] k [1 3 5]]
+      (prn label method k (apply merge-with + (map #(relevance (:truth %) (method %) k) rows))))
     (prn label :hits-suggestions-actual totals)
     totals))
 (require '[clojure.test :as t])
@@ -98,6 +105,12 @@
     (t/is (= ["test/a_test.clj"] (combined graph graph ["a/x"] ["a/x"])))
     (t/is (= {"d" 4 "e" :no-candidate "f" :not-indexed}
              (diagnose {:tests {"e" #{}}} ["a" "b" "c" "d"] #{"a" "d" "e" "f"})))))
+
+(t/deftest bd463b-cutoff-accounting
+  (let [score #(relevance #{:b :e} %1 %2)]
+    (t/is (= [0 1 2] (mapv #(-> (score [:a :b :c :d :e] %) :hits) [1 3 5])))
+    (t/is (= {:hits 0 :outside-oracle 1 :actual 2 :abstentions 0} (score [:a] 3)))
+    (t/is (= {:hits 0 :outside-oracle 0 :actual 2 :abstentions 1} (score [] 3)))))
 
 (when-not (t/successful? (t/run-tests *ns*)) (throw (ex-info "Invalid change evidence" {})))
 (let [base (report :fixed fixed)]
