@@ -1,5 +1,6 @@
 (ns bb-agent.tool
-  (:require [bb-agent.recovered-failure :as recovered]
+  (:require [bb-agent.code-graph :as graph]
+            [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
             [bb-agent.bash-failure :as bash-failure]
             [bb-agent.clj-edit :as clj-edit]
@@ -313,7 +314,7 @@
                                (run-request! request)
                                (deny-result request (if approver :approval :no-approver)))
                         :denied (deny-result request)))
-         redacted-result (redact/redact-deep raw-result)
+         redacted-result (redact/redact-deep (graph/advise (:tool/name request) raw-result 150))
          [_exp scan] (sec/note-exposure (:security/exposure cfg) (:tool/name request) redacted-result)
          result (cond-> redacted-result
                   (:suspicious? scan)

@@ -1,5 +1,5 @@
 (ns bb-agent.code-graph
-  "Opt-in static navigation. Cache only the last repository in process."
+  "Static navigation and advisory samples. Cache only the last repository in process."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
             [clojure.edn :as edn]
@@ -89,6 +89,61 @@
          (when context?
            (with-open [r (io/reader (str (fs/path root file)))]
              (str (str/join "\n" (take (inc (- (or end row) row)) (drop (dec row) (line-seq r)))) "\n"))))))
+
+(defonce ^:private busy (atom false))
+
+(defn- hints [root ranges]
+  (let [g (index root) small #(vec (take 3 (distinct %)))
+        focus (small (sort (for [[id {:keys [file row end]}] (:defs g)
+                                 [lo hi] (ranges file)
+                                 :when (and (<= row hi) (<= lo (or end row)))] id)))
+        affected (map #(get-in g [:defs % :file]) (mapcat #(nodes g "impact" % nil) focus))]
+    {:vars focus :callers (small (mapcat (:callers g {}) focus))
+     :callees (small (mapcat (:callees g {}) focus))
+     :affected (small affected) :tests (small (filter #(str/starts-with? % "test/") affected))
+     :coverage "Static sample only. Dynamic or deleted references may be missing; keep all gates."}))
+
+(defn- hunks [text]
+  (second (reduce (fn [[f m] line]
+                    (cond
+                      (str/starts-with? line "diff --git ") [nil m]
+                      (str/starts-with? line "+++ b/") [(subs line 6) m]
+                      :else (if-let [[_ a n] (and f (re-find #"^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@" line))]
+                              (let [lo (parse-long a) hi (+ lo (dec (parse-long (or n "1"))))]
+                                [f (update m f conj [lo (max hi lo)])])
+                              [f m]))) [nil {}] (str/split-lines text))))
+
+(defn- scope [tool {:keys [path cwd stdout start-line end-line]}]
+  (case tool
+    "git_diff" [(fs/real-path cwd) (hunks stdout)]
+    "read_file" (when (and path (re-find #"\.(?:cljc?|cljs|bb)$" path))
+                  (let [p (fs/real-path path)]
+                    (when-let [root (first (filter #(fs/exists? (fs/path % ".git"))
+                                                  (take-while some? (iterate fs/parent (fs/parent p)))))]
+                      [root {(str (fs/relativize root p)) [[(or start-line 1) (or end-line Long/MAX_VALUE)]]}])))
+    nil))
+
+(defn advise [tool result wait-ms]
+  (try
+    (or (when (and (= :ok (:status result)) (#{"read_file" "git_diff"} tool))
+          (let [[root ranges] (scope tool (or (first (filter :content (:files result))) result))]
+            (when (and (some #(re-matches #"(?:src|test)/.+\.(?:cljc?|cljs|bb)" %) (keys ranges))
+                       (fs/regular-file? (fs/path root "src/bb_agent/code_graph.clj")))
+              (assoc result :code-graph
+                     (if (compare-and-set! busy false true)
+                       (deref (future (try (hints root ranges)
+                                           (catch Exception _ :unavailable)
+                                           (finally (reset! busy false)))) wait-ms :indexing)
+                       :busy))))) result)
+    (catch Exception _ result)))
+
+(defn release-advice []
+  (try
+    (let [diff (fn [base] (:out (proc/shell {:out :string :err :string} "git" "diff" "--no-ext-diff" "--no-textconv" "-U0" base "--" "src" "test")))
+          pending (diff "HEAD") clean? (str/blank? pending)]
+      {:base (if clean? "HEAD^" "HEAD")
+       :sample (:code-graph (advise "git_diff" {:status :ok :cwd "." :stdout (if clean? (diff "HEAD^") pending)} 30000) :unavailable)})
+    (catch Exception _ :unavailable)))
 
 (defn query [path {:keys [graph_op query target budget_chars]}]
   (try

@@ -1,7 +1,7 @@
 (ns bb-agent.repo-map-test
   "Red/green TDD suite for v1.11.0 Structural Repo Map & Context Intelligence (30 features)."
   (:require [babashka.fs :as fs]
-            [bb-agent.repo-map :as repo-map]
+            [bb-agent.repo-map :as repo-map] [bb-agent.code-graph :as graph]
             [bb-agent.tool.common :as tc]
             [bb-agent.tools :as tools]
             [clojure.string :as str]
@@ -96,3 +96,24 @@
       (spit src "(ns a) (def other 2)")
       (is (= :error (:status (run "lookup" "a/leaf"))))
       (is (= ["a/other"] (ids "lookup" "a/other"))))))
+
+(deftest automatic-advice-is-scoped-and-optional
+  (fs/with-temp-dir [root {}]
+    (let [src (fs/path root "src/bb_agent/code_graph.clj")
+          r {:status :ok :path (str src) :start-line 2 :end-line 2}
+          diff {:status :ok :cwd (str root) :stdout "+++ b/src/bb_agent/code_graph.clj\n@@ -3 +3 @@"}
+          read! #(graph/advise "read_file" % 5000)]
+      (fs/create-dirs (fs/path root ".git"))
+      (fs/create-dirs (fs/parent src))
+      (fs/create-dirs (fs/path root "test"))
+      (spit (str src) "(ns a)\n(defn leaf [] 1)\n(defn parent [] (leaf))")
+      (spit (fs/file root "test/check.clj") "(ns check (:require [a :as x])) (defn test-it [] (x/parent))")
+      (let [a (:code-graph (read! r)) b (:code-graph (graph/advise "git_diff" diff 5000))]
+        (is (= ["a/leaf"] (:vars a) (:callees b)))
+        (is (= ["a/parent"] (:callers a) (:vars b)))
+        (is (= ["test/check.clj"] (:tests a)))
+        (is (= r (dissoc (read! r) :code-graph)))
+        (is (= r (graph/advise "other" r 10)))
+        (is (nil? (:code-graph (read! (assoc r :status :error)))))
+        (spit (str src) "(ns broken")
+        (is (= :unavailable (:code-graph (read! r))))))))

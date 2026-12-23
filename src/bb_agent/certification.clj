@@ -7,6 +7,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.anti-slop :as anti-slop]
+            [bb-agent.code-graph :as graph]
             [bb-agent.chaos-harness :as chaos]
             [bb-agent.version :as version]
             [clojure.edn :as edn]
@@ -140,5 +141,6 @@
 (defn -main [& _]
   (let [res (certify! {})]
     (println (render-scorecard res))
+    (println "CodeGraph advisory:" (graph/release-advice))
     (when-not (:certified? res)
       (System/exit 1))))
