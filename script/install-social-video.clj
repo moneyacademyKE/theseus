@@ -17,12 +17,16 @@
   (fs/create-dirs (fs/parent release))
   (try
     (fs/copy-tree source release)
-    ;; Fresh process exercises disk loading and the full module regression suite.
-    (let [check (proc/shell {:dir (str repo)
-                             :extra-env {"THESEUS_SOCIAL_VIDEO_DIR" (str release)}}
-                            "bb" "social-video:test")]
-      (when-not (zero? (:exit check))
-        (throw (ex-info "Module verification failed" {:exit (:exit check)}))))
+    ;; Verify the staged source in a fresh process without using live state.
+    (fs/with-temp-dir [test-home {:prefix "theseus-social-video-verify-"}]
+      (let [check (proc/shell {:dir (str repo) :continue true
+                               :extra-env {"THESEUS_SOCIAL_VIDEO_DIR" (str release)
+                                           "THESEUS_HOME" (str test-home)
+                                           "HOME" (str test-home)
+                                           "USERPROFILE" (str test-home)}}
+                              "bb" "social-video:test")]
+        (when-not (zero? (:exit check))
+          (throw (ex-info "Module verification failed" {:exit (:exit check)})))))
     (fs/create-sym-link next-link release)
     (fs/move next-link current {:atomic-move true :replace-existing true})
     (println (pr-str {:status :installed :release (str release) :previous-processes :unchanged
