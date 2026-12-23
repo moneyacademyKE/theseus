@@ -1,6 +1,7 @@
 (ns bb-agent.code-graph
-  "Static navigation and advisory samples. Cache only the last repository in process."
-  (:require [babashka.fs :as fs]
+  "Static navigation and advisory samples. Reuse versioned per-file facts across restarts."
+  (:require [bb-agent.graph-store :as store]
+            [babashka.fs :as fs]
             [babashka.process :as proc]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -17,10 +18,12 @@
               :when (and (fs/regular-file? f) (= f (fs/real-path f)))]
           [(str f) [(str (fs/last-modified-time f)) (fs/size f)]])))
 
+(def analysis-config "{:output {:format :edn :analysis true}}")
+
 (defn- analyze [files]
   (fs/with-temp-dir [cfg {}]
     (let [cmd (into ["clj-kondo" "--config-dir" (str cfg) "--cache" "false"
-                     "--config" "{:output {:format :edn :analysis true}}" "--lint"] files)
+                     "--config" analysis-config "--lint"] files)
           {:keys [exit out]} (apply proc/shell {:out :string :err :string :continue true :dir (str cfg)} cmd)
           data (when (#{0 2 3} exit) (edn/read-string out))]
       (when-not (:analysis data) (throw (ex-info "clj-kondo analysis unavailable" {})))
@@ -57,14 +60,19 @@
 (defn- index [root]
   (locking cache
     (let [stamp (sources root)
-          {:keys [previous parts graph]} @cache]
+          mem @cache
+          hot? (= (:root mem) (str root))
+          disk (when-not hot? (store/load-index root analysis-config))
+          {:keys [previous parts graph]} (if hot? mem disk)]
       (when (empty? stamp) (throw (ex-info "No Clojure sources under src/ or test/" {})))
-      (if (= stamp previous) graph
+      (if (and graph (= stamp previous)) graph
           (let [changed (remove #(= (stamp %) (get previous %)) (keys stamp))
                 retained (select-keys parts (remove (set changed) (keys stamp)))
                 next-parts (reduce merge retained (map (comp facts analyze) (partition-all 150 changed)))
                 result (assemble root next-parts)]
-            (reset! cache {:previous stamp :parts next-parts :graph result})
+            (when (not= stamp previous)
+              (store/save! root analysis-config {:previous stamp :parts next-parts}))
+            (reset! cache {:root (str root) :previous stamp :parts next-parts :graph result})
             result)))))
 
 (defn- traverse [edges start]

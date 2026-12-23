@@ -1,7 +1,7 @@
 (ns bb-agent.repo-map-test
   "Red/green TDD suite for v1.11.0 Structural Repo Map & Context Intelligence (30 features)."
   (:require [babashka.fs :as fs]
-            [bb-agent.repo-map :as repo-map] [bb-agent.code-graph :as graph]
+            [bb-agent.repo-map :as repo-map] [bb-agent.code-graph :as graph] [bb-agent.graph-store]
             [bb-agent.tool.common :as tc]
             [bb-agent.tools :as tools]
             [clojure.string :as str]
@@ -99,6 +99,27 @@
       (spit src "(ns a) (def other 2)")
       (is (= :error (:status (run "lookup" "a/leaf"))))
       (is (= ["a/other"] (ids "lookup" "a/other"))))))
+
+(deftest restart-cache
+  (fs/with-temp-dir [tmp {}]
+    (binding [bb-agent.graph-store/*directory* (fs/path tmp "cache")]
+      (let [root (fs/real-path tmp) p (fs/path root "src/a.clj")
+            disk (bb-agent.graph-store/location root)
+            clear! #(reset! @#'graph/cache nil)
+            lookup #(graph/query root {:graph_op "lookup" :query "a/x"})]
+        (fs/create-dirs (fs/parent p))
+        (spit (str p) "(ns a) (def x 1)")
+        (is (= :ok (:status (lookup))))
+        (is (fs/exists? disk))
+        (is (nil? (bb-agent.graph-store/load-index root "other")))
+        (clear!)
+        (with-redefs [graph/analyze (fn [_] (throw (ex-info "unexpected rebuild" {})))]
+          (is (= :ok (:status (lookup)))))
+        (spit (str disk) "broken") (clear!)
+        (is (= :ok (:status (lookup))))
+        (is (some? (bb-agent.graph-store/load-index root graph/analysis-config)))
+        (spit (str p) "(ns a) (def other 2)") (clear!)
+        (is (= :error (:status (lookup))))))))
 
 (deftest automatic-advice-is-scoped-and-optional
   (fs/with-temp-dir [root {}]
