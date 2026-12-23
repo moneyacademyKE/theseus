@@ -68,6 +68,7 @@
      chaos {:doc "Run all deterministic fault-injection chaos probes. Usage: bb chaos"
             :requires ([bb-agent.chaos-harness :as chaos])
             :task (apply chaos/-main *command-line-args*)}
+     codegraph:benchmark {:doc "Replay fixed and holdout graph repairs" :task (shell "bb -cp src script/codegraph_benchmark.bb")}
      certify {:doc "Run automated Rich Hickey Release Certification scorecard. Usage: bb certify"
               :requires ([bb-agent.certification :as cert])
               :task (apply cert/-main *command-line-args*)}
