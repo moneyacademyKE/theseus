@@ -46,3 +46,7 @@ If no project context exists, use persistent OpenCrabs project storage under `~/
 ## Output
 
 Report witness path and final verdict.
+
+## CodeGraph for nontrivial Clojure work (/codegraph)
+
+Record query, revision, affected callers and coverage gaps separately from commands and outcomes. Suggested `tests` are not passing tests.

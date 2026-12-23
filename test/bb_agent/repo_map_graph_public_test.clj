@@ -1,5 +1,6 @@
 (ns bb-agent.repo-map-graph-public-test
-  (:require [babashka.fs :as fs]
+  (:require [clojure.string]
+            [babashka.fs :as fs]
             [bb-agent.repo-map :as repo]
             [bb-agent.tools :as tools]
             [clojure.test :refer [deftest is]]))
@@ -24,7 +25,14 @@
 
 (deftest public-graph-schema
   (let [tool (some #(when (= "repo_map" (:name %)) %) (map :function tools/definitions))
-        props (get-in tool [:parameters :properties])]
+        props (get-in tool [:parameters :properties])
+        ops (set (get-in props ["graph_op" :enum]))
+        reference (slurp "skills/codegraph/REFERENCE.md")
+        workflow (slurp "skills/codegraph/SKILL.md")
+        entries (fn [s] (set (map second (re-seq #"(?m)^- `([^`]+)` — .+" s))))]
+    (is (= ops (entries reference)))
+    (is (= ops (set (map second (re-seq #"`([^`]+)`" workflow)))))
+    (is (not= ops (entries (clojure.string/replace-first reference "- `" "- missing `"))))
     (is (every? (set (get-in props ["graph_op" :enum]))
                 ["architecture" "wiring" "siblings" "observations" "relationships" "changes" "metrics" "planning"]))
     (is (every? (set (keys props)) ["targets" "mode" "baseline" "candidate"]))))

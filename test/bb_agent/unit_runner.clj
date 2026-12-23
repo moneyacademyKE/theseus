@@ -17,6 +17,13 @@
             [bb-agent.telegram-lifecycle-test]
             [bb-agent.social-video-module-test]
             [bb-agent.social-video-test]
+            [bb-agent.graph-changes-test]
+            [bb-agent.graph-delivery-463b-test]
+            [bb-agent.graph-dispatch-463b-test]
+            [bb-agent.graph-facts-core-test]
+            [bb-agent.graph-plan-463b-test]
+            [bb-agent.graph-wiring-test]
+            [bb-agent.repo-map-graph-public-test]
             [bb-agent.telegram-social-video-test]
             [bb-agent.delivery-target-test]
             [bb-agent.v1109-full-rdd-test]
@@ -247,6 +254,13 @@
                      'bb-agent.telegram-lifecycle-test
                      'bb-agent.social-video-module-test
                      'bb-agent.social-video-test
+                     'bb-agent.graph-changes-test
+                     'bb-agent.graph-delivery-463b-test
+                     'bb-agent.graph-dispatch-463b-test
+                     'bb-agent.graph-facts-core-test
+                     'bb-agent.graph-plan-463b-test
+                     'bb-agent.graph-wiring-test
+                     'bb-agent.repo-map-graph-public-test
                      'bb-agent.telegram-social-video-test
                      'bb-agent.boot-health-test
                      'bb-agent.knowledge-test

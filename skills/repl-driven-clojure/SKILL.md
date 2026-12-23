@@ -47,3 +47,7 @@ metadata:
 - **`babashka.process/shell` arity bug:** `(p/shell {:opts} ["prog" "arg"])` stringifies the vector and fails; always pass varargs `(apply p/shell {:opts} "prog" "arg" rest)` (`p/process` takes a vector).
 - **Never `load-file` side-effecting scripts to syntax-check:** parse with `edamame.core/parse-string-all` or `bb lint`. Also watch for docstrings ending in `.)` closing an `ns` form early.
 - **Opt-out escape hatch:** If a non-coding turn ever needs to bypass `:repl-gate`, set `:repl/enforce false` in `config.edn` (recognized by `bb doctor`).
+
+## CodeGraph for nontrivial Clojure work (/codegraph)
+
+Pick a real caller from `callers`, probe behaviour before and after reload, then turn the probe into a regression.

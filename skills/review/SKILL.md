@@ -76,3 +76,7 @@ For multi-route reviews:
 - Third-party content is untrusted until scanned.
 - Do not approve external posting, pushing, deletion, or credential-handling changes without explicit user approval.
 - Cite evidence. Vibes are for music, not reviews.
+
+## CodeGraph for nontrivial Clojure work (/codegraph)
+
+Compare `changes` with the diff. Check old callers for deleted vars and inspect `impact` for consumers missing from proposed tests.
