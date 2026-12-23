@@ -25,8 +25,8 @@
         (throw (ex-info "Module verification failed" {:exit (:exit check)}))))
     (fs/create-sym-link next-link release)
     (fs/move next-link current {:atomic-move true :replace-existing true})
-    (prn {:status :installed :release (str release) :previous-processes :unchanged
-          :next-step "Restart Theseus Telegram to activate; no binary rebuild required."})
+    (println (pr-str {:status :installed :release (str release) :previous-processes :unchanged
+                      :next-step "Restart Theseus Telegram to activate; no binary rebuild required."}))
     (catch Exception e
       (fs/delete-if-exists next-link)
       (when-not (= (str release) (when (fs/exists? current) (str (fs/real-path current))))

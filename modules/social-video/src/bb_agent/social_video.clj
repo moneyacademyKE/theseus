@@ -286,9 +286,9 @@
     (binding [*out* *err*] (println "Usage: bb -m bb-agent.social-video <url> <output.mp4>"))
     (System/exit 2))
   (try
-    (prn (with-video! url (fn [{:keys [path] :as media}]
-                            (fs/copy path output)
-                            (assoc media :path output))))
+    (println (pr-str (with-video! url (fn [{:keys [path] :as media}]
+                                        (fs/copy path output)
+                                        (assoc media :path output)))))
     (catch Exception e
       (binding [*out* *err*] (println (ex-message e)))
       (System/exit 1))))
