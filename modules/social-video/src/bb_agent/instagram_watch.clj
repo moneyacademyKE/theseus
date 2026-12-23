@@ -119,10 +119,12 @@
 (defn parse-public-embed-html
   "Parse Instagram's public /{username}/embed/ HTML into {:account ... :posts [...]}."
   [html expected-user]
-  (let [raw (extract-json-string html "\"contextJSON\":\"")
-        ctx (when (string? raw)
-              (try (json/parse-string raw true)
-                   (catch Exception _ nil)))
+  (let [ctx (try
+              (when-let [raw (extract-json-string html "\"contextJSON\":\"")]
+                (json/parse-string raw true))
+              (catch java.io.IOException _
+                (fail "Instagram public embed contained malformed profile JSON"
+                      {:reason :instagram-embed-parse-error})))
         profile (:context ctx)
         username (some-> (:username profile) str/lower-case)
         user-id (some-> (or (:id profile)

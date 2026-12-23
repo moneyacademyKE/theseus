@@ -44,6 +44,14 @@
       (is (= "IMAGE" (:media_type p2)))
       (is (= "https://instagram.fnbo10-1.fna.fbcdn.net/poster.jpg" (:media_url p2))))))
 
+(deftest public-embed-rejects-malformed-profile-json
+  (testing "Both the outer JSON string and its decoded profile fail with the same typed error"
+    (doseq [html ["{\"contextJSON\":\"\\q\"}" "{\"contextJSON\":\"{\"}"]]
+      (let [result (try
+                     (ig/parse-public-embed-html html "rcnairobisouth")
+                     (catch clojure.lang.ExceptionInfo e (ex-data e)))]
+        (is (= :instagram-embed-parse-error (:reason result)))))))
+
 (deftest public-embed-run-once-baselines-then-delivers-new-posts-without-login
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-ig-embed-"}))
         state-file (str (fs/path dir "state.edn"))
