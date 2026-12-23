@@ -52,6 +52,38 @@
     (is (re-find #"no user-visible changes" text))
     (is (not (re-find #"Verified receipts" text)))))
 
+(deftest v2-report-keeps-feature-names-and-drops-maintainer-noise
+  (let [release {:version "v2.0.0"
+                 :date "2026-12-20"
+                 :lines ["### Ultraflagship — The Living Babashka RDD Supercomputer (ADR 0201)"
+                         "- **Babashka Runtime Upgrade (`v1.13.230` → `v1.13.232`, GraalVM `25.0.4` Substrate VM):** Unlocked native JDK 25 Virtual Threads and lossless multi-file edits."
+                         "- **Engine 1 — Speculative Parallel `sci/fork` Universe Evaluator (`src/bb_agent/speculative.clj`, ADR 0201):** Forks up to 16 isolated Clojure universes and checks competing solutions before use."
+                         "- **Engine 2 — Atomic Multi-File Structural AST Transactions (`src/bb_agent/ast_tx.clj`, ADR 0201):** Applies safe multi-file edits as one all-or-nothing change."
+                         "- **Engine 3 — Warm Persistent SCI `bb_eval` (`src/bb_agent/warm_eval.clj`, ADR 0201):** Keeps a fast sandbox alive between calls."
+                         "- **Engine 4 — Self-Healing Compaction Anchor Probe (`src/bb_agent/compression.clj`, ADR 0201):** Checks that important file changes survive compaction."
+                         "### Tests & Chaos"
+                         "- **Tests & Chaos:** Added deterministic probes (235/235)."
+                         "### Verification"
+                         "- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`"
+                         "- `bb test-roster`: `{:files 278, :never-run 0, :ghost 0, :exit 0}"]}
+        report (wc/render release)]
+    (is (re-find #"Highlights:" report))
+    (is (re-find #"Babashka Runtime Upgrade" report))
+    (is (re-find #"Speculative Parallel" report))
+    (is (re-find #"Atomic Multi-File" report))
+    (is (re-find #"Warm Persistent SCI" report))
+    (is (re-find #"Self-Healing Compaction" report))
+    (is (not (re-find #"Engine [1-4]" report)))
+    (is (not (re-find #"src/|ADR 0201|Ultraflagship|bb lint|test-roster|235/235|Verification|deterministic probes" report)))
+    (is (<= (count report) wc/max-total-chars))))
+
+(deftest unheaded-and-mixed-releases
+  (is (= [{:area "Highlights" :points ["Install video updates."]}
+          {:area "Fixed" :points ["Test drive works."]}]
+         (wc/outline {:lines ["- Install video updates. More detail."
+                              "### Verification" "- Internal probe"
+                              "### Fixed" "* Test drive works."]}))))
+
 (deftest announces-once-per-version
   (let [dir (fs/create-temp-dir {:prefix "what-changed-"})
         changelog (str dir "/CHANGELOG.md")

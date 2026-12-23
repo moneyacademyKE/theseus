@@ -86,28 +86,33 @@
 
 (defn- point-of [line]
   (when (re-find #"^[-*]\s+\S" line)
-    (let [body (-> line (str/replace #"^\s*[-*]\s+" "") tidy plain-lead)]
+    (let [body (-> line
+                   (str/replace #"^[-*]\s+" "")
+                   tidy
+                   (str/replace #"(?i)^Engine \d+\s+[—–-]\s+" "")
+                   (str/replace #"(?i) \([^()]*?(?:src/|test/|ADR \d+|GraalVM)[^()]*\)(?=:)" "")
+                   plain-lead)]
       (when-not (or (str/blank? body) (noise? body))
         (truncate body max-point-chars)))))
 
 (defn outline
-  "A release as small ordered data: [{:area \"Added\" :points [...]}].
-   Indented sub-bullets are dropped — they are maintainer detail."
+  "Collect top-level bullets, including releases without headings."
   [release]
   (->> (reduce
-        (fn [{:keys [out] :as acc} line]
+        (fn [areas line]
           (if-let [[_ heading] (re-matches section-heading line)]
-            (let [area (-> heading tidy (str/split #"\s+[—-]\s+") first)]
-              (assoc acc :out (conj out {:area area :points []})))
-            (if-let [point (point-of line)]
-              (if (seq out)
-                (assoc acc :out (update-in out [(dec (count out)) :points] conj point))
-                acc)
-              acc)))
-        {:out []}
-        (:lines release))
-       :out
-       (mapv #(update % :points (fn [ps] (vec (take 4 ps)))))))
+            (let [title (tidy heading)
+                  area (first (str/split title #"\s+[—-]\s+"))]
+              (conj areas {:area (cond
+                                   (re-find #"(?i)^(?:tests?|verification|chaos|receipts?|verified receipts|live benchmark)(?:$|\s*&|:)" area) nil
+                                   (re-find #"(?i)\bADR \d+" title) "Highlights"
+                                   :else area)
+                           :points []}))
+            (if-let [point (and (:area (peek areas)) (point-of line))]
+              (update-in areas [(dec (count areas)) :points] conj point)
+              areas)))
+        [{:area "Highlights" :points []}] (:lines release))
+       (filterv #(seq (:points %)))))
 
 ;; --------------------------------------------------------------- render
 
