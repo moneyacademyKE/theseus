@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'modules/**'
+      - 'script/install-social-video.clj'
+      - 'script/build-binary.sh'
       - 'test/**'
       - 'README.md'
       - 'skills/**'
@@ -15,6 +18,9 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'modules/**'
+      - 'script/install-social-video.clj'
+      - 'script/build-binary.sh'
       - 'test/**'
       - 'README.md'
       - 'skills/**'
