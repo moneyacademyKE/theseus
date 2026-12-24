@@ -18,6 +18,9 @@
             [bb-agent.social-video-module-test]
             [bb-agent.social-video-test]
             [bb-agent.graph-changes-test]
+            [bb-agent.codegraph-replay-5fae-test]
+            [bb-agent.graph-architecture-5fae-test]
+            [bb-agent.graph-runtime-5fae-test]
             [bb-agent.graph-delivery-463b-test]
             [bb-agent.graph-dispatch-463b-test]
             [bb-agent.graph-facts-core-test]
@@ -255,6 +258,9 @@
                      'bb-agent.social-video-module-test
                      'bb-agent.social-video-test
                      'bb-agent.graph-changes-test
+            'bb-agent.codegraph-replay-5fae-test
+            'bb-agent.graph-architecture-5fae-test
+            'bb-agent.graph-runtime-5fae-test
                      'bb-agent.graph-delivery-463b-test
                      'bb-agent.graph-dispatch-463b-test
                      'bb-agent.graph-facts-core-test

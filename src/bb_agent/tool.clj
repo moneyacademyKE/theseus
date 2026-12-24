@@ -64,12 +64,6 @@
                   :when (and (:arglists (meta v)) (fn? @v) (registered @v))]
               v))))
 
-(defn- observe-dispatch! [tool implementation]
-  ;; Neither request metadata nor checkout HEAD identifies this running build.
-  (try
-    (runtime/observe! {:tool tool :implementation implementation :revision nil})
-    (catch Exception _ nil)))
-
 (def ^:private known-tool-names
   (vec (distinct (concat (keys handlers)
                          ["discover_tools" "plan" "spawn_subagent"]))))
@@ -110,8 +104,7 @@
         handler (get handlers name)
         res (if handler
               (try
-                (observe-dispatch! name (get handler-symbols handler))
-                (handler args)
+                (runtime/invoke! name (get handler-symbols handler) args #(handler args))
                 (catch Exception e
                   (common/error-result name
                                        (or (ex-message e) (.getName (class e)))
@@ -121,8 +114,12 @@
     (cond-> res
       healed-from (assoc :tool/healed-from healed-from))))
 
+(declare discover-result)
+
 (defn- run-discover-tools [args cfg]
-  (observe-dispatch! "discover_tools" 'bb-agent.tool/run-discover-tools)
+  (runtime/invoke! "discover_tools" 'bb-agent.tool/run-discover-tools args #(discover-result args cfg)))
+
+(defn- discover-result [args cfg]
   (let [q (or (:query args) (get args "query") "")
         matches (tools/search-deferred-tools cfg q)
         names (mapv #(get-in % [:function :name]) matches)
@@ -248,8 +245,8 @@
                                             "run_workflow" #'workflow/run-workflow!
                                             nil)
                               res (if handler-var
-                                    (do (observe-dispatch! (:tool/name req) (symbol handler-var))
-                                        (handler-var (:tool/args req) cfg))
+                                    (runtime/invoke! (:tool/name req) (symbol handler-var) (:tool/args req)
+                                                     (fn [] (handler-var (:tool/args req) cfg)))
                                     (execute-tool-request req))]
                           (when (and (= :ok (:status res))
                                      (:repl/evals cfg)

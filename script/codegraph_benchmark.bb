@@ -1,5 +1,6 @@
-(require '[bb-agent.code-graph :as g] '[bb-agent.graph-store :as store]
-         '[babashka.fs :as fs] '[babashka.process :as proc] '[clojure.string :as s])
+(ns codegraph-benchmark
+  (:require [bb-agent.code-graph :as cg] [bb-agent.graph-store :as store]
+            [babashka.fs :as fs] [babashka.process :as proc] [clojure.string :as s]))
 
 (def fixed {"e4c2989" "telegram-social-video/publisher-video?"
             "79d9573" "telegram-intake/handle-chat-command"
@@ -13,19 +14,14 @@
               "8497dab" "tool.file-search/search!" "ee7b2ef" "a2a-client/parse-body"})
 
 (defn timed [f]
-  (let [t (System/nanoTime) x (f)] [x (quot (- (System/nanoTime) t) 1000000)]))
+  (let [t (System/nanoTime) x (f)] [x (quot (- (System/nanoTime) t) 1000)]))
 
 (defn touched [defs patch]
   ;; Ignore zero-length destination spans: deletion anchors aren't edits.
-  (let [ranges (#'g/hunks (s/replace patch #"(?m)^@@ -[0-9,]+ \+[0-9]+,0 @@.*$" ""))]
+  (let [ranges (#'cg/hunks (s/replace patch #"(?m)^@@ -[0-9,]+ \+[0-9]+,0 @@.*$" ""))]
     (into (sorted-set) (for [[id {:keys [file row end]}] defs
                              [lo hi] (ranges file)
                              :when (and (<= row hi) (<= lo (or end row)))] id))))
-
-(defn combined [before after old new]
-  (->> (concat (#'g/rank-tests before old) (#'g/rank-tests after new))
-       (sort-by (juxt (comp - :score) :file))
-       (map :file) distinct vec))
 
 (defn change [root tar pre rev before]
   ;; Separate root avoids timestamp collisions. Only pre-change tests are visible.
@@ -36,7 +32,7 @@
           _ (proc/shell "tar" "-xf" tar "-C" (str dest))
           patch (fn [a b] (:out (proc/shell {:out :string} "git" "diff" "--no-color" "--no-renames"
                                             "--dst-prefix=b/" "-U0" a b "--" "src")))
-          after (#'g/index dest)
+          after (#'cg/index dest)
           old (touched (:defs before) (patch rev pre))
           new (touched (:defs after) (patch pre rev))
           ids (into old new)
@@ -44,75 +40,88 @@
                                   (map #(get-in after [:defs % :file]) new)))]
       {:class (cond (empty? ids) :none (> (count paths) 1) :multi-file
                     (= 1 (count ids)) :single :else :multi-var)
-       :vars (count ids) :files (combined before after old new)})))
+       :vars (count ids) :after after :old old :new new})))
 
-(defn diagnose [before files truth]
+(defn diagnose [before files truth k]
   (let [ranks (zipmap files (iterate inc 1))]
     (into (sorted-map)
-          (for [f truth :let [r (ranks f)] :when (or (nil? r) (> r 3))]
+          (for [f truth :let [r (ranks f)] :when (or (nil? r) (> r k))]
             [f (or r (if (contains? (:tests before) f) :no-candidate :not-indexed))]))))
+
+(def budgets [1 3 5])
+;; First twelve non-merge revisions modifying src and an existing *_test.clj
+;; walking back from 26e233ef, excluding the original panels. No manual seeds.
+(def independent ["5af54ae" "19fb2d0" "31bb058" "ca3d5a6" "c90f39e" "95d42a2"
+                  "e4e77e6" "a2471d1" "f37e1da" "7462f4c" "1f1268f" "72973dd"])
+
+(defn combined [rank before after old new]
+  (->> (concat (rank before old) (rank after new))
+       (sort-by (juxt (comp - :score) :file)) (map :file) distinct vec))
 
 (defn relevance [truth files k]
   (let [xs (take k files) hits (count (filter truth xs))]
     {:hits hits :outside-oracle (- (count xs) hits) :actual (count truth)
      :abstentions (if (seq xs) 0 1)}))
 
-(defn replay [[rev seed]]
+(defn predict [rankers history before {:keys [after old new]} seed]
+  (let [a (assoc before :cochanges history) b (assoc after :cochanges history)]
+    (vec (for [[method rank] rankers
+               input (if seed [:seed :diff] [:diff])
+               :let [[files us] (timed #(if (= input :diff)
+                                          (combined rank a b old new)
+                                          (mapv :file (rank a [seed]))))]]
+           {:method method :input input :files files :rank-us us}))))
+
+(defn outcome [before truth {:keys [files] :as prediction} k]
+  (let [picks (vec (take k files))]
+    (merge (dissoc prediction :files) (relevance truth files k)
+           {:budget k :suggestions (count picks) :chars (count (pr-str picks))
+            :ceiling (min k (count truth)) :predictions picks :observed truth
+            :misses (diagnose before files truth k)})))
+
+(defn git [& args] (s/trim (:out (apply proc/shell {:out :string} "git" args))))
+
+(defn replay [root history-fn rankers panel [rev seed]]
   (fs/with-temp-dir [tmp {}]
     (binding [store/*directory* (fs/path tmp "cache")]
-      (let [pre (str rev "^") root (fs/real-path tmp) tar (str root "/src.tar")
-            _ (proc/shell "git" "archive" "-o" tar pre "src" "test")
-            _ (proc/shell "tar" "-xf" tar "-C" (str root))
-            truth (set (remove s/blank? (s/split-lines (:out (proc/shell {:out :string} "git" "diff" "--diff-filter=M" "--name-only" pre rev "--" "test")))))
-            id (str "bb-agent." seed)
-            query #(g/query root {:graph_op "tests" :query id})
-            [cold build] (timed query)
-            _ (reset! @#'g/cache nil)
-            [restored disk] (with-redefs [g/analyze (fn [_] (throw (ex-info "cache miss" {})))] (timed query))
-            [warm latency] (timed query)
-            before (g/index root)
-            {:keys [file row]} (get-in before [:defs id])
-            advice (when row (#'g/hints root {file [[row row]]}))
-            files (mapv second (re-seq #" (test/[^:]+):" (:output warm "")))
-            score (fn [n] (let [xs (take n files)] [(count (filter truth xs)) (count xs) (count truth)]))]
-        (when-not (and (= :ok (:status cold)) (= cold restored warm) (seq truth) row
-                       (= (:tests advice) (take 3 files)))
-          (throw (ex-info "invalid replay" {:rev rev :cold (:error cold) :restored (:error restored)})))
-        (prn rev (score 3) (score 5) [build disk latency] (count (pr-str advice)) (take 5 files) (:test-evidence advice) :missed (remove (set (take 3 files)) truth))
-        (let [{ranked :files :keys [class vars]} (change root tar pre rev before)
-              hits #(count (filter truth (take % ranked)))
-              counts [(first (score 3)) (hits 3) (hits 5) (min 3 (count truth)) (count truth)]]
-          (prn :diff rev class vars counts (diagnose before ranked truth))
-          {:seed files :diff ranked :truth truth :class class :counts counts :scores [(score 3) (score 5)]})))))
+      (let [pre (git "rev-parse" (str rev "^")) dir (fs/real-path tmp)
+            tar (str dir "/src.tar")
+            _ (git "archive" "-o" tar pre "src" "test")
+            _ (proc/shell "tar" "-xf" tar "-C" (str dir))
+            [history history-us] (timed #(history-fn root pre))
+            [before build-us] (timed #(cg/index dir))
+            id (when seed (str "bb-agent." seed))
+            [delta change-us] (timed #(change dir tar pre rev before))
+            predictions (predict rankers history before delta id)
+            ;; Read labels only after all rankings have been realized.
+            truth (into (sorted-set) (remove s/blank?)
+                        (s/split-lines (git "diff" "--no-renames" "--diff-filter=M"
+                                            "--name-only" pre rev "--" "test")))]
+        (when (or (empty? truth) (and id (not (get-in before [:defs id]))))
+          (throw (ex-info "Invalid replay" {:rev rev :seed id})))
+        (prn {:type :cost :rev rev :history-us history-us :build-us build-us :change-us change-us})
+        (vec (for [p predictions k budgets]
+               (let [row (merge {:type :outcome :panel panel :rev rev :pre pre :seed id}
+                                (select-keys delta [:class :vars]) (outcome before truth p k))]
+                 (prn row) row)))))))
 
-(defn report [label cases]
-  (let [rows (mapv replay cases)
-        totals (mapv (fn [i] (apply mapv + (map #(nth (:scores %) i) rows))) [0 1])]
-    (doseq [[k rs] (assoc (group-by :class rows) :all rows)]
-      (prn label k (count rs) :seed3-diff3-diff5-ceiling3-actual (apply mapv + (map :counts rs))))
-    (doseq [method [:seed :diff] k [1 3 5]]
-      (prn label method k (apply merge-with + (map #(relevance (:truth %) (method %) k) rows))))
-    (prn label :hits-suggestions-actual totals)
-    totals))
-(require '[clojure.test :as t])
-(t/deftest change-evidence
-  (let [defs {"a/x" {:file "src/a.clj" :row 2 :end 5}}
-        patch "+++ b/src/a.clj\n@@ -3 +2,0 @@"
-        graph {:defs defs :tests {"test/a_test.clj" #{}}}]
-    (t/is (empty? (touched defs patch)))
-    (t/is (= #{"a/x"} (touched defs (str patch "\n@@ -2,0 +4 @@"))))
-    (t/is (= ["test/a_test.clj"] (combined graph {} ["a/x"] [])))
-    (t/is (= ["test/a_test.clj"] (combined graph graph ["a/x"] ["a/x"])))
-    (t/is (= {"d" 4 "e" :no-candidate "f" :not-indexed}
-             (diagnose {:tests {"e" #{}}} ["a" "b" "c" "d"] #{"a" "d" "e" "f"})))))
+(defn summary [rows]
+  (let [fields [:hits :actual :suggestions :chars :outside-oracle :abstentions :ceiling :rank-us]
+        {:keys [hits actual suggestions] :as totals} (apply merge-with + (map #(select-keys % fields) rows))]
+    (assoc totals :cases (count rows) :misses (- actual hits)
+           :recall (/ (double hits) actual)
+           :precision (when (pos? suggestions) (/ (double hits) suggestions)))))
 
-(t/deftest bd463b-cutoff-accounting
-  (let [score #(relevance #{:b :e} %1 %2)]
-    (t/is (= [0 1 2] (mapv #(-> (score [:a :b :c :d :e] %) :hits) [1 3 5])))
-    (t/is (= {:hits 0 :outside-oracle 1 :actual 2 :abstentions 0} (score [:a] 3)))
-    (t/is (= {:hits 0 :outside-oracle 0 :actual 2 :abstentions 1} (score [] 3)))))
+(defn run []
+  (let [root (fs/real-path (git "rev-parse" "--show-toplevel"))
+        history (requiring-resolve 'bb-agent.graph-history/cochanges)
+        rankers {:legacy (ns-resolve 'bb-agent.code-graph 'structural-rank) :hybrid #'cg/rank-tests}]
+    (when-not (:legacy rankers) (throw (ex-info "Missing structural-rank" {})))
+    (doseq [[panel cases] [[:fixed fixed] [:holdout holdout] [:independent (zipmap independent (repeat nil))]]]
+      (let [rows (mapcat (partial replay root history rankers panel) (sort cases))]
+        (doseq [[key rs] (sort-by key (group-by (juxt :method :input :budget) rows))]
+          (prn :summary panel key (summary rs))
+          (when (and (= panel :fixed) (= key [:hybrid :seed 3]) (< (:hits (summary rs)) 6))
+            (throw (ex-info "Top-three recall regressed" {}))))))))
 
-(when-not (t/successful? (t/run-tests *ns*)) (throw (ex-info "Invalid change evidence" {})))
-(let [base (report :fixed fixed)]
-  (report :holdout holdout)
-  (when (< (ffirst base) 6) (throw (ex-info "Top-three recall regressed" {:scores base}))))
+(when (= *file* (System/getProperty "babashka.file")) (run))

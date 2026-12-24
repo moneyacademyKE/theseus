@@ -1,6 +1,7 @@
 (ns bb-agent.graph-wiring
   "Static registry evidence and graph checks. Never load the inspected namespaces."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.graph-architecture :as arch]
+            [babashka.fs :as fs]
             [bb-agent.graph-runtime :as runtime]
             [clojure.string :as str]
             [edamame.core :as ed]))
@@ -164,12 +165,15 @@
                         {:kind :missing-module :namespace (:value m) :file (:file m)})
                       (for [m (:parse-error idx)] (select-keys m [:kind :file]))
                       (for [c groups] {:kind :cycle :vars c})))]
-    {:tools (vec tools) :cycles groups :defects defects :ok? (empty? defects)}))
+    (merge (arch/review g)
+           {:tools (vec tools) :cycles groups :defects defects :ok? (empty? defects)})))
 
 (defn regressions
   "Only new defects, not net count changes or shifted source rows."
   [before after]
-  (into (filterv (complement (set (:defects before))) (:defects after))
+  (into (into (filterv (complement (set (:defects before))) (:defects after))
+              (map (fn [edge] {:kind :core-to-module-call :edge edge})
+                   (remove (set (:core-to-module-calls before)) (:core-to-module-calls after))))
         (for [t (:tools before)
               :when (and (not-any? #(= t (:tool %)) (:defects before))
                          (not (contains? (set (:tools after)) t)))]
@@ -180,9 +184,12 @@
     (assoc
      (case op
        :architecture (architecture (inventory root) g)
-       :wiring (let [r (wiring (inventory root) g q)]
-                 (assoc r :observations (if-let [n (:canonical r)] (runtime/observations n) [])))
-       :observations {:observations (runtime/observations (when-not (str/blank? q) q))}
+       :wiring (let [r (wiring (inventory root) g q)
+                 n (:canonical r)]
+                   (assoc r :observations (if n (runtime/observations n) [])
+                            :evidence (if n (runtime/evidence n) [])))
+       :observations (let [tool (when-not (str/blank? q) q)]
+                       {:observations (runtime/observations tool) :evidence (runtime/evidence tool)})
        :siblings
        (let [file (get-in g [:defs q :file])
              peers (set (concat (mapcat #(get-in g [:out %]) (get-in g [:in q]))

@@ -2,6 +2,7 @@
   "Bounded automatic delivery. Cold builds may finish later; never delay tool delivery beyond the hint budget."
   (:require [babashka.fs :as fs]
             [bb-agent.graph-changes :as changes]
+            [bb-agent.graph-history :as history]
             [bb-agent.code-graph :as graph]
             [clojure.string :as str]))
 
@@ -83,7 +84,7 @@
     (catch Exception _ (record! :failed 1) result)))
 
 (defn- plan-hint [root steps]
-  (let [{:keys [defs in tests]} (snapshot root)
+  (let [{:keys [defs in tests] :as g} (snapshot root)
         targets (->> steps (mapcat (fn [step]
                                   (let [text (str (if (map? step) (:title step) step))
                                         tokens (set (str/split text #"[\s,`]+"))]
@@ -91,9 +92,11 @@
                                           :when (or (tokens id) (tokens file))] id))))
                      distinct sort (take 12))]
     (when (seq targets)
-      (changes/planning-capsule
+      (assoc (changes/planning-capsule
        {:defs defs :edges (for [id targets caller (get in id)] [caller id])
-        :tests (for [[file imports] tests n imports] [n file])} targets))))
+        :tests (for [[file imports] tests n imports] [n file])} targets)
+             :recommended-tests (mapv :file (graph/recommendations
+                                             (assoc g :cochanges (when (seq tests) (history/available root "HEAD"))) targets))))))
 
 (defn advise-plan [result root steps]
   (if (some #(str/includes? (str %) "/") steps)
@@ -102,7 +105,9 @@
 (defn- diff-hint [{:keys [cwd staged]}]
   (let [mode (if staged :staged :unstaged)
         report (changes/analyze {:root cwd :mode mode})]
-    (assoc (select-keys report [:added :removed :modified :moved :affected-callers :affected-tests :status :coverage])
+    (assoc (select-keys report [:added :removed :modified :moved :affected-callers :affected-tests :recommended-tests :status :coverage
+                                     :contract-review :new-core-to-module-calls
+                                     :removed-core-to-module-calls])
            :mode mode :scope :repository)))
 
 (defn advise [tool result wait-ms]

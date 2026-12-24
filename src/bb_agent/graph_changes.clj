@@ -1,6 +1,9 @@
 (ns bb-agent.graph-changes
   "Compare complete source snapshots, never a display diff or the live graph cache."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.code-graph :as graph]
+            [bb-agent.graph-history :as history]
+            [bb-agent.graph-architecture :as arch]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.edn :as edn]
             [clojure.set :as set]
@@ -92,7 +95,11 @@
         edges (for [{:keys [from from-var to name]} var-usages
                     :when (and from-var to (not= :clj-kondo/unknown-namespace to))]
                 [(str from "/" from-var) (str to "/" name)])]
-    {:defs (into {} defs) :edges (set edges)
+    {:test-files (filter #(re-find #"(?:^|/)test/" %) (keys files))
+     :defs (into {} defs) :edges (set edges)
+     :calls (set (for [{:keys [from from-var to name arity]} var-usages
+                       :when (and from-var to (some? arity))]
+                   [(str from "/" from-var) (str to "/" name)]))
      :ambiguous? (not= (count defs) (count (set defs)))
      :tests (set (for [{:keys [to] :as u} namespace-usages
                        :when (re-find #"(?:^|/)test/" (path u))]
@@ -113,6 +120,11 @@
 (defn- rename-key [d]
   (str/replace-first (:text d) #"^(\(def[^\s]*\s+)[^\s\[()]+" "$1_"))
 
+(defn- ranking-graph [{:keys [defs edges tests test-files cochanges]}]
+  {:defs defs :cochanges cochanges
+   :in (reduce (fn [m [x y]] (if (defs x) (update m y (fnil conj (sorted-set)) x) m)) {} edges)
+   :tests (reduce (fn [m [n f]] (update m f (fnil conj #{}) n)) (zipmap test-files (repeat #{})) tests)})
+
 (defn change-capsule [before after]
   (let [a (:defs before) b (:defs after)
         old (set (keys a)) new (set (keys b)) common (set/intersection old new)
@@ -126,16 +138,21 @@
         ids (ordered (concat added removed modified moved (map first (concat plus minus))))
         location #(some-> % (dissoc :text))
         plans (map #(planning-capsule % ids) [before after])]
-    {:added (ordered added) :removed (ordered removed) :modified modified :moved moved
+    (merge (arch/drift before after (set (concat added removed modified moved)))
+           {:added (ordered added) :removed (ordered removed) :modified modified :moved moved
      :possible-renames (ordered (for [[body [from :as xs]] lost :let [ys (gained body)]
                                       :when (= 1 (count xs) (count ys))] [from (first ys)]))
      :locations (into (sorted-map) (for [id ids] [id {:before (location (a id)) :after (location (b id))}]))
      :new-dependencies (ordered plus) :removed-dependencies (ordered minus)
      :affected-callers (ordered (mapcat :affected-callers plans))
      :affected-tests (ordered (mapcat :affected-tests plans))
+     :recommended-tests (->> [before after]
+                             (mapcat #(graph/recommendations (ranking-graph %) ids))
+                             (sort-by (juxt (comp - :score) :file)) (map :file) distinct
+                             (take (graph/test-budget (merge a b) ids)) vec)
      :coverage {:complete? (not-any? :ambiguous? [before after])
                 :scope :static-definitions-and-direct-usages
-                :duplicate-definitions? (boolean (some :ambiguous? [before after]))}}))
+                :duplicate-definitions? (boolean (some :ambiguous? [before after]))}})))
 
 (defn analyze
   "Tracked root and module src/test only. :truncated? describes display input, never used as evidence."
@@ -154,7 +171,9 @@
             old (sources root a) new (sources root b)
             files (ordered (filter #(not= (old %) (get new %)) (concat (keys old) (keys new))))]
         (merge metadata {:baseline a :candidate b :files files}
-               (if (seq files) (change-capsule (snapshot old) (snapshot new))
+               (if (seq files) (let [links (history/available root (if (= a :index) "HEAD" a))]
+                              (change-capsule (assoc (snapshot old) :cochanges links)
+                                              (assoc (snapshot new) :cochanges links)))
                    (change-capsule (snapshot {}) (snapshot {})))))
       (catch Exception _
         (assoc metadata :coverage {:complete? false :reason (if (and (= mode :release) (not baseline))

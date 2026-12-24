@@ -13,3 +13,13 @@ Benchmark only: `bb codegraph:benchmark` compares pre-edit single-symbol retriev
 Run `bb script/codegraph_audit.bb` from the checkout with clj-kondo. Six distinct parallel reads must share one index lookup and return file-specific definitions. A batch must represent all six files. An unavailable index must leave reads intact. This exercises the helper with a one-second test timeout, not live dispatch or production latency. Static references cannot establish runtime wiring or exhaustive test coverage.
 
 Historical replay reports hits, suggestions outside the modified-test set and empty rankings at 1, 3 and 5 for each method. Outside-set suggestions are not necessarily wrong; unchanged tests may still matter. These diagnostics supplement rather than replace the original regression floor.
+
+## Change recommendations and evidence (bd-5fae)
+
+Rank structural candidates alongside source/test pairs from bounded Git history.
+History is optional. Only recommend indexed tests; widen the list from three
+to ten as distinct changed files increase. Static read hints stay cheap.
+Compare against structural ranking on parent revisions before inspecting test
+edits. Edits are evidence of relevance, not proof a test would fail. Neither
+recommendations nor observed dispatch outcomes replace certification.
+Report boundary changes separately from high fan-in shared contracts.

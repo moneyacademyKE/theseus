@@ -1,6 +1,7 @@
 (ns bb-agent.code-graph
   "Static navigation and advisory samples. Reuse versioned per-file facts across restarts."
-  (:require [bb-agent.graph-facts :as facts]
+  (:require [bb-agent.graph-history :as history]
+            [bb-agent.graph-facts :as facts]
             [bb-agent.graph-store :as store]
             [babashka.fs :as fs]
             [babashka.process :as proc]
@@ -81,7 +82,7 @@
     "callers" (get-in g [:callers id])
     "callees" (get-in g [:callees id])
     "impact" (:order (traverse (:in g {}) id))
-    "tests" (filter #(re-find #"(?:^|/)test/|_test\." (:file (defs %)))
+    "tests" (filter #(re-find #"(?:^|/)test/|_test\." (str (:file (defs %))))
                     (:order (traverse (:in g {}) id)))
     "context" (distinct (concat [id] (get-in g [:in id]) (get-in g [:out id])))
     "path" (let [parents (:parents (traverse (:out g {}) id))]
@@ -109,10 +110,33 @@
        :score (+ (if (= stem paired) 90 0) (if (imports ns-name) 15 0)
                  (if (some #{:subsystem} why) 12 0) (if distance (/ 70.0 distance) 0))})))
 
-(defn- rank-tests [g focus]
+(defn structural-rank [g focus]
   (->> focus (mapcat #(candidates g %)) (sort-by (juxt (comp - :score) :file))
        (reduce (fn [m x] (if (contains? m (:file x)) m (assoc m (:file x) x))) {})
        vals (sort-by (juxt (comp - :score) :file))))
+
+(defn rank-tests [g focus]
+  (let [ids (distinct (filter (:defs g {}) focus))
+        sources (set (map #(get-in g [:defs % :file]) ids))
+        links (group-by (comp second key)
+                        (filter (fn [[[src file] _]] (and (sources src) (contains? (:tests g) file))) (:cochanges g)))
+        static (group-by :file (mapcat #(candidates g %) ids))]
+    (sort-by (juxt (comp - :score) :file)
+      (for [file (distinct (concat (keys static) (keys links)))
+            :let [xs (static file) best (first (sort-by (comp - :score) xs))
+                  n (reduce + 0 (map val (links file)))
+                  direct (count (filter #(some #{:direct} (:why %)) xs))]]
+        {:file file :id (:id best)
+         :why (cond-> (vec (:why best)) (pos? n) (conj :cochange n))
+         :score (+ (:score best 0) (min 36 (* 9 direct))
+                   (if (pos? n) (+ 16 (min 56 (* 14 n))) 0))}))))
+
+(defn test-budget [defs ids]
+  (let [size (count (distinct (keep #(get-in defs [% :file]) ids)))]
+    (min 10 (+ 3 (* 2 (max 0 (dec size)))))))
+
+(defn recommendations [g ids]
+  (take (test-budget (:defs g) ids) (rank-tests g ids)))
 
 (defn- render [root defs id context?]
   (let [{:keys [file row end]} (defs id)]
@@ -178,7 +202,7 @@
     (let [root (fs/real-path path) g (index root) defs (:defs g)
           limit (max 0 (min 40000 (or budget_chars 6000)))]
       (when-not (defs query) (throw (ex-info "Use a known qualified namespace/var" {})))
-      (loop [ids (seq (if (= graph_op "tests") (rank-tests g [query]) (nodes g graph_op query target))) text ""]
+      (loop [ids (seq (if (= graph_op "tests") (rank-tests (assoc g :cochanges (history/available root "HEAD")) [query]) (nodes g graph_op query target))) text ""]
         (if (and ids (< (count text) limit))
           (let [s (str text (if (map? (first ids))
                               (let [{:keys [id file why]} (first ids)]
