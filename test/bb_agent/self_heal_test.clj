@@ -29,6 +29,36 @@
           (is (= jobs (edn/read-string (slurp (str ledger)))))))
       (finally (fs/delete-tree home)))))
 
+(deftest stuck-social-video-counts-only-the-status-that-can-strand
+  ;; :sending is the only status the upload worker can strand. :unconfirmed/
+  ;; :cancelled/:failed/:sent are terminal — healing deliberately never requeues
+  ;; a possibly delivered upload — so they are backlog, not stuckness, and must
+  ;; not red the health line forever.
+  (let [home (tmp-dir "sv-status")
+        ledger (fs/path home "state" "social-video" "jobs.edn")
+        jobs {:a {:status :queued}
+              :b {:status :sending}
+              :c {:status :sending}
+              :d {:status :unconfirmed :reason :upload-unconfirmed}
+              :e {:status :unconfirmed :reason :upload-unconfirmed}
+              :f {:status :unconfirmed :reason :upload-unconfirmed}
+              :g {:status :cancelled}
+              :h {:status :failed}
+              :i {:status :sent :sent-id 42}}]
+    (try
+      (fs/create-dirs (fs/parent ledger))
+      (spit (str ledger) (pr-str jobs))
+      (with-redefs [config/home (constantly home)]
+        (let [diag (heal/diagnose {})
+              dry (heal/heal! {})
+              report (heal/format-heal-report dry)]
+          (is (= 2 (:stuck-social-video-jobs diag)))
+          (is (= 3 (:unconfirmed-social-video-jobs diag)))
+          (is (false? (:healthy? diag)))
+          (is (str/includes? report "stuck-social-video-jobs=`2`"))
+          (is (str/includes? report "unconfirmed-social-video-jobs=`3`"))))
+      (finally (fs/delete-tree home)))))
+
 (deftest dry-run-diagnoses-without-mutating-corrupt-edn-or-locks
   (let [home (tmp-dir "dry")]
     (with-redefs [config/home (constantly home)]

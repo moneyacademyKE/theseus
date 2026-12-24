@@ -165,9 +165,16 @@
          sv-jobs-path (fs/path home "state" "social-video" "jobs.edn")
          sv-jobs (when (fs/regular-file? sv-jobs-path)
                    (aio/read-edn-safe (str sv-jobs-path) nil))
-         stuck-sv (if (map? sv-jobs)
-                    (count (filter (fn [[_ v]] (contains? #{:sending :unconfirmed} (:status v))) sv-jobs))
-                    0)]
+         ;; Only :sending can strand a job: the upload worker promotes it to
+         ;; :unconfirmed and never back to :queued. :unconfirmed/:cancelled/
+         ;; :failed/:sent are terminal by design — healing must not requeue a
+         ;; possibly-delivered upload — so counting them as stuck reds the health
+         ;; line forever and buries the one alarm this field exists to raise.
+         sv-statuses (if (map? sv-jobs)
+                       (frequencies (map (comp :status val) sv-jobs))
+                       {})
+         stuck-sv (long (get sv-statuses :sending 0))
+         unconfirmed-sv (long (get sv-statuses :unconfirmed 0))]
      {:home (str home)
       :corrupt-edn corrupt
       :stale-locks locks
@@ -177,6 +184,7 @@
       :stale-dead-letters stale-dead
       :stale-pending-turns stale-pts
       :stuck-social-video-jobs stuck-sv
+      :unconfirmed-social-video-jobs unconfirmed-sv
       :stale-trajectories stale-trajs
       :stale-checkpoints stale-cps
       :stale-recipe-runs stale-rrs
@@ -305,7 +313,8 @@
     (let [big-logs (count (:oversized-logs res))
           stale-dead (long (or (:stale-dead-letters res) 0))
           stale-pts (count (:stale-pending-turns res))
-          stuck-sv (long (or (:stuck-social-video-jobs res) 0))]
+          stuck-sv (long (or (:stuck-social-video-jobs res) 0))
+          unconfirmed-sv (long (or (:unconfirmed-social-video-jobs res) 0))]
       (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
            "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
            "stale-locks=`" (count (:stale-locks res)) "`, "
@@ -316,6 +325,8 @@
            (when (pos? stale-dead) (str ", stale-dead-letters=`" stale-dead "`"))
            (when (pos? stale-pts) (str ", stale-pending-turns=`" stale-pts "`"))
            (when (pos? stuck-sv) (str ", stuck-social-video-jobs=`" stuck-sv "`"))
+           (when (pos? unconfirmed-sv)
+             (str ", unconfirmed-social-video-jobs=`" unconfirmed-sv "` (terminal, never retried)"))
            "."))))
 
 (defn -main [& args]
