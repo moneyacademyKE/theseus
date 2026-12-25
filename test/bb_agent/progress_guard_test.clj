@@ -225,3 +225,15 @@
         (is (= :ok (:verdict obs)))
         (is (= t1 (:last-progress-ms (:tracker obs)))
             "inner passing `bb lint` inside run_workflow must reset stagnant clock")))))
+
+(deftest adaptive-reasoning-effort-routes-and-escalates-cleanly
+  (is (= "low" (core/adaptive-reasoning-effort "medium" "status")))
+  (is (= "low" (core/adaptive-reasoning-effort "medium" "check daemon")))
+  (is (= "medium" (core/adaptive-reasoning-effort "medium" "enable photo downloads on Insta")))
+  (is (= "high" (core/adaptive-reasoning-effort "medium" "diagnose deadlock and race condition in session lane")))
+  (is (= "high" (core/adaptive-reasoning-effort "medium" (apply str (repeat 320 "a")))))
+  (is (= "max" (core/adaptive-reasoning-effort "max" "status")) "explicit max is preserved")
+  (is (= "high" (core/escalate-reasoning-effort "low")))
+  (is (= "high" (core/escalate-reasoning-effort "medium")))
+  (is (= "max" (core/escalate-reasoning-effort "high")))
+  (is (= "max" (core/escalate-reasoning-effort "max"))))

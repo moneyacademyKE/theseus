@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.48.0 - 2026-12-25
+
+### Added & Fixed — Native CodeGraph, Adaptive Reasoning Effort, & Reliability Polish (ADRs 0249 & 0250)
+
+- **Native CodeGraph (`src/bb_agent/code_graph.clj` + `graph_*.clj`, ADR 0249):** Built a native Clojure call, impact, and affected-test graph with checksummed per-file cache persistence across restarts, bounded-history affected-test ranking, architectural drift & runtime evidence reporting, and integration across `repo_map`, parallel reads, dispatch evidence, change review, planning, certification, and `skills/codegraph/`.
+- **Prompt-Aware Adaptive Reasoning Effort (`src/bb_agent/core.clj`, ADR 0250):** Routes short trivial lookups (`<60` chars) to `"low"`, normal tasks to `"medium"`, and hard architecture/debugging/security/long prompts directly to `"high"` from Round 1, with multi-gear escalation (`low`/`medium` → `high` → `max`) on snags.
+- **Reliability & Hygiene Fixes (`9b8d5ee..9af0e81`):** Finish social-video jobs under their persisted queue keys (`4dceec7`), stop `self_heal.clj` from flagging terminal social-video jobs as stuck (`85ca305`), drop taste signals from one-off scoped instructions (`9af0e81`), keep feature names and unheaded release notes in `what_changed` (`5af54ae`), and consolidate tracked `.beads/tasks.edn` (`26e233e`, `2cf2830`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 13, :errors 0, :exit 0}`
+- `bb test-roster`: `{:files 305, :never-run 0, :ghost 0, :exit 0}`
+- `bb-agent.progress-guard-test` + `bb-agent.core-test`: `{:tests 33, :assertions 125, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.47.0 - 2026-12-23
 
 - Install TikTok and Instagram updates independently of Theseus. v2.47.0 needs the matching binary and [social-video module](modules/social-video/README.md); later compatible module updates only need an install and a Telegram restart. Installs verify a new snapshot before switching `current` and retain the previous snapshot for rollback.

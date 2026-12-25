@@ -437,6 +437,34 @@
 ;; bounding the window.
 (def ^:private live-tool-keep-recent 6)
 
+(defn adaptive-reasoning-effort
+  "Select Round-1 reasoning effort from `base-effort` and `prompt`:
+   - Preserves explicit \"max\" or nil.
+   - Trivial short checks (<60 chars starting with status/ping/check/list/etc.) -> \"low\".
+   - Hard architecture/debugging/security/audit/long prompts (>=300 chars) -> \"high\".
+   - Everything else keeps `base-effort` (e.g. \"medium\")."
+  [base-effort prompt]
+  (let [eff (some-> base-effort str str/trim str/lower-case)
+        s (str/trim (str (or prompt "")))]
+    (cond
+      (or (nil? eff) (str/blank? eff) (= "max" eff)) base-effort
+      (and (< (count s) 60)
+           (boolean (re-find #"(?i)^\s*(ping|status|check|list|show|restart|hi|hello|version|health|ok\?)\b" s)))
+      "low"
+      (or (>= (count s) 300)
+          (boolean (re-find #"(?i)\b(architect|architecture|debug|diagnose|refactor|security|audit|race|deadlock|gap\s+analysis|design|root\s+cause|memory\s+leak|concurrency|migrate|performance)\b" s)))
+      "high"
+      :else base-effort)))
+
+(defn escalate-reasoning-effort
+  "Step reasoning effort up one gear when a turn hits a real snag."
+  [effort]
+  (case (some-> effort str str/trim str/lower-case)
+    "low" "high"
+    "medium" "high"
+    "high" "max"
+    effort))
+
 (defn resolve-turn-cwd
   "Prefer an explicit caller `:cwd` on `cfg`; otherwise use persisted session
    `metadata` `:cwd` only if that directory still exists on disk."
@@ -492,7 +520,9 @@
         metadata (session/load-metadata id)
         resolved-cwd (resolve-turn-cwd cfg metadata)
         cfg (-> cfg
-                (cond-> resolved-cwd (assoc :cwd resolved-cwd))
+                (cond-> resolved-cwd (assoc :cwd resolved-cwd)
+                        (:reasoning-effort cfg)
+                        (assoc :reasoning-effort (adaptive-reasoning-effort (:reasoning-effort cfg) prompt)))
                 ;; Record the model that will actually serve the turn —
                 ;; image turns use :vision-model, and usage stats must not
                 ;; credit the primary model for a fallback/vision serving.
@@ -1086,8 +1116,8 @@
                              esc-model (or (:escalation/model active-cfg) (:plan/escalation-model active-cfg))
                              active-cfg* (cond-> active-cfg
                                            promote-hybrid? (assoc :tools/mode auto-target)
-                                           (and should-escalate? (= "low" (:reasoning-effort active-cfg)))
-                                           (assoc :reasoning-effort "high")
+                                           (and should-escalate? (:reasoning-effort active-cfg))
+                                           (assoc :reasoning-effort (escalate-reasoning-effort (:reasoning-effort active-cfg)))
                                            (and should-escalate? esc-model) (assoc :model esc-model))]
                          (cond
                            (= :trip (:verdict doom-res))
