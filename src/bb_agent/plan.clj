@@ -93,13 +93,42 @@
       (cond-> {:index (inc idx) :title title :status :pending}
         (seq deps) (assoc :depends-on deps)))))
 
+(defn suggest-verify-cmd
+  "Build a targeted `bb -e` test command from CodeGraph-ranked test file paths."
+  [test-files]
+  (let [nss (->> test-files
+                 (filter #(and (string? %) (str/starts-with? % "test/") (str/ends-with? % ".clj")))
+                 distinct
+                 (mapv #(-> %
+                            (str/replace #"^test/" "")
+                            (str/replace #"\.clj$" "")
+                            (str/replace "/" ".")
+                            (str/replace "_" "-"))))]
+    (when (seq nss)
+      (str "bb -e '(require (quote [clojure.test :as t]) "
+           (str/join " " (map #(str "(quote [" % "])") nss))
+           ") (let [r (t/run-tests "
+           (str/join " " (map #(str "(quote " % ")") nss))
+           ")] (System/exit (+ (:fail r) (:error r))))'"))))
+
 (defn init-plan!
   ([session-id title steps] (init-plan! session-id title steps {}))
-  ([session-id title steps {:keys [verify-all-cmd max-resumes may-touch]
+  ([session-id title steps {:keys [verify-all-cmd max-resumes may-touch cwd]
                             :or {max-resumes default-max-resumes}}]
    (let [clean-steps (->> steps (keep-indexed normalize-step)
                           (map-indexed (fn [i st] (assoc st :index (inc i)))) vec)
          clean-globs (->> (or may-touch []) (map #(str/trim (str %))) (remove str/blank?) distinct vec)
+         auto-verify (when (and (str/blank? (str (or verify-all-cmd ""))) (seq clean-globs) cwd)
+                       (try
+                         (when-let [analyze (requiring-resolve 'bb-agent.graph-changes/analyze)]
+                           (suggest-verify-cmd (:tests (analyze {:root cwd :mode :combined}))))
+                         (catch Exception e
+                           (binding [*out* *err*]
+                             (println "[plan] auto-verify suggest skipped:" (.getMessage e)))
+                           nil)))
+         effective-verify (or (when (and (string? verify-all-cmd) (not (str/blank? verify-all-cmd)))
+                                verify-all-cmd)
+                              auto-verify)
          record (cond-> {:session/id (safe-session-id session-id)
                          :title (str/trim (str (or title "Session Plan")))
                          :status :active
@@ -107,8 +136,8 @@
                          :resume-count 0
                          :max-resumes (max 1 (long (or max-resumes default-max-resumes)))
                          :steps clean-steps}
-                  (and (string? verify-all-cmd) (not (str/blank? verify-all-cmd)))
-                  (assoc :verify-all-cmd verify-all-cmd)
+                  effective-verify
+                  (assoc :verify-all-cmd effective-verify)
                   (seq clean-globs) (assoc :may-touch clean-globs))]
      (aio/write-private-file! (plan-file session-id) (pr-str record))
      record)))

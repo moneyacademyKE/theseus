@@ -30,6 +30,7 @@
             [clojure.edn :as edn]
             [clojure.set :as cset]
             [clojure.string :as str]
+            [clojure.test :as clj-test]
             [sci.core :as sci])
   (:import (java.util.concurrent Semaphore)))
 
@@ -481,7 +482,28 @@
                                        report (graph-changes/analyze {:root d :mode :combined})]
                                    {:files (vec (:files report))
                                     :tests (vec (:tests report))
+                                    :architecture (:architecture report)
                                     :coverage (:coverage report)})))
+            read-with-callers-fn (fn read-with-callers-fn
+                                   ([path sym] (read-with-callers-fn path sym (:cwd cfg)))
+                                   ([path sym dir]
+                                    (let [d (str (or dir (:cwd cfg) "."))
+                                          [form callers]
+                                          (parallel-fn
+                                           [(fn [] (call-tool-fn "clj_edit" {:path (str path) :op "read_form" :symbol (str sym)}))
+                                            (fn [] (code-graph/query d {:graph_op "callers" :query (str sym)}))])]
+                                      {:path (str path) :symbol (str sym) :form form :callers callers})))
+            run-ns-tests-fn (fn [ns-names]
+                              (let [syms (mapv #(symbol (str %)) ns-names)
+                                    out (java.io.StringWriter.)
+                                    summary (binding [*out* out]
+                                              (doseq [s syms] (require s :reload))
+                                              (apply clj-test/run-tests syms))
+                                    ok? (and (zero? (:fail summary 0)) (zero? (:error summary 0)))]
+                                (swap! inner-calls conj {:tool/name "repl_eval"
+                                                         :tool/args {:action "test" :namespaces (mapv str syms)}
+                                                         :status (if ok? :ok :error)})
+                                (assoc summary :status (if ok? :ok :error) :output (str out))))
             path->ns (fn [p]
                        (-> (str p)
                            (str/replace #"^test/" "")
@@ -531,6 +553,7 @@
                                                               :timeout-ms 45000}))))])]
                                    {:changed changed
                                     :affected-tests test-files
+                                    :architecture (:architecture analysis)
                                     :lint lint-res
                                     :tests test-res
                                     :ok? (and (= :ok (:status lint-res))
@@ -593,6 +616,8 @@
                              'inspect-repo inspect-repo-fn
                              'graph-impact graph-impact-fn
                              'affected-tests affected-tests-fn
+                             'read-with-callers read-with-callers-fn
+                             'run-ns-tests run-ns-tests-fn
                              'lint-changed lint-changed-fn
                              'verify-changed! verify-changed-fn
                              'edit-and-verify! edit-and-verify-fn}})

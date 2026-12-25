@@ -320,3 +320,24 @@
                 "original file bytes must be restored on lint failure")))
         (finally
           (fs/delete-tree dir))))))
+
+(deftest wave2-read-with-callers-inproc-tests-arch-drift-and-plan-verify
+  (testing "plan/suggest-verify-cmd formats CodeGraph test files into a bb -e command"
+    (let [cmd (plan/suggest-verify-cmd ["test/bb_agent/stats_test.clj" "test/e2e/doctor_test.clj"])]
+      (is (string? cmd))
+      (is (str/includes? cmd "bb-agent.stats-test"))
+      (is (str/includes? cmd "e2e.doctor-test"))))
+  (testing "read-with-callers + verify-changed! exposes :architecture in workflow.clj"
+    (with-redefs [graph-changes/analyze
+                  (fn [_] {:files ["src/bb_agent/stats.clj"]
+                           :tests []
+                           :architecture {:contract-review [] :new-core-to-module-calls []}
+                           :coverage {:complete? true}})]
+      (let [res (workflow/run-workflow!
+                 {:script "{:rwc (read-with-callers \"src/bb_agent/stats.clj\" \"bb-agent.stats/summary\" \".\")
+                            :vc (verify-changed! \".\")}"
+                  :description "wave2 smoke"}
+                 {:workflow/call-tool (fn [tname _] {:tool/name tname :status :ok :output "ok"})})]
+        (is (= :ok (:status res)) (:error/message res))
+        (is (= "src/bb_agent/stats.clj" (get-in res [:result :rwc :path])))
+        (is (map? (get-in res [:result :vc :architecture])))))))

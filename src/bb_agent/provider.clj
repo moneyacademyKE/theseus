@@ -479,6 +479,8 @@
                                                (assoc :stream_options {:include_usage true})
                                                (:reasoning-effort config)
                                                (assoc :reasoning_effort (:reasoning-effort config))
+                                               (and (:prompt-cache-key? config) (:session/id request))
+                                               (assoc :prompt_cache_key (str "theseus:" (:session/id request)))
                                                true
                                                (assoc :max_tokens (compression/bounded-output-tokens
                                                                    model (or (:max-tokens config) 65536)))))}))
@@ -544,6 +546,8 @@
                                                 :messages (openai-wire-messages
                                                            (vision/attach-to-first-user messages imgs :openai))
                                                 :tools advertised-tools}
+                                         (and (:prompt-cache-key? config) (:session/id request))
+                                         (assoc :prompt_cache_key (str "theseus:" (:session/id request)))
                                           (:reasoning-effort config)
                                           (assoc :reasoning_effort (:reasoning-effort config))
                                           true
