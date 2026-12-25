@@ -12,6 +12,7 @@
             [bb-agent.semantic-memory :as semantic-memory]
             [bb-agent.usage :as usage]
             [bb-agent.version :as version]
+            [bb-agent.what-changed :as what-changed]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -362,6 +363,22 @@
          :check :eval-trajectories
          :message (format "%d trajectory fixture(s) (%.1f KB)" (count files) (/ bytes 1024.0))}))))
 
+(defn- check-docs-drift []
+  (let [{:keys [applicable? ok? adr-count unindexed-adrs what-changed-stubs]}
+        (try (what-changed/audit-docs-drift) (catch Exception _ {:applicable? false :ok? true}))]
+    (cond
+      (not applicable?)
+      {:check :docs-drift :status :ok :message "Non-repo cwd (skipped)"}
+
+      ok?
+      {:check :docs-drift :status :ok
+       :message (str "All " adr-count " ADRs indexed; what-changed clean")}
+
+      :else
+      {:check :docs-drift :status :warning
+       :message (str (count unindexed-adrs) " unindexed ADR(s), "
+                     (count what-changed-stubs) " stubbed what-changed point(s)")})))
+
 (defn run-checks
   ([] (run-checks {}))
   ([{:keys [deep?]}]
@@ -395,7 +412,8 @@
                   (check-usage-bloat)
                   (check-state-hygiene)
                   (check-codegraph-cache)
-                  (check-eval-trajectories)]
+                  (check-eval-trajectories)
+                  (check-docs-drift)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]

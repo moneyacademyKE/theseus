@@ -52,7 +52,11 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 
 ## Commands
 
-- `bb agent [--ask] <prompt>` runs one agent turn (defaults `:cwd` to caller's `user.dir`).
+- `bb agent [--ask] <prompt>` runs one agent turn (defaults `:cwd` to caller's `user.dir`, with Round-1 `:tools/mode :codemode`, Native CodeGraph, and Prompt-Aware Adaptive Reasoning Effort).
+- `bb what-changed [--since vX.Y.Z]` prints plain-English release notes for the newest release or a multi-release change-intelligence rollup since `vX.Y.Z`.
+- `bb doctor` / `bb doctor:fix` runs the 20-check health & factual-drift matrix (config, providers, stores, social-video module, session/usage bloat, CodeGraph cache, `:docs-drift`), or self-heals + verifies in one command.
+- `bb stats` / `bb stats:speed` / `bb stats:all` renders usage, turn speed scorecards (median/p90 tool calls & duration, startup, prefix-cache stability, provider cooldowns, EDN cache hits), and unified ops hygiene.
+- `bb eval from-session <sid> <turn>` promotes redacted live session trajectories into offline eval fixtures.
 - `bb agent --thread NAME <prompt>` creates or continues a named conversation across separate CLI processes. A thread keeps its own history and original workspace, so you can alternate between jobs (`--thread review`, `--thread notes`) without copying transcripts. Names match `[a-z0-9][a-z0-9-]{0,63}`.
 - `bb archetypes` lists the 9 talk-grounded agent archetypes (`bb-agent.archetypes`), read-only flags, and primary lineages.
 - `bb repl:eval '<expr>'` evaluates Clojure/Babashka via the persistent managed nREPL (`repl_eval` + structural `clj_edit` inside turns).

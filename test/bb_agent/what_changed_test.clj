@@ -4,6 +4,7 @@
    restart, and never at all when the version has not moved."
   (:require [babashka.fs :as fs]
             [bb-agent.what-changed :as wc]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (def sample
@@ -156,3 +157,51 @@
                                       (fn [chat-id text]
                                         (swap! sent conj [chat-id text])))))
         (is (= 1 (count @sent)))))))
+
+(deftest wave-prefixes-clojure-bang-fns-and-since-rollup
+  (let [cl (str "## v2.55.0 - 2026-12-25\n"
+                "### Added & Optimized — 23 Structural Improvements (ADR 0257)\n"
+                "- **Wave 1 — Universal `(mtime, size)` EDN Cache (`atomic_io.clj`):** Added bounded `aio/read-edn-cached` across stores.\n"
+                "- **Wave 2 — Supercharged Workflow Kit (`workflow_kit.clj`):** Added `verify-changed!` and `edit-and-verify!` helpers.\n"
+                "## v2.52.0 - 2026-12-25\n"
+                "### Added\n"
+                "- **Unified `self-heal/heal!` Hygiene (`src/bb_agent/self_heal.clj`):** Wired stale-plan archiving and compaction.\n"
+                "## v2.48.0 - 2026-12-25\n"
+                "### Added\n"
+                "- **Native CodeGraph (`src/bb_agent/code_graph.clj`, ADR 0249):** Built a native Clojure call graph.\n")
+        found (wc/releases cl)
+        v255 (wc/render (first found))
+        v252 (wc/render (second found))
+        v248 (wc/render (nth found 2))
+        rollup (wc/render-since found "v2.48.0")]
+    (is (str/includes? v255 "Universal (mtime, size) EDN Cache") "Wave 1 prefix is stripped without dropping description")
+    (is (not (re-find #"• Wave 1\b" v255)) "never renders bare Wave 1 stub")
+    (is (str/includes? v255 "and edit-and-verify! helpers.") "Clojure ! bang functions do not chop the sentence")
+    (is (str/includes? v252 "Unified self-heal/heal! Hygiene") "self-heal/heal! does not truncate the bullet")
+    (is (not (str/includes? v248 "*")) "no stray markdown asterisk after bold+code heading")
+    (is (str/includes? rollup "v2.48.0 → v2.55.0 (2 releases)"))
+    (is (str/includes? rollup "v2.55.0"))
+    (is (str/includes? rollup "v2.52.0"))
+    (is (not (str/includes? rollup "• v2.48.0")))))
+
+(deftest audit-docs-drift-catches-unindexed-adrs-and-passes-when-synced
+  (let [dir (fs/create-temp-dir {:prefix "docs-drift-"})]
+    (try
+      (fs/create-dirs (fs/path dir "docs" "adr"))
+      (spit (str (fs/path dir "docs" "adr" "0001-one.md")) "# ADR 0001\n")
+      (spit (str (fs/path dir "docs" "adr" "0002-two.md")) "# ADR 0002\n")
+      (spit (str (fs/path dir "docs" "INDEX.md")) "- [ADR 0001](adr/0001-one.md)\n")
+      (spit (str (fs/path dir "CHANGELOG.md"))
+            "## v1.0.0 - 2026-12-25\n### Added\n- **Feature:** Real user-visible change description.\n")
+      (let [bad (wc/audit-docs-drift (str dir))]
+        (is (true? (:applicable? bad)))
+        (is (false? (:ok? bad)))
+        (is (= ["0002-two.md"] (:unindexed-adrs bad))))
+      (spit (str (fs/path dir "docs" "INDEX.md"))
+            "- [ADR 0001](adr/0001-one.md)\n- [ADR 0002](adr/0002-two.md)\n")
+      (let [good (wc/audit-docs-drift (str dir))]
+        (is (true? (:ok? good)))
+        (is (empty? (:unindexed-adrs good)))
+        (is (empty? (:what-changed-stubs good))))
+      (finally
+        (fs/delete-tree dir)))))

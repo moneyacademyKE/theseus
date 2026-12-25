@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.57.0 - 2026-12-25
+
+### Fixed & Added — Factual Drift Gate (`:docs-drift`) & Multi-Release Change Intelligence (ADR 0259)
+
+- **Change Intelligence Parser & `--since` Rollup (`src/bb_agent/what_changed.clj`, `bb.edn`, `src/bb_agent/cli.clj`):** Stripped `Wave`/`Phase`/`Engine` prefixes cleanly (fixing `"• Wave 1"` stubs on `v2.50.0`/`v2.54.0`/`v2.55.0`), made sentence splitting safe for Clojure `!` bang functions (`self-heal/heal!`, `verify-changed!`), eliminated stray `*` leakage after bold+code titles, and added `bb what-changed --since vX.Y.Z` multi-release change rollups.
+- **Mechanical Factual-Drift Gate (`src/bb_agent/what_changed.clj`, `src/bb_agent/doctor.clj`):** Added `what-changed/audit-docs-drift` and wired `:docs-drift` into `bb doctor` (`20/20` checks), verifying every `docs/adr/NNNN-*.md` is indexed in `docs/INDEX.md` and latest `what-changed` notes have zero stubs.
+- **Repo Documentation Parity (`docs/INDEX.md`, `config.example.edn`, `README.md`):** Indexed all 20 missing ADRs (`0239`–`0247`, `0249`–`0259`), replaced the retired `:goal` block in `config.example.edn` with active Code Mode / Adaptive Reasoning / Progress Guard keys, and updated `README.md` CLI commands.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :errors 0, :exit 0}`
+- `bb-agent.what-changed-test`: `{:tests 10, :assertions 56, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.56.0 - 2026-12-25
 
 ### Added & Improved — 13 Flow Card Improvements (Whimsy Retained, ADR 0258)

@@ -9,9 +9,9 @@
   clean {:doc "Prune the release artifact directory, keeping the current tag plus N-1. Moves the rest to .trash/ (never deletes). Usage: bb clean [--dry-run] [--keep N] [--build-dir DIR] [--trash-dir DIR] [--repo DIR] [--current-tag VERSION]"
          :requires ([bb-agent.clean :as clean])
          :task (System/exit (apply clean/-main *command-line-args*))}
-  what-changed {:doc "Plain-English note of the newest Theseus release. Usage: bb what-changed"
+  what-changed {:doc "Plain-English note of the newest release or range rollup. Usage: bb what-changed [--since vX.Y.Z]"
                 :requires ([bb-agent.what-changed :as what-changed])
-                :task (println (what-changed/current))}
+                :task (what-changed/cli-main *command-line-args*)}
      goal {:doc "[RETIRED — ADR 0138] Legacy goal runner. Use normal prompts with Plan Engine v2 and `bb plan` instead."
            :task (do
                    (binding [*out* *err*]

@@ -1,10 +1,5 @@
 # Theseus Documentation Index
 
-- [ADR 0242 — Progress-Aware Anti-Runaway Watchdog & Boot Resume Age Gate (v2.41.0)](adr/0242-v2-41-0-progress-guard-and-boot-resume-age-gate.md)
-- [ADR 0241 — Telegram IPv4/HTTP 1.1 Resettable Client & Shared Flow/Plan Card Backoff (v2.40.0)](adr/0241-v2-40-0-telegram-ipv4-http11-client-and-card-backoff.md)
-- [ADR 0240 — Broadcast-Channel TikTok Intake & Recurring Creator Watch (v2.39.0)](adr/0240-v2-39-0-tiktok-channel-intake-and-creator-watch.md)
-- [ADR 0239 — Inspect live Clojure specs from the RDD REPL (v2.38.0)](adr/0239-v2-38-0-repl-spec-introspection.md)
-
 - [ADR 0189 — Preview the actual edit before writing (v1.186.0)](adr/0189-v1-186-0-edit-preview.md)
 
 - [ADR 0188 — Add the OpenCrabs provider with a custom model list (v1.187.0)](adr/0188-v1-187-0-opencrabs-provider-custom-model-list.md)
@@ -60,9 +55,38 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0011 — 17-Point Runtime Robustness Hardening Wave](babashka-rewrite/adr/0011-runtime-robustness-17-hardening-wave.md)
 - [ADR 0012 — Wave 2: 17-Point Runtime Robustness Hardening](babashka-rewrite/adr/0012-runtime-robustness-wave2-17.md)
 - [ADR 0013 — Enforced REPL-Driven Development (`bb-agent.repl`, `:repl-gate` & Pre-Write Parse Check)](babashka-rewrite/adr/0013-enforced-repl-driven-development.md)
-- [ADRs 0014–0019 — OpenCrabs Behavioral Ticks (Waves A–C), Telegram Admin Auto-Registration & Loopforge Governance/Deep Cuts](adr/0014-opencrabs-behavioral-ticks-wave-a.md)
-- [ADRs 0020–0035 — Autonomous Orchestrator, Web Deck Pinball/Ops, Anti-Slop, Repo Map, ACI, Beads, Modes, Time Travel, Episodic, Telegram Cockpit & Chaos Certification v1 (`v1.10.0`–`v1.19.0`)](adr/)
-- [ADRs 0036–0045 — Lifecycle Hooks, Permission Policy/Secret Firewall, Glob Rules, 7-Slot Context/Cache/Rot, Eval Harness, Multi-Lens Review Queue, Typed Recipes, Swarm Blackboard/TTL Leases, Agent Canvas & Self-Heal Certification v2 (`v1.20.0`–`v1.29.0`)](adr/0045-v1-29-0-self-healing-chaos-30-and-certification-v2.md)
+- [ADR 0014 — OpenCrabs Behavioral Ticks (Wave A)](adr/0014-opencrabs-behavioral-ticks-wave-a.md)
+- [ADR 0015 — OpenCrabs Behavioral Ticks (Wave B)](adr/0015-opencrabs-behavioral-ticks-wave-b.md)
+- [ADR 0016 — OpenCrabs Behavioral Ticks (Wave C)](adr/0016-opencrabs-behavioral-ticks-wave-c.md)
+- [ADR 0017 — Telegram Admin Auto-Registration](adr/0017-telegram-admin-auto-registration.md)
+- [ADR 0018 — Tencent/LoopForge Delivery & Governance Ticks (Waves 1–3)](adr/0018-loopforge-delivery-governance-waves-1-3.md)
+- [ADR 0019 — Tencent/LoopForge Wave 4 Deep Cuts](adr/0019-loopforge-wave4-deep-cuts.md)
+- [ADR 0020 — T3 Code Provider Integration via ACP (`theseus acp`)](adr/0020-t3code-acp-provider.md)
+- [ADR 0021 — Web Deck Precision Observatory Design System & DX Refactor](adr/0021-webdeck-design-system-refactor.md)
+- [ADR 0022 — Durable Pending-Turn Autoresume & End-to-End Asynchrony](adr/0022-autoresume-and-asynchrony.md)
+- [ADR 0023 — Moe's 6-Phase Autonomous Operator Orchestrator](adr/0023-moe-autonomous-orchestrator.md)
+- [ADR 0024 — Autonomous Orchestrator Control Plane (`v1.8.0`)](adr/0024-v1-8-0-orchestrator-control-plane.md)
+- [ADR 0025 — Production Observability, Outbox Dead-Letter Replay & Web Deck Graceful Shutdown (`v1.9.0`)](adr/0025-v1-9-0-ops-observability-and-graceful-shutdown.md)
+- [ADR 0026 — Anti-Slop Mechanical Quality Gates (`v1.10.0`)](adr/0026-v1-10-0-anti-slop-quality-gates.md)
+- [ADR 0027 — Structural Repo Map & Context Intelligence (`v1.11.0`)](adr/0027-v1-11-0-repo-map-and-context-intelligence.md)
+- [ADR 0028 — Semantic Tool Output Compression & ACI Ergonomics (`v1.12.0`)](adr/0028-v1-12-0-aci-semantic-output-compression.md)
+- [ADR 0029 — Beads Git-Native DAG Task Graph & Worktree Swarm (`v1.13.0`)](adr/0029-v1-13-0-beads-task-graph-and-worktrees.md)
+- [ADR 0030 — Multi-Mode Agent Personas & Role-Based Model Router (`v1.14.0`)](adr/0030-v1-14-0-modes-and-role-model-router.md)
+- [ADR 0031 — Cumulative Diff Sandbox & Time-Travel Checkpoints (`v1.15.0`)](adr/0031-v1-15-0-time-travel-checkpoints-and-diff-sandbox.md)
+- [ADR 0032 — Tiered Episodic Memory & Decay-Aware Recall (`v1.16.0`)](adr/0032-v1-16-0-tiered-episodic-memory.md)
+- [ADR 0033 — Web Deck UX — Fuzzy Command Palette, Live Ops Drawer & Micro-Interactions (`v1.17.0`)](adr/0033-v1-17-0-web-deck-ux-palette-and-ops-drawer.md)
+- [ADR 0034 — Telegram Cockpit Power-UX & Balanced HTML Chunking (`v1.18.0`)](adr/0034-v1-18-0-telegram-cockpit-ux.md)
+- [ADR 0035 — 15-Probe Fault-Injection Chaos Harness & Automated Release Certification (`v1.19.0`)](adr/0035-v1-19-0-chaos-harness-and-certification.md)
+- [ADR 0036 — Deterministic Lifecycle Hooks Engine (`v1.20.0`)](adr/0036-v1-20-0-deterministic-lifecycle-hooks.md)
+- [ADR 0037 — Declarative Permission Policy & Secret Leak Firewall (`v1.21.0`)](adr/0037-v1-21-0-permission-policy-and-secret-firewall.md)
+- [ADR 0038 — Glob-Scoped Repo Rules & Architectural Direction Enforcer (`v1.22.0`)](adr/0038-v1-22-0-glob-scoped-repo-rules-and-direction-enforcer.md)
+- [ADR 0039 — 7-Slot Context Budget, Prompt-Cache Stability & Rot Guard (`v1.23.0`)](adr/0039-v1-23-0-context-budget-prompt-cache-and-rot-guard.md)
+- [ADR 0040 — Deterministic Trajectory Recorder, Offline Replay & Eval Harness (`v1.24.0`)](adr/0040-v1-24-0-trajectory-replay-and-eval-harness.md)
+- [ADR 0041 — Multi-Lens Code Review Packet & Async Review Queue (`v1.25.0`)](adr/0041-v1-25-0-multi-lens-review-packet-and-async-queue.md)
+- [ADR 0042 — Typed Automation Recipes & Parameterized Workflow DSL (`v1.26.0`)](adr/0042-v1-26-0-typed-automation-recipes-dsl.md)
+- [ADR 0043 — Swarm Blackboard, TTL File-Claim Leases & Verified Handoffs (`v1.27.0`)](adr/0043-v1-27-0-swarm-blackboard-leases-and-handoffs.md)
+- [ADR 0044 — Web Deck Agent Canvas — Beads Kanban, Context Meter & Review Queue (`v1.28.0`)](adr/0044-v1-28-0-web-deck-agent-canvas.md)
+- [ADR 0045 — Self-Heal Chaos 30 & Certification v2 (`v1.29.0`)](adr/0045-v1-29-0-self-healing-chaos-30-and-certification-v2.md)
 - [ADR 0046 — Full Autonomy Nervous System: Live Spine Wiring (`v1.30.0`)](adr/0046-v1-30-0-full-autonomy-nervous-system.md)
 - [ADR 0047 — Deadcode Prune & Remaining Autonomy Wiring (`v1.31.0`)](adr/0047-v1-31-0-deadcode-prune-and-autonomy-wiring.md)
 - [ADR 0048 — Zero-Loss Tool Offload, Failure-Signature Doom-Loop Breaker & Live Cost Guard (`v1.32.0`)](adr/0048-v1-32-0-cost-guard-doom-loop-and-tool-offload.md)
@@ -235,8 +259,27 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0236 — Pure Data Directives as a House Pattern (`bb-agent.directives`, `v2.35.0`)](adr/0236-v2-35-0-pure-data-directives.md)
 - [ADR 0237 — Tamper-Proof RSI Evidence Gate: SHA-256 Receipt-Chain Verification Inside `rsi_evidence` & `rsi/analyze` (`v2.36.0`)](adr/0237-v2-36-0-rsi-tamper-proof-evidence-gate.md)
 - [ADR 0238 — RSI Topic Forensic Wart Fixes: `/model` Session-Override Sync, `tool/common` Alias & Array-Map Heal, and `run_workflow` 1-Arg `parallel` + Sandbox Hints (`v2.37.0`)](adr/0238-v2-37-0-rsi-topic-forensic-wart-fixes.md)
-
-- [ADR 0248 — Independently installed TikTok and Instagram module (`v2.47.0`)](adr/0248-external-social-video-module.md)
+- [ADR 0239 — Inspect Live Clojure Specs from the RDD REPL (`v2.38.0`)](adr/0239-v2-38-0-repl-spec-introspection.md)
+- [ADR 0240 — Broadcast-Channel TikTok Intake & Recurring Creator Watch (`v2.39.0`)](adr/0240-v2-39-0-tiktok-channel-intake-and-creator-watch.md)
+- [ADR 0241 — Telegram IPv4/HTTP 1.1 Resettable Client & Shared Flow/Plan Card Backoff (`v2.40.0`)](adr/0241-v2-40-0-telegram-ipv4-http11-client-and-card-backoff.md)
+- [ADR 0242 — Progress-Aware Anti-Runaway Watchdog & Boot Resume Age Gate (`v2.41.0`)](adr/0242-v2-41-0-progress-guard-and-boot-resume-age-gate.md)
+- [ADR 0243 — End-to-End Turn Deadline Propagation, Mid-Round Short-Circuit, & Shell Timeout Clamping (`v2.42.0`)](adr/0243-v2-42-0-turn-deadline-propagation-and-clamp.md)
+- [ADR 0244 — Zero-Login Instagram Public Embed Watcher & Preflight Outbound Guard (`v2.43.0`)](adr/0244-v2-43-0-instagram-public-embed-watch.md)
+- [ADR 0245 — Sliding No-Progress Clock & Finish-Up Pacing Nudge (`v2.44.0`)](adr/0245-v2-44-0-sliding-progress-clock-and-pacing-nudge.md)
+- [ADR 0246 — Turbo Code Mode: Inline SDK Cheat-Sheet, 8-Wide Batch Helpers, & Inner-Call Progress Credit (`v2.45.0`)](adr/0246-v2-45-0-turbo-codemode.md)
+- [ADR 0247 — Round-1 Code Mode, Zero Cache-Bust, Compound Batch Primitives, & Dynamic Reasoning Effort (`v2.46.0`)](adr/0247-v2-46-0-round1-codemode-and-dynamic-effort.md)
+- [ADR 0248 — Independently Installed TikTok and Instagram Module (`v2.47.0`)](adr/0248-external-social-video-module.md)
+- [ADR 0249 — Native Static Clojure CodeGraph in `repo_map` (`v2.48.0`)](adr/0249-native-code-graph.md)
+- [ADR 0250 — Prompt-Aware Adaptive Reasoning Effort & Multi-Gear Escalation (`v2.48.0`)](adr/0250-v2-48-0-adaptive-reasoning-effort.md)
+- [ADR 0251 — CodeGraph in Code Mode (`verify-changed!`), Static Prefix KV-Cache Pinning, Turn Speed Scorecard, & Social-Video Doctor Check (`v2.49.0`)](adr/0251-v2-49-0-codegraph-workflow-kv-cache-and-speed-scorecard.md)
+- [ADR 0252 — 13 Next-Wave Improvements: Cache Purity, Transactional Code Mode, Deep CodeGraph, & Ops/Eval Hygiene (`v2.50.0`)](adr/0252-v2-50-0-thirteen-next-wave-improvements.md)
+- [ADR 0253 — Nested Session Result Capping, Parallel Turn Startup, Stale-Plan Auto-Archive, & Workflow Delimiter Pre-Check (`v2.51.0`)](adr/0253-v2-51-0-session-slimming-parallel-startup-and-delimiter-guard.md)
+- [ADR 0254 — Rolling Lossless Session Compaction, Turn-0 CodeGraph Prefetch, & Unified Self-Heal Hygiene (`v2.52.0`)](adr/0254-v2-52-0-rolling-session-compaction-and-turn0-codegraph-prefetch.md)
+- [ADR 0255 — Usage Ledger `(mtime, size)` Cache & Rolling Tool-Event Compaction (`v2.53.0`)](adr/0255-v2-53-0-usage-ledger-cache-and-rolling-compaction.md)
+- [ADR 0256 — 13 More Significant Improvements: Async Usage Flush, Universal Caches, CodeGraph Workflow Primitives, & Adaptive Stream Timeouts (`v2.54.0`)](adr/0256-v2-54-0-async-usage-mtime-caches-and-codegraph-workflow.md)
+- [ADR 0257 — 23 Structural Improvements: Universal EDN Cache, Workflow Kit, Duration Telemetry, & `bb doctor:fix` (`v2.55.0`)](adr/0257-v2-55-0-twenty-three-improvements.md)
+- [ADR 0258 — 13 Flow Card Improvements (Whimsy Retained) (`v2.56.0`)](adr/0258-v2-56-0-flowcard-thirteen-whimsy-improvements.md)
+- [ADR 0259 — Factual Drift Gate (`:docs-drift`) & Multi-Release Change Intelligence (`bb what-changed --since`) (`v2.57.0`)](adr/0259-v2-57-0-factual-drift-and-change-intelligence.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
@@ -253,7 +296,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [Frictionless High-Utility Archetypes Gap Analysis (2026-12-15)](audits/archetypes-frictionless-utility-gap-analysis-2026-12-15.md) — why archetypes complected lens, persona, and permissions; 4-way scoring that selected the decomplected silent cognitive lens (ADR 0154).
 - [RSI Knowledge Repair Risks](rsi-knowledge-repair-risks.md) — guardrails and failure modes for automated knowledge-corpus curation.
 - [Hot-Code Reload](hot-reload.md) — opt-in launchd development supervisor (`THESEUS_HOT_RELOAD=1`).
-- [Goal Runner × OpenCode Dogfood Ladder](opencode-dogfood.md) — dogfood contract pinned by `test/bb_agent/goal/phase9_opencode_dogfood_test.clj`.
+- [Goal Runner × OpenCode Dogfood Ladder (Retired — ADR 0138)](opencode-dogfood.md) — historical dogfood contract; superseded by Plan Engine v2 (`plan` tool).
 
 ## Gap Analysis (Benchmark Bar: OpenCrabs)
 - [Theseus Current Gap Analysis & Delivery Ledger](GAP_ANALYSIS.md) — active audits, learnings, patterns, and verified receipts.

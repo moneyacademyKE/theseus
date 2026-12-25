@@ -1,17 +1,11 @@
 (ns bb-agent.what-changed
-  "Plain-English \"what changed\" notes for Theseus updates.
+  "Plain-English \"what changed\" notes, multi-release change intelligence
+   (`--since`), and mechanical docs-drift auditing for Theseus (ADRs 0060, 0259).
 
-   The CHANGELOG is the only source of truth: every release already writes a
-   section there, and this namespace only reads it. It turns the newest
-   released section into a short message a person can read in fifteen seconds.
-
-   Two triggers, one renderer:
-     - `bb changes` and `/changes` in chat  -> on demand
-     - `maybe-announce!` at boot            -> once per new version
-
-   Announcing is idempotent by stamp. The last version told to the owner is
-   persisted, so a restart or a hot reload does not repeat itself. The stamp
-   is written only after a send succeeds, so a failed send can retry."
+   The CHANGELOG is the single source of truth: every release writes a
+   section there, and this namespace renders either the newest release or a
+   bounded `--since vX.Y.Z` range summary, plus audits `docs/INDEX.md` and
+   CHANGELOG rendering quality for factual drift."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
@@ -49,7 +43,6 @@
                acc)))
          {:current nil :out []}
          (str/split-lines (or text "")))]
-    ;; Headings are reduced top-to-bottom, so the first one closed is the newest.
     (vec (cond-> out current (conj current)))))
 
 (defn latest [found] (first found))
@@ -59,20 +52,42 @@
       (str/replace #"\[([^\]]+)\]\([^)]+\)" "$1")
       (str/replace #"`([^`]*)`" "$1")
       (str/replace #"\*\*([^*]*)\*\*" "$1")
-      (str/replace #"\*([^*]*)\*" "$1")))
+      (str/replace #"\*([^*]*)\*" "$1")
+      (str/replace #"(?<!\S)\*+|\*+(?!\S)" "")))
 
 (defn- tidy [s]
   (-> s strip-markdown (str/replace #"\s+" " ") str/trim))
+
+(defn- clojure-bang-token?
+  "True when a token ending in `!` looks like a Clojure mutating function
+   identifier (e.g. `heal!`, `self-heal/heal!`, `verify-changed!`) rather
+   than English exclamation punctuation."
+  [tok]
+  (boolean (and (str/ends-with? tok "!")
+                (re-find #"[-/]" tok))))
+
+(defn- first-sentence
+  "Extract the first sentence from `lead`, without prematurely chopping on
+   Clojure bang functions like `self-heal/heal!` or `verify-changed!`."
+  [lead]
+  (let [tokens (str/split lead #"\s+")]
+    (loop [i 0 acc []]
+      (if (>= i (count tokens))
+        (str/join " " acc)
+        (let [tok (nth tokens i)
+              acc* (conj acc tok)
+              ends? (and (re-find #"[.!?]$" tok)
+                         (not (clojure-bang-token? tok)))]
+          (if ends?
+            (str/join " " acc*)
+            (recur (inc i) acc*)))))))
 
 (defn- plain-lead
   "Drop the maintainer essay that follows an em dash, then keep the first
    sentence."
   [body]
   (let [lead (first (str/split body #"\s+[—–]\s+" 2))]
-    (str/trim
-     (if-let [sentence (second (re-find #"^(.+?[.!?])(?:\s|$)" lead))]
-       sentence
-       lead))))
+    (str/trim (first-sentence lead))))
 
 (defn- truncate [s n]
   (if (<= (count s) n)
@@ -89,7 +104,7 @@
     (let [body (-> line
                    (str/replace #"^[-*]\s+" "")
                    tidy
-                   (str/replace #"(?i)^Engine \d+\s+[—–-]\s+" "")
+                   (str/replace #"(?i)^(?:Engine|Wave|Phase)\s+[A-Z0-9]+\s+[—–-]\s+" "")
                    (str/replace #"(?i) \([^()]*?(?:src/|test/|ADR \d+|GraalVM)[^()]*\)(?=:)" "")
                    plain-lead)]
       (when-not (or (str/blank? body) (noise? body))
@@ -141,6 +156,38 @@
                 (str header "\n  • no user-visible changes listed — maintenance release"))]
      (truncate body max-total-chars))))
 
+(defn render-since
+  "Render a concise multi-release change-intelligence rollup for all releases
+   strictly newer than `from-version` (newest first)."
+  ([found from-version] (render-since found from-version {}))
+  ([found from-version {:keys [max-releases max-total-chars]
+                        :or {max-releases 10 max-total-chars 1800}}]
+   (let [target (str/trim (str from-version))
+         newer (vec (take-while #(not= (:version %) target) found))]
+     (cond
+       (empty? found)
+       "No changelog releases found."
+
+       (empty? newer)
+       (str "✅ Already on " target " — no newer releases.")
+
+       :else
+       (let [shown (take max-releases newer)
+             newest (:version (first newer))
+             header (str "📈 Theseus change intelligence: " target " → " newest
+                         " (" (count newer) " release" (when (not= 1 (count newer)) "s") ")")
+             rows (mapv (fn [r]
+                          (let [pts (mapcat :points (outline r))
+                                lead (or (first pts) "maintenance release")]
+                            (str "• " (:version r)
+                                 (when (:date r) (str " (" (:date r) ")"))
+                                 ": " (truncate lead 115))))
+                        shown)
+             extra (when (> (count newer) max-releases)
+                     (str "… +" (- (count newer) max-releases) " earlier release(s)"))]
+         (truncate (str/join "\n" (concat [header] rows (when extra [extra])))
+                   max-total-chars))))))
+
 ;; --------------------------------------------------------------- source
 
 (defn changelog-path
@@ -169,6 +216,60 @@
      (render release)
      "No changelog found, so I cannot say what changed.")))
 
+(defn since
+  "Multi-release change summary from `from-version` to latest."
+  ([from-version] (since from-version (changelog-path) {}))
+  ([from-version path] (since from-version path {}))
+  ([from-version path opts]
+   (if-let [found (read-releases path)]
+     (render-since found from-version opts)
+     "No changelog found, so I cannot say what changed.")))
+
+(defn cli-main
+  "CLI entrypoint for `bb what-changed [--since vX.Y.Z]`."
+  [args]
+  (let [a (vec args)
+        since-idx (.indexOf a "--since")]
+    (if (and (>= since-idx 0) (< (inc since-idx) (count a)))
+      (println (since (nth a (inc since-idx))))
+      (println (current)))))
+
+;; ------------------------------------------------------------ drift audit
+
+(defn- stub-point? [pt]
+  (let [s (str/trim (str pt))]
+    (or (< (count s) 16)
+        (boolean (re-matches #"(?i)^(?:Wave|Phase|Engine)\s+[A-Z0-9]+$" s)))))
+
+(defn audit-docs-drift
+  "Pure/local mechanical factual-drift audit for a Theseus repo checkout:
+   1. Every `docs/adr/NNNN-*.md` file must be linked in `docs/INDEX.md`.
+   2. Latest `CHANGELOG.md` release must render non-stub `what-changed` points.
+   Returns {:applicable? bool :ok? bool :unindexed-adrs [...] :what-changed-stubs [...] :latest-version ...}."
+  ([] (audit-docs-drift (System/getProperty "user.dir")))
+  ([repo-root]
+   (let [adr-dir (fs/path repo-root "docs" "adr")
+         index-f (fs/path repo-root "docs" "INDEX.md")
+         cl-f (fs/path repo-root "CHANGELOG.md")]
+     (if-not (and (fs/directory? adr-dir) (fs/regular-file? index-f))
+       {:applicable? false :ok? true :unindexed-adrs [] :what-changed-stubs []}
+       (let [index-txt (slurp (str index-f))
+             adrs (->> (fs/list-dir adr-dir)
+                       (map fs/file-name)
+                       (filter #(re-matches #"\d{4}-.*\.md" %))
+                       sort)
+             unindexed (vec (remove #(str/includes? index-txt %) adrs))
+             latest-rel (when (fs/regular-file? cl-f)
+                          (latest (read-releases (str cl-f))))
+             pts (when latest-rel (vec (mapcat :points (outline latest-rel))))
+             stubs (vec (filter stub-point? pts))]
+         {:applicable? true
+          :ok? (and (empty? unindexed) (empty? stubs))
+          :latest-version (:version latest-rel)
+          :adr-count (count adrs)
+          :unindexed-adrs unindexed
+          :what-changed-stubs stubs})))))
+
 ;; --------------------------------------------------------------- stamp
 
 (defn stamp-path [] (str (config/home) "/state/what-changed.edn"))
@@ -192,8 +293,6 @@
 ;; --------------------------------------------------------------- announce
 
 (defn- notify-chat-id [telegram-cfg]
-  ;; Production config carries only :allowed-chat-ids (owner DMs), so an
-  ;; explicit :chat-id wins but the allow-list is the real-world fallback.
   (or (:chat-id telegram-cfg)
       (:owner-chat-id telegram-cfg)
       (get-in telegram-cfg [:notify :chat-id])
@@ -203,14 +302,10 @@
 (defn maybe-announce!
   "Tell the owner once per new version. Returns the announced version, or nil
    when there is nothing new or nowhere to send it. A failed send leaves the
-   stamp untouched so the next boot retries. Callers wrap this in try/catch:
-   an announcement failure must never take the poller down."
+   stamp untouched so the next boot retries."
   ([telegram-cfg send!] (maybe-announce! telegram-cfg send! {}))
   ([telegram-cfg send! {:keys [path chat-id] stamp-file :stamp-path}]
    (let [release (latest (read-releases (or path (changelog-path))))
-         ;; NB: binding the opts key as `stamp-path` used to shadow the fn of the
-         ;; same name, so the 2-arity boot announce NPE'd and no note ever
-         ;; shipped. Keep the fn name free; bind the option as `stamp-file`.
          stamp (or stamp-file (stamp-path))
          seen (last-announced stamp)
          target (or chat-id (notify-chat-id telegram-cfg))]

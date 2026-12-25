@@ -21,8 +21,14 @@
  ;; ;; Photos flow to the turn as :user/images; this model describes them:
  ;; :vision-model "zai/glm-4.6v"
 
- ;;; ── Turn budget ────────────────────────────────────────────────────────────
- :max-tool-rounds 200          ; chat turns; authoring has its own below
+ ;;; ── Turn budget, Code Mode & Adaptive Reasoning ────────────────────────────
+ :tools/mode :codemode          ; Round-1 Code Mode (92.5% smaller schemas, ADR 0247)
+ :reasoning-effort "medium"     ; prompt-aware adaptive: low/medium/high -> max on snag (ADR 0250)
+ :max-tool-rounds 200
+ :graceful-max-rounds? true     ; synthesize final summary cleanly instead of hard-failing
+ :max-stagnant-ms 480000        ; 8m sliding no-progress clock (resets on verified milestones, ADR 0245)
+ :pacing-nudge-ms 600000        ; 10m one-shot finish-up pacing nudge (ADR 0245)
+ ;; :max-turn-ms 900000         ; optional hard wall-clock cap (nil by default; propagates to subagents/shell)
  :nudge-interval 25
 
  ;;; ── Telegram: the product surface ─────────────────────────────────────────
@@ -44,11 +50,9 @@
  ;;; ── Owner notifications (boot health, digests) ────────────────────────────
  ;; :notify {:chat-id YOUR-DM-CHAT-ID}
 
- ;;; ── Goals (opt-in autonomous work) ─────────────────────────────────────────
- ;; :goal {:author-model "zai/glm-5.3-flash"  ; cheaper authoring lane
- ;;        :authoring-timeout-ms 0            ; 0 = no hard ceiling; idle fuse still applies
- ;;        :max-concurrent 2}                 ; FIFO queue beyond this
- ;; :goal/max-authoring-rounds 200
+ ;;; ── Plan Engine v2 (replaces retired legacy :goal runner, ADR 0138) ───────
+ ;; Multi-step turns run in-turn via the `plan` tool + `.beads/tasks.edn`.
+ ;; Inspect active/archived plans with `bb plan`.
 
  ;;; ── Approvals: :ask (default) gates tools on a human; :auto-all auto-approves.
  ;; :approval/mode :auto-all

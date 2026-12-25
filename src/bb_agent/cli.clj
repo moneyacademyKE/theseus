@@ -489,7 +489,7 @@
       "config" (handle-config-command rest-args)
       "rsi" (handle-rsi-command rest-args)
       "doctor" (handle-config-command (cons "doctor" rest-args))
-      "what-changed" (println (what-changed/current))
+      "what-changed" (what-changed/cli-main (rest args))
       "schedule" (handle-schedule-command rest-args)
       "daemon" (handle-daemon-command rest-args)
       "telegram" (handle-telegram-command rest-args)
