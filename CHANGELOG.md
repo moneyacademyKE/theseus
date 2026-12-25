@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.53.0 - 2026-12-25
+
+### Fixed & Optimized — Eliminated 16 MB Per-Tool-Call `usage.edn` Rewrite Bottleneck (97×–427× Faster, ADR 0255)
+
+- **Usage Ledger `(mtime, size)` Cache & Rolling Compaction (`src/bb_agent/usage.clj`, `src/bb_agent/self_heal.clj`, ADR 0255):** Live profiling uncovered a **16 MB** `state/usage.edn` (`79,300` events, `76,864` `:tool` events) being parsed and rewritten under a global lock on every single tool call (~2.6s/tool call!). Added an `(mtime, size)` cache to `load-events` and rolling lossless archiving (`compact-usage-file!`) keeping 100% of `:turn` events + newest `4,000` `:tool` events in hot `usage.edn` (excess `:tool` events archived to `usage-archive.edn`).
+  - Measured live: `usage.edn` **16.0 MB → 1.66 MB**; `usage/report` **1,131.5ms → 11.65ms (97× faster)**; `cost-guard/evaluate` **1,143.7ms → 2.68ms (427× faster)**.
+- **Doctor `:usage-bloat` Check (`src/bb_agent/doctor.clj`):** Added `:usage-bloat` check (`<= 5 MB`), bringing `bb doctor` to **16/16 [OK]**.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 16, :errors 0, :exit 0}`
+- `progress-guard-test` + `e2e.stats-test`: `{:tests 23, :assertions 126, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.52.0 - 2026-12-25
 
 ### Added & Improved — Rolling Lossless Session Compaction (-83% Hot Size), Turn-0 CodeGraph Prefetch, & Unified Self-Heal (ADR 0254)

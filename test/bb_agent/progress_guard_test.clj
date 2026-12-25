@@ -15,6 +15,7 @@
             [bb-agent.taste :as taste]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
+            [bb-agent.usage :as usage]
             [bb-agent.workflow :as workflow]
             [bb-agent.workflow-helpers :as wf-helpers]
             [cheshire.core :as json]
@@ -426,5 +427,23 @@
                 "newest keep-full turns stay verbatim")
             (is (fs/regular-file? arch-file)
                 "raw older turns are archived losslessly"))))
+      (finally
+        (fs/delete-tree home)))))
+
+(deftest v253-usage-compaction-keeps-all-turns-and-archives-excess-tool-events
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v253-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (let [turns (mapv (fn [i] {:usage/event :turn :session/id "s1" :tokens/total 100 :i i}) (range 3))
+              tools (mapv (fn [i] {:usage/event :tool :session/id "s1" :tool/name "shell" :ok true :i i}) (range 10))]
+          (fs/create-dirs (fs/path home "state"))
+          (spit (str (usage/usage-file)) (pr-str (into turns tools)))
+          (let [res (usage/compact-usage-file! {:keep-tool-events 4})
+                hot (usage/load-events)]
+            (is (true? (:compacted? res)))
+            (is (= 6 (:archived res)))
+            (is (= 7 (:kept res)))
+            (is (= 3 (count (usage/turn-events hot))) "all :turn events must be preserved")
+            (is (fs/regular-file? (usage/usage-archive-file))))))
       (finally
         (fs/delete-tree home)))))

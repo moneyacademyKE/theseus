@@ -4,12 +4,43 @@
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
+(def ^:private usage-cache (atom nil))
+
+(def ^:private max-hot-tool-events 4000)
+
 (defn usage-file []
   (fs/path (config/home) "state" "usage.edn"))
 
+(defn usage-archive-file []
+  (fs/path (config/home) "state" "usage-archive.edn"))
+
 (defn load-events []
-  (let [raw (aio/read-edn-safe (usage-file) [])]
-    (if (sequential? raw) (vec raw) [])))
+  (let [p (usage-file)
+        p-str (str p)]
+    (if-not (fs/regular-file? p)
+      []
+      (let [mtime (.toMillis (fs/last-modified-time p))
+            sz (fs/size p)
+            cached @usage-cache]
+        (if (and cached
+                 (= p-str (:path cached))
+                 (= mtime (:mtime cached))
+                 (= sz (:size cached)))
+          (:events cached)
+          (let [raw (aio/read-edn-safe p [])
+                evs (if (sequential? raw) (vec raw) [])]
+            (reset! usage-cache {:path p-str :mtime mtime :size sz :events evs})
+            evs))))))
+
+(defn- write-events! [events]
+  (let [p (usage-file)]
+    (aio/write-private-file! p (pr-str events))
+    (when (fs/regular-file? p)
+      (reset! usage-cache {:path (str p)
+                           :mtime (.toMillis (fs/last-modified-time p))
+                           :size (fs/size p)
+                           :events events}))
+    events))
 
 (defn- token-estimate [text]
   (long (Math/ceil (/ (count (or text "")) 4.0))))
@@ -110,11 +141,46 @@
 
 (def ^:private usage-lock (Object.))
 
+(defn compact-usage-file!
+  "Keep all :turn events + the newest `keep-tool-events` :tool events in hot
+   state/usage.edn, archiving excess :tool events losslessly to usage-archive.edn."
+  ([] (compact-usage-file! {}))
+  ([{:keys [keep-tool-events] :or {keep-tool-events max-hot-tool-events}}]
+   (locking usage-lock
+     (let [p (usage-file)]
+       (if-not (fs/regular-file? p)
+         {:compacted? false :before-bytes 0 :after-bytes 0 :archived 0}
+         (let [before (fs/size p)
+               events (load-events)
+               tool-ev? #(= :tool (:usage/event %))
+               tools (filterv tool-ev? events)
+               keep-n (max 0 (long keep-tool-events))]
+           (if (<= (count tools) keep-n)
+             {:compacted? false :before-bytes before :after-bytes before :archived 0}
+             (let [drop-n (- (count tools) keep-n)
+                   non-tools (filterv (complement tool-ev?) events)
+                   archived-tools (subvec tools 0 drop-n)
+                   kept-tools (subvec tools drop-n)
+                   arch-p (usage-archive-file)
+                   existing-arch (let [v (aio/read-edn-safe arch-p [])]
+                                   (if (vector? v) v []))
+                   next-events (into non-tools kept-tools)]
+               (aio/write-private-file! arch-p (pr-str (into existing-arch archived-tools)))
+               (write-events! next-events)
+               {:compacted? true
+                :before-bytes before
+                :after-bytes (fs/size p)
+                :kept (count next-events)
+                :archived (count archived-tools)}))))))))
+
 (defn append-event! [entry]
   (locking usage-lock
     (let [events (conj (load-events) entry)]
-      (aio/write-private-file! (usage-file) (pr-str events))
-      events)))
+      (if (> (count events) (+ max-hot-tool-events 4000))
+        (do (write-events! events)
+            (compact-usage-file!)
+            (load-events))
+        (write-events! events)))))
 
 (defn turn-events
   "Usage events that are LLM turns. The ledger also carries :tool funnel

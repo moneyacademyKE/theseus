@@ -304,6 +304,19 @@
           {:status :ok :check :session-bloat
            :message "All hot session files <= 5 MB"})))))
 
+(defn check-usage-bloat
+  "Warn when hot state/usage.edn exceeds 5 MB (causes per-tool-call rewrite latency)."
+  []
+  (let [p (usage/usage-file)]
+    (if-not (fs/regular-file? p)
+      {:status :ok :check :usage-bloat :message "No usage.edn yet"}
+      (let [sz (fs/size p)]
+        (if (> sz (* 5 1024 1024))
+          {:status :warning :check :usage-bloat
+           :message (format "usage.edn is %.1f MB (> 5 MB) — run compact-usage-file!" (/ sz 1048576.0))}
+          {:status :ok :check :usage-bloat
+           :message (format "usage.edn is %.2f MB (<= 5 MB)" (/ sz 1048576.0))})))))
+
 (defn run-checks
   ([] (run-checks {}))
   ([{:keys [deep?]}]
@@ -333,7 +346,8 @@
                   (check-edn-file :usage-store (usage/usage-file))
                   (check-plan-health)
                   (check-social-video-health)
-                  (check-session-bloat)]
+                  (check-session-bloat)
+                  (check-usage-bloat)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]

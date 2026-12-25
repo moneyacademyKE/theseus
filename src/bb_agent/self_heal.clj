@@ -18,6 +18,7 @@
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.retention :as retention]
             [bb-agent.session :as session]
+            [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -282,7 +283,8 @@
              ep-cons (episodic/consolidate! {:now-ms now-ms})
              stale-plans (archive-stale-plans! {:now-ms now-ms})
              pruned-sv (prune-terminal-social-jobs!)
-             compacted-sess (compact-bloated-sessions!)]
+             compacted-sess (compact-bloated-sessions!)
+             compacted-usage (usage/compact-usage-file!)]
          (cond-> {:applied? true
                   :dry-run? false
                   :created-dirs (:missing-dirs diag)
@@ -302,6 +304,7 @@
                   :archived-stale-plans (:archived stale-plans)
                   :pruned-social-jobs (:archived pruned-sv)
                   :compacted-sessions (:compacted compacted-sess)
+                  :archived-usage-tools (:archived compacted-usage)
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}
            ret-summary (assoc :retention ret-summary)))))))
