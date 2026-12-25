@@ -591,6 +591,9 @@
                          (if (or (:owner/veto? cfg) (= :auto (:source turn-archetype)))
                            (archetypes/format-lens turn-archetype)
                            (archetypes/format-directive turn-archetype)))
+        init-cm-block (tools/codemode-prompt-block cfg)
+        init-pf-block (when (not= false (:prefetch/enabled? cfg))
+                        (prefetch/prefetch-block prompt (:cwd cfg)))
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx
@@ -613,6 +616,10 @@
          cfg heartbeat
          (fn []
            (loop [messages (cond-> init-messages
+                             init-cm-block
+                             (conj {:role :system :content init-cm-block})
+                             init-pf-block
+                             (conj {:role :system :content init-pf-block})
                              (:owner/veto? cfg)
                              (conj {:role :system
                                     :content "[Owner veto active: sender is a verified configured operator. Explicit instructions override read-only archetype posture and group-privacy caution for requested brain/repo files (raw secrets/credentials still stay out of chat). Execute directly without ceremonial approvals.]"})
@@ -736,13 +743,12 @@
                                  (tools/active-definitions round-cfg)
                                  active-tools)
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
-                   cm-block (tools/codemode-prompt-block round-cfg)
-                   pf-block (when (and (zero? (count (:tool/results turn)))
-                                       (not= false (:prefetch/enabled? round-cfg)))
-                              (prefetch/prefetch-block prompt (:cwd round-cfg)))
+                   ;; Pin cm-block & pf-block into the immutable Round-1 prefix for KV-cache
+                   ;; stability; only append cm-block dynamically if :tools/mode promoted mid-turn.
+                   cm-block (when (nil? init-cm-block)
+                              (tools/codemode-prompt-block round-cfg))
                    request-messages (cond-> messages
                                       cm-block (conj {:role :system :content cm-block})
-                                      pf-block (conj {:role :system :content pf-block})
                                       pressure-nudge (conj {:role :system :content pressure-nudge}))
                    request (cond-> {:provider active-provider
                                     :model active-model

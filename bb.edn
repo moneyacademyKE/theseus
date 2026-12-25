@@ -213,6 +213,9 @@
      stats {:doc "One-screen ops summary: usage and outbox depth (audit F5)."
             :requires ([bb-agent.stats :as stats])
             :task (stats/print-summary!)}
+     stats:speed {:doc "Turn speed & Code Mode efficiency scorecard over recent Telegram sessions."
+                  :requires ([bb-agent.stats :as stats])
+                  :task (stats/print-speed-summary!)}
      release {:doc "Cut a release: date the Unreleased changelog, bump version, commit + tag. Usage: bb release vX.Y.Z [--dry-run]"
               :requires ([bb-agent.release :as release])
               :task (release/run! *command-line-args*)}

@@ -261,6 +261,33 @@
                :model mdl
                :latency-ms ms})))))))
 
+(defn check-social-video-health
+  "Fail-soft health summary of TikTok + Instagram social-video watchers/routes."
+  []
+  (let [sv-dir (fs/path (config/home) "state" "social-video")
+        ig-state (fs/path (config/home) "state" "instagram-watch" "state.edn")
+        read-safe (fn [p]
+                    (when (fs/regular-file? p)
+                      (try (edn/read-string (slurp (str p)))
+                           (catch Exception _ ::corrupt))))]
+    (if (and (not (fs/exists? sv-dir)) (not (fs/exists? ig-state)))
+      {:status :ok :check :social-video :message "Social-video module not configured (optional)"}
+      (let [creators (read-safe (fs/path sv-dir "creators.edn"))
+            jobs (read-safe (fs/path sv-dir "jobs.edn"))
+            ig (read-safe ig-state)
+            corrupt? (some #(= ::corrupt %) [creators jobs ig])]
+        (if corrupt?
+          {:status :error :check :social-video :message "One or more social-video state files failed to parse"}
+          (let [creator-n (if (map? creators) (count creators) 0)
+                ig-seen (if (map? ig) (count (:seen-ids ig)) 0)
+                job-vals (if (map? jobs) (vals jobs) [])
+                pending-n (count (filter #(#{:pending :queued :downloading} (:status %)) job-vals))
+                failed-n (count (filter #(= :failed (:status %)) job-vals))]
+            {:status (if (> pending-n 25) :warn :ok)
+             :check :social-video
+             :message (format "TikTok/creators=%d, IG seen=%d, jobs pending=%d failed=%d"
+                              creator-n ig-seen pending-n failed-n)}))))))
+
 (defn run-checks
   ([] (run-checks {}))
   ([{:keys [deep?]}]
@@ -288,7 +315,8 @@
                   (check-edn-file :memory-store (memory/memory-file))
                   (check-edn-file :semantic-store (semantic-memory/store-file))
                   (check-edn-file :usage-store (usage/usage-file))
-                  (check-plan-health)]
+                  (check-plan-health)
+                  (check-social-video-health)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]

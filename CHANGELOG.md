@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.49.0 - 2026-12-25
+
+### Added & Optimized — CodeGraph in Code Mode (`verify-changed!`), Static Prefix KV-Cache Pinning, Turn Speed Scorecard, & Social-Video Doctor Check (ADR 0251)
+
+- **CodeGraph + Sub-2s Verification inside `run_workflow` (`src/bb_agent/workflow.clj`, `src/bb_agent/tools.clj`, ADR 0251):** Exposed `(graph-impact sym)`, `(affected-tests)`, `(lint-changed)` (~150ms scoped `clj-kondo`), and `(verify-changed!)` (parallel scoped lint + CodeGraph-ranked affected tests in one call) directly in `workflow.clj` SCI bindings and `codemode-prompt-block`.
+- **Static Prefix Prompt-Cache Pinning (`src/bb_agent/core.clj`):** Moved Round-1 `cm-block` and `pf-block` into the immutable initial `messages` prefix so multi-round turns keep a byte-identical prefix for high provider KV-cache hit rates.
+- **Turn Speed Scorecard (`src/bb_agent/stats.clj`, `bb.edn`):** Added `bb stats:speed` reporting median/p90 tool calls per turn, error %, `run_workflow` adoption, and timeout/progress-guard halts across recent Telegram sessions.
+- **Social-Video Health in `bb doctor` (`src/bb_agent/doctor.clj`):** Added fail-soft `:social-video` check summarizing TikTok/IG creator counts, IG seen baseline, and pending/failed jobs.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 14, :errors 0, :exit 0}`
+- `bb-agent.progress-guard-test` + `bb-agent.core-test` + `bb-agent.workflow-test` + `e2e.doctor-test` + `e2e.stats-test`: `{:tests 61, :assertions 238, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.48.0 - 2026-12-25
 
 ### Added & Fixed — Native CodeGraph, Adaptive Reasoning Effort, & Reliability Polish (ADRs 0249 & 0250)

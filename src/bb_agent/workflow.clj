@@ -19,7 +19,9 @@
   Temporary child workflow sessions are cleaned up automatically on exit."
   (:require [bb-agent.recovered-failure :as recovered]
             [bb-agent.aci :as aci]
+            [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-advice :as advice]
+            [bb-agent.graph-changes :as graph-changes]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
@@ -425,6 +427,72 @@
                                                   (fn [] (call-tool-fn "git_log" {:cwd d :limit 5 :oneline true}))
                                                   (fn [] (call-tool-fn "list_files" {:path d :max_depth 2 :max_results 60}))])]
                                  {:git-status st :git-log lg :files ls})))
+            graph-impact-fn (fn graph-impact-fn
+                              ([sym] (graph-impact-fn sym (:cwd cfg)))
+                              ([sym dir]
+                               (let [d (str (or dir (:cwd cfg) "."))]
+                                 (code-graph/query d {:graph_op "impact" :query (str sym)}))))
+            affected-tests-fn (fn affected-tests-fn
+                                ([] (affected-tests-fn (:cwd cfg)))
+                                ([dir]
+                                 (let [d (str (or dir (:cwd cfg) "."))
+                                       report (graph-changes/analyze {:root d :mode :combined})]
+                                   {:files (vec (:files report))
+                                    :tests (vec (:tests report))
+                                    :coverage (:coverage report)})))
+            path->ns (fn [p]
+                       (-> (str p)
+                           (str/replace #"^test/" "")
+                           (str/replace #"\.clj$" "")
+                           (str/replace "/" ".")
+                           (str/replace "_" "-")))
+            lint-changed-fn (fn lint-changed-fn
+                              ([] (lint-changed-fn (:cwd cfg)))
+                              ([dir]
+                               (let [d (str (or dir (:cwd cfg) "."))
+                                     changed (->> (:files (graph-changes/analyze {:root d :mode :combined}))
+                                                  (filter #(str/ends-with? (str %) ".clj"))
+                                                  vec)]
+                                 (if (empty? changed)
+                                   {:status :ok :skipped? true :files []}
+                                   (call-tool-fn "shell"
+                                                 {:cwd d
+                                                  :cmd (str "clj-kondo --lint " (str/join " " (map #(pr-str (str %)) changed)))
+                                                  :timeout-ms 15000})))))
+            verify-changed-fn (fn verify-changed-fn
+                                ([] (verify-changed-fn (:cwd cfg)))
+                                ([dir]
+                                 (let [d (str (or dir (:cwd cfg) "."))
+                                       analysis (affected-tests-fn d)
+                                       changed (filterv #(str/ends-with? (str %) ".clj") (:files analysis))
+                                       test-files (vec (:tests analysis))
+                                       test-nss (mapv path->ns test-files)
+                                       [lint-res test-res]
+                                       (parallel-fn
+                                        [(fn []
+                                           (if (empty? changed)
+                                             {:status :ok :skipped? true :files []}
+                                             (call-tool-fn "shell"
+                                                           {:cwd d
+                                                            :cmd (str "clj-kondo --lint " (str/join " " (map #(pr-str (str %)) changed)))
+                                                            :timeout-ms 15000})))
+                                         (fn []
+                                           (if (empty? test-nss)
+                                             {:status :ok :skipped? true :tests []}
+                                             (let [reqs (str/join " " (map #(str "(quote [" % "])") test-nss))
+                                                   syms (str/join " " (map #(str "(quote " % ")") test-nss))]
+                                               (call-tool-fn "shell"
+                                                             {:cwd d
+                                                              :cmd (str "bb -e '(require (quote [clojure.test :as t]) " reqs
+                                                                        ") (let [r (t/run-tests " syms
+                                                                        ")] (System/exit (+ (:fail r) (:error r))))'")
+                                                              :timeout-ms 45000}))))])]
+                                   {:changed changed
+                                    :affected-tests test-files
+                                    :lint lint-res
+                                    :tests test-res
+                                    :ok? (and (= :ok (:status lint-res))
+                                              (= :ok (:status test-res)))})))
             str-ns {'trim str/trim
                     'lower-case str/lower-case
                     'upper-case str/upper-case
@@ -470,7 +538,11 @@
                              'sh-many sh-many-fn
                              'grep-many grep-many-fn
                              'edit-many edit-many-fn
-                             'inspect-repo inspect-repo-fn}})
+                             'inspect-repo inspect-repo-fn
+                             'graph-impact graph-impact-fn
+                             'affected-tests affected-tests-fn
+                             'lint-changed lint-changed-fn
+                             'verify-changed! verify-changed-fn}})
             healed-script (heal-invalid-string-escapes (str script))
             fut (future
                   (try

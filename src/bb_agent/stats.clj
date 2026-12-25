@@ -5,6 +5,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.usage :as usage]
+            [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (defn- outbox-dir []
@@ -54,3 +55,54 @@
                                  (str/join ", " (:cost/unpriced-providers usage)))))))
     (println (format "outbox:     %d pending, %d dead-lettered"
                      (:outbox/pending outbox) (:outbox/dead outbox)))))
+
+(defn- percentile [sorted-xs p]
+  (when (seq sorted-xs)
+    (let [idx (min (dec (count sorted-xs))
+                   (max 0 (long (Math/floor (* p (dec (count sorted-xs)))))))]
+      (nth sorted-xs idx))))
+
+(defn speed-summary
+  "Summarize turn efficiency across recent Telegram session logs:
+   median/p90 tool calls, error ratio, run_workflow adoption, and guard halts."
+  ([] (speed-summary 10))
+  ([max-sessions]
+   (let [sess-dir (fs/path (config/home) "state" "sessions")
+         files (when (fs/directory? sess-dir)
+                 (->> (fs/glob (str sess-dir) "telegram-*.edn")
+                      (sort-by #(fs/last-modified-time %) #(compare %2 %1))
+                      (take (max 1 (long max-sessions)))))
+         turns (mapcat (fn [f]
+                         (try
+                           (let [v (edn/read-string (slurp (str f)))]
+                             (when (vector? v) v))
+                           (catch Exception _ nil)))
+                       files)
+         tool-counts (sort (map #(count (:tool/results %)) turns))
+         total-tools (reduce + 0 tool-counts)
+         total-errs (reduce + 0 (map (fn [t] (count (filter #(= :error (:status %)) (:tool/results t)))) turns))
+         wf-turns (count (filter (fn [t] (some #(= "run_workflow" (:tool/name %)) (:tool/results t))) turns))
+         timed-out (count (filter :turn/timed-out? turns))
+         prog-halted (count (filter :turn/progress-halted? turns))]
+     {:sessions (count files)
+      :turns (count turns)
+      :tools/total total-tools
+      :tools/median (or (percentile tool-counts 0.5) 0)
+      :tools/p90 (or (percentile tool-counts 0.9) 0)
+      :errors/pct (if (pos? total-tools) (* 100.0 (/ (double total-errs) (double total-tools))) 0.0)
+      :workflow/turns wf-turns
+      :halts/timed-out timed-out
+      :halts/progress-guard prog-halted})))
+
+(defn print-speed-summary!
+  "Print a one-screen turn efficiency scorecard from recent Telegram sessions."
+  ([] (print-speed-summary! 10))
+  ([max-sessions]
+   (let [s (speed-summary max-sessions)]
+     (println "== Theseus Turn Speed Scorecard ==")
+     (println (format "sampled:    %d turns across %d recent Telegram session(s)" (:turns s) (:sessions s)))
+     (println (format "tools/turn: median=%d, p90=%d (total=%d, errors=%.1f%%)"
+                      (:tools/median s) (:tools/p90 s) (:tools/total s) (:errors/pct s)))
+     (println (format "codemode:   %d/%d turns used run_workflow" (:workflow/turns s) (:turns s)))
+     (println (format "halts:      %d timed-out, %d progress-guard"
+                      (:halts/timed-out s) (:halts/progress-guard s))))))

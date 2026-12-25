@@ -3,14 +3,17 @@
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.doctor :as doctor]
+            [bb-agent.graph-changes :as graph-changes]
             [bb-agent.plan :as plan]
             [bb-agent.progress-guard :as pg]
             [bb-agent.provider :as provider]
+            [bb-agent.stats :as stats]
             [bb-agent.subagent :as subagent]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
             [bb-agent.workflow :as workflow]
             [cheshire.core :as json]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest same-file-edit-churn-nudges-escalates-halts-and-resets-on-test
@@ -237,3 +240,50 @@
   (is (= "high" (core/escalate-reasoning-effort "medium")))
   (is (= "max" (core/escalate-reasoning-effort "high")))
   (is (= "max" (core/escalate-reasoning-effort "max"))))
+
+(deftest workflow-codegraph-and-verify-changed-helpers
+  (let [cmds (atom [])]
+    (with-redefs [graph-changes/analyze
+                  (fn [_] {:files ["src/bb_agent/stats.clj"]
+                           :tests ["test/e2e/stats_test.clj"]
+                           :coverage {:complete? true}})]
+      (let [res (workflow/run-workflow!
+                 {:script "(verify-changed! \".\")"
+                  :description "codegraph verify"}
+                 {:workflow/call-tool (fn [tname targs]
+                                        (swap! cmds conj [tname (:cmd targs)])
+                                        {:tool/name tname :status :ok :output "ok"})})]
+        (is (= :ok (:status res)) (:error/message res))
+        (is (true? (get-in res [:result :ok?])))
+        (is (= ["src/bb_agent/stats.clj"] (get-in res [:result :changed])))
+        (is (= ["test/e2e/stats_test.clj"] (get-in res [:result :affected-tests])))
+        (is (some #(str/includes? (str (second %)) "clj-kondo --lint \"src/bb_agent/stats.clj\"") @cmds))
+        (is (some #(str/includes? (str (second %)) "e2e.stats-test") @cmds))))))
+
+(deftest stats-speed-and-doctor-social-video-health
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v249-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (is (= :ok (:status (doctor/check-social-video-health))))
+        (fs/create-dirs (fs/path home "state" "sessions"))
+        (spit (str (fs/path home "state" "sessions" "telegram-1.edn"))
+              (pr-str [{:tool/results [{:tool/name "run_workflow" :status :ok}
+                                       {:tool/name "read_file" :status :error}]}
+                       {:tool/results [{:tool/name "run_workflow" :status :ok}]
+                        :turn/timed-out? true}]))
+        (let [s (stats/speed-summary 5)]
+          (is (= 1 (:sessions s)))
+          (is (= 2 (:turns s)))
+          (is (= 2 (:workflow/turns s)))
+          (is (= 1 (:halts/timed-out s))))
+        (fs/create-dirs (fs/path home "state" "social-video"))
+        (fs/create-dirs (fs/path home "state" "instagram-watch"))
+        (spit (str (fs/path home "state" "social-video" "creators.edn")) (pr-str {"a" {} "b" {}}))
+        (spit (str (fs/path home "state" "social-video" "jobs.edn")) (pr-str {1 {:status :sent}}))
+        (spit (str (fs/path home "state" "instagram-watch" "state.edn")) (pr-str {:seen-ids ["1" "2" "3"]}))
+        (let [h (doctor/check-social-video-health)]
+          (is (= :ok (:status h)))
+          (is (str/includes? (:message h) "creators=2"))
+          (is (str/includes? (:message h) "IG seen=3"))))
+      (finally
+        (fs/delete-tree home)))))

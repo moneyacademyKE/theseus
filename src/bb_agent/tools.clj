@@ -413,11 +413,12 @@
   [cfg]
   (when (#{:codemode :hybrid} (:tools/mode cfg))
     (str "## TURBO CODE MODE (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
-         "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + tests + lint into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`repo_map`/`skill_manage` ceremony on small 1-3 file tasks.\n"
+         "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
          "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
-         "Instant batch helpers (8-wide concurrency):\n"
-         "- `(inspect-repo dir)` -> `{:git-status ... :git-log ... :files ...}` in 1 parallel call\n"
+         "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
+         "- `(inspect-repo dir)` | `(graph-impact \"ns/sym\")` | `(affected-tests dir)`\n"
          "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
+         "- `(lint-changed dir)` (~150ms scoped lint) | `(verify-changed! dir)` (scoped lint + CodeGraph-ranked affected tests in 1 parallel call)\n"
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
          "Core `t/*` signatures (no `t/help` needed):\n"
          "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
