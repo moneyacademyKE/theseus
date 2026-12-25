@@ -462,6 +462,10 @@
                    max-output-chars
                    {:tag "workflow"
                     :label (str "… [truncated " (max 0 (- (count raw-str) max-output-chars)) " chars]")})]
+              (when (pos? @tool-count)
+                (safe-emit cfg {:status :workflow/phase
+                                :phase (or description "workflow")
+                                :reason (str @tool-count " inner tool(s) in " ms "ms")}))
               (cond-> {:tool/name "run_workflow"
                        :status :ok
                        :executed? true

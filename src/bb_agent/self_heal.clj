@@ -362,11 +362,11 @@
                  {:kept (count next-jobs) :archived (count drop-term)})))))))))
 
 (defn compact-bloated-sessions!
-  "Losslessly compact any hot session file exceeding `max-bytes` (default 5 MB)
+  "Losslessly compact any hot session file exceeding `max-bytes` (default 2 MB)
    by archiving raw tool payloads of turns older than `keep-full` (default 5)."
   ([] (compact-bloated-sessions! {}))
   ([{:keys [max-bytes keep-full]
-     :or {max-bytes (* 5 1024 1024) keep-full 5}}]
+     :or {max-bytes (* 2 1024 1024) keep-full 5}}]
    (let [sdir (fs/path (config/home) "state" "sessions")]
      (if-not (fs/directory? sdir)
        {:compacted 0 :results []}

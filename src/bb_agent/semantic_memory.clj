@@ -86,16 +86,35 @@
 
 ;; ---------- store ----------
 
+(def ^:private summaries-cache (atom nil))
+
 (defn store-file []
   (fs/path (config/home) "state" "session-summaries.edn"))
 
 (defn load-summaries []
-  (let [raw (aio/read-edn-safe (store-file) {})]
-    (if (map? raw) raw {})))
+  (let [p (store-file)
+        p-str (str p)]
+    (if-not (fs/regular-file? p)
+      {}
+      (let [mtime (.toMillis (fs/last-modified-time p))
+            sz (fs/size p)
+            cached @summaries-cache]
+        (if (and cached (= p-str (:path cached)) (= mtime (:mtime cached)) (= sz (:size cached)))
+          (:store cached)
+          (let [raw (aio/read-edn-safe p {})
+                store (if (map? raw) raw {})]
+            (reset! summaries-cache {:path p-str :mtime mtime :size sz :store store})
+            store))))))
 
 (defn- save-summaries! [store]
-  (aio/write-private-file! (store-file) (pr-str store))
-  store)
+  (let [p (store-file)]
+    (aio/write-private-file! p (pr-str store))
+    (when (fs/regular-file? p)
+      (reset! summaries-cache {:path (str p)
+                               :mtime (.toMillis (fs/last-modified-time p))
+                               :size (fs/size p)
+                               :store store}))
+    store))
 
 ;; ---------- summarize + index (cross_session_search.gleam) ----------
 

@@ -85,17 +85,36 @@
           (throw e)))
       (vec entries))))
 
+(def ^:private memory-file-cache (atom nil))
+
 (defn load-memories []
   (case (backend)
     :sqlite (sqlite-load-memories)
-    (aio/read-edn-safe (memory-file) [])))
+    (let [p (memory-file)
+          p-str (str p)]
+      (if-not (fs/regular-file? p)
+        []
+        (let [mtime (.toMillis (fs/last-modified-time p))
+              sz (fs/size p)
+              cached @memory-file-cache]
+          (if (and cached (= p-str (:path cached)) (= mtime (:mtime cached)) (= sz (:size cached)))
+            (:entries cached)
+            (let [entries (aio/read-edn-safe p [])]
+              (reset! memory-file-cache {:path p-str :mtime mtime :size sz :entries entries})
+              entries)))))))
 
 (defn save-memories! [entries]
   (case (backend)
     :sqlite (sqlite-save-memories! entries)
-    (do
-      (aio/write-private-file! (memory-file) (pr-str (vec entries)))
-      (vec entries))))
+    (let [p (memory-file)
+          v (vec entries)]
+      (aio/write-private-file! p (pr-str v))
+      (when (fs/regular-file? p)
+        (reset! memory-file-cache {:path (str p)
+                                   :mtime (.toMillis (fs/last-modified-time p))
+                                   :size (fs/size p)
+                                   :entries v}))
+      v)))
 
 (defn add-memory!
   "Upsert a belief entry with local negation-aware deduplication,

@@ -111,3 +111,15 @@
      (println (format "halts:      %d timed-out, %d progress-guard | cache prefix shifts: %d | startup median: %dms"
                       (:halts/timed-out s) (:halts/progress-guard s)
                       (:cache/prefix-changes s) (:startup/median-ms s))))))
+
+(defn print-all!
+  "Unified one-screen ops dashboard: usage, outbox, speed scorecard, and taste lint."
+  []
+  (print-summary!)
+  (println)
+  (print-speed-summary!)
+  (when-let [lint-fn (requiring-resolve 'bb-agent.taste/lint-rules)]
+    (let [tl (lint-fn)]
+      (println (format "taste:      %d rule(s), %d dup(s), %d stale (%s)"
+                       (:total tl) (count (:duplicates tl)) (count (:stale tl))
+                       (if (:ok? tl) "OK" "NEEDS PRUNE"))))))

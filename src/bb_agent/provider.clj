@@ -284,6 +284,16 @@
 
 (def ^:private default-stream-idle-timeout-ms 60000)
 
+(defn adaptive-stream-idle-timeout-ms
+  "Scale stream-idle timeout by :reasoning-effort unless :stream-idle-timeout-ms
+   is explicitly set: low->35s (fail dead streams faster), medium->60s, high/max->120s."
+  [config]
+  (or (:stream-idle-timeout-ms config)
+      (case (some-> (:reasoning-effort config) str str/trim str/lower-case)
+        "low" 35000
+        ("high" "max") 120000
+        default-stream-idle-timeout-ms)))
+
 (defn- safe-tool-index [raw]
   (cond
     (number? raw) (long raw)
@@ -503,7 +513,7 @@
                             (cond-> {:status status :body (redact/redact-secrets err-body)}
                               retry-after (assoc :retry-after-ms retry-after))))))
         (if (str/includes? ctype "text/event-stream")
-          (let [msg (cond-> (read-openai-sse-stream! (:body resp) status on-delta (:stream-idle-timeout-ms config))
+          (let [msg (cond-> (read-openai-sse-stream! (:body resp) status on-delta (adaptive-stream-idle-timeout-ms config))
                       inf-meta (assoc :infered/meta inf-meta))]
             ;; A vision model that answers with reasoning only (or nothing) has
             ;; not described the image. Left alone the turn ends silently blank;

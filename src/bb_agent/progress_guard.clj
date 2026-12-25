@@ -54,7 +54,12 @@
   (and (= :ok (:status res))
        (let [tname (:tool/name req)
              args (:tool/args req)]
-         (or (and (= "repl_eval" tname)
+         (or (and (= "run_workflow" tname)
+                  (map? (:result res))
+                  (true? (:ok? (:result res)))
+                  (or (contains? (:result res) :lint)
+                      (contains? (:result res) :verify)))
+             (and (= "repl_eval" tname)
                   (= "test" (some-> (:action args) str str/lower-case)))
              (and (= "shell" tname)
                   (boolean (re-find #"(?i)\b(test|lint|certify|chaos|verify|anti-slop)\b"

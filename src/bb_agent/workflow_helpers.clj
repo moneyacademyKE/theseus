@@ -110,8 +110,8 @@
          "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
          "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
          "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
-         "- `(inspect-repo dir)` | `(graph-impact \"ns/sym\")` | `(read-with-callers path \"ns/sym\")` | `(affected-tests dir)`\n"
-         "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
+         "- `(inspect-repo dir)` | `(find-symbol \"ns/sym\")` | `(graph-impact \"ns/sym\")` | `(call-path from to)` | `(read-with-callers path \"ns/sym\")`\n"
+         "- `(affected-tests dir)` | `(diff-summary dir)` | `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
          "- `(lint-changed dir)` (~150ms) | `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
          "Core `t/*` signatures (no `t/help` needed):\n"
@@ -171,6 +171,28 @@
                           ([sym dir]
                            (code-graph/query (str (or dir (:cwd cfg) "."))
                                              {:graph_op "impact" :query (str sym)})))
+        find-symbol-fn (fn find-symbol-fn
+                         ([sym] (find-symbol-fn sym (:cwd cfg)))
+                         ([sym dir]
+                          (code-graph/query (str (or dir (:cwd cfg) "."))
+                                            {:graph_op "lookup" :query (str sym)})))
+        call-path-fn (fn call-path-fn
+                       ([from-sym to-sym] (call-path-fn from-sym to-sym (:cwd cfg)))
+                       ([from-sym to-sym dir]
+                        (code-graph/query (str (or dir (:cwd cfg) "."))
+                                          {:graph_op "path" :query (str from-sym) :target (str to-sym)})))
+        diff-summary-fn (fn diff-summary-fn
+                          ([] (diff-summary-fn (:cwd cfg)))
+                          ([dir]
+                           (let [d (str (or dir (:cwd cfg) "."))
+                                 [diff-res report]
+                                 (parallel-fn
+                                  [(fn [] (call-tool-fn "git_diff" {:cwd d :stat true}))
+                                   (fn [] (graph-changes/analyze {:root d :mode :combined}))])]
+                             {:stat (or (:stdout diff-res) (:output diff-res) "")
+                              :files (vec (:files report))
+                              :affected-tests (vec (:tests report))
+                              :architecture (:architecture report)})))
         affected-tests-fn (fn affected-tests-fn
                             ([] (affected-tests-fn (:cwd cfg)))
                             ([dir]
@@ -281,6 +303,9 @@
      'edit-many edit-many-fn
      'inspect-repo inspect-repo-fn
      'graph-impact graph-impact-fn
+     'find-symbol find-symbol-fn
+     'call-path call-path-fn
+     'diff-summary diff-summary-fn
      'affected-tests affected-tests-fn
      'read-with-callers read-with-callers-fn
      'run-ns-tests run-ns-tests-fn

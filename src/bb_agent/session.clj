@@ -119,19 +119,33 @@
           (catch Exception _
             (quarantine-and-recover-locked! path raw)))))))
 
+(def ^:private turns-file-cache (atom {}))
+(def ^:private max-turns-cache-entries 64)
+
 (defn load-turns [session-id]
-  (let [path (session-file session-id)]
+  (let [path (session-file session-id)
+        p-str (str path)]
     (if (fs/regular-file? path)
-      (try
-        (let [raw (slurp (str path))]
-          (if (str/blank? raw)
-            []
-            (let [parsed (edn/read-string raw)]
-              (if (sequential? parsed) (vec parsed) []))))
-        (catch Exception _
-          ;; Re-verify and salvage/quarantine only under the per-session lock
-          ;; so a concurrent writer can never be falsely quarantined.
-          (with-session-lock session-id #(read-turns-or-recover-locked! path))))
+      (let [mtime (.toMillis (fs/last-modified-time path))
+            sz (fs/size path)
+            cached (get @turns-file-cache p-str)]
+        (if (and cached (= mtime (:mtime cached)) (= sz (:size cached)))
+          (:turns cached)
+          (try
+            (let [raw (slurp p-str)
+                  turns (if (str/blank? raw)
+                          []
+                          (let [parsed (edn/read-string raw)]
+                            (if (sequential? parsed) (vec parsed) [])))]
+              (swap! turns-file-cache
+                     (fn [m]
+                       (assoc (if (>= (count m) max-turns-cache-entries) {} m)
+                              p-str {:mtime mtime :size sz :turns turns})))
+              turns)
+            (catch Exception _
+              ;; Re-verify and salvage/quarantine only under the per-session lock
+              ;; so a concurrent writer can never be falsely quarantined.
+              (with-session-lock session-id #(read-turns-or-recover-locked! path))))))
       [])))
 
 (defn- atomic-mutate-session!

@@ -5,6 +5,8 @@
             [clojure.string :as str]))
 
 (def ^:private usage-cache (atom nil))
+(def ^:private pending-tool-events (atom []))
+(def ^:private flush-scheduled? (atom false))
 
 (def ^:private max-hot-tool-events 4000)
 
@@ -14,7 +16,7 @@
 (defn usage-archive-file []
   (fs/path (config/home) "state" "usage-archive.edn"))
 
-(defn load-events []
+(defn- load-disk-events []
   (let [p (usage-file)
         p-str (str p)]
     (if-not (fs/regular-file? p)
@@ -31,6 +33,14 @@
                 evs (if (sequential? raw) (vec raw) [])]
             (reset! usage-cache {:path p-str :mtime mtime :size sz :events evs})
             evs))))))
+
+(defn load-events []
+  (let [disk (load-disk-events)
+        p-str (str (usage-file))
+        pending (filterv #(= p-str (:path %)) @pending-tool-events)]
+    (if (seq pending)
+      (into disk (map :entry pending))
+      disk)))
 
 (defn- write-events! [events]
   (let [p (usage-file)]
@@ -173,14 +183,49 @@
                 :kept (count next-events)
                 :archived (count archived-tools)}))))))))
 
-(defn append-event! [entry]
+(defn flush-pending!
+  "Persist all buffered :tool telemetry events for the current usage-file in one write."
+  []
   (locking usage-lock
-    (let [events (conj (load-events) entry)]
-      (if (> (count events) (+ max-hot-tool-events 4000))
-        (do (write-events! events)
-            (compact-usage-file!)
-            (load-events))
-        (write-events! events)))))
+    (let [p-str (str (usage-file))
+          batch (atom [])]
+      (swap! pending-tool-events
+             (fn [xs]
+               (let [{matching true other false} (group-by #(= p-str (:path %)) xs)]
+                 (reset! batch (mapv :entry matching))
+                 (vec (or other [])))))
+      (when (seq @batch)
+        (let [events (into (load-disk-events) @batch)]
+          (write-events! events)
+          (when (> (count events) (+ max-hot-tool-events 4000))
+            (compact-usage-file!))))
+      (count @batch))))
+
+(defn- schedule-async-flush! []
+  (when (compare-and-set! flush-scheduled? false true)
+    (future
+      (try
+        (Thread/sleep 250)
+        (flush-pending!)
+        (finally
+          (reset! flush-scheduled? false)
+          (when (seq @pending-tool-events)
+            (schedule-async-flush!)))))))
+
+(defn append-event! [entry]
+  (if (= :tool (:usage/event entry))
+    (do
+      (swap! pending-tool-events conj {:path (str (usage-file)) :entry entry})
+      (schedule-async-flush!)
+      (load-events))
+    (locking usage-lock
+      (flush-pending!)
+      (let [events (conj (load-disk-events) entry)]
+        (if (> (count events) (+ max-hot-tool-events 4000))
+          (do (write-events! events)
+              (compact-usage-file!)
+              (load-disk-events))
+          (write-events! events))))))
 
 (defn turn-events
   "Usage events that are LLM turns. The ledger also carries :tool funnel

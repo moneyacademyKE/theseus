@@ -289,20 +289,20 @@
                               creator-n ig-seen pending-n failed-n)}))))))
 
 (defn check-session-bloat
-  "Warn when any hot Telegram session file exceeds 5 MB (indicates uncompacted bloat)."
+  "Warn when any hot Telegram session file exceeds 2 MB (indicates uncompacted bloat)."
   []
   (let [sdir (fs/path (config/home) "state" "sessions")]
     (if-not (fs/directory? sdir)
       {:status :ok :check :session-bloat :message "No session files yet"}
       (let [big (->> (fs/glob (str sdir) "*.edn")
-                     (filter #(> (fs/size %) (* 5 1024 1024)))
+                     (filter #(> (fs/size %) (* 2 1024 1024)))
                      vec)]
         (if (seq big)
           {:status :warning :check :session-bloat
-           :message (str (count big) " session file(s) > 5 MB (max "
-                         (quot (apply max (map fs/size big)) (* 1024 1024)) " MB)")}
+           :message (str (count big) " session file(s) > 2 MB (max "
+                         (format "%.1f" (/ (apply max (map fs/size big)) 1048576.0)) " MB)")}
           {:status :ok :check :session-bloat
-           :message "All hot session files <= 5 MB"})))))
+           :message "All hot session files <= 2 MB"})))))
 
 (defn check-usage-bloat
   "Warn when hot state/usage.edn exceeds 5 MB (causes per-tool-call rewrite latency)."
@@ -316,6 +316,26 @@
            :message (format "usage.edn is %.1f MB (> 5 MB) — run compact-usage-file!" (/ sz 1048576.0))}
           {:status :ok :check :usage-bloat
            :message (format "usage.edn is %.2f MB (<= 5 MB)" (/ sz 1048576.0))})))))
+
+(defn check-state-hygiene
+  "Report stale .lock files (>1h) and total archive disk footprint in state/."
+  []
+  (let [st-dir (fs/path (config/home) "state")]
+    (if-not (fs/directory? st-dir)
+      {:status :ok :check :state-hygiene :message "No state directory yet"}
+      (let [cutoff (- (System/currentTimeMillis) (* 60 60 1000))
+            stale-locks (->> (fs/glob (str st-dir) "**/*.lock")
+                             (filter #(< (.toMillis (fs/last-modified-time %)) cutoff))
+                             vec)
+            arch-bytes (reduce + 0
+                               (for [p [(fs/path st-dir "usage-archive.edn")
+                                        (fs/path st-dir "social-video" "jobs-archive.edn")]
+                                     :when (fs/regular-file? p)]
+                                 (fs/size p)))]
+        {:status (if (seq stale-locks) :warning :ok)
+         :check :state-hygiene
+         :message (format "stale-locks=%d, archives=%.1f MB"
+                          (count stale-locks) (/ arch-bytes 1048576.0))}))))
 
 (defn run-checks
   ([] (run-checks {}))
@@ -347,7 +367,8 @@
                   (check-plan-health)
                   (check-social-video-health)
                   (check-session-bloat)
-                  (check-usage-bloat)]
+                  (check-usage-bloat)
+                  (check-state-hygiene)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]

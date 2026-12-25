@@ -447,3 +447,31 @@
             (is (fs/regular-file? (usage/usage-archive-file))))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest v254-async-usage-buffer-stream-idle-scaling-and-codegraph-helpers
+  (testing "adaptive-stream-idle-timeout-ms scales by reasoning effort and honors explicit override"
+    (is (= 35000 (provider/adaptive-stream-idle-timeout-ms {:reasoning-effort "low"})))
+    (is (= 60000 (provider/adaptive-stream-idle-timeout-ms {:reasoning-effort "medium"})))
+    (is (= 120000 (provider/adaptive-stream-idle-timeout-ms {:reasoning-effort "high"})))
+    (is (= 120000 (provider/adaptive-stream-idle-timeout-ms {:reasoning-effort "max"})))
+    (is (= 9999 (provider/adaptive-stream-idle-timeout-ms {:reasoning-effort "low" :stream-idle-timeout-ms 9999}))))
+  (testing "progress_guard credits passing run_workflow verify-changed! maps"
+    (let [t0 1000000
+          t1 (+ t0 (* 5 60 1000))
+          tr0 (pg/new-tracker t0)
+          obs (pg/observe-round tr0
+                                [{:tool/name "run_workflow" :tool/args {}}]
+                                [{:tool/name "run_workflow" :status :ok :result {:ok? true :lint {:status :ok}}}]
+                                {:now-ms t1})]
+      (is (= t1 (:last-progress-ms (:tracker obs))))))
+  (testing "async usage/tool-event! buffers in memory immediately and flushes cleanly"
+    (let [home (str (fs/create-temp-dir {:prefix "theseus-v254-"}))]
+      (try
+        (with-redefs [config/home (constantly home)]
+          (usage/tool-event! {:tool "read_file" :session-id "s-async" :status :ok :ok true :ms 2})
+          (is (= 1 (count (usage/load-events))))
+          (usage/flush-pending!)
+          (is (fs/regular-file? (usage/usage-file)))
+          (is (= 1 (count (usage/load-events)))))
+        (finally
+          (fs/delete-tree home))))))

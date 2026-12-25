@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.54.0 - 2026-12-25
+
+### Added & Optimized — 13 More Significant Improvements: Async Usage Flush, Universal Caches, CodeGraph Workflow Primitives, & Adaptive Stream Timeouts (ADR 0256)
+
+- **Wave A — Hot-Path I/O (`usage.clj`, `memory.clj`, `semantic_memory.clj`, `session.clj`, `self_heal.clj`):** Non-blocking 250ms coalesced async flush for `:tool` telemetry (`usage/flush-pending!` on `:turn` writes), `(mtime, size)` caches on `memory/load-memories`, `semantic-memory/load-summaries`, and `session/load-turns`, and tightened 2 MB hot-session compaction threshold (compacted 7 more live sessions).
+- **Wave B — CodeGraph in Code Mode (`workflow_helpers.clj`, `workflow.clj`):** Added `(find-symbol sym)`, `(call-path from to)`, and `(diff-summary dir)` SCI bindings plus `:workflow/phase` completion telemetry showing inner tool count & duration.
+- **Wave C — Resilience & Ops (`provider.clj`, `progress_guard.clj`, `doctor.clj`, `stats.clj`, `bb.edn`):** Effort-adaptive `stream-idle-timeout-ms` (`low` 35s / `medium` 60s / `high`/`max` 120s), `progress_guard` direct credit for passing workflow verification maps, `:state-hygiene` check in `bb doctor` (`17/17` checks), and unified `bb stats:all` ops dashboard.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 17, :errors 0, :exit 0}`
+- `progress-guard-test` + `e2e.memory-test` + `e2e.semantic-memory-test` + `e2e.stats-test` + `e2e.doctor-test`: `{:tests 48, :assertions 234, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.53.0 - 2026-12-25
 
 ### Fixed & Optimized — Eliminated 16 MB Per-Tool-Call `usage.edn` Rewrite Bottleneck (97×–427× Faster, ADR 0255)
