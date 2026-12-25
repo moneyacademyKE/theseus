@@ -459,11 +459,16 @@
         (common/ok-result "taste_profile" {:result res :output (str "Deleted=" (:deleted? res))}))
       (common/error-result "taste_profile" (str "Unknown taste_profile action: " act) {}))))
 
+(defn lint-rules
+  ([] (recall/lint-rules (select-rules (load-store) {:min-confidence 0.0})))
+  ([rules] (recall/lint-rules rules)))
+
 (defn -main [& args]
   (let [[cmd & more] args arg (str/join " " more)]
     (case cmd
       "list" (println (format-report))
       "stats" (println (pr-str (stats)))
+      "lint" (println (pr-str (lint-rules)))
       "record" (println (pr-str (record! {:rule arg :source :explicit})))
       "score" (println (pr-str (score-output arg {})))
       "score-for" (println (pr-str (score-output (str/join " " (rest more)) {:query (or (first more) "")})))

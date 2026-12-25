@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.50.0 - 2026-12-25
+
+### Added & Optimized — 13 Next-Wave Improvements: Cache Purity, Transactional Code Mode, Deep CodeGraph, & Ops/Eval Hygiene (ADR 0252)
+
+- **Wave 1 — Speed & KV-Cache Purity (`core.clj`, `workflow_helpers.clj`, `stats.clj`, `telegram_lifecycle.clj`):** Hysteresis context pruning (stops per-round KV-cache busts), SHA-256 prefix-cache fingerprinting (`:cache/prefix-changes` in `bb stats:speed`), transactional `(edit-and-verify! edits dir)` with automatic lint-failure rollback, per-key smart map truncation (`compact-map-output`), hoisted static SCI stdlib maps, and async boot CodeGraph warming.
+- **Wave 2 — Deep CodeGraph & Provider Speed (`workflow_helpers.clj`, `plan.clj`, `provider.clj`):** `(read-with-callers path sym)` (form + callers in 1 call), live `:architecture` drift inside `(verify-changed!)`, CodeGraph-populated `:verify-all-cmd` in `plan/init-plan!`, provider-gated `prompt_cache_key` on OpenAI-compatible requests, and ~40ms in-process `(run-ns-tests ns-names)`.
+- **Wave 3 — Ops, Eval, & Taste Hygiene (`eval_promote.clj`, `eval_harness.clj`, `self_heal.clj`, `taste_recall.clj`, `taste.clj`):** `bb eval from-session <sid> <turn>` redacted trajectory promoter, `self-heal/prune-terminal-social-jobs!` archiving excess terminal rows to `jobs-archive.edn`, and `bb taste lint` flagging duplicate or 30d+ stale rules. Extracted `workflow_helpers.clj` and `eval_promote.clj` so every touched file stays `<500 LOC`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 14, :errors 0, :exit 0}`
+- `bb-agent.progress-guard-test` + `taste-test` + `self-heal-test` + `eval-harness-test`: `{:tests 45, :assertions 412, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.49.0 - 2026-12-25
 
 ### Added & Optimized — CodeGraph in Code Mode (`verify-changed!`), Static Prefix KV-Cache Pinning, Turn Speed Scorecard, & Social-Video Doctor Check (ADR 0251)

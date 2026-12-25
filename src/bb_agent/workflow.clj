@@ -19,18 +19,15 @@
   Temporary child workflow sessions are cleaned up automatically on exit."
   (:require [bb-agent.recovered-failure :as recovered]
             [bb-agent.aci :as aci]
-            [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-advice :as advice]
-            [bb-agent.graph-changes :as graph-changes]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
             [bb-agent.tools :as tools]
+            [bb-agent.workflow-helpers :as wf-helpers]
             [cheshire.core :as json]
             [clojure.edn :as edn]
-            [clojure.set :as cset]
             [clojure.string :as str]
-            [clojure.test :as clj-test]
             [sci.core :as sci])
   (:import (java.util.concurrent Semaphore)))
 
@@ -40,47 +37,7 @@
 (def ^:private default-max-agents 12)
 (def ^:private default-max-concurrency 8)
 
-(def ^:private static-str-ns
-  {'trim str/trim
-   'lower-case str/lower-case
-   'upper-case str/upper-case
-   'split str/split
-   'split-lines str/split-lines
-   'join str/join
-   'replace str/replace
-   'includes? str/includes?
-   'starts-with? str/starts-with?
-   'ends-with? str/ends-with?
-   'blank? str/blank?})
-
-(def ^:private static-set-ns
-  {'union cset/union
-   'intersection cset/intersection
-   'difference cset/difference})
-
-(def ^:private static-edn-ns
-  {'read-string edn/read-string})
-
-(def ^:private static-json-ns
-  {'parse-string json/parse-string
-   'generate-string json/generate-string})
-
-(defn compact-map-output
-  "Per-key smart truncation for oversized workflow map outputs so every key
-   remains visible instead of tail-chopping the last keys off."
-  [val max-chars]
-  (if (and (map? val) (pos? (count val)) (> (count (pr-str val)) max-chars))
-    (let [per-key (max 400 (quot max-chars (max 1 (count val))))]
-      (into (empty val)
-            (map (fn [[k v]]
-                   (let [s (pr-str v)]
-                     (if (> (count s) per-key)
-                       [k {:truncated? true
-                           :chars (count s)
-                           :preview (subs s 0 (min 300 (count s)))}]
-                       [k v]))))
-            val))
-    val))
+(def compact-map-output wf-helpers/compact-map-output)
 (def ^:private max-concurrency-cap 8)
 (def ^:private max-output-chars 16384)
 
@@ -435,192 +392,37 @@
             parallel-fn (make-parallel-fn futs check-cancel!)
             pipeline-fn (fn [items f]
                           (mapv (fn [item] (check-cancel!) (f item)) items))
-            read-many-fn (fn [paths]
-                           (into {}
-                                 (map vector paths
-                                      (parallel-fn paths #(call-tool-fn "read_file" {:path (str %)})))))
-            sh-many-fn (fn sh-many-fn
-                         ([cmds] (sh-many-fn cmds nil))
-                         ([cmds cwd]
-                          (parallel-fn cmds (fn [c]
-                                              (call-tool-fn "shell"
-                                                            (cond-> {:cmd (str c)}
-                                                              cwd (assoc :cwd (str cwd))))))))
-            grep-many-fn (fn grep-many-fn
-                           ([patterns] (grep-many-fn patterns nil))
-                           ([patterns dir]
-                            (into {}
-                                  (map vector patterns
-                                       (parallel-fn patterns
-                                                    (fn [pat]
-                                                      (call-tool-fn "search"
-                                                                    (cond-> {:pattern (str pat)}
-                                                                      dir (assoc :path (str dir))))))))))
-            edit-many-fn (fn [edits]
-                           (mapv (fn [e]
-                                   (check-cancel!)
-                                   (call-tool-fn "edit_file" (if (map? e) e {})))
-                                 edits))
-            inspect-repo-fn (fn inspect-repo-fn
-                              ([] (inspect-repo-fn (:cwd cfg)))
-                              ([dir]
-                               (let [d (str (or dir (:cwd cfg) "."))
-                                     [st lg ls] (parallel-fn
-                                                 [(fn [] (call-tool-fn "git_status" {:cwd d}))
-                                                  (fn [] (call-tool-fn "git_log" {:cwd d :limit 5 :oneline true}))
-                                                  (fn [] (call-tool-fn "list_files" {:path d :max_depth 2 :max_results 60}))])]
-                                 {:git-status st :git-log lg :files ls})))
-            graph-impact-fn (fn graph-impact-fn
-                              ([sym] (graph-impact-fn sym (:cwd cfg)))
-                              ([sym dir]
-                               (let [d (str (or dir (:cwd cfg) "."))]
-                                 (code-graph/query d {:graph_op "impact" :query (str sym)}))))
-            affected-tests-fn (fn affected-tests-fn
-                                ([] (affected-tests-fn (:cwd cfg)))
-                                ([dir]
-                                 (let [d (str (or dir (:cwd cfg) "."))
-                                       report (graph-changes/analyze {:root d :mode :combined})]
-                                   {:files (vec (:files report))
-                                    :tests (vec (:tests report))
-                                    :architecture (:architecture report)
-                                    :coverage (:coverage report)})))
-            read-with-callers-fn (fn read-with-callers-fn
-                                   ([path sym] (read-with-callers-fn path sym (:cwd cfg)))
-                                   ([path sym dir]
-                                    (let [d (str (or dir (:cwd cfg) "."))
-                                          [form callers]
-                                          (parallel-fn
-                                           [(fn [] (call-tool-fn "clj_edit" {:path (str path) :op "read_form" :symbol (str sym)}))
-                                            (fn [] (code-graph/query d {:graph_op "callers" :query (str sym)}))])]
-                                      {:path (str path) :symbol (str sym) :form form :callers callers})))
-            run-ns-tests-fn (fn [ns-names]
-                              (let [syms (mapv #(symbol (str %)) ns-names)
-                                    out (java.io.StringWriter.)
-                                    summary (binding [*out* out]
-                                              (doseq [s syms] (require s :reload))
-                                              (apply clj-test/run-tests syms))
-                                    ok? (and (zero? (:fail summary 0)) (zero? (:error summary 0)))]
-                                (swap! inner-calls conj {:tool/name "repl_eval"
-                                                         :tool/args {:action "test" :namespaces (mapv str syms)}
-                                                         :status (if ok? :ok :error)})
-                                (assoc summary :status (if ok? :ok :error) :output (str out))))
-            path->ns (fn [p]
-                       (-> (str p)
-                           (str/replace #"^test/" "")
-                           (str/replace #"\.clj$" "")
-                           (str/replace "/" ".")
-                           (str/replace "_" "-")))
-            lint-changed-fn (fn lint-changed-fn
-                              ([] (lint-changed-fn (:cwd cfg)))
-                              ([dir]
-                               (let [d (str (or dir (:cwd cfg) "."))
-                                     changed (->> (:files (graph-changes/analyze {:root d :mode :combined}))
-                                                  (filter #(str/ends-with? (str %) ".clj"))
-                                                  vec)]
-                                 (if (empty? changed)
-                                   {:status :ok :skipped? true :files []}
-                                   (call-tool-fn "shell"
-                                                 {:cwd d
-                                                  :cmd (str "clj-kondo --lint " (str/join " " (map #(pr-str (str %)) changed)))
-                                                  :timeout-ms 15000})))))
-            verify-changed-fn (fn verify-changed-fn
-                                ([] (verify-changed-fn (:cwd cfg)))
-                                ([dir]
-                                 (let [d (str (or dir (:cwd cfg) "."))
-                                       analysis (affected-tests-fn d)
-                                       changed (filterv #(str/ends-with? (str %) ".clj") (:files analysis))
-                                       test-files (vec (:tests analysis))
-                                       test-nss (mapv path->ns test-files)
-                                       [lint-res test-res]
-                                       (parallel-fn
-                                        [(fn []
-                                           (if (empty? changed)
-                                             {:status :ok :skipped? true :files []}
-                                             (call-tool-fn "shell"
-                                                           {:cwd d
-                                                            :cmd (str "clj-kondo --lint " (str/join " " (map #(pr-str (str %)) changed)))
-                                                            :timeout-ms 15000})))
-                                         (fn []
-                                           (if (empty? test-nss)
-                                             {:status :ok :skipped? true :tests []}
-                                             (let [reqs (str/join " " (map #(str "(quote [" % "])") test-nss))
-                                                   syms (str/join " " (map #(str "(quote " % ")") test-nss))]
-                                               (call-tool-fn "shell"
-                                                             {:cwd d
-                                                              :cmd (str "bb -e '(require (quote [clojure.test :as t]) " reqs
-                                                                        ") (let [r (t/run-tests " syms
-                                                                        ")] (System/exit (+ (:fail r) (:error r))))'")
-                                                              :timeout-ms 45000}))))])]
-                                   {:changed changed
-                                    :affected-tests test-files
-                                    :architecture (:architecture analysis)
-                                    :lint lint-res
-                                    :tests test-res
-                                    :ok? (and (= :ok (:status lint-res))
-                                              (= :ok (:status test-res)))})))
-            edit-and-verify-fn (fn edit-and-verify-fn
-                                 ([edits] (edit-and-verify-fn edits (:cwd cfg)))
-                                 ([edits dir]
-                                  (let [d (str (or dir (:cwd cfg) "."))
-                                        paths (->> edits (keep :path) distinct vec)
-                                        snapshots (into {}
-                                                        (keep (fn [p]
-                                                                (let [f (java.io.File. (str p))]
-                                                                  (when (.isFile f)
-                                                                    [p (slurp f)]))))
-                                                        paths)
-                                        edit-results (edit-many-fn edits)
-                                        verify (verify-changed-fn d)
-                                        lint-failed? (= :error (get-in verify [:lint :status]))]
-                                    (if lint-failed?
-                                      (do
-                                        (doseq [[p orig] snapshots]
-                                          (spit (str p) orig))
-                                        {:ok? false
-                                         :rolled-back? true
-                                         :restored-files (vec (keys snapshots))
-                                         :edits edit-results
-                                         :verify verify})
-                                      {:ok? (boolean (:ok? verify))
-                                       :rolled-back? false
-                                       :edits edit-results
-                                       :verify verify}))))
+            helper-bindings (wf-helpers/build-bindings
+                             {:cfg cfg
+                              :call-tool-fn call-tool-fn
+                              :parallel-fn parallel-fn
+                              :check-cancel! check-cancel!
+                              :inner-calls inner-calls})
             ctx (sci/init
-                 {:namespaces {'clojure.string static-str-ns
-                               'str static-str-ns
-                               'clojure.set static-set-ns
-                               'set static-set-ns
-                               'clojure.edn static-edn-ns
-                               'edn static-edn-ns
-                               'cheshire.core static-json-ns
-                               'json static-json-ns
+                 {:namespaces {'clojure.string wf-helpers/static-str-ns
+                               'str wf-helpers/static-str-ns
+                               'clojure.set wf-helpers/static-set-ns
+                               'set wf-helpers/static-set-ns
+                               'clojure.edn wf-helpers/static-edn-ns
+                               'edn wf-helpers/static-edn-ns
+                               'cheshire.core wf-helpers/static-json-ns
+                               'json wf-helpers/static-json-ns
                                't (build-tools-ns call-tool-fn)}
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
-                  :bindings {'args (or args {})
-                             'log log-fn
-                             'phase phase-fn
-                             'call-tool call-tool-fn
-                             'call-tool! (fn
-                                           ([tname] (tool-ok! (call-tool-fn tname {})))
-                                           ([tname targs] (tool-ok! (call-tool-fn tname targs))))
-                             'agent agent-fn
-                             'make-agent make-agent-fn
-                             'trajectory trajectory-fn
-                             'parallel parallel-fn
-                             'pipeline pipeline-fn
-                             'read-many read-many-fn
-                             'sh-many sh-many-fn
-                             'grep-many grep-many-fn
-                             'edit-many edit-many-fn
-                             'inspect-repo inspect-repo-fn
-                             'graph-impact graph-impact-fn
-                             'affected-tests affected-tests-fn
-                             'read-with-callers read-with-callers-fn
-                             'run-ns-tests run-ns-tests-fn
-                             'lint-changed lint-changed-fn
-                             'verify-changed! verify-changed-fn
-                             'edit-and-verify! edit-and-verify-fn}})
+                  :bindings (merge {'args (or args {})
+                                    'log log-fn
+                                    'phase phase-fn
+                                    'call-tool call-tool-fn
+                                    'call-tool! (fn
+                                                  ([tname] (tool-ok! (call-tool-fn tname {})))
+                                                  ([tname targs] (tool-ok! (call-tool-fn tname targs))))
+                                    'agent agent-fn
+                                    'make-agent make-agent-fn
+                                    'trajectory trajectory-fn
+                                    'parallel parallel-fn
+                                    'pipeline pipeline-fn}
+                                   helper-bindings)})
             healed-script (heal-invalid-string-escapes (str script))
             fut (future
                   (try

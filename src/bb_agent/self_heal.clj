@@ -296,6 +296,35 @@
                   :remaining-dead (outbox/dead-count {})}
            ret-summary (assoc :retention ret-summary)))))))
 
+(defn prune-terminal-social-jobs!
+  "Archive excess terminal (:sent/:failed) social-video jobs beyond `keep-recent`
+   into state/social-video/jobs-archive.edn so jobs.edn stays small and fast."
+  ([] (prune-terminal-social-jobs! {}))
+  ([{:keys [keep-recent] :or {keep-recent 50}}]
+   (let [sv-dir (fs/path (config/home) "state" "social-video")
+         jobs-path (str (fs/path sv-dir "jobs.edn"))
+         archive-path (str (fs/path sv-dir "jobs-archive.edn"))]
+     (if-not (fs/regular-file? jobs-path)
+       {:kept 0 :archived 0}
+       (let [jobs (aio/read-edn-safe jobs-path nil)]
+         (if-not (map? jobs)
+           {:kept 0 :archived 0}
+           (let [terminal? (fn [[_ v]] (#{:sent :failed} (:status v)))
+                 active (remove terminal? jobs)
+                 term (->> (filter terminal? jobs)
+                           (sort-by #(long (or (:since (val %)) 0)) #(compare %2 %1)))
+                 keep-term (take (max 0 (long keep-recent)) term)
+                 drop-term (drop (max 0 (long keep-recent)) term)]
+             (if (empty? drop-term)
+               {:kept (count jobs) :archived 0}
+               (let [existing-arch (let [a (aio/read-edn-safe archive-path nil)]
+                                     (if (map? a) a {}))
+                     next-jobs (into {} (concat active keep-term))
+                     next-arch (into existing-arch drop-term)]
+                 (aio/write-private-file! archive-path (pr-str next-arch))
+                 (aio/write-private-file! jobs-path (pr-str next-jobs))
+                 {:kept (count next-jobs) :archived (count drop-term)})))))))))
+
 (defn format-heal-report [res]
   (if (:applied? res)
     (let [trimmed (long (or (:trimmed-logs res) 0))

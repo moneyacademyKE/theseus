@@ -1,0 +1,239 @@
+(ns bb-agent.workflow-helpers
+  "Cohesive Turbo Code Mode & CodeGraph batch helpers for `run_workflow` SCI
+   scripts (ADRs 0246, 0247, 0251) plus compact prompt-block generation."
+  (:require [bb-agent.code-graph :as code-graph]
+            [bb-agent.graph-changes :as graph-changes]
+            [cheshire.core :as json]
+            [clojure.edn :as edn]
+            [clojure.set :as cset]
+            [clojure.string :as str]
+            [clojure.test :as clj-test]))
+
+(def static-str-ns
+  {'trim str/trim
+   'lower-case str/lower-case
+   'upper-case str/upper-case
+   'split str/split
+   'split-lines str/split-lines
+   'join str/join
+   'replace str/replace
+   'includes? str/includes?
+   'starts-with? str/starts-with?
+   'ends-with? str/ends-with?
+   'blank? str/blank?})
+
+(def static-set-ns
+  {'union cset/union
+   'intersection cset/intersection
+   'difference cset/difference})
+
+(def static-edn-ns
+  {'read-string edn/read-string})
+
+(def static-json-ns
+  {'parse-string json/parse-string
+   'generate-string json/generate-string})
+
+(defn compact-map-output
+  "Per-key smart truncation for oversized workflow map outputs so every key
+   remains visible instead of tail-chopping the last keys off."
+  [val max-chars]
+  (if (and (map? val) (pos? (count val)) (> (count (pr-str val)) max-chars))
+    (let [per-key (max 400 (quot max-chars (max 1 (count val))))]
+      (into (empty val)
+            (map (fn [[k v]]
+                   (let [s (pr-str v)]
+                     (if (> (count s) per-key)
+                       [k {:truncated? true
+                           :chars (count s)
+                           :preview (subs s 0 (min 300 (count s)))}]
+                       [k v]))))
+            val))
+    val))
+
+(defn codemode-prompt-block
+  "Compact Code Mode SDK cheat-sheet injected into the system prompt when
+   `:tools/mode` is `:codemode` or `:hybrid`, or nil in `:classic` mode."
+  [cfg]
+  (when (#{:codemode :hybrid} (:tools/mode cfg))
+    (str "## TURBO CODE MODE (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
+         "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
+         "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
+         "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
+         "- `(inspect-repo dir)` | `(graph-impact \"ns/sym\")` | `(read-with-callers path \"ns/sym\")` | `(affected-tests dir)`\n"
+         "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
+         "- `(lint-changed dir)` (~150ms) | `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
+         "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
+         "Core `t/*` signatures (no `t/help` needed):\n"
+         "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
+         "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000})` | `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})`\n"
+         "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"fn-name\" :code \"(defn ...)\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
+         "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
+         "- `(t/plan {:action \"complete\" :step 1})` | Other tools: `(t/list)` / `(t/help \"name\")`.")))
+
+(defn- path->ns [p]
+  (-> (str p)
+      (str/replace #"^test/" "")
+      (str/replace #"\.clj$" "")
+      (str/replace "/" ".")
+      (str/replace "_" "-")))
+
+(defn build-bindings
+  "Build the Turbo Code Mode + CodeGraph SCI bindings map for one workflow run."
+  [{:keys [cfg call-tool-fn parallel-fn check-cancel! inner-calls]}]
+  (let [read-many-fn (fn [paths]
+                       (into {}
+                             (map vector paths
+                                  (parallel-fn paths #(call-tool-fn "read_file" {:path (str %)})))))
+        sh-many-fn (fn sh-many-fn
+                     ([cmds] (sh-many-fn cmds nil))
+                     ([cmds cwd]
+                      (parallel-fn cmds (fn [c]
+                                          (call-tool-fn "shell"
+                                                        (cond-> {:cmd (str c)}
+                                                          cwd (assoc :cwd (str cwd))))))))
+        grep-many-fn (fn grep-many-fn
+                       ([patterns] (grep-many-fn patterns nil))
+                       ([patterns dir]
+                        (into {}
+                              (map vector patterns
+                                   (parallel-fn patterns
+                                                (fn [pat]
+                                                  (call-tool-fn "search"
+                                                                (cond-> {:pattern (str pat)}
+                                                                  dir (assoc :path (str dir))))))))))
+        edit-many-fn (fn [edits]
+                       (mapv (fn [e]
+                               (check-cancel!)
+                               (call-tool-fn "edit_file" (if (map? e) e {})))
+                             edits))
+        inspect-repo-fn (fn inspect-repo-fn
+                          ([] (inspect-repo-fn (:cwd cfg)))
+                          ([dir]
+                           (let [d (str (or dir (:cwd cfg) "."))
+                                 [st lg ls] (parallel-fn
+                                             [(fn [] (call-tool-fn "git_status" {:cwd d}))
+                                              (fn [] (call-tool-fn "git_log" {:cwd d :limit 5 :oneline true}))
+                                              (fn [] (call-tool-fn "list_files" {:path d :max_depth 2 :max_results 60}))])]
+                             {:git-status st :git-log lg :files ls})))
+        graph-impact-fn (fn graph-impact-fn
+                          ([sym] (graph-impact-fn sym (:cwd cfg)))
+                          ([sym dir]
+                           (code-graph/query (str (or dir (:cwd cfg) "."))
+                                             {:graph_op "impact" :query (str sym)})))
+        affected-tests-fn (fn affected-tests-fn
+                            ([] (affected-tests-fn (:cwd cfg)))
+                            ([dir]
+                             (let [d (str (or dir (:cwd cfg) "."))
+                                   report (graph-changes/analyze {:root d :mode :combined})]
+                               {:files (vec (:files report))
+                                :tests (vec (:tests report))
+                                :architecture (:architecture report)
+                                :coverage (:coverage report)})))
+        read-with-callers-fn (fn read-with-callers-fn
+                               ([path sym] (read-with-callers-fn path sym (:cwd cfg)))
+                               ([path sym dir]
+                                (let [d (str (or dir (:cwd cfg) "."))
+                                      [form callers]
+                                      (parallel-fn
+                                       [(fn [] (call-tool-fn "clj_edit" {:path (str path) :op "read_form" :symbol (str sym)}))
+                                        (fn [] (code-graph/query d {:graph_op "callers" :query (str sym)}))])]
+                                  {:path (str path) :symbol (str sym) :form form :callers callers})))
+        run-ns-tests-fn (fn [ns-names]
+                          (let [syms (mapv #(symbol (str %)) ns-names)
+                                out (java.io.StringWriter.)
+                                summary (binding [*out* out]
+                                          (doseq [s syms] (require s :reload))
+                                          (apply clj-test/run-tests syms))
+                                ok? (and (zero? (:fail summary 0)) (zero? (:error summary 0)))]
+                            (swap! inner-calls conj {:tool/name "repl_eval"
+                                                     :tool/args {:action "test" :namespaces (mapv str syms)}
+                                                     :status (if ok? :ok :error)})
+                            (assoc summary :status (if ok? :ok :error) :output (str out))))
+        lint-changed-fn (fn lint-changed-fn
+                          ([] (lint-changed-fn (:cwd cfg)))
+                          ([dir]
+                           (let [d (str (or dir (:cwd cfg) "."))
+                                 changed (->> (:files (graph-changes/analyze {:root d :mode :combined}))
+                                              (filter #(str/ends-with? (str %) ".clj"))
+                                              vec)]
+                             (if (empty? changed)
+                               {:status :ok :skipped? true :files []}
+                               (call-tool-fn "shell"
+                                             {:cwd d
+                                              :cmd (str "clj-kondo --lint " (str/join " " (map #(pr-str (str %)) changed)))
+                                              :timeout-ms 15000})))))
+        verify-changed-fn (fn verify-changed-fn
+                            ([] (verify-changed-fn (:cwd cfg)))
+                            ([dir]
+                             (let [d (str (or dir (:cwd cfg) "."))
+                                   analysis (affected-tests-fn d)
+                                   changed (filterv #(str/ends-with? (str %) ".clj") (:files analysis))
+                                   test-files (vec (:tests analysis))
+                                   test-nss (mapv path->ns test-files)
+                                   [lint-res test-res]
+                                   (parallel-fn
+                                    [(fn []
+                                       (if (empty? changed)
+                                         {:status :ok :skipped? true :files []}
+                                         (call-tool-fn "shell"
+                                                       {:cwd d
+                                                        :cmd (str "clj-kondo --lint " (str/join " " (map #(pr-str (str %)) changed)))
+                                                        :timeout-ms 15000})))
+                                     (fn []
+                                       (if (empty? test-nss)
+                                         {:status :ok :skipped? true :tests []}
+                                         (let [reqs (str/join " " (map #(str "(quote [" % "])") test-nss))
+                                               syms (str/join " " (map #(str "(quote " % ")") test-nss))]
+                                           (call-tool-fn "shell"
+                                                         {:cwd d
+                                                          :cmd (str "bb -e '(require (quote [clojure.test :as t]) " reqs
+                                                                    ") (let [r (t/run-tests " syms
+                                                                    ")] (System/exit (+ (:fail r) (:error r))))'")
+                                                          :timeout-ms 45000}))))])]
+                               {:changed changed
+                                :affected-tests test-files
+                                :architecture (:architecture analysis)
+                                :lint lint-res
+                                :tests test-res
+                                :ok? (and (= :ok (:status lint-res))
+                                          (= :ok (:status test-res)))})))
+        edit-and-verify-fn (fn edit-and-verify-fn
+                             ([edits] (edit-and-verify-fn edits (:cwd cfg)))
+                             ([edits dir]
+                              (let [d (str (or dir (:cwd cfg) "."))
+                                    paths (->> edits (keep :path) distinct vec)
+                                    snapshots (into {}
+                                                    (keep (fn [p]
+                                                            (let [f (java.io.File. (str p))]
+                                                              (when (.isFile f)
+                                                                [p (slurp f)]))))
+                                                    paths)
+                                    edit-results (edit-many-fn edits)
+                                    verify (verify-changed-fn d)
+                                    lint-failed? (= :error (get-in verify [:lint :status]))]
+                                (if lint-failed?
+                                  (do
+                                    (doseq [[p orig] snapshots]
+                                      (spit (str p) orig))
+                                    {:ok? false
+                                     :rolled-back? true
+                                     :restored-files (vec (keys snapshots))
+                                     :edits edit-results
+                                     :verify verify})
+                                  {:ok? (boolean (:ok? verify))
+                                   :rolled-back? false
+                                   :edits edit-results
+                                   :verify verify}))))]
+    {'read-many read-many-fn
+     'sh-many sh-many-fn
+     'grep-many grep-many-fn
+     'edit-many edit-many-fn
+     'inspect-repo inspect-repo-fn
+     'graph-impact graph-impact-fn
+     'affected-tests affected-tests-fn
+     'read-with-callers read-with-callers-fn
+     'run-ns-tests run-ns-tests-fn
+     'lint-changed lint-changed-fn
+     'verify-changed! verify-changed-fn
+     'edit-and-verify! edit-and-verify-fn}))

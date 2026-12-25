@@ -7,6 +7,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.anti-slop :as anti-slop]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.eval-promote :as eval-promote]
             [bb-agent.config :as config]
             [bb-agent.policy :as policy]
             [clojure.edn :as edn]
@@ -462,9 +463,15 @@
                              :steps [{:tool "read_file" :args {} :output "clean" :duration-ms 5}]}}]]
     (println (format-eval-report (run-eval-suite "builtin-smoke" smoke)))))
 
+(def promote-session-turn! eval-promote/promote-session-turn!)
+
 (defn -main [& args]
   (cond
     (empty? args) (smoke!)
+    (and (<= 3 (count args) 4) (= "from-session" (first args)))
+    (let [[_ sid idx-s out-p] args
+          res (promote-session-turn! sid (parse-long idx-s) out-p)]
+      (println (pr-str res)))
     (and (= 4 (count args)) (= "correction" (first args)))
     (correction-command!
      (fn []

@@ -365,6 +365,30 @@
            (empty? (topical-phrases (str (:rule r)))))
       {:rule-id (:id r) :reason :no-recall-trigger})))
 
+(defn lint-rules
+  "Flag duplicate normalized rules and 30d+ zero-hit stale rules so the static taste prompt stays lean."
+  [rules]
+  (let [norm (fn [s] (-> (str s) str/trim str/lower-case (str/replace #"\s+" " ")))
+        dups (->> rules
+                  (group-by #(norm (:rule %)))
+                  (keep (fn [[k rs]] (when (> (count rs) 1) {:rule k :ids (mapv :id rs)})))
+                  vec)
+        now-ms (System/currentTimeMillis)
+        stale-cutoff (- now-ms (* 30 24 60 60 1000))
+        parse-ms (fn [s]
+                   (try (.toEpochMilli (java.time.Instant/parse (str s)))
+                        (catch java.time.format.DateTimeParseException _ Long/MAX_VALUE)))
+        stale (->> rules
+                   (filter (fn [r]
+                             (and (zero? (long (or (:hits r) (:applied-count r) 0)))
+                                  (:created-at r)
+                                  (< (parse-ms (:created-at r)) stale-cutoff))))
+                   (mapv #(select-keys % [:id :rule :created-at])))]
+    {:total (count rules)
+     :duplicates dups
+     :stale stale
+     :ok? (and (empty? dups) (empty? stale))}))
+
 (defn audit-rules
   "Deterministic hygiene audit over active taste rules (ADR 0192): surfaces
    contradicting term pairs, same-domain redundant term sets, and unreachable

@@ -4,6 +4,7 @@
   handlers in bb-agent.tool.* execute them, and policy predicates see the
   same names."
   (:require [clojure.string]
+            [bb-agent.workflow-helpers :as wf-helpers]
             [bb-agent.workspace-tool-schemas :as workspace]))
 
 (def definitions
@@ -407,25 +408,7 @@
        (not (pos? (long (or (:workflow/depth cfg) 0))))
        (contains? codemode-locked-tools (str name))))
 
-(defn codemode-prompt-block
-  "Compact Code Mode SDK cheat-sheet injected into the system prompt when
-   `:tools/mode` is `:codemode` or `:hybrid`, or nil in `:classic` mode."
-  [cfg]
-  (when (#{:codemode :hybrid} (:tools/mode cfg))
-    (str "## TURBO CODE MODE (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
-         "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
-         "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
-         "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
-         "- `(inspect-repo dir)` | `(graph-impact \"ns/sym\")` | `(read-with-callers path \"ns/sym\")` | `(affected-tests dir)`\n"
-         "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
-         "- `(lint-changed dir)` (~150ms) | `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
-         "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
-         "Core `t/*` signatures (no `t/help` needed):\n"
-         "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
-         "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000})` | `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})`\n"
-         "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"fn-name\" :code \"(defn ...)\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
-         "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
-         "- `(t/plan {:action \"complete\" :step 1})` | Other tools: `(t/list)` / `(t/help \"name\")`.")))
+(def codemode-prompt-block wf-helpers/codemode-prompt-block)
 
 (defn deferred-definitions
   "Tools deferred behind `discover_tools`: opted-in optional tools (under

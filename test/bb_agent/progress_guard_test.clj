@@ -3,12 +3,15 @@
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.doctor :as doctor]
+            [bb-agent.eval-harness :as eval-harness]
             [bb-agent.graph-changes :as graph-changes]
             [bb-agent.plan :as plan]
             [bb-agent.progress-guard :as pg]
             [bb-agent.provider :as provider]
+            [bb-agent.self-heal :as self-heal]
             [bb-agent.stats :as stats]
             [bb-agent.subagent :as subagent]
+            [bb-agent.taste :as taste]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
             [bb-agent.workflow :as workflow]
@@ -341,3 +344,33 @@
         (is (= :ok (:status res)) (:error/message res))
         (is (= "src/bb_agent/stats.clj" (get-in res [:result :rwc :path])))
         (is (map? (get-in res [:result :vc :architecture])))))))
+
+(deftest wave3-taste-lint-eval-from-session-and-social-job-prune
+  (testing "taste/lint-rules flags duplicate rules"
+    (let [lint (taste/lint-rules [{:id "r1" :rule "Be concise" :hits 2}
+                                  {:id "r2" :rule "  be   concise " :hits 1}])]
+      (is (false? (:ok? lint)))
+      (is (= 1 (count (:duplicates lint))))))
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-wave3-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (fs/create-dirs (fs/path home "state" "sessions"))
+        (spit (str (fs/path home "state" "sessions" "telegram-99.edn"))
+              (pr-str [{:model "m" :turn/ok false :turn/timed-out? true
+                        :tool/results [{:tool/name "run_workflow" :status :ok}
+                                       {:tool/name "shell" :status :error :error/message "exit 1"}]}]))
+        (let [promoted (eval-harness/promote-session-turn! "telegram-99" 0)]
+          (is (= 2 (:steps promoted)))
+          (is (fs/regular-file? (:path promoted))))
+        (fs/create-dirs (fs/path home "state" "social-video"))
+        (spit (str (fs/path home "state" "social-video" "jobs.edn"))
+              (pr-str {:a {:status :pending :since 100}
+                       :b {:status :failed :since 10}
+                       :c {:status :failed :since 20}
+                       :d {:status :sent :since 30}}))
+        (let [pruned (self-heal/prune-terminal-social-jobs! {:keep-recent 1})]
+          (is (= 2 (:kept pruned)))
+          (is (= 2 (:archived pruned)))
+          (is (fs/regular-file? (fs/path home "state" "social-video" "jobs-archive.edn")))))
+      (finally
+        (fs/delete-tree home)))))
