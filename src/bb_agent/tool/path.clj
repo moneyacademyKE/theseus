@@ -230,6 +230,30 @@
                          (cond-> {:path path}
                            (seq candidates) (assoc :candidates candidates)))))
 
+(defn- normalize-read-candidates
+  "Generate safe normalized path candidates for read tools when the verbatim
+   path does not exist: strips accidental backticks/quotes, trailing `:LINE`
+   suffixes from grep/stacktrace copy-paste, and (for read_file only)
+   unambiguous Clojure `-` <-> `_` basename swaps (ADR 0260)."
+  [tool-name raw-path]
+  (let [s (str/trim (str raw-path))
+        unwrapped (-> s
+                      (str/replace #"^[`\"']+|[`\"']+$" "")
+                      (str/replace #"^file://" ""))
+        no-line (str/replace unwrapped #":\d+(?:-\d+)?$" "")
+        base-cands (distinct (remove #(or (str/blank? %) (= % raw-path)) [unwrapped no-line]))
+        swap-cands (when (= "read_file" tool-name)
+                     (for [p (cons s base-cands)
+                           :let [pth (expand-tilde p)
+                                 fname (some-> (fs/file-name pth) str)
+                                 parent (fs/parent pth)]
+                           :when (and fname (or (str/includes? fname "-") (str/includes? fname "_")))]
+                       (let [swapped (if (str/includes? fname "-")
+                                       (str/replace fname "-" "_")
+                                       (str/replace fname "_" "-"))]
+                         (if parent (str (fs/path parent swapped)) swapped))))]
+    (distinct (concat base-cands swap-cands))))
+
 (defn checked-read-path [tool-name path]
   (cond
     (str/blank? (or path ""))
@@ -239,7 +263,12 @@
     (let [target (expand-tilde path)]
       (if (fs/exists? target)
         target
-        (not-found-error tool-name path)))))
+        (if-let [resolved (some (fn [c]
+                                  (let [p (expand-tilde c)]
+                                    (when (fs/exists? p) p)))
+                                (normalize-read-candidates tool-name path))]
+          resolved
+          (not-found-error tool-name path))))))
 
 (defn checked-write-path [tool-name path]
   (if (str/blank? (or path ""))

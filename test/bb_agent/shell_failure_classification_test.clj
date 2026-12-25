@@ -3,7 +3,9 @@
    Structured shell failure classification (`classify-shell-failure`) and live
    wiring into `shell` foreground, batch, and `run-verify-cmd!`."
   (:require [babashka.fs :as fs]
+            [bb-agent.tool.path :as path]
             [bb-agent.tool.process :as proc]
+            [bb-agent.tool.shell-diag :as diag]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -46,3 +48,28 @@
         (is (= :command-not-found (:failure/class v127))))
       (finally
         (fs/delete-tree tmp)))))
+
+(deftest v258-rsi-shell-timeout-diagnostics-and-read-path-normalization
+  (testing "smart-default-timeout-ms grants 180s to long build/test/media commands and preserves explicit overrides"
+    (is (= 180000 (diag/smart-default-timeout-ms "bb certify" nil)))
+    (is (= 180000 (diag/smart-default-timeout-ms "bb test" nil)))
+    (is (= 180000 (diag/smart-default-timeout-ms "yt-dlp https://example.com/v" nil)))
+    (is (nil? (diag/smart-default-timeout-ms "echo hi" nil)))
+    (is (= 15000 (diag/smart-default-timeout-ms "bb certify" 15000))))
+  (testing "classify-shell-failure covers :path-not-found and :grep-no-match"
+    (is (= :path-not-found (:class (proc/classify-shell-failure 1 "" "cat: /no/such/file: No such file or directory" "cat /no/such/file"))))
+    (is (= :grep-no-match (:class (proc/classify-shell-failure 1 "" "" "rg nonexistent src/"))))
+    (is (nil? (proc/classify-shell-failure 2 "" "rg: regex parse error" "rg '[' src/"))))
+  (testing "checked-read-path normalizes backticks, :line suffixes, and read_file -/_ swaps without touching edit_file"
+    (let [tmp (fs/create-temp-dir {:prefix "theseus-v258-path-"})
+          real-f (fs/path tmp "code_graph.clj")]
+      (try
+        (spit (str real-f) "(ns code-graph)\n")
+        (is (= (str real-f) (str (path/checked-read-path "read_file" (str "`" real-f "`")))))
+        (is (= (str real-f) (str (path/checked-read-path "read_file" (str real-f ":42")))))
+        (is (= (str real-f) (str (path/checked-read-path "read_file" (str real-f ":10-25")))))
+        (is (= (str real-f) (str (path/checked-read-path "read_file" (str (fs/path tmp "code-graph.clj"))))))
+        (let [edit-miss (path/checked-read-path "edit_file" (str (fs/path tmp "code-graph.clj")))]
+          (is (= :error (:status edit-miss)) "mutating edit_file must NOT silently swap filenames"))
+        (finally
+          (fs/delete-tree tmp))))))

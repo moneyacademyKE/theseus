@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.58.0 - 2026-12-25
+
+### Fixed — Daily RSI Top Failure Signatures: Smart Shell Timeouts, Path/Grep Diagnostics, & `read_file` Path Normalization (ADR 0260)
+
+- **Smart 180s Default Shell Timeout (`src/bb_agent/tool/shell_diag.clj`, `src/bb_agent/tool/process.clj`):** Extracted pure shell diagnostics into `shell_diag.clj` (shrinking `process.clj` 497 → 454 LOC) and added `smart-default-timeout-ms` granting `180000ms` to omitted-timeout build/test/certify/media commands (`bb test`, `bb certify`, `bb binary`, `yt-dlp`, `ffmpeg`, `cargo`, `git push`) — fixing `shell:779bcf767653b128` (×66).
+- **Structured `:path-not-found` & `:grep-no-match` Shell Diagnostics (`src/bb_agent/tool/shell_diag.clj`):** Added `:path-not-found` and `:grep-no-match` (empty `grep`/`rg` exit-1) classes to `classify-shell-failure`, addressing `shell:858a753bf0ab0a3d` (×569) and `shell:3703738a445d03af` (×296).
+- **`read_file` Path Normalization & Unambiguous `-`↔`_` Resolution (`src/bb_agent/tool/path.clj`):** `checked-read-path` now strips accidental backticks/quotes, `file://`, and trailing `:LINE`/`:LINE-LINE` suffixes when the underlying file exists, and for read-only `read_file` auto-resolves exact existing Clojure `-`↔`_` filename swaps (fixing `read_file:fd4ce6531e118c1c` ×71 & `read_file:178d0272f11e8b32` ×48 without ever auto-guessing on mutating `edit_file`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 248 ADRs indexed; what-changed clean", :exit 0}`
+- `shell-failure-classification-test`: `{:tests 3, :assertions 32, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.57.0 - 2026-12-25
 
 ### Fixed & Added — Factual Drift Gate (`:docs-drift`) & Multi-Release Change Intelligence (ADR 0259)

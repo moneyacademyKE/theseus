@@ -5,6 +5,7 @@
             [bb-agent.security :as security]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
+            [bb-agent.tool.shell-diag :as diag]
             [bb-agent.tool.shell-jobs :as jobs]
             [bb-agent.tool.subprocess :as child]
             [cheshire.core :as json]
@@ -55,59 +56,14 @@
 (def ^:private job-kill! jobs/kill!)
 
 (defn extract-failure-footprint
-  "Extract up to 12 high-signal failure lines (FAIL/ERROR/expected/actual/Exception/file:line)
-   from shell stdout/stderr so the model pinpoints the root cause without follow-up slicing (ADR 0141)."
+  "Delegate to `bb-agent.tool.shell-diag/extract-failure-footprint`."
   [stdout stderr]
-  (let [combined (str (or stderr "") "\n" (or stdout ""))
-        lines (str/split-lines combined)
-        pat #"(?i)(?:FAIL in|ERROR in|expected:|actual:|Exception|Error:|Syntax error|AssertionError|:\d+:\d+:|:\d+\)|exit code [1-9])"]
-    (->> lines
-         (map str/trim)
-         (remove str/blank?)
-         (filter #(re-find pat %))
-         distinct
-         (take 12)
-         vec)))
+  (diag/extract-failure-footprint stdout stderr))
 
 (defn classify-shell-failure
-  "Pure: classify high-frequency shell exit codes and stderr/stdout signatures
-   into {:class kw :hint str}, or nil for ordinary app/test exits (ADR 0208)."
+  "Delegate to `bb-agent.tool.shell-diag/classify-shell-failure`."
   [exit-code stdout stderr cmd]
-  (let [code (when (number? exit-code) (long exit-code))
-        text (str (or stderr "") "\n" (or stdout ""))
-        low (str/lower-case text)]
-    (cond
-      (or (= 127 code) (str/includes? low "command not found"))
-      (let [bin (or (second (re-find #"(?i)(?:sh|zsh|bash):\s*(?:line \d+:\s*)?([^\s:]+):\s*command not found" text))
-                    (first (str/split (str/trim (str (or cmd ""))) #"\s+")))]
-        {:class :command-not-found
-         :hint (str "Command '" (or bin "unknown") "' not found (exit 127). Check spelling, run 'which "
-                    (or bin "cmd") "' / check PATH (/opt/homebrew/bin, ~/.local/bin), or prefix local scripts with './'.")})
-
-      (or (= 126 code) (str/includes? low "exec format error")
-          (and (str/includes? low "permission denied") (not (str/includes? low "publickey"))))
-      {:class :not-executable
-       :hint (str "Not executable / permission denied (exit " (or code 126)
-                  "). Run 'chmod +x <file>', verify the shebang, or invoke via an explicit interpreter (e.g. 'bb <script>').")}
-
-      (contains? #{137 143} code)
-      {:class :signal-killed
-       :hint (str "Process killed by signal (exit " code ", likely OOM or SIGKILL/SIGTERM). Narrow scope or run with {:background true}.")}
-
-      (or (str/includes? low "no such task:") (str/includes? low "could not locate ") (str/includes? low "task not found"))
-      {:class :bb-task-or-ns-missing
-       :hint "Babashka task or namespace not found. Run 'bb tasks' or check bb.edn :paths and namespace hyphens vs underscores."}
-
-      (or (str/includes? low "not a git repository") (str/includes? low "not a valid object name")
-          (str/includes? low "pathspec ") (and (= 128 code) (str/includes? (str/lower-case (str (or cmd ""))) "git")))
-      {:class :git-error
-       :hint (str "Git error (exit " (or code 128) "). Verify :cwd is the repo root, check 'git branch --show-current' / 'git status --short', or verify refs.")}
-
-      (or (str/includes? low "syntax error near unexpected token") (str/includes? low "unexpected eof while looking for matching"))
-      {:class :shell-syntax
-       :hint (str "Shell syntax error (exit " (or code 2) "). Check unbalanced quotes/escaping; for Clojure prefer repl_eval or bb_eval.")}
-
-      :else nil)))
+  (diag/classify-shell-failure exit-code stdout stderr cmd))
 
 (defn run-verify-cmd!
   "Safe inline verification runner used by compound `edit_file` `:verify_cmd` (ADR 0141)."
@@ -176,8 +132,9 @@
           cwd*
           (if background
             (start-background-job! cmd cwd*)
-            (let [r (run-bounded-process! (platform/shell-argv cmd)
-                                          {:dir cwd* :timeout-ms timeout-ms})
+            (let [eff-timeout (diag/smart-default-timeout-ms cmd timeout-ms)
+                  r (run-bounded-process! (platform/shell-argv cmd)
+                                          {:dir cwd* :timeout-ms eff-timeout})
                   body (assoc (select-keys r [:stdout :stderr :exit/code :timeout-ms])
                               :cwd (str cwd*))]
               (cond
