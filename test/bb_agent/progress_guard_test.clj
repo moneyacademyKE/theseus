@@ -1,5 +1,6 @@
 (ns bb-agent.progress-guard-test
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.doctor :as doctor]
@@ -475,3 +476,43 @@
           (is (= 1 (count (usage/load-events)))))
         (finally
           (fs/delete-tree home))))))
+
+(deftest v255-edn-cache-workflow-kit-and-rollback-guard
+  (testing "aio/read-edn-cached hits cache on repeated reads and increments cache-stats"
+    (let [dir (str (fs/create-temp-dir {:prefix "theseus-v255-"}))
+          p (str (fs/path dir "sample.edn"))]
+      (try
+        (spit p (pr-str {:k 42}))
+        (aio/invalidate-edn-cache! p)
+        (let [before (aio/cache-stats)
+              v1 (aio/read-edn-cached p {})
+              v2 (aio/read-edn-cached p {})
+              after (aio/cache-stats)]
+          (is (= {:k 42} v1 v2))
+          (is (> (:hits after) (:hits before))))
+        (finally
+          (fs/delete-tree dir)))))
+  (testing "workflow_kit file-outline, check-syntax, and search-and-read work inside run_workflow"
+    (let [res (workflow/run-workflow!
+               {:script "{:outline (file-outline \"src/bb_agent/stats.clj\")
+                          :syntax (check-syntax [\"src/bb_agent/stats.clj\"])}"
+                :description "v255 kit test"}
+               {:workflow/call-tool (fn [tname _] {:tool/name tname :status :ok :output "ok"})})]
+      (is (= :ok (:status res)) (:error/message res))
+      (is (= :ok (get-in res [:result :outline :status])))
+      (is (some #(= "print-all!" (:name %)) (get-in res [:result :outline :defs])))
+      (is (true? (get-in res [:result :syntax 0 :ok?])))))
+  (testing "progress_guard does not credit rolled-back edit-and-verify! as progress"
+    (let [t0 1000000
+          t1 (+ t0 (* 5 60 1000))
+          tr0 (pg/new-tracker t0)
+          obs (pg/observe-round tr0
+                                [{:tool/name "run_workflow" :tool/args {}}]
+                                [{:tool/name "run_workflow" :status :ok
+                                  :result {:ok? false :rolled-back? true}
+                                  :workflow/inner-calls [{:tool/name "edit_file"
+                                                          :tool/args {:path "a.clj"}
+                                                          :status :ok}]}]
+                                {:now-ms t1})]
+      (is (= t0 (:last-progress-ms (:tracker obs)))
+          "rolled-back edit must not reset stagnant clock"))))

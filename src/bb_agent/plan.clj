@@ -39,7 +39,7 @@
 
 (defn load-plan [session-id]
   (when-not (str/blank? (str (or session-id "")))
-    (aio/read-edn-safe (plan-file session-id) nil)))
+    (aio/read-edn-cached (plan-file session-id) nil)))
 
 (defn has-active-plan? [session-id]
   (let [p (load-plan session-id)]

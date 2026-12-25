@@ -267,6 +267,10 @@
     doctor {:doc "Run the health-check matrix. Usage: bb doctor"
             :requires ([bb-agent.cli :as cli])
             :task (apply cli/-main "doctor" *command-line-args*)}
+    doctor:fix {:doc "Run self-heal (stale plans, bloated sessions, usage/social compaction) then bb doctor."
+                :requires ([bb-agent.self-heal :as sh] [bb-agent.cli :as cli])
+                :task (do (println (sh/format-heal-report (sh/heal! {:apply? true})))
+                          (apply cli/-main "doctor" *command-line-args*))}
    schedule {:doc "Schedule commands. Usage: bb schedule add/list/remove/run ..."
              :requires ([bb-agent.cli :as cli])
              :task (apply cli/-main "schedule" *command-line-args*)}

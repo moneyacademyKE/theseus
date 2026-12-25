@@ -150,6 +150,20 @@
       (finally
         (.unlock jlock)))))
 
+(def ^:private edn-file-cache (atom {}))
+(def ^:private edn-cache-metrics (atom {:hits 0 :misses 0}))
+(def ^:private max-edn-cache-entries 256)
+
+(defn cache-stats
+  "Return {:hits N :misses M :entries K} for `read-edn-cached`."
+  []
+  (assoc @edn-cache-metrics :entries (count @edn-file-cache)))
+
+(defn invalidate-edn-cache!
+  "Evict one path (or all paths) from the `read-edn-cached` map."
+  ([] (reset! edn-file-cache {}))
+  ([path] (swap! edn-file-cache dissoc (str path))))
+
 (defn read-edn-safe
   "Read EDN from path, returning default-val if missing, blank, or corrupt."
   [path default-val]
@@ -162,6 +176,27 @@
             (if (nil? parsed) default-val parsed))))
       (catch Exception _ default-val))
     default-val))
+
+(defn read-edn-cached
+  "Bounded (mtime, size) cached wrapper around `read-edn-safe`.
+   Avoids re-parsing unchanged EDN files on hot paths (plan, beads, taste, episodic)."
+  [path default-val]
+  (let [p-str (str path)]
+    (if-not (fs/regular-file? path)
+      default-val
+      (let [mtime (.toMillis (fs/last-modified-time path))
+            sz (fs/size path)
+            cached (get @edn-file-cache p-str)]
+        (if (and cached (= mtime (:mtime cached)) (= sz (:size cached)))
+          (do (swap! edn-cache-metrics update :hits inc)
+              (:val cached))
+          (let [val (read-edn-safe path default-val)]
+            (swap! edn-cache-metrics update :misses inc)
+            (swap! edn-file-cache
+                   (fn [m]
+                     (assoc (if (>= (count m) max-edn-cache-entries) {} m)
+                            p-str {:mtime mtime :size sz :val val})))
+            val))))))
 
 (defn atomic-mutate-edn!
   "Apply (f current-state) -> {:state' new-state :result r} under both JVM and

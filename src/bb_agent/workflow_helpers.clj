@@ -3,6 +3,7 @@
    scripts (ADRs 0246, 0247, 0251) plus compact prompt-block generation."
   (:require [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-changes :as graph-changes]
+            [bb-agent.workflow-kit :as wf-kit]
             [cheshire.core :as json]
             [clojure.edn :as edn]
             [clojure.set :as cset]
@@ -110,9 +111,10 @@
          "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
          "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
          "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
-         "- `(inspect-repo dir)` | `(find-symbol \"ns/sym\")` | `(graph-impact \"ns/sym\")` | `(call-path from to)` | `(read-with-callers path \"ns/sym\")`\n"
-         "- `(affected-tests dir)` | `(diff-summary dir)` | `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
-         "- `(lint-changed dir)` (~150ms) | `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
+         "- `(inspect-repo dir)` | `(find-symbol \"ns/sym\")` | `(graph-impact \"ns/sym\")` | `(graph-context \"ns/sym\")` | `(graph-callees \"ns/sym\")` | `(call-path from to)`\n"
+         "- `(file-outline p)` | `(read-range p 1 80)` | `(read-with-callers p \"ns/sym\")` | `(search-and-read pat dir 4)` | `(changed-files dir)` | `(diff-summary dir)`\n"
+         "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])` | `(check-syntax [p])`\n"
+         "- `(lint-changed dir)` (~150ms) | `(test-file p)` / `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
          "Core `t/*` signatures (no `t/help` needed):\n"
          "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
@@ -297,18 +299,24 @@
                                    :rolled-back? false
                                    :edits edit-results
                                    :verify verify}))))]
-    {'read-many read-many-fn
-     'sh-many sh-many-fn
-     'grep-many grep-many-fn
-     'edit-many edit-many-fn
-     'inspect-repo inspect-repo-fn
-     'graph-impact graph-impact-fn
-     'find-symbol find-symbol-fn
-     'call-path call-path-fn
-     'diff-summary diff-summary-fn
-     'affected-tests affected-tests-fn
-     'read-with-callers read-with-callers-fn
-     'run-ns-tests run-ns-tests-fn
-     'lint-changed lint-changed-fn
-     'verify-changed! verify-changed-fn
-     'edit-and-verify! edit-and-verify-fn}))
+    (merge
+     (wf-kit/build-kit-bindings {:cfg cfg
+                                 :call-tool-fn call-tool-fn
+                                 :parallel-fn parallel-fn
+                                 :inner-calls inner-calls
+                                 :check-delimiters-fn check-delimiters})
+     {'read-many read-many-fn
+      'sh-many sh-many-fn
+      'grep-many grep-many-fn
+      'edit-many edit-many-fn
+      'inspect-repo inspect-repo-fn
+      'graph-impact graph-impact-fn
+      'find-symbol find-symbol-fn
+      'call-path call-path-fn
+      'diff-summary diff-summary-fn
+      'affected-tests affected-tests-fn
+      'read-with-callers read-with-callers-fn
+      'run-ns-tests run-ns-tests-fn
+      'lint-changed lint-changed-fn
+      'verify-changed! verify-changed-fn
+      'edit-and-verify! edit-and-verify-fn})))

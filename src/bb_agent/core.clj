@@ -325,6 +325,8 @@
                                  :memory/matches memory-matches
                                  :semantic/context semantic-ctx
                                  :assistant/final final-content)
+                    (:turn/started-at-ms turn)
+                    (assoc :turn/duration-ms (- (System/currentTimeMillis) (long (:turn/started-at-ms turn))))
                     (:context/telemetry cfg) (assoc :context/telemetry (:context/telemetry cfg)))]
     (session/touch-metadata! id cfg)
     (session/append-turn! id completed)
@@ -647,6 +649,7 @@
                              (conj {:role :system :content (str "[System: " (:reason cg-eval) "]")}))
               turn (cond-> {:tool/requests []
                             :tool/results []
+                            :turn/started-at-ms turn-t0
                             :turn/startup-ms startup-ms}
                      turn-archetype (assoc :turn/archetype (:id turn-archetype)))
               rounds-left max-rounds

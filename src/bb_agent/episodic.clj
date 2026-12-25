@@ -23,7 +23,7 @@
 (defn- lock-path [] (str (fs/path (config/home) "state" ".episodic.lock")))
 
 (defn load-store []
-  (let [d (aio/read-edn-safe (store-path) {:memories {} :by-hash {}})]
+  (let [d (aio/read-edn-cached (store-path) {:memories {} :by-hash {}})]
     (if (and (map? d) (map? (:memories d)))
       (merge {:by-hash {}} d)
       {:memories {} :by-hash {}})))

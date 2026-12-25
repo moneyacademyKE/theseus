@@ -117,11 +117,15 @@
                                    m))
                                (:file-edits tracker)
                                pairs))
-         productive-mutation? (boolean
-                               (some (fn [[req res]]
-                                       (when (and (= :ok (:status res)) (edit-path req))
-                                         (<= (long (get file-edits* (str (edit-path req)) 0)) 3)))
-                                     pairs))
+         rolled-back? (boolean (some #(and (= "run_workflow" (:tool/name %))
+                                           (true? (get-in % [:result :rolled-back?])))
+                                     (or tool-results [])))
+         productive-mutation? (and (not rolled-back?)
+                                   (boolean
+                                    (some (fn [[req res]]
+                                            (when (and (= :ok (:status res)) (edit-path req))
+                                              (<= (long (get file-edits* (str (edit-path req)) 0)) 3)))
+                                          pairs)))
          last-progress* (if (or verified? progressed? delivered? productive-mutation?)
                           now
                           (long (or (:last-progress-ms tracker) started-at)))

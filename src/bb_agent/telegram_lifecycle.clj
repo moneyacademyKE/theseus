@@ -36,6 +36,7 @@
             [bb-agent.telegram-polls :as polls]
             [bb-agent.telegram-social-video :as social-video]
             [bb-agent.telegram-state :as state]
+            [bb-agent.usage :as usage]
             [bb-agent.version :as version]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -354,6 +355,9 @@
    (Thread.
     (fn []
       (swap! lifecycle assoc :running? false)
+      (try (usage/flush-pending!)
+           (catch Exception e
+             (recovered/report! :bb-agent.telegram-lifecycle/shutdown-usage-flush e)))
       (let [deadline (+ (System/currentTimeMillis) grace-ms)]
         (while (and (or (:in-cycle? @lifecycle)
                         (seq @in-flight-updates))

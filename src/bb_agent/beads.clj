@@ -38,7 +38,7 @@
 (defn load-store
   "Read `.beads/tasks.edn` safely; returns {:beads {}} on missing or corrupt data."
   [ws]
-  (let [d (aio/read-edn-safe (store-path ws) {:beads {}})]
+  (let [d (aio/read-edn-cached (store-path ws) {:beads {}})]
     (if (and (map? d) (map? (:beads d)))
       d
       {:beads {}})))

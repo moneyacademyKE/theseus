@@ -3,7 +3,9 @@
    No new infra, no daemon: reads usage events and the outbox, and returns
    one plain map. `bb stats` prints it."
   (:require [babashka.fs :as fs]
+            [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.fallback :as fallback]
             [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -85,7 +87,8 @@
          timed-out (count (filter :turn/timed-out? turns))
          prog-halted (count (filter :turn/progress-halted? turns))
          prefix-changes (reduce + 0 (map #(long (or (:cache/prefix-changes %) 0)) turns))
-         startups (sort (keep :turn/startup-ms turns))]
+         startups (sort (keep :turn/startup-ms turns))
+         durations (sort (keep :turn/duration-ms turns))]
      {:sessions (count files)
       :turns (count turns)
       :tools/total total-tools
@@ -96,7 +99,9 @@
       :halts/timed-out timed-out
       :halts/progress-guard prog-halted
       :cache/prefix-changes prefix-changes
-      :startup/median-ms (or (percentile startups 0.5) 0)})))
+      :startup/median-ms (or (percentile startups 0.5) 0)
+      :duration/median-ms (or (percentile durations 0.5) 0)
+      :duration/p90-ms (or (percentile durations 0.9) 0)})))
 
 (defn print-speed-summary!
   "Print a one-screen turn efficiency scorecard from recent Telegram sessions."
@@ -108,16 +113,23 @@
      (println (format "tools/turn: median=%d, p90=%d (total=%d, errors=%.1f%%)"
                       (:tools/median s) (:tools/p90 s) (:tools/total s) (:errors/pct s)))
      (println (format "codemode:   %d/%d turns used run_workflow" (:workflow/turns s) (:turns s)))
-     (println (format "halts:      %d timed-out, %d progress-guard | cache prefix shifts: %d | startup median: %dms"
-                      (:halts/timed-out s) (:halts/progress-guard s)
-                      (:cache/prefix-changes s) (:startup/median-ms s))))))
+     (println (format "duration:   median=%.1fs, p90=%.1fs | startup median: %dms"
+                      (/ (:duration/median-ms s) 1000.0) (/ (:duration/p90-ms s) 1000.0)
+                      (:startup/median-ms s)))
+     (println (format "halts:      %d timed-out, %d progress-guard | cache prefix shifts: %d"
+                      (:halts/timed-out s) (:halts/progress-guard s) (:cache/prefix-changes s))))))
 
 (defn print-all!
-  "Unified one-screen ops dashboard: usage, outbox, speed scorecard, and taste lint."
+  "Unified one-screen ops dashboard: usage, outbox, speed scorecard, taste, cooldowns, and EDN cache."
   []
   (print-summary!)
   (println)
   (print-speed-summary!)
+  (let [cs (aio/cache-stats)
+        cds (fallback/cooldown-status)]
+    (println (format "edn-cache:  %d hit(s), %d miss(es), %d entry(s)"
+                     (:hits cs) (:misses cs) (:entries cs)))
+    (println (format "cooldowns:  %s" (if (seq cds) (pr-str cds) "none"))))
   (when-let [lint-fn (requiring-resolve 'bb-agent.taste/lint-rules)]
     (let [tl (lint-fn)]
       (println (format "taste:      %d rule(s), %d dup(s), %d stale (%s)"

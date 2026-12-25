@@ -337,6 +337,31 @@
          :message (format "stale-locks=%d, archives=%.1f MB"
                           (count stale-locks) (/ arch-bytes 1048576.0))}))))
 
+(defn check-codegraph-cache
+  "Report ~/.cache/theseus/graph persisted CodeGraph fact count & disk size."
+  []
+  (let [gdir (fs/path (System/getProperty "user.home") ".cache" "theseus" "graph")]
+    (if-not (fs/directory? gdir)
+      {:status :ok :check :codegraph-cache :message "CodeGraph cache not warmed yet (optional)"}
+      (let [files (vec (fs/glob (str gdir) "**/*"))
+            reg (filterv fs/regular-file? files)
+            bytes (reduce + 0 (map fs/size reg))]
+        {:status :ok
+         :check :codegraph-cache
+         :message (format "%d cached graph file(s) (%.2f MB)" (count reg) (/ bytes 1048576.0))}))))
+
+(defn check-eval-trajectories
+  "Report saved eval_harness trajectories count & size."
+  []
+  (let [tdir (fs/path (config/home) "state" "eval" "trajectories")]
+    (if-not (fs/directory? tdir)
+      {:status :ok :check :eval-trajectories :message "0 saved eval trajectories"}
+      (let [files (vec (fs/glob (str tdir) "*.edn"))
+            bytes (reduce + 0 (map fs/size files))]
+        {:status :ok
+         :check :eval-trajectories
+         :message (format "%d trajectory fixture(s) (%.1f KB)" (count files) (/ bytes 1024.0))}))))
+
 (defn run-checks
   ([] (run-checks {}))
   ([{:keys [deep?]}]
@@ -368,7 +393,9 @@
                   (check-social-video-health)
                   (check-session-bloat)
                   (check-usage-bloat)
-                  (check-state-hygiene)]
+                  (check-state-hygiene)
+                  (check-codegraph-cache)
+                  (check-eval-trajectories)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]

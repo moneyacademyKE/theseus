@@ -32,7 +32,7 @@
 (defn load-store
   "Read `<home>/state/taste.edn` safely, returning `{:rules {} :by-key {}}` when absent/corrupt."
   []
-  (let [d (aio/read-edn-safe (store-path) {:rules {} :by-key {}})]
+  (let [d (aio/read-edn-cached (store-path) {:rules {} :by-key {}})]
     (if (and (map? d) (map? (:rules d)))
       (merge {:by-key {}} d)
       {:rules {} :by-key {}})))

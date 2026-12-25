@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.55.0 - 2026-12-25
+
+### Added & Optimized — 23 Structural Improvements: Universal EDN Cache, Workflow Kit, Duration Telemetry, & `bb doctor:fix` (ADR 0257)
+
+- **Wave 1 — Universal `(mtime, size)` EDN Cache (`atomic_io.clj`, `plan.clj`, `beads.clj`, `taste.clj`, `episodic.clj`):** Added bounded `aio/read-edn-cached` + `aio/cache-stats` and wired `plan/load-plan`, `beads/load-store`, `taste/load-store`, and `episodic/load-store` through it (eliminating repeated per-round/per-turn EDN parses of `.beads/tasks.edn`, plans, taste, and episodic stores).
+- **Wave 2 — Supercharged Workflow Kit (`workflow_kit.clj`, `workflow_helpers.clj`):** Added `(changed-files dir)`, `(file-outline path)`, `(read-range path start end)`, `(test-file path)`, `(graph-context sym dir)`, `(graph-callees sym dir)`, `(search-and-read pat dir limit)`, and `(check-syntax paths)` inside `run_workflow` SCI bindings and `codemode-prompt-block`.
+- **Wave 3 — Resilience & Telemetry (`telegram_lifecycle.clj`, `core.clj`, `progress_guard.clj`, `stats.clj`):** Flush buffered usage telemetry on SIGTERM shutdown, record `:turn/duration-ms` on every finished turn, surface median/p90 duration + provider cooldowns + EDN cache stats in `bb stats:speed` / `bb stats:all`, and guard `progress_guard` against crediting rolled-back `edit-and-verify!` edits.
+- **Wave 4 — Doctor & Self-Heal (`doctor.clj`, `bb.edn`):** Added `:codegraph-cache` and `:eval-trajectories` checks to `bb doctor` (`19/19` checks) and one-command `bb doctor:fix`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 19, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.54.0 - 2026-12-25
 
 ### Added & Optimized — 13 More Significant Improvements: Async Usage Flush, Universal Caches, CodeGraph Workflow Primitives, & Adaptive Stream Timeouts (ADR 0256)
