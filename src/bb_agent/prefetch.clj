@@ -64,6 +64,28 @@
           (println (str "prefetch read skipped for " raw ": " (.getMessage e))))
         nil))))
 
+(defn- codegraph-prefetch-hint [base paths]
+  (let [clj-paths (filterv #(str/ends-with? (str %) ".clj") paths)]
+    (when (seq clj-paths)
+      (try
+        (when-let [idx-fn (requiring-resolve 'bb-agent.code-graph/index)]
+          (when-let [rec-fn (requiring-resolve 'bb-agent.code-graph/recommendations)]
+            (let [g (idx-fn base)
+                  ids (->> (:defs g)
+                           (keep (fn [[id d]]
+                                   (when (some #(str/ends-with? (str (:file d)) (str %)) clj-paths)
+                                     id)))
+                           (take 24)
+                           vec)
+                  tests (when (seq ids) (->> (rec-fn g ids) (map :file) distinct (take 5) vec))]
+              (when (seq tests)
+                (str "### CodeGraph affected tests (Turn-0)\n"
+                     (str/join "\n" (map #(str "- " %) tests)))))))
+        (catch Exception e
+          (binding [*out* *err*]
+            (println "[prefetch] codegraph hint skipped:" (.getMessage e)))
+          nil)))))
+
 (defn prefetch-block
   "Build a bounded Turn-0 prefetch block for files explicitly named in `prompt`,
    or nil when no existing non-secret files are referenced (zero overhead on
@@ -74,7 +96,8 @@
         paths (extract-prompt-paths prompt base)]
     (when (seq paths)
       (let [parts (keep identity
-                        (concat [(git-short-status base)]
+                        (concat [(git-short-status base)
+                                 (codegraph-prefetch-hint base paths)]
                                 (map #(preview-file base %) paths)))
             raw (str "## TURN-0 PREFETCH (deterministic, zero tool calls)\n\n"
                      (str/join "\n\n" parts))]

@@ -238,6 +238,58 @@
 (defn save-turns! [session-id turns]
   (atomic-mutate-session! session-id (constantly (vec turns))))
 
+(defn slim-old-turn
+  "Shrink an older persisted turn while keeping all conversation text, telemetry,
+   and compact tool-call outcomes intact for history, search, and stats:speed."
+  [turn]
+  (if-not (map? turn)
+    turn
+    (-> turn
+        (dissoc :tool/requests)
+        (update :tool/results
+                (fn [rs]
+                  (mapv (fn [r]
+                          (cond-> {:tool/name (:tool/name r)
+                                   :status (:status r)}
+                            (= :error (:status r))
+                            (assoc :error/message
+                                   (let [m (str (or (:error/message r) ""))]
+                                     (subs m 0 (min 160 (count m)))))))
+                        (or rs [])))))))
+
+(defn compact-session-file!
+  "Losslessly archive older turns of `session-id` beyond `keep-full` (default 5)
+   into state/sessions/archive/<id>.edn and slim them in the hot session file."
+  ([session-id] (compact-session-file! session-id {}))
+  ([session-id {:keys [keep-full] :or {keep-full 5}}]
+   (let [p (session-file session-id)]
+     (if-not (fs/regular-file? p)
+       {:compacted? false :before-bytes 0 :after-bytes 0}
+       (let [before (fs/size p)
+             turns (load-turns session-id)
+             n (count turns)
+             keep-n (max 1 (long keep-full))]
+         (if (<= n keep-n)
+           {:compacted? false :before-bytes before :after-bytes before}
+           (let [split-idx (- n keep-n)
+                 old-turns (subvec turns 0 split-idx)
+                 hot-turns (subvec turns split-idx)
+                 arch-dir (fs/path (fs/parent p) "archive")
+                 arch-file (fs/path arch-dir (str (safe-session-id session-id) ".edn"))
+                 existing-arch (if (fs/regular-file? arch-file)
+                                 (let [v (aio/read-edn-safe (str arch-file) [])]
+                                   (if (vector? v) v []))
+                                 [])]
+             (fs/create-dirs arch-dir)
+             (aio/write-private-file! (str arch-file)
+                                      (pr-str (into existing-arch old-turns)))
+             (save-turns! session-id (into (mapv slim-old-turn old-turns) hot-turns))
+             {:compacted? true
+              :session-id session-id
+              :archived-turns (count old-turns)
+              :before-bytes before
+              :after-bytes (fs/size p)})))))))
+
 (def ^:private metadata-file-cache
   "Bounded per-file (mtime, size) cache for session metadata EDN maps (ADR 0116).
    Keyed by absolute path string; corrupt/unreadable files are never cached."

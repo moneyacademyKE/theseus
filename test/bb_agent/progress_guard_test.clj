@@ -400,3 +400,31 @@
             (is (= :archived (:status (plan/load-plan "stale-plan-sess")))))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest v252-rolling-session-compaction-archives-and-shrinks-hot-file
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v252-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (let [big (apply str (repeat 4000 "x"))
+              turns (mapv (fn [i]
+                            {:user/input (str "turn-" i)
+                             :assistant/final (str "reply-" i)
+                             :tool/requests [{:tool/name "shell" :tool/args {:cmd big}}]
+                             :tool/results [{:tool/name "shell" :status :ok :stdout big}]})
+                          (range 8))]
+          (session/save-turns! "compact-sess" turns)
+          (let [res (session/compact-session-file! "compact-sess" {:keep-full 2})
+                after-turns (session/load-turns "compact-sess")
+                arch-file (fs/path home "state" "sessions" "archive" "compact-sess.edn")]
+            (is (true? (:compacted? res)))
+            (is (= 6 (:archived-turns res)))
+            (is (< (:after-bytes res) (:before-bytes res)))
+            (is (= 8 (count after-turns)))
+            (is (nil? (:stdout (first (:tool/results (first after-turns)))))
+                "older turns have raw tool payloads slimmed")
+            (is (= big (:stdout (first (:tool/results (last after-turns)))))
+                "newest keep-full turns stay verbatim")
+            (is (fs/regular-file? arch-file)
+                "raw older turns are archived losslessly"))))
+      (finally
+        (fs/delete-tree home)))))

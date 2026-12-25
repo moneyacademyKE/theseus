@@ -17,7 +17,11 @@
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.retention :as retention]
-            [clojure.edn :as edn]))
+            [bb-agent.session :as session]
+            [clojure.edn :as edn]
+            [clojure.string :as str]))
+
+(declare archive-stale-plans! prune-terminal-social-jobs! compact-bloated-sessions!)
 
 (def ^:private known-edn-schemas
   [["state/review-queue.edn" []]
@@ -275,7 +279,10 @@
                            0)
              ;; The upload worker owns recovery. An interrupted or unconfirmed
              ;; upload might already be visible on Telegram; never requeue it.
-             ep-cons (episodic/consolidate! {:now-ms now-ms})]
+             ep-cons (episodic/consolidate! {:now-ms now-ms})
+             stale-plans (archive-stale-plans! {:now-ms now-ms})
+             pruned-sv (prune-terminal-social-jobs!)
+             compacted-sess (compact-bloated-sessions!)]
          (cond-> {:applied? true
                   :dry-run? false
                   :created-dirs (:missing-dirs diag)
@@ -292,6 +299,9 @@
                   :trimmed-logs trimmed-logs
                   :swept-leases (long (:swept lease-sweep))
                   :episodic-consolidated ep-cons
+                  :archived-stale-plans (:archived stale-plans)
+                  :pruned-social-jobs (:archived pruned-sv)
+                  :compacted-sessions (:compacted compacted-sess)
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}
            ret-summary (assoc :retention ret-summary)))))))
@@ -347,6 +357,25 @@
                  (aio/write-private-file! archive-path (pr-str next-arch))
                  (aio/write-private-file! jobs-path (pr-str next-jobs))
                  {:kept (count next-jobs) :archived (count drop-term)})))))))))
+
+(defn compact-bloated-sessions!
+  "Losslessly compact any hot session file exceeding `max-bytes` (default 5 MB)
+   by archiving raw tool payloads of turns older than `keep-full` (default 5)."
+  ([] (compact-bloated-sessions! {}))
+  ([{:keys [max-bytes keep-full]
+     :or {max-bytes (* 5 1024 1024) keep-full 5}}]
+   (let [sdir (fs/path (config/home) "state" "sessions")]
+     (if-not (fs/directory? sdir)
+       {:compacted 0 :results []}
+       (let [results
+             (vec
+              (keep (fn [f]
+                      (when (> (fs/size f) (long max-bytes))
+                        (let [sid (str/replace (fs/file-name f) #"\.edn$" "")]
+                          (session/compact-session-file! sid {:keep-full keep-full}))))
+                    (fs/glob (str sdir) "*.edn")))]
+         {:compacted (count (filter :compacted? results))
+          :results results})))))
 
 (defn format-heal-report [res]
   (if (:applied? res)

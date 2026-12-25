@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.52.0 - 2026-12-25
+
+### Added & Improved — Rolling Lossless Session Compaction (-83% Hot Size), Turn-0 CodeGraph Prefetch, & Unified Self-Heal (ADR 0254)
+
+- **Rolling Lossless Session Compaction (`src/bb_agent/session.clj`, `src/bb_agent/self_heal.clj`, ADR 0254):** Added `session/compact-session-file!` and `self-heal/compact-bloated-sessions!` — keeps the newest 5 turns verbatim, archives raw older turns losslessly to `state/sessions/archive/`, and slims older hot turns (live pass shrank 8 bloated sessions from **65.28 MB → 11.09 MB**, restoring `bb doctor` to `15/15 [OK]`).
+- **Turn-0 CodeGraph Affected-Test Prefetch (`src/bb_agent/prefetch.clj`):** Automatically attaches CodeGraph-ranked affected test files to the Turn-0 prefetch block whenever a prompt names `.clj` files (zero tool calls).
+- **Unified `self-heal/heal!` Hygiene (`src/bb_agent/self_heal.clj`):** Wired `archive-stale-plans!`, `prune-terminal-social-jobs!`, and `compact-bloated-sessions!` into `heal!` so boot/periodic self-heal keeps `state/` permanently lean.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:ok 15, :errors 0, :exit 0}`
+- `progress-guard-test` + `self-heal-test`: `{:tests 23, :assertions 134, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.51.0 - 2026-12-25
 
 ### Fixed & Added — Nested Session Result Capping, Parallel Turn Startup, Stale-Plan Auto-Archive, & Delimiter Pre-Check (ADR 0253)
