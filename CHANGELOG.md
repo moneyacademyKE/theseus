@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.61.0 - 2026-12-25
+
+### Fixed — Turn-Start Active Plan Card Seeding & Code Mode `t/beads` Visibility (ADR 0263)
+
+- **Turn-Start `:plan/update` & `:effort/active` Seeding (`src/bb_agent/core.clj`):** Whenever a session already has an `:active` plan on disk, `run-turn!` now emits `:plan/update` (and `:effort/active`) at turn start so follow-up turns (`go`, `retry`) always hydrate the live Telegram Plan Card and Flow Card `▰▱▱▱▱` progress bar even before the model calls `plan`.
+- **Code Mode `t/beads` Cheat-Sheet (`src/bb_agent/workflow_helpers.clj`):** Added `(t/beads {:action "add|claim|complete|ready|board" ...})` directly into `codemode-prompt-block` alongside `(t/plan ...)` so multi-step Code Mode turns use Beads without extra discovery rounds.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 251 ADRs indexed; what-changed clean", :exit 0}`
+- `bb-agent.core-test`: `{:tests 24, :assertions 75, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.60.0 - 2026-12-25
 
 ### Fixed — Blank-Final-Reply Closing-Summary Retry & Collapsed Workflow Receipts (ADR 0262)

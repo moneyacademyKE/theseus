@@ -121,7 +121,7 @@
          "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000})` | `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})`\n"
          "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"fn-name\" :code \"(defn ...)\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
          "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
-         "- `(t/plan {:action \"complete\" :step 1})` | Other tools: `(t/list)` / `(t/help \"name\")`.")))
+         "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})` (use `beads` for multi-step repo work, `plan` to keep the live Plan Card updated) | Other tools: `(t/list)` / `(t/help \"name\")`.")))
 
 (defn- path->ns [p]
   (-> (str p)

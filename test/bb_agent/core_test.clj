@@ -9,10 +9,12 @@
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
+            [bb-agent.plan]
             [bb-agent.provider :as provider]
             [bb-agent.retry :as retry]
             [bb-agent.tool :as tool]
             [bb-agent.turn-integrity :as ti]
+            [bb-agent.workflow-helpers]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -516,3 +518,25 @@
               (is (= "Built the ACX EPUB cleanly and verified 46 roundups." (:assistant/final turn)))
               (is (true? (:turn/closing-summary-retried? turn)))
               (is (false? (:turn/synthesized-receipt? turn))))))))))
+
+(deftest turn-start-seeds-active-plan-card-and-codemode-lists-beads
+  (testing "an already-active session plan emits :plan/update at turn start so Plan Card & Flow progress stay live"
+    (with-temp-home
+      (fn []
+        (let [events (atom [])
+              sid "sess-active-plan-seed"]
+          (bb-agent.plan/init-plan! sid "Seeded Plan" ["Step 1" "Step 2"] {})
+          (with-redefs [provider/complete (fn [_ _] {:content "continued"})]
+            (core/run-turn! {:provider :fake :model "m" :react-ack false
+                             :session/id sid
+                             :tools/mode :codemode
+                             :reasoning-effort "high"
+                             :status/emit #(swap! events conj %)}
+                            "go"))
+          (is (some #(= :plan/update (:status %)) @events)
+              "turn start must emit :plan/update when an :active plan exists")
+          (is (some #(and (= :effort/active (:status %)) (= :codemode (:tools-mode %))) @events)
+              "turn start must emit :effort/active for live Flow Card badges")))))
+  (testing "codemode-prompt-block documents t/beads for multi-step repo work"
+    (let [blk (bb-agent.workflow-helpers/codemode-prompt-block {:tools/mode :codemode})]
+      (is (str/includes? blk "(t/beads")))))

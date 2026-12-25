@@ -633,6 +633,13 @@
                           :archetype (:id turn-archetype)
                           :label (:label turn-archetype)
                           :source (:source turn-archetype)}))
+        (when (or (:reasoning-effort cfg) (:tools/mode cfg))
+          (safe-emit cfg {:status :effort/active
+                          :effort (:reasoning-effort cfg)
+                          :tools-mode (:tools/mode cfg)}))
+        (when-let [active-plan (when id (plan/load-plan id))]
+          (when (= :active (:status active-plan))
+            (safe-emit cfg {:status :plan/update :plan active-plan})))
         (when (= :warn (:status cg-eval))
           (safe-emit cfg {:status :cost-guard/warn :reason (:reason cg-eval)}))
         (ti/with-stall-watchdog
