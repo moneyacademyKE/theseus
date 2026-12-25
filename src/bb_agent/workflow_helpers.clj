@@ -118,10 +118,14 @@
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
          "Core `t/*` signatures (no `t/help` needed):\n"
          "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
-         "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000})` | `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})`\n"
+         "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000 :background false})` | `(t/job-output {:job_id id})` | `(t/job-kill {:job_id id})`\n"
+         "- `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})` | `(t/git-log {:cwd dir :limit 10})` | `(t/repo-map {:path dir :graph_op \"changes|architecture|wiring|impact|tests\" :query \"...\"})`\n"
          "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"fn-name\" :code \"(defn ...)\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
          "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
-         "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})` (use `beads` for multi-step repo work, `plan` to keep the live Plan Card updated) | Other tools: `(t/list)` / `(t/help \"name\")`.")))
+         "- `(t/telegram-send-file {:path p :caption \"...\"})` | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
+         "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
+         "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
+         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task` | All: `(t/list)`.")))
 
 (defn- path->ns [p]
   (-> (str p)

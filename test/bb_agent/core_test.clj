@@ -537,6 +537,10 @@
               "turn start must emit :plan/update when an :active plan exists")
           (is (some #(and (= :effort/active (:status %)) (= :codemode (:tools-mode %))) @events)
               "turn start must emit :effort/active for live Flow Card badges")))))
-  (testing "codemode-prompt-block documents t/beads for multi-step repo work"
+  (testing "codemode-prompt-block documents Tier-1 workhorses and Tier-2 specialist index"
     (let [blk (bb-agent.workflow-helpers/codemode-prompt-block {:tools/mode :codemode})]
-      (is (str/includes? blk "(t/beads")))))
+      (doseq [needle ["(t/beads" "(t/telegram-send-file" "(t/job-output" "(t/job-kill"
+                      "(t/repo-map" "(t/git-log" "(t/session-search" "(t/read-session-turns"
+                      "(t/web-search" "(t/browser-read" "(t/spawn-subagent" "tg_userbot"]]
+        (is (str/includes? blk needle) (str "missing " needle " in codemode-prompt-block")))
+      (is (< (count blk) 3200) "cheat-sheet must stay compact (<3200 chars)"))))

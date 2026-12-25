@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.62.0 - 2026-12-25
+
+### Improved — Complete Code Mode Cheat-Sheet: Tier-1 Workhorses & Tier-2 Specialist Index (ADR 0264)
+
+- **Zero-Discovery Code Mode Coverage (`src/bb_agent/workflow_helpers.clj`):** Added compact inline signatures for all 10 missing Tier-1 workhorses (`telegram_send_file`, `job_output`, `job_kill`, `repo_map`, `git_log`, `session_search`, `read_session_turns`, `web_search`, `browser_read`, `spawn_subagent`) plus a 1-line index of the 10 Tier-2 specialist tools (`tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task`) while keeping `codemode-prompt-block` under 2,700 chars (~93% smaller than `:classic`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 252 ADRs indexed; what-changed clean", :exit 0}`
+- `bb-agent.core-test`: `{:tests 24, :assertions 87, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.61.0 - 2026-12-25
 
 ### Fixed — Turn-Start Active Plan Card Seeding & Code Mode `t/beads` Visibility (ADR 0263)
