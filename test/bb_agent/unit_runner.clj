@@ -229,6 +229,7 @@
             [bb-agent.v1100-hot-path-caches-test]
             [bb-agent.v1101-brainfile-disciplines-test]
             [bb-agent.class-of-defect-rule-test]
+            [bb-agent.deliverable-upload-rule-test]
             [bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test]
             [bb-agent.v1103-http-timeout-hardening-test]
             [bb-agent.v1104-precision-hardening-test]
@@ -467,6 +468,7 @@
                      'bb-agent.v1100-hot-path-caches-test
                      'bb-agent.v1101-brainfile-disciplines-test
                      'bb-agent.class-of-defect-rule-test
+                     'bb-agent.deliverable-upload-rule-test
                      'bb-agent.v1102-lazy-tools-provenance-hybrid-gate-test
                      'bb-agent.v1103-http-timeout-hardening-test
                      'bb-agent.v1104-precision-hardening-test
