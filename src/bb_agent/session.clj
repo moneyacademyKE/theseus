@@ -176,17 +176,24 @@
              :strict-cap? true}))))
 
 (defn- cap-tool-results
-  "Turn -> turn with over-long string fields in :tool/results entries
-   bounded to tool-result-field-cap and losslessly spilled to disk."
+  "Turn -> turn with over-long string or nested collection fields in :tool/results
+   entries bounded to tool-result-field-cap and losslessly spilled to disk."
   [session-id turn]
   (update turn :tool/results
           (fn [results]
             (mapv (fn [r]
                     (into {}
                           (map (fn [[k v]]
-                                 (if (and (string? v) (> (count v) tool-result-field-cap))
+                                 (cond
+                                   (and (string? v) (> (count v) tool-result-field-cap))
                                    [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
-                                   [k v])))
+
+                                   (and (coll? v) (> (count (pr-str v)) tool-result-field-cap))
+                                   [k {:truncated? true
+                                       :preview (cap-persisted-str session-id (str "session_res_" (name k))
+                                                                   (pr-str v) tool-result-field-cap)}]
+
+                                   :else [k v])))
                           r))
                   (or results [])))))
 

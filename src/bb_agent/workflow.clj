@@ -424,12 +424,15 @@
                                     'pipeline pipeline-fn}
                                    helper-bindings)})
             healed-script (heal-invalid-string-escapes (str script))
+            delim-err (wf-helpers/check-delimiters healed-script)
             fut (future
-                  (try
-                    {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))]
-                                     (sci/eval-string* ctx healed-script))}
-                    (catch Throwable t
-                      {:ok false :err (or (.getMessage t) (str (class t)))})))
+                  (if delim-err
+                    {:ok false :err delim-err}
+                    (try
+                      {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))]
+                                       (sci/eval-string* ctx healed-script))}
+                      (catch Throwable t
+                        {:ok false :err (or (.getMessage t) (str (class t)))}))))
             outcome (deref fut t-ms ::timeout)]
         (when (= ::timeout outcome)
           (reset! wf-cancelled? true)

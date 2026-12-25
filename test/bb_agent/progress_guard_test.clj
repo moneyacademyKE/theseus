@@ -9,12 +9,14 @@
             [bb-agent.progress-guard :as pg]
             [bb-agent.provider :as provider]
             [bb-agent.self-heal :as self-heal]
+            [bb-agent.session :as session]
             [bb-agent.stats :as stats]
             [bb-agent.subagent :as subagent]
             [bb-agent.taste :as taste]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
             [bb-agent.workflow :as workflow]
+            [bb-agent.workflow-helpers :as wf-helpers]
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -372,5 +374,29 @@
           (is (= 2 (:kept pruned)))
           (is (= 2 (:archived pruned)))
           (is (fs/regular-file? (fs/path home "state" "social-video" "jobs-archive.edn")))))
+      (finally
+        (fs/delete-tree home)))))
+
+(deftest v251-session-coll-cap-delimiter-check-and-stale-plan-archive
+  (testing "check-delimiters pinpoints unclosed/mismatched parens while ignoring strings & comments"
+    (is (nil? (wf-helpers/check-delimiters "(let [x \"([{\"] ; )]}\n  (+ 1 2))")))
+    (is (str/includes? (wf-helpers/check-delimiters "(let [x 1)") "expected ']'"))
+    (is (str/includes? (wf-helpers/check-delimiters "(defn foo [x]") "Unclosed '('")))
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-v251-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (let [big-map {:files (vec (repeat 200 {:content (apply str (repeat 200 "z"))}))}]
+          (session/append-turn! "bloat-test" {:user/input "hi"
+                                              :tool/results [{:tool/name "run_workflow" :status :ok :result big-map}]})
+          (let [saved (first (session/load-turns "bloat-test"))]
+            (is (true? (get-in saved [:tool/results 0 :result :truncated?]))
+                "nested collection in :tool/results must be capped at persistence")))
+        (plan/init-plan! "stale-plan-sess" "Old task" ["One"])
+        (let [pfile (fs/path home "state" "plans" "stale-plan-sess.edn")
+              old-ms (- (System/currentTimeMillis) (* 72 60 60 1000))]
+          (fs/set-last-modified-time pfile old-ms)
+          (let [res (self-heal/archive-stale-plans!)]
+            (is (= 1 (:archived res)))
+            (is (= :archived (:status (plan/load-plan "stale-plan-sess")))))))
       (finally
         (fs/delete-tree home)))))

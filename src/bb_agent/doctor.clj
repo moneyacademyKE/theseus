@@ -283,10 +283,26 @@
                 job-vals (if (map? jobs) (vals jobs) [])
                 pending-n (count (filter #(#{:pending :queued :downloading} (:status %)) job-vals))
                 failed-n (count (filter #(= :failed (:status %)) job-vals))]
-            {:status (if (> pending-n 25) :warn :ok)
+            {:status (if (> pending-n 25) :warning :ok)
              :check :social-video
              :message (format "TikTok/creators=%d, IG seen=%d, jobs pending=%d failed=%d"
                               creator-n ig-seen pending-n failed-n)}))))))
+
+(defn check-session-bloat
+  "Warn when any hot Telegram session file exceeds 5 MB (indicates uncompacted bloat)."
+  []
+  (let [sdir (fs/path (config/home) "state" "sessions")]
+    (if-not (fs/directory? sdir)
+      {:status :ok :check :session-bloat :message "No session files yet"}
+      (let [big (->> (fs/glob (str sdir) "*.edn")
+                     (filter #(> (fs/size %) (* 5 1024 1024)))
+                     vec)]
+        (if (seq big)
+          {:status :warning :check :session-bloat
+           :message (str (count big) " session file(s) > 5 MB (max "
+                         (quot (apply max (map fs/size big)) (* 1024 1024)) " MB)")}
+          {:status :ok :check :session-bloat
+           :message "All hot session files <= 5 MB"})))))
 
 (defn run-checks
   ([] (run-checks {}))
@@ -316,7 +332,8 @@
                   (check-edn-file :semantic-store (semantic-memory/store-file))
                   (check-edn-file :usage-store (usage/usage-file))
                   (check-plan-health)
-                  (check-social-video-health)]
+                  (check-social-video-health)
+                  (check-session-bloat)]
            deep? (conj (check-provider-completion cfg))))))))
 
 (defn format-check [check]

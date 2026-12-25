@@ -489,7 +489,8 @@
 
 (defn run-turn! [cfg prompt]
   (redact/register-config-secrets! cfg)
-  (let [cfg0 (model/effective-config cfg)
+  (let [turn-t0 (System/currentTimeMillis)
+        cfg0 (model/effective-config cfg)
         auto-sw (model/maybe-auto-switch! cfg0 prompt)]
     (if (:switch-only? auto-sw)
       {:assistant/final (str "🤖 Session model switched: " (or (:from auto-sw) "default")
@@ -538,11 +539,16 @@
                 ;; credit the primary model for a fallback/vision serving.
                 (assoc :model model))
         shared? (:session/shared? cfg)
-        memory-matches (if shared? [] (memory/attach-memories prompt))
-        semantic-ctx (when-not shared?
-                       (semantic-memory/attach-context prompt cfg))
-        brain-ctx (brain/load-brain-context)
-        skills-ctx (skill/skills-summary)
+        mem-fut (when-not shared? (future (memory/attach-memories prompt)))
+        sem-fut (when-not shared? (future (semantic-memory/attach-context prompt cfg)))
+        brain-fut (future (brain/load-brain-context))
+        skills-fut (future (skill/skills-summary))
+        pf-fut (when (not= false (:prefetch/enabled? cfg))
+                 (future (prefetch/prefetch-block prompt (:cwd cfg))))
+        memory-matches (if mem-fut @mem-fut [])
+        semantic-ctx (when sem-fut @sem-fut)
+        brain-ctx @brain-fut
+        skills-ctx @skills-fut
         ;; One registry decision per turn, from config: optional capabilities
         ;; (web_search, browser_read, a2a_task) stay dormant unless
         ;; :tools/enable-optional opts them in (owner directive 2026-11-12).
@@ -604,8 +610,8 @@
                            (archetypes/format-lens turn-archetype)
                            (archetypes/format-directive turn-archetype)))
         init-cm-block (tools/codemode-prompt-block cfg)
-        init-pf-block (when (not= false (:prefetch/enabled? cfg))
-                        (prefetch/prefetch-block prompt (:cwd cfg)))
+        init-pf-block (when pf-fut @pf-fut)
+        startup-ms (- (System/currentTimeMillis) turn-t0)
         cg-eval (cost-guard/evaluate (assoc cfg :session/id id))]
     (if (= :halt (:status cg-eval))
       (finish-turn id cfg prompt memory-matches semantic-ctx
@@ -640,7 +646,8 @@
                              (= :warn (:status cg-eval))
                              (conj {:role :system :content (str "[System: " (:reason cg-eval) "]")}))
               turn (cond-> {:tool/requests []
-                            :tool/results []}
+                            :tool/results []
+                            :turn/startup-ms startup-ms}
                      turn-archetype (assoc :turn/archetype (:id turn-archetype)))
               rounds-left max-rounds
               seen-calls {}

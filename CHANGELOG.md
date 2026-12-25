@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.51.0 - 2026-12-25
+
+### Fixed & Added — Nested Session Result Capping, Parallel Turn Startup, Stale-Plan Auto-Archive, & Delimiter Pre-Check (ADR 0253)
+
+- **Eliminated 90%+ Session File Bloat (`src/bb_agent/session.clj`, ADR 0253):** Extended `cap-tool-results` to cap and losslessly spill oversized nested collections (`:result` maps, `:files` vectors) in `:tool/results` — fixing the class of defect that caused 25-turn chats to grow to 9.4 MB (`8.57 MB` of nested `:tool/results`).
+- **Parallel Turn Startup & Telemetry (`src/bb_agent/core.clj`, `src/bb_agent/stats.clj`):** Parallelized the 5 read-only turn-startup context loaders (`memory`, `semantic-memory`, `brain`, `skills`, `prefetch`), recorded `:turn/startup-ms`, and added `startup median` to `bb stats:speed`.
+- **Workflow Delimiter Pre-Check (`src/bb_agent/workflow_helpers.clj`, `src/bb_agent/workflow.clj`):** Added fast O(n) `check-delimiters` (string/comment-aware) before SCI evaluation so unbalanced parens return exact line/col diagnostics immediately.
+- **Stale-Plan Auto-Archive & Doctor Bloat Check (`src/bb_agent/self_heal.clj`, `src/bb_agent/doctor.clj`):** Added `self-heal/archive-stale-plans!` (archived 3 live stale >48h plans) and `:session-bloat` check in `bb doctor`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 15, :errors 0, :exit 0}`
+- `progress-guard-test` + `core-test` + `workflow-test` + `self-heal-test`: `{:tests 56, :assertions 234, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.50.0 - 2026-12-25
 
 ### Added & Optimized — 13 Next-Wave Improvements: Cache Purity, Transactional Code Mode, Deep CodeGraph, & Ops/Eval Hygiene (ADR 0252)

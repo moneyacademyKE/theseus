@@ -34,6 +34,56 @@
   {'parse-string json/parse-string
    'generate-string json/generate-string})
 
+(defn check-delimiters
+  "Fast O(n) delimiter balance pre-check ignoring strings and line comments.
+   Returns nil when balanced, or a pinpoint error message with line/col."
+  [^String s]
+  (when (string? s)
+    (let [n (.length s)
+          pairs {\( \) \[ \] \{ \}}
+          closers #{\) \] \}}]
+      (loop [i 0 line 1 col 1 in-str? false esc? false in-comment? false stack []]
+        (if (>= i n)
+          (when-let [{:keys [ch line col]} (peek stack)]
+            (str "Unclosed '" ch "' opened at line " line ", col " col
+                 " (expected '" (pairs ch) "')."))
+          (let [ch (.charAt s i)
+                nl? (= ch \newline)
+                next-line (if nl? (inc line) line)
+                next-col (if nl? 1 (inc col))]
+            (cond
+              in-comment?
+              (recur (inc i) next-line next-col false false (not nl?) stack)
+
+              in-str?
+              (cond
+                esc? (recur (inc i) next-line next-col true false false stack)
+                (= ch \\) (recur (inc i) next-line next-col true true false stack)
+                (= ch \") (recur (inc i) next-line next-col false false false stack)
+                :else (recur (inc i) next-line next-col true false false stack))
+
+              (= ch \;)
+              (recur (inc i) next-line next-col false false true stack)
+
+              (= ch \")
+              (recur (inc i) next-line next-col true false false stack)
+
+              (contains? pairs ch)
+              (recur (inc i) next-line next-col false false false (conj stack {:ch ch :line line :col col}))
+
+              (contains? closers ch)
+              (let [top (peek stack)]
+                (if (and top (= ch (pairs (:ch top))))
+                  (recur (inc i) next-line next-col false false false (pop stack))
+                  (if top
+                    (str "Mismatched delimiter '" ch "' at line " line ", col " col
+                         " — expected '" (pairs (:ch top)) "' to close '" (:ch top)
+                         "' from line " (:line top) ", col " (:col top) ".")
+                    (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."))))
+
+              :else
+              (recur (inc i) next-line next-col false false false stack))))))))
+
 (defn compact-map-output
   "Per-key smart truncation for oversized workflow map outputs so every key
    remains visible instead of tail-chopping the last keys off."

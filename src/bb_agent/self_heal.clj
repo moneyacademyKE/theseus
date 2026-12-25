@@ -296,6 +296,29 @@
                   :remaining-dead (outbox/dead-count {})}
            ret-summary (assoc :retention ret-summary)))))))
 
+(defn archive-stale-plans!
+  "Archive :active plans untouched for > `max-age-ms` (default 48h) so stale
+   plans never pollute fresh chats or tick the stagnant-plan watchdog."
+  ([] (archive-stale-plans! {}))
+  ([{:keys [max-age-ms now-ms]
+     :or {max-age-ms (* 48 60 60 1000)
+          now-ms (System/currentTimeMillis)}}]
+   (let [pdir (fs/path (config/home) "state" "plans")]
+     (if-not (fs/directory? pdir)
+       {:archived 0 :ids []}
+       (let [cutoff (- (long now-ms) (long max-age-ms))
+             archived (atom [])]
+         (doseq [f (fs/glob (str pdir) "*.edn")]
+           (let [p (aio/read-edn-safe (str f) nil)
+                 mtime (.toMillis (fs/last-modified-time f))]
+             (when (and (map? p) (= :active (:status p)) (< mtime cutoff))
+               (aio/write-private-file!
+                (str f)
+                (pr-str (assoc p :status :archived :archived-reason :stale-48h
+                               :archived-at (long now-ms))))
+               (swap! archived conj (or (:session/id p) (fs/file-name f))))))
+         {:archived (count @archived) :ids @archived})))))
+
 (defn prune-terminal-social-jobs!
   "Archive excess terminal (:sent/:failed) social-video jobs beyond `keep-recent`
    into state/social-video/jobs-archive.edn so jobs.edn stays small and fast."
