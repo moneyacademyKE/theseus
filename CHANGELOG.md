@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.56.0 - 2026-12-25
+
+### Added & Improved — 13 Flow Card Improvements (Whimsy Retained, ADR 0258)
+
+- **Decomplected Pure Renderer & Modern Tool Hints (`telegram_flow_render.clj`, `telegram_flow.clj`):** Extracted pure Flow Card rendering into `telegram_flow_render.clj` (bringing `telegram_flow.clj` from 670 → 450 LOC), added crisp `tool-context` hints for `run_workflow`, `repo_map`, `beads_task`, `session_search`, `skill_manage`, `tg_userbot`, and `memory`, and surfaced per-tool latency (`>= 1s`) + live running elapsed badges (`>= 5s`).
+- **Elevated Eileen Whimsy & Live Telemetry (`telegram_delight.clj`, `core.clj`):** Added rotating whimsy narrative pools (zero repetition fatigue on long turns), dedicated CodeGraph/Workflow/Beads beats, live `:effort/active` & `:tools-mode` header pills (`⚡ high`, `🧠 max`, `🧩 codemode`), rich settled footers (hiccup count + workflow inner-ops + whimsical `settled-beat` sign-off), and `:progress/nudge` / `:progress/halt` Flow Card visibility.
+- **Telegram Resilience (`telegram_flow_render.clj`, `telegram_flow.clj`):** Added mid-stream `balance-html-tags` (preventing `400 can't parse entities`), failure-spotlight preservation under heavy truncation, adaptive edit pacing (`400ms → 800ms → 1500ms`), and automatic deleted-card re-send recovery on `message to edit not found`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `telegram-flow-test` + `telegram-delight-test`: `{:tests 26, :assertions 109, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.55.0 - 2026-12-25
 
 ### Added & Optimized — 23 Structural Improvements: Universal EDN Cache, Workflow Kit, Duration Telemetry, & `bb doctor:fix` (ADR 0257)

@@ -1,8 +1,10 @@
 (ns bb-agent.telegram-flow-test
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
+            [bb-agent.telegram-delight]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-flow :as flow]
+            [bb-agent.telegram-flow-render]
             [bb-agent.telegram-presence :as presence]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
@@ -316,3 +318,79 @@
         (is (= 1 @attempts)
             "second plan card update respects shared backoff-until instead of hammering timed-out API")
         (is (> (:backoff-until @f) (System/currentTimeMillis)))))))
+
+(deftest flowcard-v256-thirteen-whimsy-and-resilience-improvements
+  ;; 1–2: modern tool-context hints for run_workflow, repo_map, beads_task, session_search
+  (is (= "verify-changed! → lint-changed"
+         (flow/tool-context "run_workflow" {:code "(let [a (verify-changed!)] (lint-changed))"})))
+  (is (= "impact bb-agent.core/run-turn!"
+         (flow/tool-context "repo_map" {:graph_op "impact" :query "bb-agent.core/run-turn!"})))
+  (is (= "claim bd-1234"
+         (flow/tool-context "beads_task" {:action "claim" :id "bd-1234"})))
+  (is (= "instagram watch"
+         (flow/tool-context "session_search" {:query "instagram watch"})))
+  ;; 3–4: per-tool duration (>= 1s) & live running elapsed (>= 5s)
+  (let [now (System/currentTimeMillis)
+        html (flow/render-flow {:entries [{:name "shell" :context "bb test" :status :ok :duration-ms 3400}
+                                          {:name "run_workflow" :context "verify-changed!" :status :running
+                                           :started-ms (- now 12000)}]
+                                :started-ms (- now 15000)})]
+    (is (str/includes? html "(3.4s)") "slow completed calls show elapsed duration")
+    (is (str/includes? html "12s…") "long-running active tool shows live elapsed badge"))
+  ;; 5–6: rotating whimsy beats & CodeGraph/Workflow beats
+  (let [b1 (bb-agent.telegram-delight/narrative-beat {:entries [{:name "read_file" :status :ok}]})
+        b2 (bb-agent.telegram-delight/narrative-beat {:entries [{:name "read_file" :status :ok}
+                                                                {:name "read_file" :status :ok}]})
+        bg (bb-agent.telegram-delight/narrative-beat {:entries [{:name "repo_map" :status :running}]})]
+    (is (not= b1 b2) "rotating whimsy pool varies beats across consecutive reads")
+    (is (re-find #"wiring|blast radius|breadcrumbs" bg) "CodeGraph has dedicated whimsical beat"))
+  ;; 7–8: effort/mode pill + rich settled footer (hiccups + inner ops + whimsical sign-off)
+  (let [live (flow/render-flow {:entries [{:name "read_file" :context "a.clj" :status :ok}
+                                          {:name "edit_file" :context "a.clj" :status :running}]
+                                :effort "high"
+                                :tools-mode :codemode
+                                :started-ms (System/currentTimeMillis)})
+        done (flow/render-flow {:entries [{:name "shell" :context "bb test" :status :failed}
+                                          {:name "edit_file" :context "a.clj" :status :ok}
+                                          {:name "run_workflow" :context "verify-changed!" :status :ok}]
+                                :workflow-inner-ops 9
+                                :settled {:ok? true}
+                                :started-ms (System/currentTimeMillis)})]
+    (is (str/includes? live "⚡ high"))
+    (is (str/includes? live "🧩 codemode"))
+    (is (str/includes? done "1 hiccup"))
+    (is (str/includes? done "9 inner ops"))
+    (is (str/includes? done "Patched the bumps and landed green.")))
+  ;; 9: mid-stream HTML tag balancer
+  (is (= "<b>bold <code>code</code></b>"
+         (bb-agent.telegram-flow-render/balance-html-tags "<b>bold <code>code")))
+  ;; 10: failure spotlight preserved under heavy truncation
+  (let [entries (vec (concat (for [i (range 40)] {:name (str "t-" i) :context (str "p/" i) :status :ok})
+                             [{:name "shell" :context "critical-fail-cmd" :status :failed}]
+                             (for [i (range 40 300)] {:name (str "t-" i) :context (str "p/" i) :status :ok})))
+        html (flow/render-flow {:entries entries :started-ms (System/currentTimeMillis)})]
+    (is (<= (count html) 4096))
+    (is (str/includes? html "critical-fail-cmd") "dropped failure is spotlighted above fold"))
+  ;; 11: adaptive edit pacing
+  (is (= 400 (flow/async-edit-interval-ms 5)))
+  (is (= 800 (flow/async-edit-interval-ms 20)))
+  (is (= 1500 (flow/async-edit-interval-ms 45)))
+  ;; 12–13: deleted Flow Card self-recovery & progress-guard events
+  (let [ops (atom [])]
+    (with-redefs [bb-agent.telegram-delivery/send-message!
+                  (fn [_ _ text _]
+                    (swap! ops conj [:send text])
+                    {:message-id (if (= 1 (count @ops)) 101 202)})
+                  bb-agent.telegram-delivery/edit-message-text!
+                  (fn [_ _ mid text _]
+                    (swap! ops conj [:edit mid text])
+                    (if (= mid 101)
+                      (throw (ex-info "Bad Request: message to edit not found" {}))
+                      {:ok true}))
+                  bb-agent.telegram-presence/typing! (fn [& _] nil)]
+      (let [f (flow/make-flow)
+            emit (flow/flow-emit f {:token "t"} 1 2)]
+        (emit {:status :tool/call :tool "read_file" :args {:path "a.clj"}})
+        (emit {:status :progress/nudge :reason "10m finish-up nudge"})
+        (is (= 202 (:msg-id @f)) "deleted Flow Card recovers by re-sending cleanly")
+        (is (str/includes? (last (last @ops)) "Checking the compass"))))))

@@ -60,13 +60,16 @@
    :security-auditor "🛡️"})
 
 (def ^:private read-tools
-  #{"read_file" "list_files" "search" "web_search" "browser_read" "repo_map" "discover_tools"})
+  #{"read_file" "list_files" "search" "web_search" "browser_read" "discover_tools" "memory"})
+
+(def ^:private graph-tools
+  #{"repo_map"})
 
 (def ^:private edit-tools
   #{"write_file" "edit_file" "clj_edit" "hashline_edit" "patch_file"})
 
 (def ^:private run-tools
-  #{"shell" "bb_eval" "repl_eval" "run_workflow"})
+  #{"shell" "bb_eval" "repl_eval"})
 
 (defn- progress-bar [done total]
   (when (and (pos? total) (>= done 0))
@@ -76,6 +79,42 @@
            (apply str (repeat (- slots filled) "▱"))
            " " done "/" total))))
 
+(defn- pick-beat [pool n]
+  (nth pool (mod (max 0 (long n)) (count pool))))
+
+(def ^:private read-beats
+  ["Dusting for prints"
+   "Flipping through the floorboards"
+   "Holding the magnifying glass steady"
+   "Tracing the paper trail"])
+
+(def ^:private edit-beats
+  ["Scalpel out — rewiring the innards…"
+   "Soldering the clean seam…"
+   "Trimming the dead weight…"
+   "Threading the new wire through…"])
+
+(def ^:private run-beats
+  ["Kicking the tires — watching for sparks…"
+   "Spinning up the test bench…"
+   "Poking the live wire for receipts…"
+   "Checking if the bolts hold…"])
+
+(def ^:private failed-beats
+  ["Tripped a wire — sniffing the smoke…"
+   "Hit a snag — checking the scorch marks…"
+   "Sparks flew — lining up the fix…"])
+
+(def ^:private graph-beats
+  ["Tracing the wiring diagram…"
+   "Mapping the blast radius…"
+   "Following the call-graph breadcrumbs…"])
+
+(def ^:private workflow-beats
+  ["Spinning the batch loom…"
+   "Folding a dozen hops into one…"
+   "Running the compound jig…"])
+
 (defn- phase-line [entries]
   (let [last-e (peek (vec entries))
         nm (:name last-e)
@@ -83,18 +122,38 @@
         n (count entries)]
     (cond
       (nil? last-e) "Lighting the boiler…"
-      (= :failed st) "Tripped a wire — sniffing the smoke…"
-      (contains? read-tools nm) (str "Dusting for prints (" n " clue" (when (not= 1 n) "s") ")…")
-      (contains? edit-tools nm) "Scalpel out — rewiring the innards…"
-      (contains? run-tools nm) "Kicking the tires — watching for sparks…"
+      (= :failed st) (pick-beat failed-beats n)
+      (contains? graph-tools nm) (pick-beat graph-beats n)
+      (= "run_workflow" nm) (pick-beat workflow-beats n)
+      (= "beads_task" nm) "Checking the heist board…"
+      (= "session_search" nm) "Rummaging through the archives…"
+      (contains? read-tools nm) (str (pick-beat read-beats n) " (" n " clue" (when (not= 1 n) "s") ")…")
+      (contains? edit-tools nm) (pick-beat edit-beats n)
+      (contains? run-tools nm) (pick-beat run-beats n)
       (= "generate_image" nm) "Brewing pixels in the darkroom…"
       (= "plan" nm) "Redrawing the heist map…"
       (= "escalate" nm) "Calling in the heavier brain…"
       (= "codemode" nm) "Flipping to batch wizardry…"
       (= "self-heal" nm) "Taping the wing back on mid-flight…"
       (= "fallback" nm) "Jumping to the spare parachute…"
-      (= "workflow" nm) "Spinning up the next gear…"
+      (= "workflow" nm) (pick-beat workflow-beats n)
+      (= "pacing" nm) "Checking the compass — pacing to finish…"
+      (= "progress-guard" nm) "Pulling the handbrake — wrapping up cleanly…"
       :else (str "Tinkering with " nm "…"))))
+
+(defn settled-beat
+  "Return a crisp 1-line whimsical Eileen sign-off for a settled Flow Card."
+  [{:keys [ok? tool-count fail-count]}]
+  (let [n (long (or tool-count 0))
+        fails (long (or fail-count 0))]
+    (cond
+      (not ok?) "🧯 Smoke cleared — full trace folded above."
+      (pos? fails) "🧰 Patched the bumps and landed green."
+      (>= n 12) "🚀 Long haul, clean landing."
+      :else (pick-beat ["✨ All buttoned up."
+                        "🫧 Clean sweep."
+                        "🎯 Landed on the dime."]
+                       n))))
 
 (defn narrative-beat
   "Render a crisp 1-line Eileen narrative beat with optional archetype badge
@@ -227,6 +286,8 @@
     (= :failed status) "💥"
     (= :settled-ok status) "🔥"
     (= :settled-fail status) "💥"
+    (contains? graph-tools tool-name) "👀"
+    (= "run_workflow" tool-name) "🧪"
     (contains? read-tools tool-name) "👀"
     (contains? edit-tools tool-name) "⚡"
     (contains? run-tools tool-name) "🧪"

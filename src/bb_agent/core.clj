@@ -1153,11 +1153,22 @@
                                                         :tier "strong"
                                                         :reason esc-reason}))
                              esc-model (or (:escalation/model active-cfg) (:plan/escalation-model active-cfg))
+                             next-effort (when (and should-escalate? (:reasoning-effort active-cfg))
+                                           (escalate-reasoning-effort (:reasoning-effort active-cfg)))
                              active-cfg* (cond-> active-cfg
                                            promote-hybrid? (assoc :tools/mode auto-target)
-                                           (and should-escalate? (:reasoning-effort active-cfg))
-                                           (assoc :reasoning-effort (escalate-reasoning-effort (:reasoning-effort active-cfg)))
-                                           (and should-escalate? esc-model) (assoc :model esc-model))]
+                                           next-effort (assoc :reasoning-effort next-effort)
+                                           (and should-escalate? esc-model) (assoc :model esc-model))
+                             _ (when (or next-effort promote-hybrid?)
+                                 (safe-emit active-cfg* {:status :effort/active
+                                                         :effort (:reasoning-effort active-cfg*)
+                                                         :tools-mode (:tools/mode active-cfg*)}))
+                             _ (when (= :nudge (:verdict prog-res))
+                                 (safe-emit active-cfg* {:status :progress/nudge
+                                                         :reason (name (or (:reason prog-res) :pacing))}))
+                             _ (when (= :synthesize (:verdict prog-res))
+                                 (safe-emit active-cfg* {:status :progress/halt
+                                                         :reason (name (or (:reason prog-res) :stagnant-clock))}))]
                          (cond
                            (= :trip (:verdict doom-res))
                            (finish-turn id active-cfg* prompt memory-matches semantic-ctx
