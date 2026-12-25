@@ -274,10 +274,13 @@
               session-id
               indexed-turns
               {:tail-char-budget (max 200 (quot budget 4))
+               :min-delta-turns (long (or (:compression/min-delta-turns cfg) 4))
+               :async? (not (false? (:compression/async? cfg)))
+               :max-unsummarized-chars (long (Math/round (* 1.5 (double budget))))
                :call-llm-fn (fn [prompt]
                               (:content
                                (complete-chain
-                                cfg
+                                (assoc cfg :reasoning-effort (or (:compression/reasoning-effort cfg) "low"))
                                 {:provider (:provider cfg)
                                  :model (:model cfg)
                                  :messages [{:role :user :content prompt}]

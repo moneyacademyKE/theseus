@@ -325,12 +325,36 @@
                                      (str/join "\n" (map #(str "- " %) missing))))
        :healed-anchors missing})))
 
+(defonce ^:private in-flight-compactions (atom #{}))
+
+(defn- run-checkpoint-update! [session-id cp delta-turns call-llm-fn]
+  (let [delta-msgs (vec (mapcat turn->pair delta-turns))
+        prev-text (when (seq (:tiers cp))
+                    (str/join "\n\n" (map :text (:tiers cp))))
+        raw-summary (summarize-middle delta-msgs prev-text call-llm-fn)
+        parsed (parse-summary-response raw-summary)
+        new-tier {:from (:turn/index (first delta-turns))
+                  :to (:turn/index (peek delta-turns))
+                  :text (:summary parsed)}
+        tiers' (fold-tiers (conj (vec (:tiers cp)) new-tier) call-llm-fn)
+        prev-mem (or (:memory cp) empty-structured-memory)
+        mem0 (merge-structured-memory prev-mem parsed)
+        delta-art (extract-turn-artifacts delta-turns)
+        mem' (merge-structured-memory mem0 delta-art)
+        next-cp {:last-summarized-turn (:turn/index (peek delta-turns))
+                 :tiers tiers'
+                 :memory mem'
+                 :retention (retention-report prev-mem mem')}]
+    (save-checkpoint! session-id next-cp)
+    next-cp))
+
 (defn compress-session-turns!
   "Incrementally compact persisted session turns using a durable EDN checkpoint.
-   Only turns strictly after :last-summarized-turn and before the verbatim tail
-   trigger a summarizer call. When the watermark has not advanced, reuses the
-   persisted checkpoint with zero LLM calls."
-  [session-id indexed-turns {:keys [tail-char-budget call-llm-fn]}]
+   When `:async?` is true and unsummarized turns fit inside `:max-unsummarized-chars`,
+   returns immediately with `[checkpoint] + delta + tail` (zero user stall, zero
+   dropped turns) and schedules background compaction once `(count delta-turns) >= min-delta-turns`."
+  [session-id indexed-turns {:keys [tail-char-budget call-llm-fn min-delta-turns async? max-unsummarized-chars]
+                             :or {min-delta-turns 1}}]
   (let [tail-pos (tail-start-turn-index indexed-turns tail-char-budget)
         tail-turns (subvec indexed-turns tail-pos)
         tail-messages (vec (mapcat turn->pair tail-turns))]
@@ -339,42 +363,34 @@
       (let [target-end-turn (:turn/index (nth indexed-turns (dec tail-pos)))
             raw-cp (load-checkpoint session-id)
             max-turn-idx (:turn/index (peek indexed-turns))
-            ;; Discard checkpoint if session was reset/truncated beneath it.
-            cp (when (and raw-cp (<= (:last-summarized-turn raw-cp) max-turn-idx))
-                 raw-cp)
+            cp (when (and raw-cp (<= (:last-summarized-turn raw-cp) max-turn-idx)) raw-cp)
             watermark (if cp (inc (:last-summarized-turn cp)) 0)
             delta-turns (filterv #(<= watermark (:turn/index %) target-end-turn)
                                  (subvec indexed-turns 0 tail-pos))
-            cp' (if (empty? delta-turns)
-                  cp
-                  (let [delta-msgs (vec (mapcat turn->pair delta-turns))
-                        prev-text (when (seq (:tiers cp))
-                                    (str/join "\n\n" (map :text (:tiers cp))))
-                        raw-summary (summarize-middle delta-msgs prev-text call-llm-fn)
-                        parsed (parse-summary-response raw-summary)
-                        new-tier {:from (:turn/index (first delta-turns))
-                                  :to (:turn/index (peek delta-turns))
-                                  :text (:summary parsed)}
-                        tiers' (fold-tiers (conj (vec (:tiers cp)) new-tier) call-llm-fn)
-                        prev-mem (or (:memory cp) empty-structured-memory)
-                        mem0 (merge-structured-memory prev-mem parsed)
-                        ;; Live deterministic anti-amnesia extraction (ADR 0132):
-                        ;; always additively merge mutated files + failed tool outcomes
-                        ;; from delta-turns so summarizer omissions never drop artifacts.
-                        delta-art (extract-turn-artifacts delta-turns)
-                        mem' (merge-structured-memory mem0 delta-art)
-                        ret (retention-report prev-mem mem')
-                        next-cp {:last-summarized-turn (:turn/index (peek delta-turns))
-                                 :tiers tiers'
-                                 :memory mem'
-                                 :retention ret}]
-                    (save-checkpoint! session-id next-cp)
-                    next-cp))]
+            delta-msgs (vec (mapcat turn->pair delta-turns))
+            unsummarized-chars (+ (count-chars delta-msgs) (count-chars tail-messages))
+            defer? (and (seq delta-turns)
+                        (or (< (count delta-turns) (long min-delta-turns))
+                            (and async?
+                                 (or (nil? max-unsummarized-chars)
+                                     (<= unsummarized-chars (long max-unsummarized-chars))))))
+            _ (when (and defer? async? (>= (count delta-turns) (long min-delta-turns))
+                         (not (contains? @in-flight-compactions session-id)))
+                (swap! in-flight-compactions conj session-id)
+                (future
+                  (try (run-checkpoint-update! session-id cp delta-turns call-llm-fn)
+                       (catch Throwable _ nil)
+                       (finally (swap! in-flight-compactions disj session-id)))))
+            cp' (cond
+                  (empty? delta-turns) cp
+                  defer? cp
+                  :else (run-checkpoint-update! session-id cp delta-turns call-llm-fn))
+            out-tail (if defer? (into delta-msgs tail-messages) tail-messages)]
         (if (seq (:tiers cp'))
           (let [raw-msg (format-compaction-message (:tiers cp') (:memory cp'))
                 {:keys [message]} (validate-and-heal-compaction raw-msg (:memory cp'))]
-            (into [message] tail-messages))
-          tail-messages)))))
+            (into [message] out-tail))
+          out-tail)))))
 
 ;; --- Deterministic token-budget handoff compressor (Rahuletto/agent-collector) ---
 

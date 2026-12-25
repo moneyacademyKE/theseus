@@ -680,13 +680,21 @@
                       "\n\n/model <provider/name> to switch — persists, next message uses it."
                       (when-not (seq (:models cfg))
                         "\nAdd :models [\"provider/name\" …] to config.edn to grow this list.")))
-               (if-not (str/includes? arg "/")
-                 (str "🚫 Model names look like provider/name — got: " arg ". No change.")
-                 (do (config/write-config! (assoc cfg :model arg))
-                     (when (and meta* (:model meta*))
-                       (session/save-metadata! session-id (assoc meta* :model arg)))
-                     (str "🤖 Model switched: " eff-m " → " arg
-                          "\nPersisted to config — the next message runs on it.")))))
+               (let [clean-arg (-> (str/trim arg) (str/replace #"\s*/\s*" "/"))]
+                 (if-not (str/includes? clean-arg "/")
+                   (str "🚫 Model names look like provider/name — got: " arg ". No change.")
+                   (let [[prefix rest-m] (str/split clean-arg #"/" 2)
+                         prov-kw (keyword prefix)
+                         known-prov? (contains? (:providers cfg) prov-kw)
+                         new-prov (if known-prov? prov-kw (:provider cfg))
+                         new-model (if known-prov? rest-m clean-arg)
+                         cfg* (assoc cfg :provider new-prov :model new-model)]
+                     (config/write-config! cfg*)
+                     (when (and meta* (or (:model meta*) (:provider meta*)))
+                       (session/save-metadata! session-id (assoc meta* :provider new-prov :model new-model)))
+                     (str "🤖 Model switched: " (name (or (:provider cfg) :default)) "/" eff-m
+                          " → " (name (or new-prov :default)) "/" new-model
+                          "\nPersisted to config — the next message runs on it."))))))
     :skills (let [skills (skill/discover-all-skills)
                   native "⌨️ Commands: /new /reset /usage /autonomy /plan /model /models /skills"
                   lines (map (fn [{:keys [name description]}]

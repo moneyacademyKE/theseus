@@ -281,6 +281,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0258 — 13 Flow Card Improvements (Whimsy Retained) (`v2.56.0`)](adr/0258-v2-56-0-flowcard-thirteen-whimsy-improvements.md)
 - [ADR 0259 — Factual Drift Gate (`:docs-drift`) & Multi-Release Change Intelligence (`bb what-changed --since`) (`v2.57.0`)](adr/0259-v2-57-0-factual-drift-and-change-intelligence.md)
 - [ADR 0260 — Daily RSI Failure-Class Fixes: Smart Shell Timeouts, Structured Path/Grep Diagnostics, & `read_file` Normalization (`v2.58.0`)](adr/0260-v2-58-0-rsi-shell-timeout-and-read-path-hardening.md)
+- [ADR 0261 — Zero-Drawback Background Compaction & `/model` Provider Switching (`v2.59.0`)](adr/0261-v2-59-0-zero-drawback-async-compaction-and-model-switch.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

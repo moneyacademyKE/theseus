@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.59.0 - 2026-12-25
+
+### Fixed & Optimized — Zero-Drawback Background Compaction (15–99s Startup Stall Eliminated) & `/model` Provider Switching (ADR 0261)
+
+- **Zero-Drawback Async + Hysteresis Compaction (`src/bb_agent/compression.clj`, `src/bb_agent/core.clj`):** Eliminated 15–99s pre-LLM startup stalls on 50+ turn sessions by returning `[checkpoint] + delta + tail` immediately (<100ms, zero dropped turns) and running deduplicated background compaction once `delta-turns >= 4` with `:reasoning-effort "low"`, while preserving automatic synchronous fallback if unsummarized turns ever exceed `1.5×` history budget.
+- **`/model` Provider Switching & Whitespace Normalization (`src/bb_agent/telegram_intake.clj`):** Normalized spaces around `/` (e.g., `/model opencrabs / combo` → `:provider :opencrabs`, `:model "combo"`) and synced both `:provider` and `:model` across `config.edn` and per-session metadata overrides.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 249 ADRs indexed; what-changed clean", :exit 0}`
+- `compression-prune-test` + `core-test`: `{:tests 25, :assertions 77, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.58.0 - 2026-12-25
 
 ### Fixed — Daily RSI Top Failure Signatures: Smart Shell Timeouts, Path/Grep Diagnostics, & `read_file` Path Normalization (ADR 0260)
