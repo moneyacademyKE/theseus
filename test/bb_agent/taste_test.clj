@@ -553,3 +553,25 @@
           (is (nil? (:winner-index unmatched)))
           (is (= 0 (:checked-rules unmatched)))
           (is (= :error (:status bad-input))))))))
+
+(deftest one-off-scope-never-becomes-a-standing-rule
+  ;; A request scoped to one occurrence is not a preference; persisting it as one
+  ;; makes the operator pay for a throwaway instruction forever.
+  (testing "clauses scoped to one occurrence carry no taste signal"
+    (doseq [s ["For this reply only, don't use bullet points."
+               "Don't use em dashes in this file only."
+               "Just this once, always use tabs instead of spaces."
+               "Avoid the word synergy for now."
+               "Don't save anything."
+               "Never remember this."]]
+      (is (empty? (taste/extract-taste-signals s)) s)))
+  (testing "a durable framing still anchors the rule it introduces"
+    (let [s (taste/extract-taste-signals "From now on never use semicolons.")]
+      (is (= 1 (count s)))
+      (is (= :avoid (:polarity (first s))))
+      (is (= ["semicolons"] (:avoid-terms (first s))))))
+  (testing "unframed rules are unchanged"
+    (doseq [s ["Never use semicolons."
+               "Never store credentials in git."
+               "Never record this in the changelog."]]
+      (is (= 1 (count (taste/extract-taste-signals s))) s))))

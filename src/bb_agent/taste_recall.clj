@@ -30,6 +30,44 @@
   [text]
   (str/trim (str/replace (str (or text "")) #"(?s)\A\[Recent group history.*?--- end history ---\]\s*" "")))
 
+;; ── Instruction Scope ────────────────────────────────────────────────────────
+;; A one-off request and a standing preference are different objects. Scope is a
+;; property of the instruction, so it is decided before any signal exists.
+
+(def ^:private one-off-markers
+  [#"(?i)\bfor this (?:reply|message|answer|response|turn|task) only\b"
+   #"(?i)\b(?:in|for) this (?:file|document|paragraph|sentence|section|draft|summary) only\b"
+   #"(?i)\bjust this once\b"
+   #"(?i)\bthis (?:one )?time(?: only)?\b"
+   #"(?i)\bonly this once\b"
+   #"(?i)\bone[- ]off\b"
+   #"(?i)\bfor now\b"
+   #"(?i)\btemporarily\b"
+   #"(?i)\bfor the rest of this (?:chat|conversation|session)\b"])
+
+(defn one-off-clause?
+  "True when a clause is scoped to a single occurrence rather than a standing
+   preference. Such a clause deserves no taste signal at all, not a weaker one."
+  [s]
+  (boolean (some #(re-find % (str (or s ""))) one-off-markers)))
+
+(def ^:private no-persist-markers
+  [#"(?i)\b(?:do not|don'?t|never) (?:save|remember|store|record|persist|log|keep) (?:anything|any of (?:this|that)|this|that|these|those)\b(?! ?(?:in|to|into|for)\b)"])
+
+(defn no-persist-clause?
+  "True when a clause explicitly asks that nothing be remembered."
+  [s]
+  (boolean (some #(re-find % (str (or s ""))) no-persist-markers)))
+
+(def ^:private durable-framings
+  [#"(?i)^(?:please )?(?:from now on|going forward|henceforth|in the future|in future|from here on(?: out)?)[,\s]+"])
+
+(defn strip-durable-framing
+  "Drop a `from now on`-style prefix so the durable rule it frames still parses
+   instead of being dropped for not starting at the anchor."
+  [s]
+  (reduce (fn [acc re] (str/replace acc re "")) (str (or s "")) durable-framings))
+
 (defn first-target-term
   "Extract the first normalized non-stopword target term from a clause."
   [clause]

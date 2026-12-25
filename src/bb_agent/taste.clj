@@ -107,8 +107,10 @@
     (when (and (not (str/blank? clean))
                (<= (count clean) max-signal-clause-chars)
                (not (str/starts-with? clean "/"))
-               (not (str/ends-with? clean "?")))
-      (let [sentence (str/trim (str/replace clean #"[.!;]+$" ""))]
+               (not (str/ends-with? clean "?"))
+               (not (recall/one-off-clause? clean))
+               (not (recall/no-persist-clause? clean)))
+      (let [sentence (recall/strip-durable-framing (str/trim (str/replace clean #"[.!;]+$" "")))]
         (cond
           (re-find #"(?i)^(?:please\s+)?(?:prefer|use)\s+([^,.;!?]+?)\s+(?:over|instead of)\s+([^,.;!?]+)$" sentence)
           (let [[_ raw-p raw-a] (re-find #"(?i)^(?:please\s+)?(?:prefer|use)\s+([^,.;!?]+?)\s+(?:over|instead of)\s+([^,.;!?]+)$" sentence)
