@@ -137,6 +137,9 @@
       (str "- " (if ok? "Wrote " "Failed writing ") (or (:path args) (:path res) "file")
            (when (and ok? (:bytes res)) (str " (" (:bytes res) " bytes)")))
 
+      ("edit_file" "clj_edit" "hashline_edit" "patch_file")
+      (str "- " (if ok? "Edited " "Failed editing ") (or (:path args) (:path res) "file"))
+
       "shell"
       (let [cmd (str (or (:cmd args) "command"))
             short-cmd (if (> (count cmd) 60) (str (subs cmd 0 57) "...") cmd)]
@@ -145,23 +148,49 @@
       "read_file"
       (str "- Read " (or (:path args) (:path res) "file"))
 
+      "run_workflow"
+      (let [desc (some-> (:description args) str str/trim not-empty)
+            short-desc (when desc (if (> (count desc) 80) (str (subs desc 0 77) "...") desc))]
+        (str "- Workflow" (when short-desc (str ": " short-desc))
+             " — " (if ok? "ok" (name (or (:status res) :error)))))
+
+      "plan"
+      (str "- Plan " (or (:action args) "update") " — " (if ok? "ok" (name (or (:status res) :error))))
+
+      "telegram_send_file"
+      (str "- Sent file " (or (:path args) "attachment") " — " (if ok? "ok" "failed"))
+
       "launch_goal"
       (str "- Launched goal (" (if ok? "started" "failed") ")")
 
       (str "- " tname " — " (if ok? "ok" (name (or (:status res) :error)))))))
 
+(defn- collapse-consecutive-lines
+  "Collapse consecutive identical receipt bullets into `line (×N)` so a
+   31-call workflow turn never prints a 31-line spam wall."
+  [lines]
+  (->> lines
+       (reduce (fn [acc line]
+                 (let [prev (peek acc)]
+                   (if (and prev (= (:line prev) line))
+                     (update acc (dec (count acc)) update :n inc)
+                     (conj acc {:line line :n 1}))))
+               [])
+       (mapv (fn [{:keys [line n]}]
+               (if (> n 1) (str line " (×" n ")") line)))))
+
 (defn synthesize-silent-receipt
   "When a turn executed at least one successful tool call and ended without
-   assistant prose, synthesize a strictly factual bulleted receipt from the
-   recorded tool requests/results. Returns nil if no tool succeeded."
+   assistant prose, synthesize a strictly factual, run-length-collapsed
+   bulleted receipt from the recorded tool requests/results."
   [turn]
   (let [reqs (vec (or (:tool/requests turn) []))
         results (vec (or (:tool/results turn) []))]
     (when (some #(= :ok (:status %)) results)
-      (let [lines (mapv (fn [idx res]
-                          (format-tool-receipt (nth reqs idx nil) res))
-                        (range (count results))
-                        results)]
+      (let [lines (->> (range (count results))
+                       (mapv (fn [idx]
+                               (format-tool-receipt (nth reqs idx nil) (nth results idx))))
+                       collapse-consecutive-lines)]
         (str "Completed actions:\n" (str/join "\n" lines))))))
 
 ;; ---------- Two-stage interactive stall watchdog (#12) ----------

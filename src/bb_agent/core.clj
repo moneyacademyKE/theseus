@@ -1524,12 +1524,32 @@
                                   eos-attempts
                                   nil)
                            (if-let [receipt (ti/synthesize-silent-receipt turn*)]
-                             (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                                          (cond-> (assoc turn* :turn/ok true :turn/synthesized-receipt? true)
-                                            (pos? eos-attempts)
-                                            (assoc :turn/self-healed? true
-                                                   :turn/self-heal-attempts eos-attempts))
-                                          receipt (:usage response))
+                             (let [summary-resp
+                                   (when-not (deadline-expired?)
+                                     (try
+                                       (complete-chain
+                                        (assoc active-cfg :reasoning-effort "low")
+                                        {:provider (:provider active-cfg)
+                                         :model (:model active-cfg)
+                                         :messages (conj (vec messages)
+                                                         {:role :user
+                                                          :content (str "[System: Your tool calls completed, but your closing reply was empty. "
+                                                                        "Write a concise, factual summary of what you completed, key outputs/paths, "
+                                                                        "and any remaining blocker. Do not call any tools.]")})
+                                         :provider/config (provider-config-for active-cfg (:provider active-cfg))})
+                                       (catch Exception e
+                                         (recovered/report! :bb-agent.core/closing-summary-retry e)
+                                         nil)))
+                                   summary-txt (not-empty (str/trim (str (:content summary-resp))))
+                                   final-out (or summary-txt receipt)]
+                               (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                                            (cond-> (assoc turn* :turn/ok true
+                                                           :turn/synthesized-receipt? (nil? summary-txt)
+                                                           :turn/closing-summary-retried? (some? summary-txt))
+                                              (pos? eos-attempts)
+                                              (assoc :turn/self-healed? true
+                                                     :turn/self-heal-attempts eos-attempts))
+                                            final-out (or (:usage summary-resp) (:usage response))))
                              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false)
                                           (reasoning-death-message streak) (:usage response))))))))))))))))))))

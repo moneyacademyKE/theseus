@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.60.0 - 2026-12-25
+
+### Fixed — Blank-Final-Reply Closing-Summary Retry & Collapsed Workflow Receipts (ADR 0262)
+
+- **1-Shot Closing-Summary Retry (`src/bb_agent/core.clj`):** When a provider (e.g. `opencrabs/combo`) completes a multi-round tool loop with a blank final assistant message, `core.clj` now runs a single tool-free closing-summary retry at `:reasoning-effort "low"` before falling back to `synthesize-silent-receipt`.
+- **Rich, Run-Length-Collapsed Receipts (`src/bb_agent/turn_integrity.clj`):** Formatted `run_workflow` (showing `:description`), `edit_file`/`clj_edit`, `plan`, and `telegram_send_file` receipts and collapsed consecutive identical bullets (`(×N)`) so fallback receipts never spam 31 identical `- run_workflow — ok` lines.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 250 ADRs indexed; what-changed clean", :exit 0}`
+- `bb-agent.core-test`: `{:tests 23, :assertions 72, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.59.0 - 2026-12-25
 
 ### Fixed & Optimized — Zero-Drawback Background Compaction (15–99s Startup Stall Eliminated) & `/model` Provider Switching (ADR 0261)

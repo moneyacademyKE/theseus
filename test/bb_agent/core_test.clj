@@ -12,6 +12,7 @@
             [bb-agent.provider :as provider]
             [bb-agent.retry :as retry]
             [bb-agent.tool :as tool]
+            [bb-agent.turn-integrity :as ti]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -481,3 +482,37 @@
                  "the model got the denial and kept working")
              (is (= 3 @rounds) "the loop did not short-circuit on the denial")
              (is (not (str/includes? (:assistant/final turn) "needs your approval"))))))))))
+
+(deftest blank-final-reply-triggers-closing-summary-and-collapses-workflow-receipts
+  (testing "synthesize-silent-receipt labels workflow descriptions and collapses consecutive repeats"
+    (let [receipt (ti/synthesize-silent-receipt
+                   {:tool/requests [{:tool/name "run_workflow" :tool/args {:description "Fetch ACX roundups"}}
+                                    {:tool/name "run_workflow" :tool/args {}}
+                                    {:tool/name "run_workflow" :tool/args {}}
+                                    {:tool/name "run_workflow" :tool/args {}}]
+                    :tool/results [{:tool/name "run_workflow" :status :ok}
+                                   {:tool/name "run_workflow" :status :ok}
+                                   {:tool/name "run_workflow" :status :ok}
+                                   {:tool/name "run_workflow" :status :ok}]})]
+      (is (str/includes? receipt "Workflow: Fetch ACX roundups — ok"))
+      (is (str/includes? receipt "Workflow — ok (×3)"))))
+  (testing "run-turn! runs a 1-shot closing-summary retry when the model finishes with blank prose after tools"
+    (with-temp-home
+      (fn []
+        (let [calls (atom 0)]
+          (with-redefs [provider/complete
+                        (fn [_provider _request]
+                          (case (swap! calls inc)
+                            1 {:content nil
+                               :tool/requests [{:tool/name "read_file" :tool/args {:path "a.clj"}}]}
+                            2 {:content ""}
+                            3 {:content "Built the ACX EPUB cleanly and verified 46 roundups."}
+                            {:content "unexpected"}))
+                        tool/handle-tool-request
+                        (fn [req _cfg] {:tool/name (:tool/name req) :status :ok :output "ok"})]
+            (let [turn (core/run-turn! {:provider :fake :model "m" :react-ack false
+                                        :reasoning-nudge-threshold 1}
+                                       "build the epub")]
+              (is (= "Built the ACX EPUB cleanly and verified 46 roundups." (:assistant/final turn)))
+              (is (true? (:turn/closing-summary-retried? turn)))
+              (is (false? (:turn/synthesized-receipt? turn))))))))))
