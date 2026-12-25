@@ -418,7 +418,7 @@
          "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
          "- `(inspect-repo dir)` | `(graph-impact \"ns/sym\")` | `(affected-tests dir)`\n"
          "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])`\n"
-         "- `(lint-changed dir)` (~150ms scoped lint) | `(verify-changed! dir)` (scoped lint + CodeGraph-ranked affected tests in 1 parallel call)\n"
+         "- `(lint-changed dir)` (~150ms scoped lint) | `(verify-changed! dir)` (scoped lint + CodeGraph affected tests) | `(edit-and-verify! edits dir)` (auto-rollback on lint error)\n"
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
          "Core `t/*` signatures (no `t/help` needed):\n"
          "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"

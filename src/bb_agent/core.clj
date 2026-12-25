@@ -437,6 +437,16 @@
 ;; bounding the window.
 (def ^:private live-tool-keep-recent 6)
 
+(defn- prefix-fingerprint
+  "Stable SHA-256 fingerprint of the leading system messages + active tool schemas
+   so multi-round turns can measure KV-cache prefix stability."
+  [request-messages round-tools]
+  (let [lead-sys (take-while #(= :system (:role %)) request-messages)
+        md (java.security.MessageDigest/getInstance "SHA-256")
+        raw (str (pr-str (vec lead-sys)) "\n" (pr-str round-tools))]
+    (.update md (.getBytes raw "UTF-8"))
+    (apply str (map #(format "%02x" (bit-and % 0xff)) (.digest md)))))
+
 (defn adaptive-reasoning-effort
   "Select Round-1 reasoning effort from `base-effort` and `prompt`:
    - Preserves explicit \"max\" or nil.
@@ -583,6 +593,8 @@
         tool-error-streak (atom 0)
         auto-hybrid-fired? (atom false)
         auto-escalated? (atom false)
+        last-pruned-chars (atom 0)
+        prefix-fps (atom [])
         sess-arch-mode (when (and (nil? (:archetype/mode cfg)) id)
                          (:archetype/mode (session/load-metadata id)))
         arch-cfg (cond-> cfg sess-arch-mode (assoc :archetype/mode sess-arch-mode))
@@ -725,9 +737,17 @@
                                         (not final-nudge-used?))
                                (checkpoint-nudge-message consumed max-rounds))
                    messages (cond-> messages nudge-msg (conj {:role :user :content nudge-msg}))
-                   messages (if (> (compression/count-chars messages) live-budget)
-                              (compression/prune-old-tool-results messages live-tool-keep-recent)
-                              messages)
+                   messages (let [cur-chars (compression/count-chars messages)
+                                  hysteresis-gap (max 4000 (quot live-budget 4))]
+                              ;; Hysteresis pruning: avoid mutating older messages on every
+                              ;; single round above live-budget (which busts KV-cache per round).
+                              (if (and (> cur-chars live-budget)
+                                       (or (zero? @last-pruned-chars)
+                                           (>= (- cur-chars @last-pruned-chars) hysteresis-gap)))
+                                (let [pruned (compression/prune-old-tool-results messages live-tool-keep-recent)]
+                                  (reset! last-pruned-chars (compression/count-chars pruned))
+                                  pruned)
+                                messages))
                    round-cfg (cond-> active-cfg
                                (nil? (:skill/seen active-cfg)) (assoc :skill/seen skill-seen)
                                (nil? (:repl/evals active-cfg)) (assoc :repl/evals repl-evals)
@@ -750,6 +770,9 @@
                    request-messages (cond-> messages
                                       cm-block (conj {:role :system :content cm-block})
                                       pressure-nudge (conj {:role :system :content pressure-nudge}))
+                   _ (let [fp (prefix-fingerprint request-messages round-tools)]
+                       (when (not= fp (peek @prefix-fps))
+                         (swap! prefix-fps conj fp)))
                    request (cond-> {:provider active-provider
                                     :model active-model
                                     :session/id id
@@ -1165,7 +1188,7 @@
                            (let [steer-msg (when-let [drain (:turn/drain-steer active-cfg*)]
                                              (drain))
                                  steered? (and (string? steer-msg) (not (str/blank? steer-msg)))
-                                 turn** (cond-> turn*
+                                 turn** (cond-> (assoc turn* :cache/prefix-changes (max 0 (dec (count @prefix-fps))))
                                           steered? (assoc :turn/steered? true)
                                           plan-escalate? (assoc :plan/escalated? true)
                                           @auto-hybrid-fired? (assoc :turn/auto-hybrid? true)

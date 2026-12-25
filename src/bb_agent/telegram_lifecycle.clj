@@ -11,6 +11,7 @@
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
             [bb-agent.bot-commands :as bot-commands]
+            [bb-agent.code-graph :as code-graph]
             [bb-agent.config :as config]
             [bb-agent.crash-flag :as crash-flag]
             [bb-agent.digest :as digest]
@@ -544,6 +545,13 @@
       (println (str "boot approval recovery: pruned " (count reconciled) " orphaned :telegram approval(s)")))
     (aw/boot-self-heal!)
     (bot-commands/register-safely!)
+    ;; Async CodeGraph warm so the first (verify-changed!) hits a warm index.
+    (when-let [cwd (or (:cwd boot-cfg) (System/getProperty "user.dir"))]
+      (when (fs/directory? (fs/path cwd "src"))
+        (future
+          (try (code-graph/index cwd)
+               (catch Exception e
+                 (recovered/report! :bb-agent.telegram-lifecycle/warm-code-graph e))))))
     ;; bk-1825: doctor-lite at boot. Print every check; on errors, shout —
     ;; log line + owner DM via the durable outbox. Never throws: a health
     ;; check bug must not block polling.

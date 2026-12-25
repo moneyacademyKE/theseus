@@ -83,7 +83,8 @@
          total-errs (reduce + 0 (map (fn [t] (count (filter #(= :error (:status %)) (:tool/results t)))) turns))
          wf-turns (count (filter (fn [t] (some #(= "run_workflow" (:tool/name %)) (:tool/results t))) turns))
          timed-out (count (filter :turn/timed-out? turns))
-         prog-halted (count (filter :turn/progress-halted? turns))]
+         prog-halted (count (filter :turn/progress-halted? turns))
+         prefix-changes (reduce + 0 (map #(long (or (:cache/prefix-changes %) 0)) turns))]
      {:sessions (count files)
       :turns (count turns)
       :tools/total total-tools
@@ -92,7 +93,8 @@
       :errors/pct (if (pos? total-tools) (* 100.0 (/ (double total-errs) (double total-tools))) 0.0)
       :workflow/turns wf-turns
       :halts/timed-out timed-out
-      :halts/progress-guard prog-halted})))
+      :halts/progress-guard prog-halted
+      :cache/prefix-changes prefix-changes})))
 
 (defn print-speed-summary!
   "Print a one-screen turn efficiency scorecard from recent Telegram sessions."
@@ -104,5 +106,5 @@
      (println (format "tools/turn: median=%d, p90=%d (total=%d, errors=%.1f%%)"
                       (:tools/median s) (:tools/p90 s) (:tools/total s) (:errors/pct s)))
      (println (format "codemode:   %d/%d turns used run_workflow" (:workflow/turns s) (:turns s)))
-     (println (format "halts:      %d timed-out, %d progress-guard"
-                      (:halts/timed-out s) (:halts/progress-guard s))))))
+     (println (format "halts:      %d timed-out, %d progress-guard | cache prefix shifts: %d"
+                      (:halts/timed-out s) (:halts/progress-guard s) (:cache/prefix-changes s))))))

@@ -287,3 +287,36 @@
           (is (str/includes? (:message h) "IG seen=3"))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest workflow-per-key-truncation-and-transactional-rollback
+  (testing "compact-map-output keeps every key visible when a single value is huge"
+    (let [big (apply str (repeat 2000 "x"))
+          out (workflow/compact-map-output {:a big :b "small" :c "also-small"} 800)]
+      (is (= #{:a :b :c} (set (keys out))))
+      (is (true? (get-in out [:a :truncated?])))
+      (is (= "small" (:b out)))
+      (is (= "also-small" (:c out)))))
+  (testing "edit-and-verify! rolls back edited file on lint error"
+    (let [dir (str (fs/create-temp-dir {:prefix "theseus-tx-edit-"}))
+          f (str (fs/path dir "demo.clj"))]
+      (try
+        (spit f "(ns demo)\n(def x 1)\n")
+        (with-redefs [graph-changes/analyze
+                      (fn [_] {:files [f] :tests [] :coverage {:complete? true}})]
+          (let [res (workflow/run-workflow!
+                     {:script (str "(edit-and-verify! [{:path " (pr-str f) " :old \"1\" :new \"(broken\"}] " (pr-str dir) ")")
+                      :description "tx rollback test"}
+                     {:workflow/call-tool
+                      (fn [tname targs]
+                        (case tname
+                          "edit_file" (do (spit (:path targs) "(ns demo)\n(def x (broken)\n")
+                                          {:tool/name "edit_file" :status :ok})
+                          "shell" {:tool/name "shell" :status :error :error/message "lint failed"}
+                          {:tool/name tname :status :ok}))})]
+            (is (= :ok (:status res)) (:error/message res))
+            (is (true? (get-in res [:result :rolled-back?])))
+            (is (false? (get-in res [:result :ok?])))
+            (is (= "(ns demo)\n(def x 1)\n" (slurp f))
+                "original file bytes must be restored on lint failure")))
+        (finally
+          (fs/delete-tree dir))))))

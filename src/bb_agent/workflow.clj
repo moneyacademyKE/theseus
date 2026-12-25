@@ -38,6 +38,48 @@
 (def ^:private default-max-tool-calls 192)
 (def ^:private default-max-agents 12)
 (def ^:private default-max-concurrency 8)
+
+(def ^:private static-str-ns
+  {'trim str/trim
+   'lower-case str/lower-case
+   'upper-case str/upper-case
+   'split str/split
+   'split-lines str/split-lines
+   'join str/join
+   'replace str/replace
+   'includes? str/includes?
+   'starts-with? str/starts-with?
+   'ends-with? str/ends-with?
+   'blank? str/blank?})
+
+(def ^:private static-set-ns
+  {'union cset/union
+   'intersection cset/intersection
+   'difference cset/difference})
+
+(def ^:private static-edn-ns
+  {'read-string edn/read-string})
+
+(def ^:private static-json-ns
+  {'parse-string json/parse-string
+   'generate-string json/generate-string})
+
+(defn compact-map-output
+  "Per-key smart truncation for oversized workflow map outputs so every key
+   remains visible instead of tail-chopping the last keys off."
+  [val max-chars]
+  (if (and (map? val) (pos? (count val)) (> (count (pr-str val)) max-chars))
+    (let [per-key (max 400 (quot max-chars (max 1 (count val))))]
+      (into (empty val)
+            (map (fn [[k v]]
+                   (let [s (pr-str v)]
+                     (if (> (count s) per-key)
+                       [k {:truncated? true
+                           :chars (count s)
+                           :preview (subs s 0 (min 300 (count s)))}]
+                       [k v]))))
+            val))
+    val))
 (def ^:private max-concurrency-cap 8)
 (def ^:private max-output-chars 16384)
 
@@ -493,32 +535,42 @@
                                     :tests test-res
                                     :ok? (and (= :ok (:status lint-res))
                                               (= :ok (:status test-res)))})))
-            str-ns {'trim str/trim
-                    'lower-case str/lower-case
-                    'upper-case str/upper-case
-                    'split str/split
-                    'split-lines str/split-lines
-                    'join str/join
-                    'replace str/replace
-                    'includes? str/includes?
-                    'starts-with? str/starts-with?
-                    'ends-with? str/ends-with?
-                    'blank? str/blank?}
-            set-ns {'union cset/union
-                    'intersection cset/intersection
-                    'difference cset/difference}
-            edn-ns {'read-string edn/read-string}
-            json-ns {'parse-string json/parse-string
-                     'generate-string json/generate-string}
+            edit-and-verify-fn (fn edit-and-verify-fn
+                                 ([edits] (edit-and-verify-fn edits (:cwd cfg)))
+                                 ([edits dir]
+                                  (let [d (str (or dir (:cwd cfg) "."))
+                                        paths (->> edits (keep :path) distinct vec)
+                                        snapshots (into {}
+                                                        (keep (fn [p]
+                                                                (let [f (java.io.File. (str p))]
+                                                                  (when (.isFile f)
+                                                                    [p (slurp f)]))))
+                                                        paths)
+                                        edit-results (edit-many-fn edits)
+                                        verify (verify-changed-fn d)
+                                        lint-failed? (= :error (get-in verify [:lint :status]))]
+                                    (if lint-failed?
+                                      (do
+                                        (doseq [[p orig] snapshots]
+                                          (spit (str p) orig))
+                                        {:ok? false
+                                         :rolled-back? true
+                                         :restored-files (vec (keys snapshots))
+                                         :edits edit-results
+                                         :verify verify})
+                                      {:ok? (boolean (:ok? verify))
+                                       :rolled-back? false
+                                       :edits edit-results
+                                       :verify verify}))))
             ctx (sci/init
-                 {:namespaces {'clojure.string str-ns
-                               'str str-ns
-                               'clojure.set set-ns
-                               'set set-ns
-                               'clojure.edn edn-ns
-                               'edn edn-ns
-                               'cheshire.core json-ns
-                               'json json-ns
+                 {:namespaces {'clojure.string static-str-ns
+                               'str static-str-ns
+                               'clojure.set static-set-ns
+                               'set static-set-ns
+                               'clojure.edn static-edn-ns
+                               'edn static-edn-ns
+                               'cheshire.core static-json-ns
+                               'json static-json-ns
                                't (build-tools-ns call-tool-fn)}
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
@@ -542,7 +594,8 @@
                              'graph-impact graph-impact-fn
                              'affected-tests affected-tests-fn
                              'lint-changed lint-changed-fn
-                             'verify-changed! verify-changed-fn}})
+                             'verify-changed! verify-changed-fn
+                             'edit-and-verify! edit-and-verify-fn}})
             healed-script (heal-invalid-string-escapes (str script))
             fut (future
                   (try
@@ -570,7 +623,8 @@
 
             (:ok outcome)
             (let [val (:val outcome)
-                  raw-str (pr-str val)
+                  compacted (compact-map-output val max-output-chars)
+                  raw-str (pr-str compacted)
                   oversized? (> (count raw-str) max-output-chars)
                   {:keys [text offload-path]}
                   (aci/bounded-with-offload!
@@ -588,7 +642,7 @@
                        :workflow/inner-calls @inner-calls
                        :logs @logs
                        :output text}
-                (not oversized?) (assoc :result val)
+                (not oversized?) (assoc :result compacted)
                 offload-path (assoc :offload/path offload-path)))
 
             :else
