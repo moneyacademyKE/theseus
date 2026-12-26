@@ -292,10 +292,10 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0269 — Hybrid Direct-Workhorse Mode, Pre-Bound `cwd`/`repo` in `run_workflow`, & Telegram Edit No-Op Guards (`v2.67.0`)](adr/0269-v2-67-0-hybrid-workhorses-cwd-bindings-and-telegram-edit-guards.md)
 - [ADR 0270 — Deep Session Hardening: Per-Turn Budgets, Incremental Auto-Slim, Hygiene, Fork/Rewind, & Archive Search (`v2.68.0`)](adr/0270-v2-68-0-session-budgets-auto-slim-hygiene-and-operator-ops.md)
 - [ADR 0271 — Antigravity Session Steals: Per-Round Turn WAL, Artifact Manifests, & De-Complected Metadata (`v2.69.0`)](adr/0271-v2-69-0-turn-wal-artifact-manifests-and-decomplected-metadata.md)
-- [ADR 0272 — 5× Tool-Call Reduction via Karpathy Autoresearch: Multi-File `edit_file {:files}`, Full `:cwd` Batch Resolution, & `:hybrid` Discipline (`v2.70.0`)](adr/0272-v2-70-0-five-x-toolcall-hillclimb-multifile-edit-and-cwd-batching.md)
-- [ADR 0273 — Hard-Task Tool-Call Hillclimb: Smart Turn-0 Prefetch & Create+Edit Batch `edit_file` (`v2.71.0`)](adr/0273-v2-71-0-smart-turn0-prefetch-and-create-edit-batch.md)
-- [ADR 0274 — Large-Repo Turn-0 Intelligence: CodeGraph Impact, 5-Hop Transitive Dep BFS, Exhaustive Marker Scans, & Pre-Prompt Placement (`v2.72.0`)](adr/0274-v2-72-0-large-repo-codegraph-prefetch-and-preprompt-placement.md)
-- [ADR 0275 — Bloodlang Transpilation Support: Inline `write_file :verify_cmd`, Auto `blood test`, & Blood v0.0.23 Turn-0 Prefetch (`v2.73.0`)](adr/0275-v2-73-0-bloodlang-auto-verify-and-turn0-prefetch.md)
+- [ADR 0272 — Multi-File `edit_file {:files}`, Full `:cwd` Batch Resolution, & `:hybrid` Prompt (`v2.70.0`)](adr/0272-v2-70-0-five-x-toolcall-hillclimb-multifile-edit-and-cwd-batching.md)
+- [ADR 0273 — Turn-0 Directory/Namespace Prefetch & Create+Edit Batch `edit_file` (`v2.71.0`)](adr/0273-v2-71-0-smart-turn0-prefetch-and-create-edit-batch.md)
+- [ADR 0274 — Large-Repo Turn-0 CodeGraph Impact, Transitive Dep BFS, & Pre-Prompt Placement (`v2.72.0`)](adr/0274-v2-72-0-large-repo-codegraph-prefetch-and-preprompt-placement.md)
+- [ADR 0275 — Inline `write_file :verify_cmd` & Extended Prefetch File Types (`v2.73.0`)](adr/0275-v2-73-0-bloodlang-auto-verify-and-turn0-prefetch.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

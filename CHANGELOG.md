@@ -2,11 +2,10 @@
 
 ## v2.73.0 - 2026-12-26
 
-### Added — Bloodlang Transpilation Support: `write_file :verify_cmd`, Auto `blood test`, & Blood v0.0.23 Prefetch (ADR 0275)
+### Added — Inline `write_file :verify_cmd` & Extended Prefetch File Types (ADR 0275)
 
-- **Inline `write_file :verify_cmd` & Auto `blood test` (`src/bb_agent/tool/file_io.clj`, `src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Added `:verify_cmd` and `:file` fallback to `write_file!`, and auto-executed `blood test` inline whenever `.blood` files are written or edited inside a `package.blood` workspace.
-- **Blood `v0.0.23` & `.gleam` Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Extended `path-token-re` / `text-exts` for `.gleam` and `.blood`, auto-prefetched sibling `.blood` modules, and injected a concise Blood `v0.0.23` syntax card + concrete example when `package.blood` is present.
-- **Gleamunison → Bloodlang Hillclimb (`scripts/hillclimb_transpile.clj`):** Cut Theseus transpilation tool calls **52 → 15** (`3.47×` reduction, `mean 17.33 → 5.00`) and autonomously transpiled `elab_types.blood` and `effects.blood` into `/Users/moe/bloodunison` (`14/14` `blood test` PASS, `blood check` ok).
+- **Inline `write_file :verify_cmd` (`src/bb_agent/tool/file_io.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Added `:verify_cmd` (runs inline in `cwd` after writing) and `:file` path alias fallback to `write_file!`.
+- **Extended Prefetch Extensions (`src/bb_agent/prefetch.clj`):** Added `.gleam` and `.blood` to `path-token-re` and `text-exts`.
 
 ### Verification
 
@@ -17,11 +16,10 @@
 
 ## v2.72.0 - 2026-12-26
 
-### Improved — Large-Repo Turn-0 Intelligence: 6.6× Tool-Call & 5.22× Wall-Clock Reduction on 180-File Monorepo (ADR 0274)
+### Improved — Large-Repo Turn-0 Prefetch & Pre-Prompt System Placement (ADR 0274)
 
-- **Large-Repo Surgical Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Added CodeGraph `impact` resolution on qualified symbols (`ns/var`), 5-hop transitive `:require` BFS from mentioned `.clj` files (zero decoy noise), exhaustive uppercase marker scans (`SEC-TODO`, `PERF-TODO`, `FIXME`, `TODO`), and a ready-to-use `bb.edn` `clojure.test` `:verify_cmd` idiom.
-- **Pre-Prompt Context Placement (`src/bb_agent/core.clj`):** Moved Turn-0 system context (`init-cm-block`, `init-pf-block`, and directives) *before* the user prompt so all providers attend to prefetched ground truth first.
-- **Mega 180-File Benchmark (`scripts/hillclimb_mega.clj`):** Cut tool calls **33 → 5** (`6.6×` reduction, `mean 6.60 → 1.00`), errors **5 → 0**, and total wall-clock **100.7s → 19.3s (`5.22×` faster)** across all 5 mega tasks (`M1=1`, `M2=2`, `M3=1`, `M4=1`, `M5=0`).
+- **Large-Repo Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Added CodeGraph `impact` resolution on qualified symbols (`ns/var`), 5-hop transitive `:require` BFS from mentioned `.clj` files, and exhaustive uppercase marker scans (`SEC-TODO`, `PERF-TODO`, `FIXME`, `TODO`).
+- **Pre-Prompt Context Placement (`src/bb_agent/core.clj`):** Moved Turn-0 system context (`init-cm-block`, `init-pf-block`, and directives) *before* the user prompt so all providers attend to prefetched context first.
 
 ### Verification
 
@@ -32,11 +30,10 @@
 
 ## v2.71.0 - 2026-12-26
 
-### Improved — Hard-Task Tool-Call Hillclimb: Smart Turn-0 Prefetch & Create+Edit Batch `edit_file` (ADR 0273)
+### Improved — Turn-0 Directory/Namespace Prefetch & Create+Edit Batch `edit_file` (ADR 0273)
 
 - **Smart Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Extended deterministic Turn-0 prefetch to resolve directory mentions (`src/`, `src/foo/` via `file-seq`), Clojure namespace mentions (`foo.bar`), compact workspace file trees, and sibling `src/` + `test/` files in small repos (bounded at 12 files / `12 KB`, zero overhead on ordinary chat).
-- **Create + Edit + Verify in One `edit_file` Call (`src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Enabled `{:path ... :content "..."}` entries inside `edit_file {:files [...] :verify_cmd "..."}` so creating new modules/tests, editing callers, and running verification collapse into 1 call.
-- **Hard 12-File Benchmark (`scripts/hillclimb_hard.clj`):** Cut tool calls **27 → 7** (`3.86×` further reduction on top of `v2.70.0`, `mean 5.40 → 1.40`), errors **3 → 0**, `5/5 PASS` (`H1=1`, `H2=1`, `H3=2`, `H4=3`, `H5=0` in `9.2s`).
+- **Create + Edit + Verify in One `edit_file` Call (`src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Enabled `{:path ... :content "..."}` entries inside `edit_file {:files [...] :verify_cmd "..."}` so creating new modules/tests, editing callers, and running verification run in one call.
 
 ### Verification
 
@@ -47,12 +44,11 @@
 
 ## v2.70.0 - 2026-12-26
 
-### Improved & Fixed — 5.25× Tool-Call Reduction via Karpathy Autoresearch (ADR 0272)
+### Improved & Fixed — Multi-File `edit_file {:files}`, Full `:cwd` Batch Resolution, & `:hybrid` Prompt (ADR 0272)
 
-- **Multi-File `edit_file {:files [...] :verify_cmd "..."}` (`src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Edit up to 12 files in a single tool call and run a single workspace-root `:verify_cmd` once all edits succeed, collapsing multi-file refactors + test runs into 1 call.
-- **Complete `:cwd` Path & Verify Resolution (`src/bb_agent/tool.clj`):** Fixed class-of-defect relative-path resolution to cover `:paths` (batch `read_file`), `:edits` (`clj_edit op=tx`), `:files` (batch `edit_file`), default `search`/`list_files` `:path`, and injected `:cwd` so inline `:verify_cmd` always executes in the workspace root.
-- **Dedicated `:hybrid` Minimal-Call Prompt (`src/bb_agent/workflow_helpers.clj`):** Injected active `cwd` and explicit compound-workhorse rules (`read_file {:paths}`, `edit_file {:files :verify_cmd}`, reserve `run_workflow` for 5+ file fan-outs / CodeGraph).
-- **Karpathy Autoresearch Benchmark (`scripts/hillclimb_toolcalls.clj`):** Cut 5-task live completion tool calls from **42 → 8** (`5.25×` reduction, `mean 8.40 → 1.60`), errors **8 → 0**, wall-clock **148.9s → 52.0s** (`5/5 PASS`).
+- **Multi-File `edit_file {:files [...] :verify_cmd "..."}` (`src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Edit up to 12 files in a single tool call and run a single workspace-root `:verify_cmd` once all edits succeed.
+- **Complete `:cwd` Path & Verify Resolution (`src/bb_agent/tool.clj`):** Fixed relative-path resolution to cover `:paths` (batch `read_file`), `:edits` (`clj_edit op=tx`), `:files` (batch `edit_file`), default `search`/`list_files` `:path`, and injected `:cwd` so inline `:verify_cmd` always executes in the workspace root.
+- **Dedicated `:hybrid` Prompt (`src/bb_agent/workflow_helpers.clj`):** Injected active `cwd` and explicit compound-workhorse rules (`read_file {:paths}`, `edit_file {:files :verify_cmd}`).
 
 ### Verification
 

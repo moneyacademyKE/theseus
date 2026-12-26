@@ -84,8 +84,7 @@
         (is (some #(= "src/mega/util/leaf.clj" %) dep-paths))
         (is (not-any? #(str/includes? % "decoy") dep-paths) "must skip decoy files in large repos")
         (is (str/includes? blk-m "Exhaustive marker scan"))
-        (is (str/includes? blk-m "src/mega/auth/tok.clj"))
-        (is (str/includes? blk-m "Babashka test idiom")))
+        (is (str/includes? blk-m "src/mega/auth/tok.clj")))
       (finally
         (fs/delete-tree dir)))))
 

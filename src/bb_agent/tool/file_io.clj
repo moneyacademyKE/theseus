@@ -290,16 +290,8 @@
   (search/evict-search-text-cache! target)
   (let [vcmd (or (:verify_cmd args) (get args "verify_cmd"))
         vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
-        blood-auto? (and (str/blank? (str (or vcmd "")))
-                         (str/ends-with? (str target) ".blood")
-                         (fs/regular-file? (fs/path vcwd "package.blood"))
-                         (fs/regular-file? (fs/path (System/getProperty "user.home") ".blood" "bin" "blood")))
-        eff-cmd (if blood-auto?
-                  (str (fs/path (System/getProperty "user.home") ".blood" "bin" "blood") " test")
-                  vcmd)
-        verify-res (when (and (string? eff-cmd) (not (str/blank? eff-cmd)))
-                     (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)]
-                       (run-v! eff-cmd vcwd 30000)))]
+        verify-res (when (and (string? vcmd) (not (str/blank? vcmd)))
+                     ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 30000))]
     (merge (common/ok-result "write_file"
                              (cond-> {:path (str target)
                                       :bytes bytes
