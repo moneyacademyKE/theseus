@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.76.0 - 2026-12-26
+
+### Fixed & Added — Recon-Paralysis Guard & Edit-First Hybrid Rule (ADR 0278)
+
+- **Recon-Paralysis Guard (`src/bb_agent/core.clj`):** Added `recon-paralysis-nudge` at rounds 3 and 6 when an implementation prompt has 0 file mutations (`edit_file`/`write_file`/`run_workflow`), steering the model immediately out of speculative `/tmp` scratch-probe loops into a real batched `edit_file {:files [...] :verify_cmd "..."}` iteration.
+- **Edit-First Hybrid Rule (`src/bb_agent/workflow_helpers.clj`):** Added rule 7 to `HYBRID MINIMAL-CALL MODE` explicitly forbidding `/tmp` scratch probe packages before editing.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 39, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 266 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.75.0 - 2026-12-26
 
 ### Fixed & Added — Turn-0 Skill Auto-Activation, Flat-Repo/Polyglot Prefetch, Anti-Amnesia Tool Window, & CLI Flag Guard (ADR 0277)

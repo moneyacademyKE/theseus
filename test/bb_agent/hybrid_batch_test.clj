@@ -1,6 +1,7 @@
 (ns bb-agent.hybrid-batch-test
   (:require [babashka.fs :as fs]
             [bb-agent.cli-agent :as cli-agent]
+            [bb-agent.core :as core]
             [bb-agent.prefetch :as prefetch]
             [bb-agent.provider :as provider]
             [bb-agent.skill :as skill]
@@ -132,4 +133,7 @@
         usage! (fn [msg code] (reset! usage-err {:msg msg :code code}))]
     (cli-agent/run-prompt! ["--bogus-flag" "hello"] (constantly {}) usage!)
     (is (= 2 (:code @usage-err)))
-    (is (str/includes? (:msg @usage-err) "Unknown flag: --bogus-flag"))))
+    (is (str/includes? (:msg @usage-err) "Unknown flag: --bogus-flag")))
+  (is (some? (core/recon-paralysis-nudge 3 "Fix ast.blood and add tests" [{:tool/name "shell"}])))
+  (is (nil? (core/recon-paralysis-nudge 3 "Fix ast.blood and add tests" [{:tool/name "edit_file"}])))
+  (is (nil? (core/recon-paralysis-nudge 3 "Explain how ast.blood works" [{:tool/name "read_file"}]))))

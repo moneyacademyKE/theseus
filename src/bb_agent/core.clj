@@ -61,6 +61,19 @@
        "Converge NOW: finish any in-flight writes with what you already "
        "know, then produce the final answer. No new exploration."))
 
+(defn recon-paralysis-nudge
+  "Fire once after 3+ read/shell rounds with zero file mutations on an
+   implementation prompt, breaking scratch-probe/recon paralysis."
+  [consumed prompt tool-requests]
+  (when (and (or (= consumed 3) (= consumed 6))
+             (string? prompt)
+             (boolean (re-find #"(?i)\b(fix|add|implement|update|edit|refactor|close|port|transpile|write|create|enforce|replace|remove|build|migrate)\b" prompt))
+             (not-any? #(contains? #{"edit_file" "write_file" "run_workflow"} (:tool/name %))
+                       tool-requests))
+    (str "\u26a1 Recon-Paralysis Guard \u2014 you've spent " consumed " rounds with 0 file edits on an implementation task. "
+         "STOP exploring or probing `/tmp` scratch dirs. Emit your batched `edit_file {:files [...] :verify_cmd \"...\"}` call NOW "
+         "and let real compiler/test diagnostics guide any follow-up fix.")))
+
 (def ^:private default-loop-guard-threshold 3)
 
 (defn- canonical-args
@@ -780,11 +793,12 @@
            (let [active-provider (:provider active-cfg)
                    active-model (:model active-cfg)
                    consumed (max 0 (- max-rounds rounds-left))
-                   nudge-msg (when (and nudge-interval
-                                        (pos? consumed)
-                                        (zero? (mod consumed nudge-interval))
-                                        (not final-nudge-used?))
-                               (checkpoint-nudge-message consumed max-rounds))
+                   nudge-msg (or (recon-paralysis-nudge consumed prompt (:tool/requests turn))
+                                 (when (and nudge-interval
+                                            (pos? consumed)
+                                            (zero? (mod consumed nudge-interval))
+                                            (not final-nudge-used?))
+                                   (checkpoint-nudge-message consumed max-rounds)))
                    messages (cond-> messages nudge-msg (conj {:role :user :content nudge-msg}))
                    messages (let [cur-chars (compression/count-chars messages)
                                   hysteresis-gap (max 4000 (quot live-budget 4))]

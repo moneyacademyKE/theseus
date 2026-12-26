@@ -133,6 +133,7 @@
          "4. **Create + Edit + Verify in ONE SINGLE CALL:** use `edit_file {:files [{:path \"src/new.clj\" :content \"...\"} {:path \"src/old.clj\" :old_text ... :new_text ...}] :verify_cmd \"...\"}` — `:content` creates/overwrites new files alongside edits, and `:verify_cmd` runs in `cwd` right after writing (eliminating separate `write_file` and `shell` calls!).\n"
          "5. **Stop immediately once `verify_cmd` passes (exit 0):** never run redundant follow-up `shell` or `read_file` calls; skip `plan`, `beads`, `git_status` on small tasks.\n"
          "6. **Reserve `run_workflow`** strictly for 5+ file programmatic fan-outs or CodeGraph queries.\n"
+         "7. **Edit-First, Never Scratch-Probe:** NEVER create `/tmp` scratch projects or run 3+ speculative syntax probes before editing. Make your batched `edit_file {:files [...] :verify_cmd \"...\"}` call by Round 1–2 and iterate directly on real compiler/test diagnostics.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
     :codemode
