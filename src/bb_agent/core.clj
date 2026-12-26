@@ -24,6 +24,7 @@
             [bb-agent.security :as sec]
             [bb-agent.semantic-memory :as semantic-memory]
             [bb-agent.session :as session]
+            [bb-agent.session-ops :as session-ops]
             [bb-agent.skill :as skill]
             [bb-agent.tool :as tool]
             [bb-agent.tool-repeat :as tool-repeat]
@@ -543,13 +544,14 @@
         nudge-final-rounds (or (:nudge-final-rounds cfg) default-nudge-final-rounds)
         id (:session/id cfg)
         user-images (:user/images cfg)
+        metadata (session/load-metadata id)
+        cfg (session-ops/apply-session-overrides cfg metadata)
         model (cond
                 (and (seq user-images) (seq (:vision-chain cfg)))
                 (:model cfg)
                 (and (seq user-images) (:vision-model cfg))
                 (:vision-model cfg)
                 :else (:model cfg))
-        metadata (session/load-metadata id)
         resolved-cwd (resolve-turn-cwd cfg metadata)
         cfg (-> cfg
                 (cond-> resolved-cwd (assoc :cwd resolved-cwd)

@@ -1,17 +1,7 @@
 (ns bb-agent.compression
-  "Hierarchical context compaction for long conversations.
-
-   Pure compaction mechanics plus an atomic EDN checkpoint sidecar
-   (`state/session-compaction/<id>.edn`):
-   - Unified 4 chars/token estimation matching `bb-agent.brain`.
-   - Model-aware history budget minus actual system-prompt overhead.
-   - Deterministic 1-line tool-result breadcrumbs instead of blind erasure.
-   - Structured memory ledger (:facts, :decisions, :files, :pending) merged
-     additively keeping the newest bounded tail, with plain-prose fallback.
-   - Turn-range provenance tags ([Turns A-B]) aligned with `session/load-turn-range`.
-   - Persistent rolling checkpoints (max 3 tiers) so unchanged history is
-     never re-summarized on every turn.
-   - Pure set-diff `retention-report` for verifying multi-tier fact retention."
+  "Hierarchical context compaction with atomic EDN checkpoint sidecars
+   (`state/session-compaction/<id>.edn`), structured memory ledger,
+   turn-range provenance tags, and self-healing anchor verification."
   (:require [babashka.fs :as fs]
             [bb-agent.aci :as aci]
             [bb-agent.compression-budget :as budget]
@@ -363,7 +353,9 @@
       (let [target-end-turn (:turn/index (nth indexed-turns (dec tail-pos)))
             raw-cp (load-checkpoint session-id)
             max-turn-idx (:turn/index (peek indexed-turns))
-            cp (when (and raw-cp (<= (:last-summarized-turn raw-cp) max-turn-idx)) raw-cp)
+            stale-cp? (and raw-cp (> (:last-summarized-turn raw-cp) max-turn-idx))
+            _ (when stale-cp? (fs/delete-if-exists (checkpoint-file session-id)))
+            cp (when-not stale-cp? raw-cp)
             watermark (if cp (inc (:last-summarized-turn cp)) 0)
             delta-turns (filterv #(<= watermark (:turn/index %) target-end-turn)
                                  (subvec indexed-turns 0 tail-pos))

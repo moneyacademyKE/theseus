@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.68.0 - 2026-12-26
+
+### Added & Fixed — Deep Session Hardening: Per-Turn Budgets, Auto-Slim, Hygiene, Fork/Rewind, & Archive Search (ADR 0270)
+
+- **Per-Turn Persistence Budgets & Incremental Auto-Slim (`src/bb_agent/session_ops.clj`, `src/bb_agent/session.clj`):** Added a `128 KB` per-turn `:tool/results` budget with lossless offload pointers, capped `:user/input`/`:assistant/final` at `16 KB` inside `slim-old-turn` (full turns preserved in `archive/*.edn.jsonl`), stamped compact `:turn/provenance` (`:turn/outcome`, `:turn/files-read`, `:turn/files-edited`), and triggered incremental auto-slim in `append-turn!` once uncompacted turns reach `10`.
+- **Storage Hygiene & Watermark Drift Healing (`src/bb_agent/aci.clj`, `src/bb_agent/self_heal.clj`, `src/bb_agent/compression.clj`, `src/bb_agent/session_search.clj`):** Capped `offload-output!` at `5 MB` (head+tail), enforced a `100 MB` LRU cap on `state/tool-outputs/`, swept legacy `.archived`/`.corrupt`/`.bak` litter into `state/sessions/archive/`, pruned orphan `session-metadata/*.edn`, and auto-deleted drifted compaction checkpoints (`:last-summarized-turn >= turn-count`).
+- **Operator Session Ops & Archive-Aware Search (`src/bb_agent/session_ops.clj`, `src/bb_agent/core.clj`, `src/bb_agent/telegram_intake.clj`, `src/bb_agent/session_search.clj`):** Added `fork-session!`, `rewind-session!`, `session-summary`, per-session runtime overrides (`:provider`, `:model`, `:tools/mode`, `:reasoning-effort`), Telegram `/session`, `/compact`, `/rewind [n]`, `/fork <name>`, and `.edn.jsonl` archive fall-through in `session_search`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `session-ops-test` + `session-search-test` + `self-heal-test`: `{:tests 14, :assertions 105, :failures 0, :errors 0, :exit 0}`
+- `e2e.session-persistence` + `e2e.compression` + `e2e.telegram-commands`: `{:tests 32, :assertions 136, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.67.0 - 2026-12-26
 
 ### Improved & Fixed — Hybrid Direct-Workhorse Mode, Pre-Bound `cwd`/`repo`, & Telegram Edit Guards (ADR 0269)

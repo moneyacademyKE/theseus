@@ -32,6 +32,7 @@
             [bb-agent.rules :as rules]
             [bb-agent.self-heal :as self-heal]
             [bb-agent.session :as session]
+            [bb-agent.session-ops :as session-ops]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
             [bb-agent.tool-breaker :as tool-breaker]
@@ -358,6 +359,21 @@
                 (or (str/starts-with? t "/model ") (= "/model" t))))
     :model
 
+    (and text (let [t (str/trim text)]
+                (or (= "/session" t) (str/starts-with? t "/session "))))
+    :session
+
+    (and text (= "/compact" (str/trim text)))
+    :compact
+
+    (and text (let [t (str/trim text)]
+                (or (= "/rewind" t) (str/starts-with? t "/rewind "))))
+    :rewind
+
+    (and text (let [t (str/trim text)]
+                (or (= "/fork" t) (str/starts-with? t "/fork "))))
+    :fork
+
     :else
     (or (case text
     ("/new" "/reset") :new
@@ -647,6 +663,31 @@
                                            (model-commands/parse text)))
     :new (do (session/reset! session-id)
              "🧹 Session reset — fresh context from here.")
+    :session (session-ops/format-session-summary (session-ops/session-summary session-id))
+    :compact (let [res (session/compact-session-file! session-id {:keep-full 5})]
+               (if (:compacted? res)
+                 (format "🗜️ Compacted %d turn(s): %.1f KB → %.1f KB."
+                         (long (or (:archived-turns res) 0))
+                         (/ (double (or (:before-bytes res) 0)) 1024.0)
+                         (/ (double (or (:after-bytes res) 0)) 1024.0))
+                 (format "🗜️ Session already compact (%.1f KB)."
+                         (/ (double (or (:before-bytes res) 0)) 1024.0))))
+    :rewind (let [arg (second (str/split (str/trim (or text "")) #"\s+" 2))
+                  n (try (if (str/blank? arg) 1 (Long/parseLong (str/trim arg)))
+                         (catch Exception _ 1))
+                  res (session-ops/rewind-session! session-id n)]
+              (if (:ok? res)
+                (str "⏪ Rewound " (:dropped res) " turn(s) — " (:remaining res) " remaining."
+                     (when (:checkpoint-cleared? res) " (compaction checkpoint rebased)"))
+                (str "🚫 Rewind failed: " (:error res))))
+    :fork (let [arg (second (str/split (str/trim (or text "")) #"\s+" 2))
+                dst (some-> arg str/trim not-empty)]
+            (if-not dst
+              "Usage: /fork <new-session-name>"
+              (let [res (session-ops/fork-session! session-id dst)]
+                (if (:ok? res)
+                  (str "🌿 Forked " (:turns res) " turn(s) → `" (:dst-id res) "`")
+                  (str "🚫 Fork failed: " (:error res))))))
     :usage (let [r (usage/report)
                  by-provider (->> (:by-provider r)
                                   (map (fn [[p v]] (str (some-> p name) ": "
@@ -696,7 +737,7 @@
                           " → " (name (or new-prov :default)) "/" new-model
                           "\nPersisted to config — the next message runs on it."))))))
     :skills (let [skills (skill/discover-all-skills)
-                  native "⌨️ Commands: /new /reset /usage /autonomy /plan /model /models /skills"
+                  native "⌨️ Commands: /new /reset /session /compact /rewind /fork /usage /autonomy /plan /model /models /skills"
                   lines (map (fn [{:keys [name description]}]
                                (str "• /" name " — "
                                     (let [d (str/replace (or description "") #"\s+" " ")]

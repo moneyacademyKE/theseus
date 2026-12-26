@@ -290,6 +290,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0267 — Idempotent O(delta) Append-Only Session & Usage Archives (`v2.65.0`)](adr/0267-v2-65-0-idempotent-append-only-archives.md)
 - [ADR 0268 — Path-Lock GraalVM Type Hints, Full `str`/`set` Workflow Aliases, & Code Mode `:repl-gate` Credit (`v2.66.0`)](adr/0268-v2-66-0-path-lock-hints-workflow-stdlib-and-repl-gate.md)
 - [ADR 0269 — Hybrid Direct-Workhorse Mode, Pre-Bound `cwd`/`repo` in `run_workflow`, & Telegram Edit No-Op Guards (`v2.67.0`)](adr/0269-v2-67-0-hybrid-workhorses-cwd-bindings-and-telegram-edit-guards.md)
+- [ADR 0270 — Deep Session Hardening: Per-Turn Budgets, Incremental Auto-Slim, Hygiene, Fork/Rewind, & Archive Search (`v2.68.0`)](adr/0270-v2-68-0-session-budgets-auto-slim-hygiene-and-operator-ops.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

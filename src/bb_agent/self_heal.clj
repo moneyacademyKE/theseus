@@ -18,11 +18,13 @@
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.retention :as retention]
             [bb-agent.session :as session]
+            [bb-agent.session-ops :as session-ops]
             [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
-(declare archive-stale-plans! prune-terminal-social-jobs! compact-bloated-sessions!)
+(declare archive-stale-plans! prune-terminal-social-jobs! compact-bloated-sessions!
+         prune-tool-outputs-lru! heal-session-hygiene!)
 
 (def ^:private known-edn-schemas
   [["state/review-queue.edn" []]
@@ -284,13 +286,15 @@
              stale-plans (archive-stale-plans! {:now-ms now-ms})
              pruned-sv (prune-terminal-social-jobs!)
              compacted-sess (compact-bloated-sessions!)
+             lru-outs (prune-tool-outputs-lru!)
+             sess-hygiene (heal-session-hygiene!)
              compacted-usage (usage/compact-usage-file!)]
          (cond-> {:applied? true
                   :dry-run? false
                   :created-dirs (:missing-dirs diag)
                   :quarantined quarantined
                   :removed-locks removed-locks
-                  :pruned-tool-outputs (count pruned-outs)
+                  :pruned-tool-outputs (+ (count pruned-outs) (long (:deleted lru-outs 0)))
                   :pruned-checkpoints pruned-cps
                   :pruned-recipe-runs pruned-rrs
                   :pruned-timelines pruned-tls
@@ -304,6 +308,7 @@
                   :archived-stale-plans (:archived stale-plans)
                   :pruned-social-jobs (:archived pruned-sv)
                   :compacted-sessions (:compacted compacted-sess)
+                  :session-hygiene sess-hygiene
                   :archived-usage-tools (:archived compacted-usage)
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}
@@ -361,12 +366,15 @@
                  (aio/write-private-file! jobs-path (pr-str next-jobs))
                  {:kept (count next-jobs) :archived (count drop-term)})))))))))
 
+(def prune-tool-outputs-lru! session-ops/prune-tool-outputs-lru!)
+(def heal-session-hygiene! session-ops/heal-session-hygiene!)
+
 (defn compact-bloated-sessions!
-  "Losslessly compact any hot session file exceeding `max-bytes` (default 2 MB)
+  "Losslessly compact any hot session file exceeding `max-bytes` (default 512 KB)
    by archiving raw tool payloads of turns older than `keep-full` (default 5)."
   ([] (compact-bloated-sessions! {}))
   ([{:keys [max-bytes keep-full]
-     :or {max-bytes (* 2 1024 1024) keep-full 5}}]
+     :or {max-bytes (* 512 1024) keep-full 5}}]
    (let [sdir (fs/path (config/home) "state" "sessions")]
      (if-not (fs/directory? sdir)
        {:compacted 0 :results []}

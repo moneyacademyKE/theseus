@@ -251,15 +251,30 @@
       :compressed-chars comp-n
       :ratio ratio})))
 
+(def max-offload-bytes
+  "Hard per-file cap for state/tool-outputs/ (5 MB) so a single runaway shell
+   dump can never eat hundreds of MB of SSD. Preserves head + tail."
+  (* 5 1024 1024))
+
+(defn- bound-offload-text [^String s]
+  (if (<= (count s) max-offload-bytes)
+    s
+    (let [half (quot max-offload-bytes 2)
+          omitted (- (count s) (* 2 half))]
+      (str (subs s 0 half)
+           "\n\n… [offload capped at 5 MB; " omitted " middle chars omitted] …\n\n"
+           (subs s (- (count s) half))))))
+
 (defn offload-output!
-  "Persist full raw verbose tool output under `<home>/state/tool-outputs/` (0600)
-   so compressed summaries never lose middle lines. Returns saved file path."
+  "Persist raw verbose tool output under `<home>/state/tool-outputs/` (0600),
+   capped at `max-offload-bytes` (5 MB head+tail) so compressed summaries never
+   lose critical lines while runaway dumps stay bounded. Returns saved file path."
   [session-id tool-name raw]
   (let [sid (str/replace (str (or session-id "anon")) #"[^A-Za-z0-9_.-]" "_")
         tname (str/replace (str (or tool-name "tool")) #"[^A-Za-z0-9_.-]" "_")
         fname (str sid "-" tname "-" (System/currentTimeMillis) "-" (subs (str (random-uuid)) 0 8) ".txt")
         p (fs/path (config/home) "state" "tool-outputs" fname)]
-    (aio/write-private-file! p (str (or raw "")))
+    (aio/write-private-file! p (bound-offload-text (str (or raw ""))))
     (str p)))
 
 (defn bounded-with-offload!

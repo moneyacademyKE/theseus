@@ -78,11 +78,41 @@
      []
      (vec turns))))
 
+(defn- search-archive-jsonl
+  "Fall-through search over `state/sessions/archive/*.edn.jsonl` when hot
+   session files do not fill `cap`. Respects `deadline` and `pfx`."
+  [dir pfx terms role-kw room deadline]
+  (let [arch-dir (fs/path dir "archive")]
+    (if (or (<= room 0) (not (fs/directory? arch-dir)))
+      []
+      (let [files (->> (fs/glob arch-dir "*.edn.jsonl")
+                       (filter (fn [p]
+                                 (let [nm (str/lower-case (str (fs/file-name p)))]
+                                   (or (nil? pfx) (str/starts-with? nm pfx)))))
+                       (sort-by #(- (try (.toMillis (fs/last-modified-time %)) (catch Exception _ 0)))))]
+        (loop [rem files hits []]
+          (if (or (empty? rem) (>= (count hits) room) (> (System/nanoTime) deadline))
+            (vec (take room hits))
+            (let [f (first rem)
+                  sid (str/replace (str (fs/file-name f)) #"\.edn\.jsonl$" "")
+                  lines (try (str/split-lines (slurp (str f))) (catch Exception _ []))
+                  found (keep-indexed
+                         (fn [_idx line]
+                           (when (and (not (str/blank? line))
+                                      (matches-all-terms? (str/lower-case line) terms))
+                             (let [t (try (edn/read-string line) (catch Exception _e ::parse-err))]
+                               (when (map? t)
+                                 (first (search-parsed-turns (str sid " [archive]") [t] terms role-kw))))))
+                         (rseq (vec lines)))]
+              (recur (rest rem) (into hits (take (- room (count hits)) found))))))))))
+
 (defn search-sessions
   "Search session transcripts under `sessions-dir` (default `<home>/state/sessions`)
-   newest-first. Returns `{:query :count :files-scanned :skipped-large :skipped-corrupt :timed-out? :hits}`."
+   newest-first, falling through to `archive/*.edn.jsonl` when hits < limit.
+   Returns `{:query :count :files-scanned :skipped-large :skipped-corrupt :timed-out? :hits}`."
   ([query] (search-sessions query {}))
-  ([query {:keys [sessions-dir session-prefix role limit max-file-bytes deadline-ms]}]
+  ([query {:keys [sessions-dir session-prefix role limit max-file-bytes deadline-ms include-archive?]
+           :or {include-archive? true}}]
    (let [terms (query-terms query)
          dir (fs/path (or sessions-dir (default-sessions-dir)))
          cap (max 1 (min max-limit (long (or limit default-limit))))
@@ -113,9 +143,13 @@
                 timed-out? false]
            (cond
              (or (empty? rem) (>= (count hits) cap))
-             {:query (str query) :count (count hits) :files-scanned scanned
-              :skipped-large skipped-large :skipped-corrupt skipped-corrupt
-              :timed-out? timed-out? :hits (vec (take cap hits))}
+             (let [arch-hits (if (and include-archive? (< (count hits) cap) (<= (System/nanoTime) deadline))
+                               (search-archive-jsonl dir pfx terms role-kw (- cap (count hits)) deadline)
+                               [])
+                   all-hits (vec (take cap (into hits arch-hits)))]
+               {:query (str query) :count (count all-hits) :files-scanned scanned
+                :skipped-large skipped-large :skipped-corrupt skipped-corrupt
+                :timed-out? timed-out? :hits all-hits})
 
              (and (pos? scanned) (> (System/nanoTime) deadline))
              {:query (str query) :count (count hits) :files-scanned scanned
@@ -171,19 +205,20 @@
                                     :limit (:limit args)})]
         (common/ok-result "session_search" (assoc res :output (format-hits res)))))))
 
-(def ^:private default-compact-max-bytes (* 8 1024 1024))
-(def ^:private default-keep-turns 40)
-
 (defn- gzip-spit! [dest-path ^String content]
   (fs/create-dirs (fs/parent dest-path))
   (with-open [fos (FileOutputStream. (str dest-path))
               gz (GZIPOutputStream. fos)]
     (.write gz (.getBytes content StandardCharsets/UTF_8))))
 
+(def ^:private default-compact-max-bytes (* 8 1024 1024))
+(def ^:private default-keep-turns 40)
+
 (defn compact-sessions!
   "Archive oversized session `.edn` files (> `max-file-bytes`, default 8 MB)
-   to `state/sessions/archive/<name>.<ts>.edn.gz` and atomically retain the
-   newest `keep-turns` (default 40) turns (ADR 0224). Supports `:dry-run? true`."
+   to `state/sessions/archive/<name>.<ts>.edn.gz`, atomically retain the
+   newest `keep-turns` (default 40) turns, and clear any stale compaction
+   checkpoint so watermarks never drift (ADRs 0224, 0270). Supports `:dry-run? true`."
   ([] (compact-sessions! {}))
   ([{:keys [sessions-dir max-file-bytes keep-turns dry-run? now-ms]}]
    (let [dir (fs/path (or sessions-dir (default-sessions-dir)))
@@ -219,6 +254,7 @@
                                   :else trimmed)
                       next-str (pr-str next-data)
                       next-bytes (long (alength (.getBytes next-str StandardCharsets/UTF_8)))
+                      sid (str/replace (str (fs/file-name f)) #"\.edn$" "")
                       arch-path (str (fs/path arch-dir (str (fs/file-name f) "." now ".gz")))]
                   (if dry-run?
                     (-> acc
@@ -228,6 +264,9 @@
                     (do
                       (gzip-spit! arch-path raw)
                       (aio/write-private-file! (str f) next-str)
+                      ;; Invalidate stale compaction checkpoint when turns are truncated (ADR 0270)
+                      (when (> (count turns) keep-n)
+                        (fs/delete-if-exists (fs/path (config/home) "state" "session-compaction" (str sid ".edn"))))
                       (-> acc
                           (update :candidates inc)
                           (update :compacted inc)

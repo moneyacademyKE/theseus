@@ -5,30 +5,18 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.redact :as redact]
+            [bb-agent.session-ops :as session-ops]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (defn safe-session-id
-  "Filesystem ENCODING of a session id. Lossy by design, and applied only where
-  a value becomes a path.
-
-  Never use the result as an identity. \"a2a:contract\" encodes to
-  \"a2a_contract\", which cannot be decoded back — so storing it in a record or
-  echoing it to a client silently rewrites the caller's own identifier. Identity
-  travels verbatim; paths get encoded here. A blank id becomes \"default\" so a
-  path can never collapse to state/sessions/.edn."
+  "Lossy filesystem encoding of a session id (paths only; identity travels verbatim)."
   [session-id]
   (let [s (str/replace (str (or session-id "")) #"[^A-Za-z0-9._-]" "_")]
     (if (str/blank? s) "default" s)))
 
 (defn same-session?
-  "Total identity comparison across the encoding boundary: two ids name the same
-  session when their filesystem encodings agree.
-
-  This is the one place an encoded form may meet a raw one — a pending record
-  written before the identity/encoding split, meeting a raw id today — so no
-  migration is needed and no comparison fails silently. Use it for comparisons
-  only; store and send the raw id."
+  "Total identity comparison across the encoding boundary."
   [a b]
   (= (safe-session-id a) (safe-session-id b)))
 
@@ -164,14 +152,7 @@
           updated)))))
 
 (def ^:private tool-result-field-cap 32768)
-;; Tool stdout can run to hundreds of KB; a session file is re-parsed on
-;; every poll cycle, so unbounded results are a tax every future turn pays.
-;; Cap string fields inside :tool/results at persistence time — the marker
-;; keeps the truncation visible to the model instead of silently lying.
-;; In-flight results are untouched: the model still sees the full output
-;; for the turn that produced it. 32768 (2026-12-06) — the old 8192 cap was
-;; chopping ~20k-char results that mattered mid-investigation; file reads
-;; and search hits below 32k now persist whole.
+;; Cap persisted string fields inside :tool/results at 32 KB (losslessly spilled).
 
 (defn- cap-persisted-str
   "Bound an oversized persisted string field at `cap` chars while spilling the
@@ -190,26 +171,27 @@
              :strict-cap? true}))))
 
 (defn- cap-tool-results
-  "Turn -> turn with over-long string or nested collection fields in :tool/results
-   entries bounded to tool-result-field-cap and losslessly spilled to disk."
+  "Turn -> turn with over-long string/collection fields in :tool/results bounded
+   to tool-result-field-cap and the whole vector bounded to 128 KB (ADR 0270)."
   [session-id turn]
   (update turn :tool/results
           (fn [results]
-            (mapv (fn [r]
-                    (into {}
-                          (map (fn [[k v]]
-                                 (cond
-                                   (and (string? v) (> (count v) tool-result-field-cap))
-                                   [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
+            (->> (or results [])
+                 (mapv (fn [r]
+                         (into {}
+                               (map (fn [[k v]]
+                                      (cond
+                                        (and (string? v) (> (count v) tool-result-field-cap))
+                                        [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
 
-                                   (and (coll? v) (> (count (pr-str v)) tool-result-field-cap))
-                                   [k {:truncated? true
-                                       :preview (cap-persisted-str session-id (str "session_res_" (name k))
-                                                                   (pr-str v) tool-result-field-cap)}]
+                                        (and (coll? v) (> (count (pr-str v)) tool-result-field-cap))
+                                        [k {:truncated? true
+                                            :preview (cap-persisted-str session-id (str "session_res_" (name k))
+                                                                        (pr-str v) tool-result-field-cap)}]
 
-                                   :else [k v])))
-                          r))
-                  (or results [])))))
+                                        :else [k v])))
+                               r)))
+                 (session-ops/cap-turn-results-budget session-id)))))
 
 (def ^:private tool-request-arg-cap 4096)
 
@@ -235,10 +217,31 @@
                         r))
                     reqs)))))
 
+(def ^:private slim-text-cap 16384)
+(def ^:private auto-slim-uncompacted-threshold 10)
+(def ^:private auto-slim-keep-full 5)
+
+(defn- cap-slim-text [s]
+  (if (and (string? s) (> (count s) slim-text-cap))
+    (str (subs s 0 slim-text-cap) "\n… [slimmed " (- (count s) slim-text-cap) " chars; full turn in archive]")
+    s))
+
+(declare compact-session-file!)
+
 (defn append-turn! [session-id turn]
-  (atomic-mutate-session! session-id #(conj % (->> turn
-                                                   (cap-tool-results session-id)
-                                                   (cap-tool-requests session-id)))))
+  (let [prov (or (:turn/provenance turn) (session-ops/extract-turn-provenance turn))
+        bounded (->> (assoc turn :turn/provenance prov)
+                     (cap-tool-results session-id)
+                     (cap-tool-requests session-id))
+        updated (atomic-mutate-session! session-id #(conj % bounded))
+        uncompacted (count (remove :session/compacted? updated))]
+    (when (and (>= uncompacted auto-slim-uncompacted-threshold)
+               (> (count updated) auto-slim-keep-full))
+      (try (compact-session-file! session-id {:keep-full auto-slim-keep-full})
+           (catch Exception e
+             (binding [*out* *err*]
+               (println (str "[session] auto-slim failed for " session-id ": " (.getMessage e)))))))
+    updated))
 
 (defn drop-last-turn!
   "Remove the newest turn from a session's history — the edit-retry
@@ -253,15 +256,16 @@
   (atomic-mutate-session! session-id (constantly (vec turns))))
 
 (defn slim-old-turn
-  "Shrink an older persisted turn while keeping all conversation text, telemetry,
-   and compact tool-call outcomes intact for history, search, and stats:speed.
-   Stamps `:session/compacted? true` so repeated compactions are idempotent."
+  "Shrink an older persisted turn while keeping conversation text (capped at 16 KB),
+   compact provenance, telemetry, and tool-call outcomes intact. Idempotent."
   [turn]
   (if-not (map? turn)
     turn
     (-> turn
         (dissoc :tool/requests)
         (assoc :session/compacted? true)
+        (cond-> (string? (:user/input turn)) (update :user/input cap-slim-text)
+                (string? (:assistant/final turn)) (update :assistant/final cap-slim-text))
         (update :tool/results
                 (fn [rs]
                   (mapv (fn [r]
