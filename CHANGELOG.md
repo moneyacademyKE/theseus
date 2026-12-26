@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.65.0 - 2026-12-26
+
+### Fixed — Boot Self-Heal 1.0 GB Archive OOM: Idempotent O(delta) Append-Only Archives (ADR 0267)
+
+- **Idempotent Session Compaction (`src/bb_agent/session.clj`):** Stamped `:session/compacted? true` in `slim-old-turn` and skipped already-compacted turns in `compact-session-file!` so repeated `boot-self-heal!` runs never re-archive the same turns.
+- **O(delta) Append-Only `.edn.jsonl` Archives (`src/bb_agent/session.clj`, `src/bb_agent/usage.clj`):** Replaced full-file `slurp` + `pr-str` archive rewrites in both `session/compact-session-file!` and sibling `usage/compact-usage-file!` with streaming append-only `.edn.jsonl` writes, permanently eliminating the `Required array length 2147483646 + 2 is too large` OOM class.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 255 ADRs indexed; what-changed clean", :exit 0}`
+- `bb-agent.self-heal-test`: `{:tests 6, :assertions 37, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.64.0 - 2026-12-26
 
 ### Added — Restore Live Mid-Turn Narration in Telegram Flow Cards (ADR 0266)

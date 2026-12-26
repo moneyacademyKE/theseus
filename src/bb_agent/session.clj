@@ -254,12 +254,14 @@
 
 (defn slim-old-turn
   "Shrink an older persisted turn while keeping all conversation text, telemetry,
-   and compact tool-call outcomes intact for history, search, and stats:speed."
+   and compact tool-call outcomes intact for history, search, and stats:speed.
+   Stamps `:session/compacted? true` so repeated compactions are idempotent."
   [turn]
   (if-not (map? turn)
     turn
     (-> turn
         (dissoc :tool/requests)
+        (assoc :session/compacted? true)
         (update :tool/results
                 (fn [rs]
                   (mapv (fn [r]
@@ -271,9 +273,23 @@
                                      (subs m 0 (min 160 (count m)))))))
                         (or rs [])))))))
 
+(defn- append-edn-jsonl!
+  "Append EDN values one-per-line without reading the existing archive into RAM
+   (prevents O(N^2) StringBuilder OOM on repeated compactions, ADR 0267)."
+  [path items]
+  (when (seq items)
+    (fs/create-dirs (fs/parent path))
+    (let [sb (StringBuilder.)]
+      (doseq [item items]
+        (.append sb (pr-str item))
+        (.append sb \newline))
+      (spit (str path) (.toString sb) :append true))
+    (try (fs/set-posix-file-permissions path "rw-------") (catch Exception _ nil))))
+
 (defn compact-session-file!
-  "Losslessly archive older turns of `session-id` beyond `keep-full` (default 5)
-   into state/sessions/archive/<id>.edn and slim them in the hot session file."
+  "Idempotently archive uncompacted older turns of `session-id` beyond `keep-full`
+   (default 5) via O(delta) append-only state/sessions/archive/<id>.edn.jsonl and
+   slim them in the hot session file."
   ([session-id] (compact-session-file! session-id {}))
   ([session-id {:keys [keep-full] :or {keep-full 5}}]
    (let [p (session-file session-id)]
@@ -287,22 +303,19 @@
            {:compacted? false :before-bytes before :after-bytes before}
            (let [split-idx (- n keep-n)
                  old-turns (subvec turns 0 split-idx)
-                 hot-turns (subvec turns split-idx)
-                 arch-dir (fs/path (fs/parent p) "archive")
-                 arch-file (fs/path arch-dir (str (safe-session-id session-id) ".edn"))
-                 existing-arch (if (fs/regular-file? arch-file)
-                                 (let [v (aio/read-edn-safe (str arch-file) [])]
-                                   (if (vector? v) v []))
-                                 [])]
-             (fs/create-dirs arch-dir)
-             (aio/write-private-file! (str arch-file)
-                                      (pr-str (into existing-arch old-turns)))
-             (save-turns! session-id (into (mapv slim-old-turn old-turns) hot-turns))
-             {:compacted? true
-              :session-id session-id
-              :archived-turns (count old-turns)
-              :before-bytes before
-              :after-bytes (fs/size p)})))))))
+                 fresh-old (vec (remove :session/compacted? old-turns))
+                 hot-turns (subvec turns split-idx)]
+             (if (empty? fresh-old)
+               {:compacted? false :before-bytes before :after-bytes before :archived-turns 0}
+               (let [arch-dir (fs/path (fs/parent p) "archive")
+                     arch-file (fs/path arch-dir (str (safe-session-id session-id) ".edn.jsonl"))]
+                 (append-edn-jsonl! arch-file fresh-old)
+                 (save-turns! session-id (into (mapv slim-old-turn old-turns) hot-turns))
+                 {:compacted? true
+                  :session-id session-id
+                  :archived-turns (count fresh-old)
+                  :before-bytes before
+                  :after-bytes (fs/size p)})))))))))
 
 (def ^:private metadata-file-cache
   "Bounded per-file (mtime, size) cache for session metadata EDN maps (ADR 0116).

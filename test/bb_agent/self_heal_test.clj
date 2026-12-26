@@ -4,6 +4,8 @@
             [bb-agent.blackboard :as bb]
             [bb-agent.config :as config]
             [bb-agent.self-heal :as heal]
+            [bb-agent.session :as sess]
+            [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
@@ -118,3 +120,38 @@
         (is (= 2 (count kept)))
         (is (not (contains? (first kept) :body)))
         (is (= "fresh-10d" (:body (second kept))))))))
+
+(deftest session-and-usage-compaction-are-idempotent-and-append-only-jsonl
+  (let [home (tmp-dir "comp-idem")]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (let [turns (vec (for [i (range 8)]
+                           {:user/input (str "prompt " i)
+                            :assistant/final (str "reply " i)
+                            :tool/requests [{:tool/name "shell" :tool/args {:cmd (str "c" i)}}]
+                            :tool/results [{:tool/name "shell" :status :ok :output (apply str (repeat 200 "x"))}]}))]
+          (sess/save-turns! "s-idem" turns)
+          (let [r1 (sess/compact-session-file! "s-idem" {:keep-full 3})
+                arch (fs/path home "state" "sessions" "archive" "s-idem.edn.jsonl")
+                sz1 (fs/size arch)
+                r2 (sess/compact-session-file! "s-idem" {:keep-full 3})
+                sz2 (fs/size arch)]
+            (is (true? (:compacted? r1)))
+            (is (= 5 (:archived-turns r1)))
+            (is (fs/regular-file? arch))
+            (is (false? (:compacted? r2)) "second compaction must be a no-op (no duplicate re-archiving)")
+            (is (= sz1 sz2) "archive size must not grow on repeated compaction")))
+        ;; Sibling usage compaction writes append-only .edn.jsonl
+        (let [evs (vec (concat [{:usage/event :turn :ok true :tokens/total 10}]
+                               (for [i (range 6)]
+                                 {:usage/event :tool :tool/name "shell" :ok true :idx i})))]
+          (fs/create-dirs (fs/path home "state"))
+          (spit (str (usage/usage-file)) (pr-str evs))
+          (let [ru (usage/compact-usage-file! {:keep-tool-events 2})
+                uarch (fs/path home "state" "usage-archive.edn.jsonl")]
+            (is (true? (:compacted? ru)))
+            (is (= 4 (:archived ru)))
+            (is (fs/regular-file? uarch))
+            (is (= 4 (count (str/split-lines (str/trim (slurp (str uarch))))))))))
+      (finally
+        (fs/delete-tree home)))))

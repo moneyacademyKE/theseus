@@ -287,6 +287,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0264 — Complete Code Mode Cheat-Sheet: Tier-1 Workhorses & Tier-2 Specialist Index (`v2.62.0`)](adr/0264-v2-62-0-complete-codemode-cheat-sheet.md)
 - [ADR 0265 — Telegram `ex-data` Error Classification & Reasoning-Stall Effort Step-Down (`v2.63.0`)](adr/0265-v2-63-0-telegram-exdata-classification-and-effort-stepdown.md)
 - [ADR 0266 — Restore Live Mid-Turn Narration in Telegram Flow Cards (`v2.64.0`)](adr/0266-v2-64-0-restore-midturn-narration-to-flow.md)
+- [ADR 0267 — Idempotent O(delta) Append-Only Session & Usage Archives (`v2.65.0`)](adr/0267-v2-65-0-idempotent-append-only-archives.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

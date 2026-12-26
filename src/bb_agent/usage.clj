@@ -171,11 +171,15 @@
                    non-tools (filterv (complement tool-ev?) events)
                    archived-tools (subvec tools 0 drop-n)
                    kept-tools (subvec tools drop-n)
-                   arch-p (usage-archive-file)
-                   existing-arch (let [v (aio/read-edn-safe arch-p [])]
-                                   (if (vector? v) v []))
+                   arch-p (str (usage-archive-file) ".jsonl")
+                   sb (StringBuilder.)
                    next-events (into non-tools kept-tools)]
-               (aio/write-private-file! arch-p (pr-str (into existing-arch archived-tools)))
+               (fs/create-dirs (fs/parent arch-p))
+               (doseq [ev archived-tools]
+                 (.append sb (pr-str ev))
+                 (.append sb \newline))
+               (spit arch-p (.toString sb) :append true)
+               (try (fs/set-posix-file-permissions arch-p "rw-------") (catch Exception _ nil))
                (write-events! next-events)
                {:compacted? true
                 :before-bytes before
