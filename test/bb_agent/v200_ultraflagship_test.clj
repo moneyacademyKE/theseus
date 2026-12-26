@@ -41,7 +41,21 @@
                 :verify "true"})
           by-id (into {} (map (juxt :id identity) (:leaderboard res)))]
       (is (= "11" (:value (get by-id "a"))))
-      (is (= "12" (:value (get by-id "b"))) "branch b must never observe branch a's def"))))
+      (is (= "12" (:value (get by-id "b"))) "branch b must never observe branch a's def")))
+  (testing "mutable setup atoms are isolated per universe and winner is solo-reconfirmed (bd-e174)"
+    (let [res (spec/speculate!
+               {:setup "(def n (atom 0))"
+                :candidates [{:id "inc" :code "(swap! n inc)"}
+                             {:id "noop" :code "(Thread/sleep 20) @n"}]
+                :verify "(= 1 @n)"})
+          by-id (into {} (map (juxt :id identity) (:leaderboard res)))]
+      (is (= "inc" (:winner res)))
+      (is (true? (:winner-confirmed? res)))
+      (is (true? (:selection-decisive? res)))
+      (is (= 1 (:verified-count res)))
+      (is (true? (:reconfirmed? (get by-id "inc"))))
+      (is (false? (:verified? (get by-id "noop")))
+          "noop candidate must never inherit sibling's atom mutation"))))
 
 (deftest atomic-multi-file-ast-tx-commits-all-or-nothing-and-preserves-comments
   (let [ws (str (fs/create-temp-dir {:prefix "theseus-v200-asttx-"}))]

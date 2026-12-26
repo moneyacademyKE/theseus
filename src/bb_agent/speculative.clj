@@ -36,6 +36,30 @@
   (let [s (str (or s ""))]
     (if (> (count s) n) (str (subs s 0 n) "…") s)))
 
+(defn- branch-ns-sym [idx]
+  (symbol (str "spec.sandbox" idx)))
+
+(defn- universe
+  "One isolated evaluation universe: a fresh `sci/fork` of the shared `base-ctx` with `setup`
+   evaluated *inside that fork*, in namespace `spec.sandbox<idx>`.
+
+   The base ctx only carries immutable clojure.* bindings, so sharing it is safe. What must not be
+   shared is `setup`: `sci/fork` copies var bindings, not the mutable values they point at, so a
+   single setup evaluated on the shared ctx hands every candidate the same atom and one branch's
+   side effect can satisfy another's `:verify`. Measured live: with `:setup (def n (atom 0))` and
+   `:verify (= 1 @n)`, a candidate that never increments read back 1 and was ranked verified."
+  [base-ctx setup idx]
+  (let [forked (sci/fork base-ctx)
+        sns (sci/create-ns (branch-ns-sym idx))]
+    (if (and (string? setup) (not (str/blank? setup)))
+      (try
+        (let [res (sci/eval-string+ forked setup {:ns sns})]
+          {:ok? true :ctx forked :ns (:ns res)})
+        (catch Throwable t
+          {:ok? false :ctx forked :ns sns
+           :error (or (.getMessage t) (str (class t)))}))
+      {:ok? true :ctx forked :ns sns})))
+
 (defn- eval-branch [base-ctx sandbox-ns {:keys [id code]} verify-code]
   (let [t0 (System/nanoTime)
         forked (sci/fork base-ctx)
@@ -72,10 +96,49 @@
            :ms (/ (double us) 1000.0)
            :virtual-thread? virt?})))))
 
+(defn- run-in-universe
+  "Evaluate candidate `c` inside its own isolated universe (private fork of `base-ctx` with its own
+   copy of `setup`), so its `:verify` can never observe a sibling's side effect. `idx` 0 is reserved
+   for the pre-flight setup probe; candidates start at 1."
+  [base-ctx setup idx c verify-code]
+  (let [u (universe base-ctx setup idx)]
+    (if-not (:ok? u)
+      {:id (:id c)
+       :ok? false
+       :verified? false
+       :error (clip-str (str "universe setup failed: " (:error u)) 400)
+       :us 0
+       :ms 0.0
+       :virtual-thread? (.isVirtual (Thread/currentThread))}
+      (eval-branch (:ctx u) (:ns u) c verify-code))))
+
+(defn- report
+  "Assemble the `speculate!` result map. `ranked` carries the leaderboard rows (the winner's
+   annotated with `:reconfirmed?`), `confirmed?` is whether the winner survived its solo re-run,
+   `runner-up-id` is non-nil when more than one candidate verified, and `total-ms` is wall clock."
+  [ranked confirmed? runner-up-id total-ms]
+  (let [verified (filter :verified? ranked)]
+    {:ok? true
+     :action :speculate
+     :winner (:id (first verified))
+     :winner-value (:value (first verified))
+     :winner-confirmed? (boolean confirmed?)
+     :verified-count (count verified)
+     :selection-decisive? (and (boolean confirmed?) (= 1 (count verified)))
+     :runner-up-id runner-up-id
+     :total-candidates (count ranked)
+     :total-ms (double total-ms)
+     :virtual-threads? (boolean (some :virtual-thread? ranked))
+     :runtime {:babashka (System/getProperty "babashka.version")
+               :java (System/getProperty "java.version")
+               :vm (System/getProperty "java.vm.name")}
+     :leaderboard ranked}))
+
 (defn speculate!
-  "Fork `base-ctx` (initialized with optional `:setup`) into N isolated SCI
-   universes, evaluate `:candidates` in parallel on JDK 25 Virtual Threads,
-   optionally test each against `:verify`, and return a ranked leaderboard."
+  "Fork `base-ctx` into N isolated SCI universes (each evaluating `:setup`
+   privately), run `:candidates` in parallel on JDK 25 Virtual Threads,
+   optionally test each against `:verify`, solo-reconfirm the winner in a
+   fresh universe, and return a ranked leaderboard."
   [{:keys [setup candidates verify timeout-ms]}]
   (let [cands (vec (map-indexed normalize-candidate (take max-candidates (or candidates []))))
         t-ms (long (min max-timeout-ms (max 100 (or timeout-ms default-timeout-ms))))]
@@ -89,18 +152,14 @@
       :else
       (let [t0 (System/nanoTime)
             base-ctx (safe-base-ctx)
-            sandbox-ns (sci/create-ns 'spec.sandbox)
-            setup-res (if (and (string? setup) (not (str/blank? setup)))
-                        (try {:ok? true :ns (:ns (sci/eval-string+ base-ctx setup {:ns sandbox-ns}))}
-                             (catch Throwable t {:ok? false :error (or (.getMessage t) (str (class t)))}))
-                        {:ok? true :ns sandbox-ns})]
-        (if-not (:ok? setup-res)
-          {:ok? false :action :speculate :error (str "speculate :setup failed: " (:error setup-res))}
-          (let [exec (Executors/newVirtualThreadPerTaskExecutor)
-                branch-ns (:ns setup-res)]
+            setup-probe (universe base-ctx setup 0)]
+        (if-not (:ok? setup-probe)
+          {:ok? false :action :speculate :error (str "speculate :setup failed: " (:error setup-probe))}
+          (let [exec (Executors/newVirtualThreadPerTaskExecutor)]
             (try
-              (let [futs (mapv (fn [c]
-                                 [c (.submit exec ^Callable #(eval-branch base-ctx branch-ns c verify))])
+              (let [futs (mapv (fn [idx c]
+                                 [c (.submit exec ^Callable #(run-in-universe base-ctx setup (inc idx) c verify))])
+                               (range (count cands))
                                cands)
                     deadline (+ (System/nanoTime) (* t-ms 1000000))
                     results (mapv (fn [[c fut]]
@@ -122,20 +181,22 @@
                                                   (if (:ok? r) 0 1)
                                                   (long (or (:us r) Long/MAX_VALUE))]))
                                 vec)
-                    winner (first (filter :verified? ranked))
+                    verified-rows (vec (filter :verified? ranked))
+                    winner-row (first verified-rows)
+                    runner-up-id (:id (second verified-rows))
+                    winner-cand (when winner-row (first (filter #(= (:id %) (:id winner-row)) cands)))
+                    reconfirm (when winner-cand
+                                (run-in-universe base-ctx setup (inc (count cands)) winner-cand verify))
+                    confirmed? (boolean (:verified? reconfirm))
+                    ranked' (if winner-row
+                              (mapv (fn [r]
+                                      (if (= (:id r) (:id winner-row))
+                                        (assoc r :reconfirmed? confirmed?)
+                                        r))
+                                    ranked)
+                              ranked)
                     total-us (quot (- (System/nanoTime) t0) 1000)]
-                {:ok? true
-                 :action :speculate
-                 :winner (:id winner)
-                 :winner-value (:value winner)
-                 :verified-count (count (filter :verified? ranked))
-                 :total-candidates (count ranked)
-                 :total-ms (/ (double total-us) 1000.0)
-                 :virtual-threads? (boolean (some :virtual-thread? ranked))
-                 :runtime {:babashka (System/getProperty "babashka.version")
-                           :java (System/getProperty "java.version")
-                           :vm (System/getProperty "java.vm.name")}
-                 :leaderboard ranked})
+                (report ranked' confirmed? runner-up-id (/ (double total-us) 1000.0)))
               (finally
                 (.shutdownNow exec)))))))))
 
