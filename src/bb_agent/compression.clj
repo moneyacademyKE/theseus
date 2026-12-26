@@ -8,6 +8,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
+            [bb-agent.session-journal :as journal]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -380,8 +381,12 @@
             out-tail (if defer? (into delta-msgs tail-messages) tail-messages)]
         (if (seq (:tiers cp'))
           (let [raw-msg (format-compaction-message (:tiers cp') (:memory cp'))
-                {:keys [message]} (validate-and-heal-compaction raw-msg (:memory cp'))]
-            (into [message] out-tail))
+                {:keys [message]} (validate-and-heal-compaction raw-msg (:memory cp'))
+                manifest (journal/format-compaction-manifest session-id)
+                final-msg (if manifest
+                            (update message :content str "\n\n" manifest)
+                            message)]
+            (into [final-msg] out-tail))
           out-tail)))))
 
 ;; --- Deterministic token-budget handoff compressor (Rahuletto/agent-collector) ---

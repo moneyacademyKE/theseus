@@ -24,6 +24,7 @@
             [bb-agent.security :as sec]
             [bb-agent.semantic-memory :as semantic-memory]
             [bb-agent.session :as session]
+            [bb-agent.session-journal :as journal]
             [bb-agent.session-ops :as session-ops]
             [bb-agent.skill :as skill]
             [bb-agent.tool :as tool]
@@ -340,6 +341,8 @@
                     (:context/telemetry cfg) (assoc :context/telemetry (:context/telemetry cfg)))]
     (session/touch-metadata! id cfg)
     (session/append-turn! id completed)
+    (journal/clear-round-wal! id)
+    (journal/set-run-state! id :idle)
     (when (and (semantic-memory/enabled? cfg)
                (not (:session/shared? cfg)))
       (semantic-memory/index-session! id))
@@ -589,11 +592,14 @@
                                            memory-matches)))
         live-budget (compression/history-budget-chars cfg overhead-chars)
         plan-ctx (plan/plan-state-block id)
+        wal-recovery (when id (journal/format-wal-recovery (journal/read-round-wal id)))
+        _ (when id (journal/set-run-state! id :running))
         hist-msgs (history-messages cfg id overhead-chars)
         base-messages (initial-messages prompt memory-matches semantic-ctx brain-ctx skills-ctx hist-msgs)
         init-messages (cond-> base-messages
                         (:extra-system enriched) (into [{:role :system :content (:extra-system enriched)}])
                         plan-ctx (into [{:role :system :content plan-ctx}])
+                        wal-recovery (into [{:role :system :content wal-recovery}])
                         (:saver/active? cfg) (into [{:role :system :content saver/system-hint}]))
         cfg (assoc cfg
                    :context/telemetry
@@ -1102,6 +1108,24 @@
                                                         (:tool/name r))))
                                       (or tool-results []))
                        _ (when mutated? (tool-repeat/reset! repeat-tracker))
+                       _ (when (and id (seq tool-results))
+                           (journal/append-round-wal!
+                            id
+                            (cond-> {:round (inc consumed)
+                                     :tools (mapv :tool/name tool-results)
+                                     :statuses (mapv :status tool-results)}
+                              (number? (get-in response [:usage :input-tokens]))
+                              (assoc :input-tokens (get-in response [:usage :input-tokens]))
+                              (number? (get-in response [:usage :cache-read-tokens]))
+                              (assoc :cache-read-tokens (get-in response [:usage :cache-read-tokens]))
+                              (number? (get-in response [:usage :output-tokens]))
+                              (assoc :output-tokens (get-in response [:usage :output-tokens]))))
+                           (doseq [req (or tool-requests [])
+                                   :let [p (get-in req [:tool/args :path])]
+                                   :when (and (= "write_file" (:tool/name req))
+                                              (string? p)
+                                              (str/ends-with? (str/lower-case p) ".md"))]
+                             (journal/record-artifact! id {:path p :kind :doc})))
                        current-keys (set (map (fn [req] [(:tool/name req) (canonical-args (:tool/args req))])
                                               (or tool-requests [])))
                        ;; Loop guard tracks consecutive identical calls only: any

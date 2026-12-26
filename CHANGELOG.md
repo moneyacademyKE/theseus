@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.69.0 - 2026-12-26
+
+### Added — Antigravity Session Steals: Per-Round Turn WAL, Artifact Manifests, & De-Complected Metadata (ADR 0271)
+
+- **Per-Round In-Flight Turn WAL (`src/bb_agent/session_journal.clj`, `src/bb_agent/core.clj`):** Appends one compact EDN line per tool round (`:round`, `:tools`, `:statuses`, `:input-tokens`, `:cache-read-tokens`, `:output-tokens`) to `state/sessions/wal/<id>.ednl`, clears cleanly on `finish-turn`, and injects `[Interrupted Turn Recovery]` into the next turn if a prior turn crashed mid-flight.
+- **Per-Session Artifact & Fork Manifest in Compaction (`src/bb_agent/session_journal.clj`, `src/bb_agent/compression.clj`, `src/bb_agent/core.clj`):** Auto-records created `.md` deliverables per session (`state/session-artifacts/<id>.edn`, capped at 12) and appends `[Session Manifest]` (artifacts + child forks) inside compaction messages.
+- **De-Complected Metadata & Telegram `/session` Subcommands (`src/bb_agent/session_journal.clj`, `src/bb_agent/session_ops.clj`, `src/bb_agent/telegram_intake.clj`):** Separated user `:annotations` (`:title`, `:tags`, `:pinned?`, `:archived?`) and live `:state {:run-state :idle|:running|:cancelling}` from runtime config, preserved `:root/session-id` across forks, and added `/session title <text>`, `/session tag <label>`, and `/session pin` in Telegram.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `session-journal-test` + `session-ops-test`: `{:tests 8, :assertions 57, :failures 0, :errors 0, :exit 0}`
+- `e2e.compression` + `e2e.telegram-commands`: `{:tests 28, :assertions 117, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 259 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.68.0 - 2026-12-26
 
 ### Added & Fixed — Deep Session Hardening: Per-Turn Budgets, Auto-Slim, Hygiene, Fork/Rewind, & Archive Search (ADR 0270)

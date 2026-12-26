@@ -32,6 +32,7 @@
             [bb-agent.rules :as rules]
             [bb-agent.self-heal :as self-heal]
             [bb-agent.session :as session]
+            [bb-agent.session-journal :as journal]
             [bb-agent.session-ops :as session-ops]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
@@ -663,7 +664,24 @@
                                            (model-commands/parse text)))
     :new (do (session/reset! session-id)
              "🧹 Session reset — fresh context from here.")
-    :session (session-ops/format-session-summary (session-ops/session-summary session-id))
+    :session (let [rest-arg (some-> (second (str/split (str/trim (or text "")) #"\s+" 2)) str/trim not-empty)
+                   [sub val-s] (when rest-arg (str/split rest-arg #"\s+" 2))]
+               (case (some-> sub str/lower-case)
+                 "title" (if (str/blank? val-s)
+                           "Usage: /session title <new title>"
+                           (do (journal/annotate-session! session-id {:title (str/trim val-s)})
+                               (str "🏷️ Session title set: " (str/trim val-s))))
+                 "tag" (if (str/blank? val-s)
+                         "Usage: /session tag <label>"
+                         (let [cur (get-in (session/load-metadata session-id) [:annotations :tags] [])
+                               next-tags (vec (distinct (conj (vec cur) (str/trim val-s))))]
+                           (journal/annotate-session! session-id {:tags next-tags})
+                           (str "🏷️ Tags: " (str/join ", " next-tags))))
+                 "pin" (let [cur (boolean (get-in (session/load-metadata session-id) [:annotations :pinned?]))
+                             nxt (not cur)]
+                         (journal/annotate-session! session-id {:pinned? nxt})
+                         (if nxt "📌 Session pinned." "📌 Session unpinned."))
+                 (session-ops/format-session-summary (session-ops/session-summary session-id))))
     :compact (let [res (session/compact-session-file! session-id {:keep-full 5})]
                (if (:compacted? res)
                  (format "🗜️ Compacted %d turn(s): %.1f KB → %.1f KB."

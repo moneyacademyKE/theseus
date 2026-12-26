@@ -6,6 +6,7 @@
             [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.session-journal :as journal]
             [clojure.string :as str]))
 
 (def default-turn-results-budget-bytes
@@ -187,6 +188,7 @@
              dst-meta (merge src-meta
                              {:session/id dst-id
                               :parent/session-id src-id
+                              :root/session-id (or (:root/session-id src-meta) src-id)
                               :forked/at now
                               :updated/at now})]
          (aio/write-private-file! dst-p (pr-str sliced))
@@ -255,19 +257,28 @@
      :checkpoint-watermark wm
      :watermark-drift? (and (integer? wm) (>= wm n))
      :overrides (:session/overrides meta*)
+     :annotations (:annotations meta*)
+     :run-state (get-in meta* [:state :run-state])
+     :artifacts (count (journal/list-artifacts session-id))
      :provider (:provider meta*)
      :model (:model meta*)
      :cwd (:cwd meta*)
-     :parent/session-id (:parent/session-id meta*)}))
+     :parent/session-id (:parent/session-id meta*)
+     :root/session-id (:root/session-id meta*)}))
 
 (defn format-session-summary
   "Format `session-summary` map for Telegram / CLI display."
   [{:keys [session/id turns compacted uncompacted bytes checkpoint-watermark
-           watermark-drift? overrides provider model cwd]
+           watermark-drift? overrides annotations run-state artifacts provider model cwd]
     parent-id :parent/session-id}]
-  (str "🧵 Session: " id
+  (str "🧵 Session: " (or (:title annotations) id)
+       (when (:pinned? annotations) " 📌")
+       (when run-state (str " [" (name run-state) "]"))
        "\n• Turns: " turns " (" compacted " slimmed, " uncompacted " hot)"
        " · " (format "%.1f KB" (/ (double (or bytes 0)) 1024.0))
+       (when (pos? (long (or artifacts 0))) (str " · " artifacts " artifact(s)"))
+       (when (seq (:tags annotations))
+         (str "\n• Tags: " (str/join ", " (:tags annotations))))
        (when (some? checkpoint-watermark)
          (str "\n• Compaction watermark: turn " checkpoint-watermark
               (when watermark-drift? " ⚠️ DRIFT")))
@@ -279,7 +290,7 @@
          (str "\n• Forked from: " parent-id))
        (when cwd
          (str "\n• CWD: " cwd))
-       "\n\nCommands: /compact · /rewind [n] · /fork <name> · /new"))
+       "\n\nCommands: /session title|tag|pin · /compact · /rewind [n] · /fork <name> · /new"))
 
 (defn- log-hygiene-err [label e]
   (binding [*out* *err*]
