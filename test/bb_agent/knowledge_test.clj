@@ -896,6 +896,23 @@
       (is (= :fresh (:status (k/page-status dashed {:today (java.time.LocalDate/parse "2026-11-04")}))))
       (is (= :fresh (:status (k/page-status bare {:today (java.time.LocalDate/parse "2026-11-04")})))))))
 
+(deftest stamp-review-keeps-page-shape-test
+  ;; Measured on the live corpus 2026-12-26: the append branch added a
+  ;; whitespace-only separator line (the `" "` element), and the
+  ;; split-lines/join round-trip stripped the final newline from all 22 pages
+  ;; the backfill stamped. Both were silent — `page-status` reads the mark and
+  ;; never looks at the bytes around it.
+  (let [u (str *dir* "/shape.md")]
+    (spit u "# S\n\nbody\n")
+    (k/stamp-review! u (java.time.LocalDate/parse "2026-12-26"))
+    (let [s (slurp u)]
+      (is (str/ends-with? s "\n") "the page's final newline survives the stamp")
+      (is (not-any? #(and (seq %) (str/blank? %)) (str/split-lines s))
+          "no whitespace-only separator line is introduced")
+      (is (= ["# S" "" "body" "" "last-reviewed: 2026-12-26"]
+             (str/split-lines s))
+          "the mark sits one blank line below the body, in the corpus shape"))))
+
 ;; ---------------------------------------------------------------------
 ;; 2026-11-07 — the integrity report's own reference is writable by the same
 ;; hand, and the report said nothing about it. Red first.

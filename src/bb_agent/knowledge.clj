@@ -66,15 +66,25 @@
   ([path ^LocalDate today]
    (snapshot! path)
    (let [p (str path)
-         lines (str/split-lines (slurp p))
+         content (slurp p)
+         lines (str/split-lines content)
          line (str "last-reviewed: " today)
          fresh (if (some #(re-find review-re %) lines)
                  (mapv #(if (re-find review-re %)
                           (str/replace-first % review-re (constantly line))
                           %)
                        lines)
-                 (into (vec lines) [" " line]))]
-     (spit p (str/join "\n" fresh))
+                 ;; A blank separator, never a " " line: the space form put a
+                 ;; whitespace-only line in the 22 pages the 2026-12-26 backfill
+                 ;; stamped, and a reader of the corpus cannot tell that from a
+                 ;; deliberate paragraph break.
+                 (into (cond-> (vec lines)
+                         (not (str/blank? (peek lines))) (conj ""))
+                       [line]))
+         ;; `str/split-lines` drops the file's final newline, so joining and
+         ;; spitting silently rewrote the page's last byte on every stamp.
+         tail (if (str/ends-with? content "\n") "\n" "")]
+     (spit p (str (str/join "\n" fresh) tail))
      path)))
 
 ;; ------------------------------------------------------------- wins ledger
