@@ -463,6 +463,38 @@
                            (swap! seen assoc f d)
                            d)))
          pages (md-pages dir)
+         ;; 2026-12-26, second half of the same defect: with the rooted
+         ;; rule in place a repo-relative cite pins correctly, but a cite
+         ;; whose basename lives only in an ARCHIVED build still
+         ;; resolves. The default index dirs are
+         ;; `[$THESEUS_HOME $THESEUS_HOME/theseus]`, and $THESEUS_HOME
+         ;; holds release-build graveyards carrying their own
+         ;; `theseus/src/**` trees. Measured this turn: 412 asserted, 214
+         ;; resolved with the default dirs, 117 with the live checkout
+         ;; alone. The row keeps its verdict and says which side of the
+         ;; line it landed on, because a `resolved` that mixes a live
+         ;; file with a shredded copy is the false-clean this lane keeps
+         ;; meeting. Disclosure, not a re-verdict: flipping these to
+         ;; DANGLING would invent a rule the brain never agreed to.
+         live-roots (filterv (fn [d] (fs/exists? (fs/path (str d) ".git")))
+                             index-dirs)
+         ;; With no checkout among the index dirs, 'outside every
+         ;; checkout' has no answer; nil beats claiming every row is
+         ;; outside, which is not-found read as zero.
+         ;; TOTAL predicate: nil f is not outside, and with no checkout
+         ;; among the index dirs the answer is unknowable, so the row is
+         ;; left unmarked and report! says n/a rather than printing 0,
+         ;; which would read as 'every row landed inside a checkout'.
+         outside? (fn [p]
+                    (boolean
+                     (and p
+                          (seq live-roots)
+                          (not-any?
+                           (fn [r]
+                             (str/starts-with?
+                              (platform/posix-slashes p)
+                              (str (platform/posix-slashes (str r)) "/")))
+                           live-roots))))
          rows (for [page pages
                     :let [rel (if root (str/replace page (str root "/") "") page)]
                     line (str/split-lines (slurp page))
@@ -513,6 +545,8 @@
                                 (assoc :ambiguous cands)
                                 immat
                                 (assoc :immaterial immat)
+                                (outside? f)
+                                (assoc :outside true)
                                 (and f n (> (or (:end r) (:line r)) n))
                                 (assoc :out-of-range true)
                                 (and (nil? f) (not (contains? corpus-extensions ext)))
@@ -532,6 +566,13 @@
       :immaterial-rows (count (filterv :immaterial classified))
       :immaterial-copies (reduce max 0 (map :immaterial (filterv :immaterial classified)))
       :resolved (filterv #(and (:resolved %) (not (:out-of-range %))) classified)
+      ;; How many of the resolved rows landed outside every live checkout.
+      ;; A number, not prose, so a future index change moves it.
+      :outside-rows (count (filterv #(and (:outside %) (:resolved %)) classified))
+      ;; 0 outside rows means two different things — every cite landed in a
+      ;; live checkout, or the index holds no checkout at all — so the count
+      ;; travels with the number of live roots that could have been outside.
+      :live-roots (count live-roots)
 
       :dangling (filterv #(and (nil? (:resolved %)) (not (:external %))
                                (not (:undecidable %)))
@@ -746,7 +787,12 @@
                 "dangling: " (count (:dangling r)) " | "
                 "external: " (count (:external r)) " | "
                 "undecidable: " (count (:undecidable r)) " | "
-                "out of range: " (count (:out-of-range r))))
+                "out of range: " (count (:out-of-range r))
+                " | outside: "
+                (if (zero? (or (:live-roots r) 0))
+                  (str (or (:outside-rows r) 0) " (n/a — no checkout among"
+                       " the index dirs, so 'outside a checkout' has no answer)")
+                  (or (:outside-rows r) 0))))
   (when (zero? (:total r))
     ;; bug-ops/zeph's check_integrity_audit.sh treats zero matches as FATAL,
     ;; "the pattern is broken (pattern rot)", and its own history says why: the

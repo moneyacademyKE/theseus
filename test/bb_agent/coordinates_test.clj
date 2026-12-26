@@ -689,3 +689,38 @@
           (is (nil? (:immaterial row)))))
       (finally (fs/delete-tree r)))))
 
+
+;; Red first (2026-12-26): the rooted rule pins a cite written as a full
+;; repo-relative path, but a BARE basename never consults it — it falls through
+;; to the suffix/basename heuristics, and the default index dirs carry archived
+;; builds. Measured live this turn: `bb coords $THESEUS_HOME/brain` printed 214
+;; resolved where `--index $THESEUS_HOME/theseus` printed 117; the 97-row gap sat
+;; in ops/, goals/, .bin/ and backups/, and
+;; brain/ai-stock-briefs/diagnosis-2026-12-13.md's `goal_liveness.clj:49`
+;; resolved to a shredded release build. A resolved count that mixes live files
+;; with copies is the false-clean this lane keeps meeting, so the row now says
+;; which of the two it landed on.
+(deftest a-cite-resolving-into-a-copy-is-flagged-outside-the-checkout-test
+  (let [r (str (fs/create-temp-dir {:prefix "coords-outside"}))]
+    (fs/create-dirs (str r "/theseus/src"))
+    (fs/create-dirs (str r "/theseus/.git"))
+    (fs/create-dirs (str r "/ops/release-abc/theseus/src"))
+    (fs/create-dirs (str r "/brain"))
+    (spit (str r "/theseus/src/live_only.clj") "(ns live)\n")
+    (spit (str r "/ops/release-abc/theseus/src/shredded.clj") "(ns old)\n;; gone\n")
+    (spit (str r "/brain/p.md")
+          (str "# P\n"
+               "- live: live_only.clj:1\n"
+               "- archive: shredded.clj:1\n"))
+    (try
+      (let [res (c/audit (str r "/brain") [r (str r "/theseus")])
+            by-path (into {} (map (juxt :path identity) (:resolved res)))]
+        (testing "the copy still RESOLVES — this is disclosure, not a verdict flip"
+          (is (= 2 (count (:resolved res))))
+          (is (contains? by-path "live_only.clj")
+              "rows are keyed by :path, no line suffix; nil would make the next assertion vacuous")
+          (is (false? (boolean (:outside (by-path "live_only.clj"))))))
+        (testing "and it is named as landing outside every checkout"
+          (is (true? (boolean (:outside (by-path "shredded.clj")))))
+          (is (= 1 (:outside-rows res)))))
+      (finally (fs/delete-tree r)))))
