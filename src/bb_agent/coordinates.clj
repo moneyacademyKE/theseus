@@ -45,6 +45,24 @@
    zero (10-19). Dedupe removes duplicate identities, not distinct ones: 33
    `act.sh` files under $THESEUS_HOME are still a real guess and still say so.
 
+   2026-12-26: a cite written against the PROJECT ROOT (`src/bb_agent/repl.clj:177`)
+   resolved by suffix match, and the default index dirs hold 63 copies of repl.clj
+   under $THESEUS_HOME/ops/hourly-release/** and state/code-snapshots/** — archived
+   builds whose bytes differ from the live file. Suffix matching named all of them
+   as DISTINCT candidates, so `bb knowledge guards` printed `GUESSED
+   repl-driven-development cites src/bb_agent/repl.clj:177, ...` in the default
+   scope: G = 0/39 against G = 1/39 with `--index $THESEUS_HOME/theseus`, where the
+   same five cites pin one file each. Fourth variant of this family, after the
+   double walk (11-01), the byte-identical build copy (11-09) and the false OUT OF
+   RANGE (10-18). The family's shape: a WIDER index silently changes the deciding
+   set, and the report then states a verdict about a file the cite never named. The
+   fix is not to shrink the index — an audit that only passes because it cannot see
+   the archives is a tuned scan — but to resolve the way the cite was written: a
+   RELATIVE path is tried against each index root first (`root/cited`), and only a
+   cite that matches no root falls through to the suffix/basename heuristics. A
+   rooted cite names ONE file; an archived copy of the project was never a
+   candidate for it.
+
    Report-only by construction: nothing here writes, archives or rewrites."
   (:require [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
@@ -195,11 +213,11 @@
      :candidates  how many DISTINCT files the deciding set held;
      :immaterial  how many byte-identical copies collapsed into it (nil when 0).
 
-   Preference order is unchanged from the old `resolve-one` body (most-specific
-   suffix match, then a unique basename, then the first basename) — what changed
-   is that the deciding set is grouped by CONTENT before it is counted, so a
-   copy of a file is not a second candidate: a copy cannot change the verdict
-   about the file.
+   Preference order, most specific first: a path ROOTED at an index dir (added
+   2026-12-26 — see the namespace docstring), the longest suffix match, a unique
+   basename, then the first basename. The deciding set is grouped by CONTENT before
+   it is counted, so a copy of a file is not a second candidate: a copy cannot
+   change the verdict about the file.
 
    `digest-of` is a path->sha256 FUNCTION (nil falls back to `sha256-file`),
    called only for the files in a tie, so a caller that memoizes it pays for the
@@ -211,12 +229,16 @@
    have mattered. It is NOT a claim the copies are harmless — a release build
    inside the index still means the audit may have measured a copy rather than
    the live file, which is why the report's negative scope says so."
-  [cited indexed by-base digest-of]
+  [cited indexed by-base digest-of roots]
   (let [base (fs/file-name (fs/path cited))
         tail (str "/" (platform/posix-slashes cited))
+        rooted (filterv fs/regular-file?
+                        (mapv #(str (fs/path (str %) (platform/posix-slashes cited)))
+                              roots))
         suffix (filterv #(str/ends-with? (platform/posix-slashes %) tail) indexed)
         names (get by-base base [])
-        deciding (cond (seq suffix) suffix
+        deciding (cond (seq rooted) rooted
+                       (seq suffix) suffix
                        (= 1 (count names)) names
                        :else names)
         n (count deciding)]
@@ -242,8 +264,8 @@
      3. the first such candidate — deterministic, and named in the report's
         negative scope rather than hidden behind an ambiguity flag.
    nil when nothing matches: that is a dangling coordinate."
-  [cited indexed by-base]
-  (:path (pick cited indexed by-base nil)))
+  [cited indexed by-base roots]
+  (:path (pick cited indexed by-base nil roots)))
 
 ;; ---------------------------------------------------------------- claim-cite
 ;; The house shape `path.ext:LINE` — `symbol`: a coordinate with the claim it
@@ -303,7 +325,7 @@
                  cl (claim-cite line)
                  :let [cited (:path cl)
                        f (when-not (undecidable-cite? cited)
-                           (resolve-one cited indexed by-base))]
+                           (resolve-one cited indexed by-base index-dirs))]
                  :when f
                  :let [target-lines (str/split-lines (slurp f))
                        target (nth target-lines (dec (:line cl)) nil)
@@ -437,7 +459,7 @@
                                   direct (when (platform/absolute-path-str? cited)
                                            (let [q (fs/path cited)]
                                              (when (fs/regular-file? q) (str q))))
-                                  picked (pick cited indexed by-base digest-of)
+                                  picked (pick cited indexed by-base digest-of index-dirs)
                                   f (or direct (:path picked))
                                   n (when f (count (str/split-lines (slurp f))))
                                   ext (fs/extension (fs/path cited))

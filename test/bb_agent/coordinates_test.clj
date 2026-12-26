@@ -642,3 +642,33 @@
         "and by how many, so the reader knows the row is not the whole set")
     (is (not (str/includes? out "+0 more"))
         "a row that fits prints no suffix: the annotation carries news only")))
+;; ---------- 2026-12-26: an archived copy of the same project beat a rooted cite ----------
+;; Measured live: `bb knowledge guards` printed `GUESSED repl-driven-development
+;; cites src/bb_agent/repl.clj:177, ...` and G = 0/39, while the same audit with
+;; `--index $THESEUS_HOME/theseus` printed G = 1/39 — that page is the corpus's
+;; single machine-backed page. Cause: the default index dirs [$THESEUS_HOME,
+;; $THESEUS_HOME/theseus] hold 63 copies of repl.clj under
+;; ops/hourly-release/completed/** and state/code-snapshots/**, archived builds
+;; with different bytes, and suffix matching named all of them as candidates. A
+;; cite written against a project root names ONE file, not the copies of it.
+(deftest rooted-cite-beats-an-archived-copy-test
+  (let [r (str (fs/create-temp-dir {:prefix "coords-rooted"}))]
+    (fs/create-dirs (str r "/theseus/src/bb_agent"))
+    (fs/create-dirs (str r "/ops/release-abc/theseus/src/bb_agent"))
+    (fs/create-dirs (str r "/brain/knowledge"))
+    (spit (str r "/theseus/src/bb_agent/repl.clj") "(ns live)\n;; live\n")
+    (spit (str r "/ops/release-abc/theseus/src/bb_agent/repl.clj")
+          "(ns archived-old)\n;; archived\n;; three\n")
+    (spit (str r "/brain/knowledge/p.md")
+          "# P\n- at: src/bb_agent/repl.clj:1\n")
+    (try
+      (let [res (c/audit (str r "/brain") [r (str r "/theseus")])
+            row (first (concat (:resolved res) (:out-of-range res) (:dangling res)))]
+        (testing "the rooted cite resolves to the live file, not the archive"
+          (is (= (str (fs/path r "theseus" "src" "bb_agent" "repl.clj")) (:resolved row)))
+          (is (= 2 (:lines row)) "the live file's two lines, not the archived three"))
+        (testing "and it is not a guess — the archived copies were never candidates"
+          (is (nil? (:ambiguous row)))
+          (is (nil? (:immaterial row)))))
+      (finally (fs/delete-tree r)))))
+
