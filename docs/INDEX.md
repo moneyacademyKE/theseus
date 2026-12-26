@@ -299,6 +299,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0276 — Generic Project `AGENTS.md` Turn-0 Prefetch & Active-Stream Timeout Decoupling (`v2.74.0`)](adr/0276-v2-74-0-project-agents-prefetch-and-stream-timeout-decoupling.md)
 - [ADR 0277 — Turn-0 Skill Auto-Activation, Flat-Repo/Polyglot Prefetch, Anti-Amnesia Tool Window, & CLI Flag Guard (`v2.75.0`)](adr/0277-v2-75-0-turn0-skill-activation-flat-repo-prefetch-and-cli-flag-guard.md)
 - [ADR 0278 — Recon-Paralysis Guard & Edit-First Hybrid Rule (`v2.76.0`)](adr/0278-v2-76-0-recon-paralysis-guard-and-edit-first-rule.md)
+- [ADR 0279 — Turn-0 Prefetch Read-State Seeding, `edit_file :files` `:text` Alias, & CLI Failure Details (`v2.77.0`)](adr/0279-v2-77-0-prefetch-read-state-seeding-and-batch-text-alias.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

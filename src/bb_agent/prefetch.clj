@@ -10,6 +10,7 @@
             [babashka.process :as proc]
             [bb-agent.config :as config]
             [bb-agent.skill :as skill]
+            [bb-agent.tool.file-io :as file-io]
             [bb-agent.tool.path :as tool-path]
             [clojure.string :as str]))
 
@@ -216,18 +217,25 @@
           (println (str "prefetch git status skipped: " (.getMessage e))))
         nil))))
 
-(defn- preview-file [cwd raw]
-  (let [p (if (fs/absolute? raw) (fs/path raw) (fs/path cwd raw))]
-    (try
-      (let [lines (str/split-lines (slurp (str p)))
-            total (count lines)
-            shown (take max-lines-per-file lines)
-            body (str/join "\n" shown)]
-        (str "### " raw " (" (count shown) "/" total " lines)\n" body))
-      (catch Exception e
-        (binding [*out* *err*]
-          (println (str "prefetch read skipped for " raw ": " (.getMessage e))))
-        nil))))
+(defn- preview-file
+  ([cwd raw] (preview-file cwd raw nil))
+  ([cwd raw session-id]
+   (let [p (if (fs/absolute? raw) (fs/path raw) (fs/path cwd raw))]
+     (try
+       (let [full-text (slurp (str p))
+             lines (str/split-lines full-text)
+             total (count lines)
+             shown (take max-lines-per-file lines)
+             body (str/join "\n" shown)]
+         ;; Seed session read-before-overwrite state when the ENTIRE file is shown
+         ;; on Turn 0 so write_file never falsely refuses a prefetched file.
+         (when (and session-id (= (count shown) total))
+           (file-io/mark-fully-read! session-id (str p) full-text))
+         (str "### " raw " (" (count shown) "/" total " lines)\n" body))
+       (catch Exception e
+         (binding [*out* *err*]
+           (println (str "prefetch read skipped for " raw ": " (.getMessage e))))
+         nil)))))
 
 (defn- codegraph-prefetch-hint [base paths]
   (let [clj-paths (filterv #(str/ends-with? (str %) ".clj") paths)]
@@ -287,33 +295,35 @@
   "Build a bounded Turn-0 prefetch block using CodeGraph impact, transitive
    require chains, marker scans, explicit file mentions, external project
    `AGENTS.md`, and matched skill bodies — or nil when nothing applies
-   (zero overhead on ordinary chat)."
-  [prompt cwd]
-  (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
-                 (System/getProperty "user.dir"))
-        qsyms (->> (re-seq qualified-sym-re (str (or prompt ""))) (map second) distinct vec)
-        impact (resolve-graph-impact base qsyms)
-        marker-res (find-marker-files base (extract-markers prompt))
-        marker-note (when (and marker-res (:exhaustive? marker-res))
-                      (str "### Exhaustive marker scan (" (str/join ", " (:markers marker-res))
-                           "): scanned ALL " (:total-scanned marker-res)
-                           " files in src/ and found EXACTLY " (count (:paths marker-res))
-                           " matching file(s) shown below — NO other files match (do NOT run `search`)."))
-        paths (extract-prompt-paths prompt base)
-        agents-doc (project-agents-guide base)
-        skill-docs (matched-skill-blocks prompt paths)]
-    (when (or (seq paths) (seq (:blocks impact)) agents-doc (seq skill-docs))
-      (let [parts (keep identity
-                        (concat [(git-short-status base)
-                                 agents-doc
-                                 (workspace-tree base)
-                                 marker-note]
-                                skill-docs
-                                (:blocks impact)
-                                [(codegraph-prefetch-hint base paths)]
-                                (map #(preview-file base %) paths)))
-            raw (str "## TURN-0 PREFETCH (COMPLETE ground truth as of Turn 0 — do NOT run read_file/ls/shell to re-read files shown in full below)\n\n"
-                     (str/join "\n\n" parts))]
-        (if (> (count raw) max-block-chars)
-          (str (subs raw 0 max-block-chars) "\n…[prefetch truncated]")
-          raw)))))
+   (zero overhead on ordinary chat). When `session-id` is supplied, full-file
+   previews are recorded via `file-io/mark-fully-read!`."
+  ([prompt cwd] (prefetch-block prompt cwd nil))
+  ([prompt cwd session-id]
+   (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
+                  (System/getProperty "user.dir"))
+         qsyms (->> (re-seq qualified-sym-re (str (or prompt ""))) (map second) distinct vec)
+         impact (resolve-graph-impact base qsyms)
+         marker-res (find-marker-files base (extract-markers prompt))
+         marker-note (when (and marker-res (:exhaustive? marker-res))
+                       (str "### Exhaustive marker scan (" (str/join ", " (:markers marker-res))
+                            "): scanned ALL " (:total-scanned marker-res)
+                            " files in src/ and found EXACTLY " (count (:paths marker-res))
+                            " matching file(s) shown below — NO other files match (do NOT run `search`)."))
+         paths (extract-prompt-paths prompt base)
+         agents-doc (project-agents-guide base)
+         skill-docs (matched-skill-blocks prompt paths)]
+     (when (or (seq paths) (seq (:blocks impact)) agents-doc (seq skill-docs))
+       (let [parts (keep identity
+                         (concat [(git-short-status base)
+                                  agents-doc
+                                  (workspace-tree base)
+                                  marker-note]
+                                 skill-docs
+                                 (:blocks impact)
+                                 [(codegraph-prefetch-hint base paths)]
+                                 (map #(preview-file base % session-id) paths)))
+             raw (str "## TURN-0 PREFETCH (COMPLETE ground truth as of Turn 0 — do NOT run read_file/ls/shell to re-read files shown in full below)\n\n"
+                      (str/join "\n\n" parts))]
+         (if (> (count raw) max-block-chars)
+           (str (subs raw 0 max-block-chars) "\n…[prefetch truncated]")
+           raw))))))

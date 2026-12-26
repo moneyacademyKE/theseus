@@ -136,4 +136,24 @@
     (is (str/includes? (:msg @usage-err) "Unknown flag: --bogus-flag")))
   (is (some? (core/recon-paralysis-nudge 3 "Fix ast.blood and add tests" [{:tool/name "shell"}])))
   (is (nil? (core/recon-paralysis-nudge 3 "Fix ast.blood and add tests" [{:tool/name "edit_file"}])))
-  (is (nil? (core/recon-paralysis-nudge 3 "Explain how ast.blood works" [{:tool/name "read_file"}]))))
+  (is (nil? (core/recon-paralysis-nudge 3 "Explain how ast.blood works" [{:tool/name "read_file"}])))
+  ;; v2.77.0: Turn-0 full-file prefetch seeds read-before-overwrite so write_file succeeds without redundant read_file
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-pf-seed-"}))
+        sid (str "test-pf-seed-" (System/currentTimeMillis))]
+    (try
+      (spit (str (fs/path dir "note.txt")) "v1\n")
+      (let [blk (prefetch/prefetch-block "Update note.txt" dir sid)
+            w (tool/handle-tool-request
+               {:tool/name "write_file"
+                :tool/args {:path "note.txt" :content "v2\n"}}
+               {:cwd dir :session/id sid :approval/mode :auto-all :repl/enforce false})
+            e (tool/handle-tool-request
+               {:tool/name "edit_file"
+                :tool/args {:files [{:path "note.txt" :text "v3\n"}]}}
+               {:cwd dir :session/id sid :approval/mode :auto-all :repl/enforce false})]
+        (is (str/includes? blk "### note.txt (1/1 lines)"))
+        (is (= :ok (:status w)) "write_file must allow overwriting Turn-0 full-prefetched file")
+        (is (= :ok (:status e)) "edit_file :files must accept :text alias for :content")
+        (is (= "v3\n" (slurp (str (fs/path dir "note.txt"))))))
+      (finally
+        (fs/delete-tree dir)))))

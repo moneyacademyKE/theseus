@@ -583,7 +583,7 @@
         brain-fut (future (brain/load-brain-context))
         skills-fut (future (skill/skills-summary))
         pf-fut (when (not= false (:prefetch/enabled? cfg))
-                 (future (prefetch/prefetch-block prompt (:cwd cfg))))
+                 (future (prefetch/prefetch-block prompt (:cwd cfg) id)))
         memory-matches (if mem-fut @mem-fut [])
         semantic-ctx (when sem-fut @sem-fut)
         brain-ctx @brain-fut

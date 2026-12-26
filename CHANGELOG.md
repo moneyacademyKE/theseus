@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.77.0 - 2026-12-26
+
+### Fixed — Turn-0 Prefetch `write_file` Seeding, `edit_file :files` `:text` Alias, & CLI Provider Failure Details (ADR 0279)
+
+- **Turn-0 Prefetch Read-State Seeding (`src/bb_agent/prefetch.clj`, `src/bb_agent/core.clj`):** `prefetch-block` now accepts `session-id` and calls `file-io/mark-fully-read!` for every file previewed in full (`shown == total`), eliminating false `write_file` refusals ("existing file was not read in full this session") after Turn-0 prefetch.
+- **`edit_file :files` `:text` Alias (`src/bb_agent/tool/file_edit.clj`):** Batch items in `edit_file {:files [...]}` now accept `:text` as an alias for `:content`.
+- **CLI Provider Failure Diagnostics (`src/bb_agent/cli_agent.clj`):** Surface per-provider `:failures` from `ex-data` on fallback chain errors instead of printing only the opaque outer message.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 43, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 267 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.76.0 - 2026-12-26
 
 ### Fixed & Added — Recon-Paralysis Guard & Edit-First Hybrid Rule (ADR 0278)

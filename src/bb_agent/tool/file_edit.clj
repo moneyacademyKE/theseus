@@ -337,9 +337,11 @@
                               (cond-> {:batch? true :count (count acc) :files acc}
                                 verify-res (assoc :verify verify-res))))
           (let [item (first rem)
-                item* (if (and (map? item) (nil? (:path item)) (string? (:file item)))
-                        (assoc item :path (:file item))
-                        item)
+                item* (cond-> item
+                        (and (map? item) (nil? (:path item)) (string? (:file item)))
+                        (assoc :path (:file item))
+                        (and (map? item) (nil? (:content item)) (string? (:text item)))
+                        (assoc :content (:text item)))
                 res (cond
                       (not (map? item*))
                       (common/error-result "edit_file" "Every item in edit_file :files must be an object with :path" {})

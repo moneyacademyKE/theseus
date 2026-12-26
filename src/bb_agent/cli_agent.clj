@@ -127,5 +127,10 @@
                 (osc/emit! {:state (if (false? (:turn/ok turn)) :error :done) :app "theseus"})
                 (println (rich/terminal (rich/final-message (:assistant/final turn))))))))
         (catch Exception e
-          (osc/emit! {:state :error :app "theseus" :msg (ex-message e)})
-          (usage! (str "Error: " (ex-message e)) 1))))))
+          (let [fails (:failures (ex-data e))
+                detail (when (seq fails)
+                         (str " ("
+                              (str/join "; " (map #(str (name (or (:provider %) :unknown)) ": " (or (:error %) (:message %) (pr-str %))) fails))
+                              ")"))]
+            (osc/emit! {:state :error :app "theseus" :msg (ex-message e)})
+            (usage! (str "Error: " (ex-message e) detail) 1)))))))
