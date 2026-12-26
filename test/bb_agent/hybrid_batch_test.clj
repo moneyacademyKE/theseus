@@ -1,6 +1,7 @@
 (ns bb-agent.hybrid-batch-test
   (:require [babashka.fs :as fs]
             [bb-agent.prefetch :as prefetch]
+            [bb-agent.provider :as provider]
             [bb-agent.tool :as tool]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
@@ -94,3 +95,18 @@
     (is (str/includes? p "/tmp/my-repo"))
     (is (str/includes? p "verify_cmd"))
     (is (str/includes? p ":files"))))
+
+(deftest prefetch-loads-external-cwd-agents-md-and-stream-timeout-decouples-test
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-agents-pf-"}))]
+    (try
+      (spit (str (fs/path dir "AGENTS.md")) "# Project Rules\nUse strict types.\n")
+      (spit (str (fs/path dir "main.clj")) "(ns main)\n")
+      (let [blk (prefetch/prefetch-block "Inspect main.clj" dir)]
+        (is (str/includes? blk "### Project AGENTS.md"))
+        (is (str/includes? blk "Use strict types.")))
+      (finally
+        (fs/delete-tree dir))))
+  (is (= 360000 (provider/stream-request-timeout-ms {:timeout-ms 120000 :reasoning-effort "high"})))
+  (is (= 180000 (provider/stream-request-timeout-ms {:timeout-ms 120000})))
+  (is (= 500 (provider/stream-request-timeout-ms {:timeout-ms 500})))
+  (is (= 240000 (provider/stream-request-timeout-ms {:timeout-ms 120000 :stream-total-timeout-ms 240000}))))

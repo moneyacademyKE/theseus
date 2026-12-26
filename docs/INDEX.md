@@ -296,6 +296,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0273 — Turn-0 Directory/Namespace Prefetch & Create+Edit Batch `edit_file` (`v2.71.0`)](adr/0273-v2-71-0-smart-turn0-prefetch-and-create-edit-batch.md)
 - [ADR 0274 — Large-Repo Turn-0 CodeGraph Impact, Transitive Dep BFS, & Pre-Prompt Placement (`v2.72.0`)](adr/0274-v2-72-0-large-repo-codegraph-prefetch-and-preprompt-placement.md)
 - [ADR 0275 — Inline `write_file :verify_cmd` & Extended Prefetch File Types (`v2.73.0`)](adr/0275-v2-73-0-bloodlang-auto-verify-and-turn0-prefetch.md)
+- [ADR 0276 — Generic Project `AGENTS.md` Turn-0 Prefetch & Active-Stream Timeout Decoupling (`v2.74.0`)](adr/0276-v2-74-0-project-agents-prefetch-and-stream-timeout-decoupling.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

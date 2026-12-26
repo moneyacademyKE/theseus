@@ -8,6 +8,7 @@
    with zero tool calls and zero overhead on ordinary chat."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
+            [bb-agent.config :as config]
             [bb-agent.tool.path :as tool-path]
             [clojure.string :as str]))
 
@@ -232,10 +233,26 @@
             (println "[prefetch] codegraph hint skipped:" (.getMessage e)))
           nil)))))
 
+(defn- project-agents-guide [base]
+  (let [agents-p (fs/path base "AGENTS.md")
+        home-str (try (str (fs/canonicalize (config/home))) (catch Exception _e (str (config/home))))
+        base-str (try (str (fs/canonicalize base)) (catch Exception _e (str base)))]
+    (when (and (not= base-str home-str)
+               (safe-readable-file? agents-p))
+      (try
+        (let [raw (str/trim (slurp (str agents-p)))]
+          (when-not (str/blank? raw)
+            (let [capped (if (> (count raw) 4000) (str (subs raw 0 4000) "\n…[truncated]") raw)]
+              (str "### Project AGENTS.md\n" capped))))
+        (catch Exception e
+          (binding [*out* *err*]
+            (println "[prefetch] AGENTS.md read skipped:" (.getMessage e)))
+          nil)))))
+
 (defn prefetch-block
   "Build a bounded Turn-0 prefetch block using CodeGraph impact, transitive
-   require chains, marker scans, and explicit file mentions — or nil when
-   nothing in the workspace is referenced (zero overhead on ordinary chat)."
+   require chains, marker scans, explicit file mentions, and external project
+   `AGENTS.md` — or nil when nothing applies (zero overhead on ordinary chat)."
   [prompt cwd]
   (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
                  (System/getProperty "user.dir"))
@@ -247,10 +264,12 @@
                            "): scanned ALL " (:total-scanned marker-res)
                            " files in src/ and found EXACTLY " (count (:paths marker-res))
                            " matching file(s) shown below — NO other files match (do NOT run `search`)."))
-        paths (extract-prompt-paths prompt base)]
-    (when (or (seq paths) (seq (:blocks impact)))
+        paths (extract-prompt-paths prompt base)
+        agents-doc (project-agents-guide base)]
+    (when (or (seq paths) (seq (:blocks impact)) agents-doc)
       (let [parts (keep identity
                         (concat [(git-short-status base)
+                                 agents-doc
                                  (workspace-tree base)
                                  marker-note]
                                 (:blocks impact)

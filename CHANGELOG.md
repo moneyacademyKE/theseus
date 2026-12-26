@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.74.0 - 2026-12-26
+
+### Added & Fixed — Generic Project `AGENTS.md` Turn-0 Prefetch & Active-Stream Timeout Decoupling (ADR 0276)
+
+- **Generic Project `AGENTS.md` Turn-0 Loader (`src/bb_agent/prefetch.clj`):** Automatically loads `cwd/AGENTS.md` (bounded at `4000` chars) when working inside external repositories (`cwd != config/home`), giving zero-hardcoding awareness of repo-local conventions.
+- **Active-Stream Timeout Decoupling (`src/bb_agent/provider.clj`):** Added `stream-request-timeout-ms` (`max(timeout-ms, 3 * adaptive-stream-idle-timeout-ms)`, preserving short `<10s` test timeouts and explicit `:stream-total-timeout-ms`) so actively-streaming long generations are not clipped mid-stream while silent connections still abort at `adaptive-stream-idle-timeout-ms`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test` + `e2e.provider-timeout`: `{:failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 264 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.73.0 - 2026-12-26
 
 ### Added — Inline `write_file :verify_cmd` & Extended Prefetch File Types (ADR 0275)

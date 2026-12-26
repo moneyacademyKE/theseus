@@ -294,6 +294,20 @@
         ("high" "max") 120000
         default-stream-idle-timeout-ms)))
 
+(defn stream-request-timeout-ms
+  "Total HTTP request timeout for streaming responses. Decouples long actively-
+   streaming generations from the per-chunk idle timeout: when the base timeout
+   is >= 10s, scales to at least 3x adaptive-stream-idle-timeout-ms (unless
+   :stream-total-timeout-ms is explicitly configured), while preserving short
+   <10s timeouts used by unit/e2e timeout tests."
+  [config]
+  (or (:stream-total-timeout-ms config)
+      (let [base (long (effective-timeout-ms config))
+            idle (long (adaptive-stream-idle-timeout-ms config))]
+        (if (>= base 10000)
+          (max base (* 3 idle))
+          base))))
+
 (defn- safe-tool-index [raw]
   (cond
     (number? raw) (long raw)
@@ -483,7 +497,7 @@
                                       :client (connect-client
                                                (min (effective-timeout-ms config)
                                                     (long (or (:connect-timeout-ms config) 15000))))
-                                      :timeout (effective-timeout-ms config)
+                                      :timeout (stream-request-timeout-ms config)
                                       :body (json/generate-string
                                              (cond-> {:model model
                                                       :stream true
