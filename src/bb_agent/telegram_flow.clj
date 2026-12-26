@@ -64,13 +64,18 @@
 (defn classify-telegram-error
   "Pure: classify a Telegram edit/send exception into :not-modified (benign
    no-op), :message-gone (deleted/invalid message id — re-send), :rate-limited
-   (honor retry_after), or :transient (geometric backoff)."
+   (honor retry_after), or :transient (geometric backoff). Inspects both
+   `(.getMessage e)` and `(:failure/description (ex-data e))` (ADR 0265)."
   [e next-error-count]
-  (let [msg (str (or (.getMessage ^Throwable e) ""))
+  (let [data (when (instance? clojure.lang.IExceptionInfo e) (ex-data e))
+        msg (str (or (.getMessage ^Throwable e) "")
+                 " "
+                 (or (:failure/description data) ""))
         low (str/lower-case msg)
-        data (when (instance? clojure.lang.IExceptionInfo e) (ex-data e))
+        status (or (:status data) (:failure/status data))
         retry-s (or (:retry-after data)
                     (:retry_after data)
+                    (:failure/retry-after data)
                     (get-in data [:body :parameters :retry_after])
                     (when-let [[_ n] (re-find #"retry[_ ]after[\":=\s]+(\d+)" low)]
                       (parse-long n)))]
@@ -82,7 +87,7 @@
           (str/includes? low "message_id_invalid"))
       {:kind :message-gone :backoff-ms 0}
 
-      (or retry-s (= 429 (:status data)) (str/includes? low "too many requests"))
+      (or retry-s (= 429 status) (= :rate-limited (:failure/kind data)) (str/includes? low "too many requests"))
       {:kind :rate-limited :backoff-ms (* 1000 (max 1 (long (or retry-s 5))))}
 
       :else
@@ -152,7 +157,9 @@
                            :consecutive-errors n
                            :backoff-until (+ (System/currentTimeMillis) backoff-ms))
                     (binding [*out* *err*]
-                      (println (str "telegram flow upsert failed: " (.getMessage e))))))))))))))
+                      (println (str "telegram flow upsert failed: " (.getMessage e)
+                                    (when-let [d (:failure/description (ex-data e))]
+                                      (str " (" d ")")))))))))))))))
 
 (defn- upsert!
   "Send the flow message on first entry, edit it in place after. Never
@@ -252,7 +259,9 @@
                        :consecutive-errors n
                        :backoff-until (+ (System/currentTimeMillis) backoff-ms))
                 (binding [*out* *err*]
-                  (println (str "telegram plan card upsert failed: " (.getMessage e))))))))))))
+                  (println (str "telegram plan card upsert failed: " (.getMessage e)
+                                (when-let [d (:failure/description (ex-data e))]
+                                  (str " (" d ")")))))))))))))
 
 (defn- upsert-plan-card!
   [flow telegram-cfg chat-id thread-id p]

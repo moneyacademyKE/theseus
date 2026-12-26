@@ -147,9 +147,13 @@
   (let [pcfg (or (get-in cfg [:providers p]) {})
         timeout-ms (or (:timeout-ms pcfg)
                        (:timeout-ms cfg)
-                       provider/default-timeout-ms)]
+                       provider/default-timeout-ms)
+        override (:reasoning-effort/override cfg)]
     (cond-> (assoc pcfg :timeout-ms timeout-ms)
-      (and (:reasoning-effort cfg) (nil? (:reasoning-effort pcfg)))
+      override
+      (assoc :reasoning-effort override)
+
+      (and (nil? override) (:reasoning-effort cfg) (nil? (:reasoning-effort pcfg)))
       (assoc :reasoning-effort (:reasoning-effort cfg)))))
 
 (defn- fallback-steps [cfg base-request]
@@ -280,11 +284,13 @@
                :call-llm-fn (fn [prompt]
                               (:content
                                (complete-chain
-                                (assoc cfg :reasoning-effort (or (:compression/reasoning-effort cfg) "low"))
+                                (assoc cfg :reasoning-effort/override (or (:compression/reasoning-effort cfg) "low"))
                                 {:provider (:provider cfg)
                                  :model (:model cfg)
                                  :messages [{:role :user :content prompt}]
-                                 :provider/config (provider-config-for cfg (:provider cfg))})))}))))))))
+                                 :provider/config (provider-config-for
+                                                   (assoc cfg :reasoning-effort/override (or (:compression/reasoning-effort cfg) "low"))
+                                                   (:provider cfg))})))}))))))))
 
 (defn- skills-system-message [skills-ctx]
   {:role :system
@@ -479,6 +485,16 @@
     "medium" "high"
     "high" "max"
     effort))
+
+(defn step-down-reasoning-effort
+  "Step reasoning effort down when a model burns its output budget on internal
+   reasoning without emitting content or tool calls (ADR 0265)."
+  [effort]
+  (case (some-> effort str str/trim str/lower-case)
+    "max" "medium"
+    "high" "medium"
+    "medium" "low"
+    "low"))
 
 (defn resolve-turn-cwd
   "Prefer an explicit caller `:cwd` on `cfg`; otherwise use persisted session
@@ -1513,37 +1529,45 @@
                              rthreshold (or (:reasoning-nudge-threshold active-cfg)
                                             default-reasoning-nudge-threshold)]
                          (if (< streak rthreshold)
-                           (recur (conj messages {:role :user
-                                                  :content (reasoning-nudge-message streak rthreshold)})
-                                  turn*
-                                  (dec rounds-left)
-                                  seen-calls*
-                                  read-cache*
-                                  exposure*
-                                  discovered-tools*
-                                  final-nudge-used?
-                                  streak
-                                  phantom-streak
-                                  truncation-nudges
-                                  execute-nudges
-                                  active-cfg
-                                  loop-tried-providers
-                                  eos-attempts
-                                  nil)
+                           (let [cur-eff (or (:reasoning-effort/override active-cfg)
+                                             (get-in active-cfg [:providers (:provider active-cfg) :reasoning-effort])
+                                             (:reasoning-effort active-cfg))
+                                 stepped-eff (when cur-eff (step-down-reasoning-effort cur-eff))
+                                 retry-cfg (cond-> active-cfg
+                                             stepped-eff (assoc :reasoning-effort stepped-eff
+                                                                :reasoning-effort/override stepped-eff))]
+                             (recur (conj messages {:role :user
+                                                    :content (reasoning-nudge-message streak rthreshold)})
+                                    turn*
+                                    (dec rounds-left)
+                                    seen-calls*
+                                    read-cache*
+                                    exposure*
+                                    discovered-tools*
+                                    final-nudge-used?
+                                    streak
+                                    phantom-streak
+                                    truncation-nudges
+                                    execute-nudges
+                                    retry-cfg
+                                    loop-tried-providers
+                                    eos-attempts
+                                    nil))
                            (if-let [receipt (ti/synthesize-silent-receipt turn*)]
-                             (let [summary-resp
+                             (let [low-cfg (assoc active-cfg :reasoning-effort/override "low")
+                                   summary-resp
                                    (when-not (deadline-expired?)
                                      (try
                                        (complete-chain
-                                        (assoc active-cfg :reasoning-effort "low")
-                                        {:provider (:provider active-cfg)
-                                         :model (:model active-cfg)
+                                        low-cfg
+                                        {:provider (:provider low-cfg)
+                                         :model (:model low-cfg)
                                          :messages (conj (vec messages)
                                                          {:role :user
                                                           :content (str "[System: Your tool calls completed, but your closing reply was empty. "
                                                                         "Write a concise, factual summary of what you completed, key outputs/paths, "
                                                                         "and any remaining blocker. Do not call any tools.]")})
-                                         :provider/config (provider-config-for active-cfg (:provider active-cfg))})
+                                         :provider/config (provider-config-for low-cfg (:provider low-cfg))})
                                        (catch Exception e
                                          (recovered/report! :bb-agent.core/closing-summary-retry e)
                                          nil)))

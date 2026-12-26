@@ -544,3 +544,25 @@
                       "(t/web-search" "(t/browser-read" "(t/spawn-subagent" "tg_userbot"]]
         (is (str/includes? blk needle) (str "missing " needle " in codemode-prompt-block")))
       (is (< (count blk) 3200) "cheat-sheet must stay compact (<3200 chars)"))))
+
+(deftest reasoning-stall-steps-down-per-provider-max-effort
+  (testing "when a provider pinned to :reasoning-effort \"max\" emits empty reasoning-only response, retry steps down to \"medium\" via :reasoning-effort/override"
+    (with-temp-home
+      (fn []
+        (let [seen-efforts (atom [])]
+          (with-redefs [provider/complete
+                        (fn [_provider request]
+                          (let [eff (get-in request [:provider/config :reasoning-effort])]
+                            (swap! seen-efforts conj eff)
+                            (if (= "max" eff)
+                              {:content ""}
+                              {:content "Recovered cleanly at medium effort."}))) ]
+            (let [turn (core/run-turn! {:provider :opencrabs
+                                        :model "combo"
+                                        :providers {:opencrabs {:base-url "http://127.0.0.1:1/v1"
+                                                                :api-key "k"
+                                                                :reasoning-effort "max"}}
+                                        :react-ack false}
+                                       "go")]
+              (is (= "Recovered cleanly at medium effort." (:assistant/final turn)))
+              (is (= ["max" "medium"] @seen-efforts)))))))))

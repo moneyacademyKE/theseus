@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.63.0 - 2026-12-26
+
+### Fixed — Telegram `ex-data` Error Classification & Reasoning-Stall Effort Step-Down (ADR 0265)
+
+- **Plan Card & Flow Card `ex-data` Classification (`src/bb_agent/telegram_flow.clj`):** `classify-telegram-error` now inspects `(:failure/description data)`, `(:failure/retry-after data)`, and `(:failure/status data)` from `telegram_delivery/deliver-failure` so benign `message is not modified` and deleted-card `message to edit not found` errors never misclassify as `:transient` or trip false backoffs; error logs now print `:failure/description`.
+- **Reasoning-Stall Step-Down & Per-Provider Effort Override (`src/bb_agent/core.clj`):** Added `:reasoning-effort/override` in `provider-config-for` (honoring `"low"` on background compaction & closing-summary retries even when a provider is pinned to `"max"`) and `step-down-reasoning-effort` (`"max" → "medium" → "low"`) so reasoning-only stalls recover automatically on retry.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 253 ADRs indexed; what-changed clean", :exit 0}`
+- `telegram-flow-test` + `core-test`: `{:tests 43, :assertions 171, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.62.0 - 2026-12-25
 
 ### Improved — Complete Code Mode Cheat-Sheet: Tier-1 Workhorses & Tier-2 Specialist Index (ADR 0264)

@@ -393,4 +393,22 @@
         (emit {:status :tool/call :tool "read_file" :args {:path "a.clj"}})
         (emit {:status :progress/nudge :reason "10m finish-up nudge"})
         (is (= 202 (:msg-id @f)) "deleted Flow Card recovers by re-sending cleanly")
-        (is (str/includes? (last (last @ops)) "Checking the compass"))))))
+        (is (str/includes? (last (last @ops)) "Checking the compass")))))
+  ;; v2.63.0: classify-telegram-error reads :failure/description, :failure/retry-after, :failure/status from deliver-failure ex-data
+  (is (= :not-modified
+         (:kind (flow/classify-telegram-error
+                 (ex-info "Telegram delivery failed: terminal"
+                          {:failure/kind :terminal :failure/status 400
+                           :failure/description "Bad Request: message is not modified"})
+                 1))))
+  (is (= :message-gone
+         (:kind (flow/classify-telegram-error
+                 (ex-info "Telegram delivery failed: terminal"
+                          {:failure/kind :terminal :failure/status 400
+                           :failure/description "Bad Request: message to edit not found"})
+                 1))))
+  (is (= {:kind :rate-limited :backoff-ms 12000}
+         (flow/classify-telegram-error
+          (ex-info "Telegram delivery failed: rate-limited"
+                   {:failure/kind :rate-limited :failure/status 429 :failure/retry-after 12})
+          1))))

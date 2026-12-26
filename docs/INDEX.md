@@ -285,6 +285,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0262 — Blank-Final-Reply Closing-Summary Retry & Collapsed Workflow Receipts (`v2.60.0`)](adr/0262-v2-60-0-blank-final-reply-closing-summary-and-receipt-collapse.md)
 - [ADR 0263 — Turn-Start Active Plan Card Seeding & Code Mode Beads Visibility (`v2.61.0`)](adr/0263-v2-61-0-turn-start-plan-card-seeding-and-codemode-beads.md)
 - [ADR 0264 — Complete Code Mode Cheat-Sheet: Tier-1 Workhorses & Tier-2 Specialist Index (`v2.62.0`)](adr/0264-v2-62-0-complete-codemode-cheat-sheet.md)
+- [ADR 0265 — Telegram `ex-data` Error Classification & Reasoning-Stall Effort Step-Down (`v2.63.0`)](adr/0265-v2-63-0-telegram-exdata-classification-and-effort-stepdown.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
