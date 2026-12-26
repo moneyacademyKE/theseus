@@ -292,6 +292,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0269 — Hybrid Direct-Workhorse Mode, Pre-Bound `cwd`/`repo` in `run_workflow`, & Telegram Edit No-Op Guards (`v2.67.0`)](adr/0269-v2-67-0-hybrid-workhorses-cwd-bindings-and-telegram-edit-guards.md)
 - [ADR 0270 — Deep Session Hardening: Per-Turn Budgets, Incremental Auto-Slim, Hygiene, Fork/Rewind, & Archive Search (`v2.68.0`)](adr/0270-v2-68-0-session-budgets-auto-slim-hygiene-and-operator-ops.md)
 - [ADR 0271 — Antigravity Session Steals: Per-Round Turn WAL, Artifact Manifests, & De-Complected Metadata (`v2.69.0`)](adr/0271-v2-69-0-turn-wal-artifact-manifests-and-decomplected-metadata.md)
+- [ADR 0272 — 5× Tool-Call Reduction via Karpathy Autoresearch: Multi-File `edit_file {:files}`, Full `:cwd` Batch Resolution, & `:hybrid` Discipline (`v2.70.0`)](adr/0272-v2-70-0-five-x-toolcall-hillclimb-multifile-edit-and-cwd-batching.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

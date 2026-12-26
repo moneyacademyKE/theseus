@@ -221,19 +221,49 @@
                                                  (:tool/name request)
                                                  (get-in request [:tool/args :path])
                                                  (:tool/args request))
+         resolve-rel (fn [cwd p]
+                       (if (and (string? p)
+                                (not (clojure.string/blank? p))
+                                (not (clojure.string/starts-with? p "/"))
+                                (not (clojure.string/starts-with? p "~")))
+                         (str (fs/path cwd p))
+                         p))
+         resolve-cwd-args (fn [req cwd]
+                            (let [tname (:tool/name req)
+                                  args (:tool/args req)
+                                  resolve-item (fn [item]
+                                                 (cond
+                                                   (string? item) (resolve-rel cwd item)
+                                                   (and (map? item) (string? (:path item)))
+                                                   (update item :path #(resolve-rel cwd %))
+                                                   :else item))
+                                  args* (cond-> args
+                                          (nil? (:cwd args))
+                                          (assoc :cwd (str cwd))
+
+                                          (string? (:path args))
+                                          (update :path #(resolve-rel cwd %))
+
+                                          (and (nil? (:path args))
+                                               (contains? #{"list_files" "search"} tname))
+                                          (assoc :path (str cwd))
+
+                                          (sequential? (:paths args))
+                                          (update :paths #(mapv resolve-item %))
+
+                                          (sequential? (:edits args))
+                                          (update :edits #(mapv resolve-item %))
+
+                                          (sequential? (:files args))
+                                          (update :files #(mapv resolve-item %)))]
+                              (assoc req :tool/args args*)))
          run-request! (fn [req]
                         (let [req (if (and (:cwd cfg)
                                            (fs/directory? (:cwd cfg))
                                            (contains? #{"read_file" "write_file" "edit_file"
                                                         "list_files" "search" "hashline_edit" "clj_edit"}
                                                       (:tool/name req)))
-                                    (let [p (get-in req [:tool/args :path])]
-                                      (if (and (string? p)
-                                               (not (clojure.string/blank? p))
-                                               (not (clojure.string/starts-with? p "/"))
-                                               (not (clojure.string/starts-with? p "~")))
-                                        (assoc-in req [:tool/args :path] (str (fs/path (:cwd cfg) p)))
-                                        req))
+                                    (resolve-cwd-args req (:cwd cfg))
                                     req)
                               handler-var (case (:tool/name req)
                                             "plan" #'plan/run-plan-tool

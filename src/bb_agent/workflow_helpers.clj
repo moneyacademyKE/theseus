@@ -118,11 +118,25 @@
     val))
 
 (defn codemode-prompt-block
-  "Compact Code Mode SDK cheat-sheet injected into the system prompt when
-   `:tools/mode` is `:codemode` or `:hybrid`, or nil in `:classic` mode."
+  "Compact tool-discipline prompt block injected when `:tools/mode` is
+   `:hybrid` or `:codemode`, or nil in `:classic` mode."
   [cfg]
-  (when (#{:codemode :hybrid} (:tools/mode cfg))
-    (str "## TURBO CODE MODE (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
+  (case (:tools/mode cfg)
+    :hybrid
+    (str "## HYBRID MINIMAL-CALL MODE (`:tools/mode hybrid`)\n"
+         (when (:cwd cfg)
+           (str "Active workspace (`cwd`): `" (:cwd cfg) "` — ALWAYS pass relative paths (e.g. `src/foo.clj`), never guess another repo path.\n"))
+         "GOAL: Complete every task in the FEWEST possible tool calls (target 1–2 total calls, 0 errors).\n"
+         "1. **Direct compound workhorses FIRST** — NEVER wrap 1–4 file reads, searches, edits, or tests in `run_workflow`.\n"
+         "2. **Read ONCE before editing (never edit blind):** batch ALL relevant source + test files in ONE `read_file {:paths [\"src/a.clj\" \"test/a_test.clj\"]}` call (up to 12 files), or use `search {:path \"src\" :query \"...\" :context_lines 4}`.\n"
+         "3. **Edit + Verify in ONE SINGLE CALL:** use `edit_file {:path p :old_text ... :new_text ... :verify_cmd \"...\"}` for 1 file OR `edit_file {:files [{:path p1 ...} {:path p2 ...}] :verify_cmd \"...\"}` for multi-file edits! `verify_cmd` runs in `cwd` right after writing and eliminates the follow-up `shell` call.\n"
+         "4. **Never chain redundant `shell` calls:** if `verify_cmd` passes (exit 0), STOP immediately and report the result.\n"
+         "5. **Zero ceremony** on 1–4 file tasks: skip `plan`, `beads`, `git_status`, and extra re-reads.\n"
+         "6. **Reserve `run_workflow`** strictly for 5+ file programmatic fan-outs or CodeGraph queries.\n"
+         "Narrate mid-turn: 1 crisp sentence before each tool round.")
+
+    :codemode
+    (str "## TURBO CODE MODE (`:tools/mode codemode`)\n"
          "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
          "Narrate mid-turn: before each `run_workflow`/tool round, write 1 crisp sentence on what you learned and what you're doing next.\n"
          "Pre-loaded bindings: `cwd` / `repo` (active workspace path), `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
@@ -141,7 +155,9 @@
          "- `(t/telegram-send-file {:path p :caption \"...\"})` | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
          "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
          "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
-         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task` | All: `(t/list)`.")))
+         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task` | All: `(t/list)`.")
+
+    nil))
 
 (defn- path->ns [p]
   (-> (str p)

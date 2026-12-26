@@ -305,8 +305,43 @@
         (when (= :forbidden tier)
           {:tier tier :verdict :refused})))))
 
+(declare edit-file!)
+
+(defn- edit-files-batch! [{:keys [files preview verify_cmd cwd] :as args}]
+  (let [items (vec (take 12 files))]
+    (if (empty? items)
+      (common/error-result "edit_file" "edit_file :files must be a non-empty array of file edit objects" {})
+      (loop [rem items acc []]
+        (if (empty? rem)
+          (let [vcmd (or verify_cmd (get args "verify_cmd"))
+                verify-res (when (and (not preview) (string? vcmd) (not (str/blank? vcmd)))
+                             (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)
+                                   vcwd (or cwd (System/getProperty "user.dir"))]
+                               (run-v! vcmd vcwd 30000)))]
+            (common/ok-result "edit_file"
+                              (cond-> {:batch? true :count (count acc) :files acc}
+                                verify-res (assoc :verify verify-res))))
+          (let [item (first rem)
+                item* (if (and (map? item) (nil? (:path item)) (string? (:file item)))
+                        (assoc item :path (:file item))
+                        item)
+                res (if-not (map? item*)
+                      (common/error-result "edit_file" "Every item in edit_file :files must be an object with :path" {})
+                      (edit-file! (-> item*
+                                      (dissoc :verify_cmd "verify_cmd" :files :file)
+                                      (assoc :cwd cwd
+                                             :session/id (:session/id args)
+                                             :preview preview))))]
+            (if (= :error (:status res))
+              (common/error-result "edit_file"
+                                   (str "Batch edit failed on " (:path item) ": " (:error/message res))
+                                   {:batch? true :applied acc :failed res})
+              (recur (rest rem) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied]))))))))))
+
 (defn edit-file! [{:keys [path preview] :as args}]
-  (let [sid (:session/id args)
+  (if (sequential? (:files args))
+    (edit-files-batch! args)
+    (let [sid (:session/id args)
         target (path/checked-write-path "edit_file" path)]
     (cond
       (= :error (:status target)) target
@@ -429,4 +464,4 @@
                                                          (or (:cwd args) (System/getProperty "user.dir"))
                                                          (:session/id args)))))
                              (when-let [snap (:snapshot guard)]
-                               {:snapshot snap})))))))))))))
+                               {:snapshot snap}))))))))))))))

@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.70.0 - 2026-12-26
+
+### Improved & Fixed — 5.25× Tool-Call Reduction via Karpathy Autoresearch (ADR 0272)
+
+- **Multi-File `edit_file {:files [...] :verify_cmd "..."}` (`src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Edit up to 12 files in a single tool call and run a single workspace-root `:verify_cmd` once all edits succeed, collapsing multi-file refactors + test runs into 1 call.
+- **Complete `:cwd` Path & Verify Resolution (`src/bb_agent/tool.clj`):** Fixed class-of-defect relative-path resolution to cover `:paths` (batch `read_file`), `:edits` (`clj_edit op=tx`), `:files` (batch `edit_file`), default `search`/`list_files` `:path`, and injected `:cwd` so inline `:verify_cmd` always executes in the workspace root.
+- **Dedicated `:hybrid` Minimal-Call Prompt (`src/bb_agent/workflow_helpers.clj`):** Injected active `cwd` and explicit compound-workhorse rules (`read_file {:paths}`, `edit_file {:files :verify_cmd}`, reserve `run_workflow` for 5+ file fan-outs / CodeGraph).
+- **Karpathy Autoresearch Benchmark (`scripts/hillclimb_toolcalls.clj`):** Cut 5-task live completion tool calls from **42 → 8** (`5.25×` reduction, `mean 8.40 → 1.60`), errors **8 → 0**, wall-clock **148.9s → 52.0s** (`5/5 PASS`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test` + `e2e.tools`: `{:failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 260 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.69.0 - 2026-12-26
 
 ### Added — Antigravity Session Steals: Per-Round Turn WAL, Artifact Manifests, & De-Complected Metadata (ADR 0271)
