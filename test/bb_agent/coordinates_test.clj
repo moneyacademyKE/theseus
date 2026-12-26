@@ -331,6 +331,23 @@
 ;; ambiguous bare basename (33 act.sh files under $THESEUS_HOME) is STILL
 ;; ambiguous afterwards — dedupe removes duplicate identities, not distinct ones.
 
+(deftest audit-walks-the-index-once-test
+  "Red first (2026-12-26): audit walked the tree, then handed nothing to the
+   unsupported-claims it called, which walked the tree again. Measured live on the
+   real default scope: 195,372 files per walk at ~14.4s, two walks per run. A
+   coordinate audit nobody can afford to run is an audit that gets skipped, and a
+   skipped audit means the machine-backed claim in the brain goes to sleep with the
+   lights on - so this pins the walk count, not the wall clock."
+  (let [v (resolve 'bb-agent.coordinates/index-files)
+        real @v
+        walks (atom 0)]
+    (alter-var-root v (constantly (fn [_] (swap! walks inc) (real [*src*]))))
+    (try
+      (let [report (c/audit *root* [*src*])]
+        (is (= 3 (:total report)) "the fixture cites three coordinates")
+        (is (= 1 @walks) "one audit must cost exactly one index walk"))
+      (finally (alter-var-root v (constantly real))))))
+
 (deftest nested-index-dirs-do-not-double-count-a-file-test
   ;; *src* is inside the temp root, exactly the live default shape
   ;; [$THESEUS_HOME, $THESEUS_HOME/theseus].

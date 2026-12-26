@@ -235,10 +235,16 @@
         rooted (filterv fs/regular-file?
                         (mapv #(str (fs/path (str %) (platform/posix-slashes cited)))
                               roots))
-        suffix (filterv #(str/ends-with? (platform/posix-slashes %) tail) indexed)
+        ;; Lazy on purpose (2026-12-26): this sweep is O(indexed) and the ROOTED
+        ;; rule above usually wins, so an eager one paid ~81ms per citation
+        ;; against a 195,372-file index and threw the answer away. Measured live
+        ;; before the change: bb coords took 51.47s (real) over 412 citations.
+        ;; A delay forces once, only on the branch that reads it.
+        suffix (delay (filterv #(str/ends-with? (platform/posix-slashes %) tail)
+                               indexed))
         names (get by-base base [])
         deciding (cond (seq rooted) rooted
-                       (seq suffix) suffix
+                       (seq @suffix) @suffix
                        (= 1 (count names)) names
                        :else names)
         n (count deciding)]
@@ -296,6 +302,20 @@
           {:path (nth m 1) :line (parse-long (nth m 2)) :sym (str/trim (nth m 3))})
         (re-seq claim-cite-re (str text))))
 
+(defn- index-view
+  "One walk of the index dirs, as the pair every resolver needs: :indexed and :by-base."
+
+  ;; History (2026-12-26): audit and the unsupported-claims it calls each
+  ;; walked the tree themselves. Measured live before this change: 2 walks of
+  ;; 195,372 files at ~14.4s each inside a 51.47s bb coords run, the second walk
+  ;; pure waste because the default index dirs nest. Deliberately NOT a cache —
+  ;; the view is built per call and dies with it, so a long-lived agent process
+  ;; can never audit against a stale tree.
+  [dirs]
+  (let [indexed (index-files dirs)]
+    {:indexed indexed
+     :by-base (group-by #(fs/file-name (fs/path %)) indexed)}))
+
 (defn unsupported-claims
   "Every `path:LINE` — `symbol` claim whose cited line does not contain the
    symbol. Rows carry :source (the page asserting it), :page-line (where in that
@@ -313,9 +333,10 @@
    receipts cite /tmp paths and a guard that rejects truthful provenance is worse
    than a report that names it."
   ([dir index-dirs] (unsupported-claims dir index-dirs {}))
-  ([dir index-dirs {:keys [root]}]
-   (let [indexed (index-files index-dirs)
-         by-base (group-by #(fs/file-name (fs/path %)) indexed)]
+  ;; :index lets a caller that already walked the tree hand the walk over
+  ;; instead of repeating it; absent it, standalone behaviour is unchanged.
+  ([dir index-dirs {:keys [root index]}]
+   (let [{:keys [indexed by-base]} (or index (index-view index-dirs))]
      (vec
       (mapcat
        (fn [page]
@@ -422,8 +443,7 @@
    the curator reads."
   ([dir index-dirs] (audit dir index-dirs {}))
   ([dir index-dirs {:keys [root]}]
-   (let [indexed (index-files index-dirs)
-         by-base (group-by #(fs/file-name (fs/path %)) indexed)
+   (let [{:keys [indexed by-base]} (index-view index-dirs)
          ;; ONE digest per tie member, memoized for the audit — not one per
          ;; indexed file. Identity is content, so a tie is still broken by bytes,
          ;; but digesting the whole index up front read every byte under
@@ -523,7 +543,9 @@
       ;; carries :undecidable true for anyone reading the data.
       :undecidable (filterv #(and (:undecidable %) (not (:external %))) classified)
       :out-of-range (filterv :out-of-range classified)
-      :claims (unsupported-claims dir index-dirs {:root root})})))
+      :claims (unsupported-claims dir index-dirs
+                                 {:root root
+                                  :index {:indexed indexed :by-base by-base}})})))
 
 ;; ------------------------------------------------------------------ externals
 ;; 2026-11-04, closing the act:code filed 2026-11-03 whose goal
