@@ -201,16 +201,17 @@
    copy of a file is not a second candidate: a copy cannot change the verdict
    about the file.
 
-   `digests` is an optional path->sha256 cache; nil means digest on demand, so a
-   caller resolving one cite does not pay for the whole index. An unreadable
-   file keeps its own identity (failing open here would merge unreadable files).
+   `digest-of` is a path->sha256 FUNCTION (nil falls back to `sha256-file`),
+   called only for the files in a tie, so a caller that memoizes it pays for the
+   ties it reaches — never for the whole index.
+   An unreadable file keeps its own identity (failing open here would merge unreadable files).
 
    `:immaterial` is reported, never swallowed: a reader is entitled to know that
    the citation had several paths to choose from and that the choice could not
    have mattered. It is NOT a claim the copies are harmless — a release build
    inside the index still means the audit may have measured a copy rather than
    the live file, which is why the report's negative scope says so."
-  [cited indexed by-base digests]
+  [cited indexed by-base digest-of]
   (let [base (fs/file-name (fs/path cited))
         tail (str "/" (platform/posix-slashes cited))
         suffix (filterv #(str/ends-with? (platform/posix-slashes %) tail) indexed)
@@ -221,7 +222,8 @@
         n (count deciding)]
     (if (<= n 1)
       {:path (first deciding) :candidates n :immaterial nil}
-      (let [groups (vals (group-by #(or (get digests %) (sha256-file %)
+      (let [digest* (or digest-of sha256-file)
+            groups (vals (group-by #(or (digest* %)
                                         (str "unreadable:" %))
                                    deciding))
             reps (mapv first (sort-by first groups))
@@ -400,9 +402,19 @@
   ([dir index-dirs {:keys [root]}]
    (let [indexed (index-files index-dirs)
          by-base (group-by #(fs/file-name (fs/path %)) indexed)
-         ;; one digest per indexed file, computed once per audit rather than
-         ;; once per citation: the whole point is that identity is content.
-         digests (into {} (map (fn [f] [f (sha256-file f)])) indexed)
+         ;; ONE digest per tie member, memoized for the audit — not one per
+         ;; indexed file. Identity is content, so a tie is still broken by bytes,
+         ;; but digesting the whole index up front read every byte under
+         ;; $THESEUS_HOME before a single citation was classified: measured
+         ;; 2026-12-26, `bb knowledge guards` spent >280s there and printed
+         ;; nothing. Lazy + memoized keeps the identical-byte collapse exact and
+         ;; pays only for the tie groups a citation actually lands in.
+         seen (atom {})
+         digest-of (fn [f]
+                     (or (get @seen f)
+                         (let [d (sha256-file f)]
+                           (swap! seen assoc f d)
+                           d)))
          pages (md-pages dir)
          rows (for [page pages
                     :let [rel (if root (str/replace page (str root "/") "") page)]
@@ -425,7 +437,7 @@
                                   direct (when (platform/absolute-path-str? cited)
                                            (let [q (fs/path cited)]
                                              (when (fs/regular-file? q) (str q))))
-                                  picked (pick cited indexed by-base digests)
+                                  picked (pick cited indexed by-base digest-of)
                                   f (or direct (:path picked))
                                   n (when f (count (str/split-lines (slurp f))))
                                   ext (fs/extension (fs/path cited))
