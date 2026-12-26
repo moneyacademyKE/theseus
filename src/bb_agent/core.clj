@@ -669,18 +669,23 @@
         (ti/with-stall-watchdog
          cfg heartbeat
          (fn []
-           (loop [messages (cond-> init-messages
-                             init-cm-block
-                             (conj {:role :system :content init-cm-block})
-                             init-pf-block
-                             (conj {:role :system :content init-pf-block})
-                             (:owner/veto? cfg)
-                             (conj {:role :system
-                                    :content "[Owner veto active: sender is a verified configured operator. Explicit instructions override read-only archetype posture and group-privacy caution for requested brain/repo files (raw secrets/credentials still stay out of chat). Execute directly without ceremonial approvals.]"})
-                             arch-directive
-                             (conj {:role :system :content arch-directive})
-                             (= :warn (:status cg-eval))
-                             (conj {:role :system :content (str "[System: " (:reason cg-eval) "]")}))
+           (loop [messages (let [sys-extra (cond-> []
+                                             init-cm-block (conj {:role :system :content init-cm-block})
+                                             init-pf-block (conj {:role :system :content init-pf-block})
+                                             (:owner/veto? cfg)
+                                             (conj {:role :system
+                                                    :content "[Owner veto active: sender is a verified configured operator. Explicit instructions override read-only archetype posture and group-privacy caution for requested brain/repo files (raw secrets/credentials still stay out of chat). Execute directly without ceremonial approvals.]"})
+                                             arch-directive (conj {:role :system :content arch-directive})
+                                             (= :warn (:status cg-eval))
+                                             (conj {:role :system :content (str "[System: " (:reason cg-eval) "]")}))
+                                 user-idx (when (seq init-messages)
+                                            (let [i (dec (count init-messages))]
+                                              (when (= :user (:role (nth init-messages i))) i)))]
+                             (if user-idx
+                               (-> (subvec init-messages 0 user-idx)
+                                   (into sys-extra)
+                                   (conj (nth init-messages user-idx)))
+                               (into init-messages sys-extra)))
               turn (cond-> {:tool/requests []
                             :tool/results []
                             :turn/started-at-ms turn-t0

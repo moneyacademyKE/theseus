@@ -1,18 +1,19 @@
 (ns bb-agent.prefetch
-  "Turn-0 deterministic context prefetcher (ADRs 0141, 0273).
-   Before round 1 of a turn, extracts file paths, directory mentions (`src/`,
-   `src/foo/`), and Clojure namespaces (`foo.bar`) named in the user's prompt
-   (zero LLM calls), skips protected secret paths, and builds a bounded context
-   block (git status + compact workspace file tree + file contents) so the agent
-   starts grounded with zero recon tool calls."
+  "Turn-0 deterministic context prefetcher (ADRs 0141, 0273, 0274).
+   Before round 1 of a turn, extracts file paths, directory mentions (`src/`),
+   qualified Clojure symbols (`ns/var`), namespaces (`foo.bar`), and uppercase
+   code markers (`SEC-TODO`, `PERF-TODO`, `FIXME`) from `prompt`, then uses
+   `bb-agent.code-graph` (impact/callers + transitive require BFS) and fast
+   marker scans to pinpoint the exact relevant files even in 200+ file repos —
+   with zero tool calls and zero overhead on ordinary chat."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
             [bb-agent.tool.path :as tool-path]
             [clojure.string :as str]))
 
-(def ^:private max-prefetch-files 12)
-(def ^:private max-lines-per-file 80)
-(def ^:private max-block-chars 12000)
+(def ^:private max-prefetch-files 14)
+(def ^:private max-lines-per-file 90)
+(def ^:private max-block-chars 18000)
 
 (def ^:private path-token-re
   #"(?:^|[\s`\"'(\[,])([A-Za-z0-9_./-]+\.(?:clj|cljs|cljc|edn|md|rs|toml|sh|js|ts|css|html|json|txt))(?=$|[\s`\"')\].,:;?!])")
@@ -20,8 +21,14 @@
 (def ^:private dir-token-re
   #"(?:^|[\s`\"'(\[,])((?:src|test|scripts|docs|modules|web)(?:/[A-Za-z0-9_.-]+)*/)(?=$|[\s`\"')\].,:;?!])")
 
+(def ^:private qualified-sym-re
+  #"(?:^|[\s`\"'(\[,])([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+/[A-Za-z0-9_*!?<>+.-]+)(?=$|[\s`\"')\].,:;?!])")
+
 (def ^:private ns-token-re
   #"(?:^|[\s`\"'(\[,])([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+)(?:/[A-Za-z0-9_*!?<>+.-]+)?(?=$|[\s`\"')\].,:;?!])")
+
+(def ^:private marker-token-re
+  #"\b((?:[A-Z]{2,8}-)?(?:TODO|FIXME|HACK|XXX))\b")
 
 (def ^:private text-exts #{"clj" "cljs" "cljc" "edn" "md" "rs" "toml" "sh" "js" "ts" "json" "txt"})
 
@@ -51,10 +58,80 @@
   (let [rel (str (str/replace (str/replace ns-str "." "/") "-" "_") ".clj")]
     [(str "src/" rel) (str "test/" rel)]))
 
+(defn- extract-markers [prompt]
+  (->> (re-seq marker-token-re (str (or prompt "")))
+       (map second)
+       distinct
+       (take 4)
+       vec))
+
+(defn- find-marker-files [base markers]
+  (when (seq markers)
+    (let [files (collect-dir-files base "src")
+          hits (->> files
+                    (filter (fn [rel]
+                              (let [s (try (slurp (str (fs/path base rel))) (catch Exception _e ""))]
+                                (some #(str/includes? s %) markers))))
+                    vec)]
+      {:total-scanned (count files)
+       :markers markers
+       :paths (vec (take max-prefetch-files hits))
+       :exhaustive? (<= (count hits) max-prefetch-files)})))
+
+(defn- resolve-graph-impact [base qsyms]
+  (when (seq qsyms)
+    (try
+      (when-let [q-fn (requiring-resolve 'bb-agent.code-graph/query)]
+        (let [blocks (volatile! [])
+              paths (volatile! [])]
+          (doseq [sym (take 3 qsyms)]
+            (let [r (q-fn base {:graph_op "impact" :query sym :budget_chars 2400})]
+              (when (= :ok (:status r))
+                (let [out (str (or (:output r) ""))]
+                  (when-not (str/blank? out)
+                    (vswap! blocks conj (str "### CodeGraph impact: `" sym "`\n" out))
+                    (doseq [[_ fp] (re-seq #"\s((?:src|test)/[A-Za-z0-9_./-]+\.clj):\d+" out)]
+                      (vswap! paths conj fp)))))))
+          {:blocks @blocks :paths (vec (distinct @paths))}))
+      (catch Exception e
+        (binding [*out* *err*]
+          (println "[prefetch] codegraph impact skipped:" (.getMessage e)))
+        nil))))
+
+(defn- extract-requires-from-file [base rel]
+  (try
+    (let [s (slurp (str (fs/path base rel)))]
+      (->> (re-seq #"\[([a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+)\b" s)
+           (map second)
+           distinct
+           vec))
+    (catch Exception _e [])))
+
+(defn- transitive-local-deps
+  "BFS up to 5 hops along Clojure `:require` edges starting from `seed-paths`
+   to locate deep dependency chains in large repos without scanning decoys."
+  [base seed-paths max-files]
+  (loop [queue (vec (filter #(str/ends-with? % ".clj") seed-paths))
+         seen (set queue)
+         acc []]
+    (if (or (empty? queue) (>= (count acc) max-files))
+      acc
+      (let [cur (first queue)
+            reqs (extract-requires-from-file base cur)
+            next-files (->> reqs
+                            (mapcat ns->candidate-paths)
+                            (filter #(and (not (contains? seen %))
+                                          (safe-readable-file? (fs/path base %))))
+                            distinct
+                            vec)]
+        (recur (into (subvec queue 1) next-files)
+               (into seen next-files)
+               (into acc next-files))))))
+
 (defn extract-prompt-paths
   "Extract up to `max-prefetch-files` existing, non-secret file paths referenced
-   directly, via directory mentions (`src/foo/`), or via Clojure namespaces
-   (`foo.bar`) in `prompt` under `cwd`."
+   directly, via qualified symbols (CodeGraph impact), via namespaces/dirs, via
+   transitive `:require` deps, or via uppercase markers (`SEC-TODO`, `FIXME`)."
   [prompt cwd]
   (when (and (string? prompt) (not (str/blank? prompt)))
     (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
@@ -62,41 +139,48 @@
           direct (->> (re-seq path-token-re prompt)
                       (map second)
                       (remove #(or (str/starts-with? % "http") (str/includes? % ".."))))
+          qsyms (->> (re-seq qualified-sym-re prompt) (map second) distinct vec)
           from-ns (->> (re-seq ns-token-re prompt)
                        (map second)
                        (mapcat ns->candidate-paths))
-          from-dirs (->> (re-seq dir-token-re prompt)
-                         (map second)
-                         distinct
-                         (mapcat #(collect-dir-files base %)))
-          ;; If any test file or src file was named in a small repo (<=16 files),
-          ;; include sibling src/ files so 3-bug hunts have full Turn-0 visibility.
           explicit (->> (concat direct from-ns)
                         distinct
                         (filter (fn [raw]
                                   (let [p (if (fs/absolute? raw) (fs/path raw) (fs/path base raw))]
                                     (safe-readable-file? p))))
                         vec)
+          impact-paths (:paths (resolve-graph-impact base qsyms))
+          marker-paths (:paths (find-marker-files base (extract-markers prompt)))
+          dep-paths (when (seq explicit)
+                      (transitive-local-deps base explicit 10))
+          from-dirs (->> (re-seq dir-token-re prompt)
+                         (map second)
+                         distinct
+                         (mapcat (fn [d]
+                                   (let [fs* (collect-dir-files base d)]
+                                     (when (<= (count fs*) 16) fs*)))))
           small-repo-files (when (and (or (seq explicit) (seq from-dirs))
                                       (fs/directory? (fs/path base "src")))
                              (let [src-fs (collect-dir-files base "src")
                                    test-fs (take 4 (collect-dir-files base "test"))]
                                (when (<= (count src-fs) 12)
                                  (concat src-fs test-fs))))]
-      (->> (concat explicit from-dirs small-repo-files)
+      (->> (concat explicit impact-paths marker-paths dep-paths from-dirs small-repo-files)
            distinct
            (take max-prefetch-files)
            vec))))
 
 (defn- workspace-tree [base]
-  (let [files (->> (concat (collect-dir-files base "src")
-                           (collect-dir-files base "test"))
-                   distinct
-                   (take 40)
-                   vec)]
-    (when (seq files)
-      (str "### Workspace files (" (count files) ")\n"
-           (str/join ", " files)))))
+  (let [src-fs (collect-dir-files base "src")
+        test-fs (collect-dir-files base "test")
+        total (+ (count src-fs) (count test-fs))]
+    (cond
+      (zero? total) nil
+      (<= total 36)
+      (str "### Workspace files (" total ")\n"
+           (str/join ", " (concat src-fs test-fs)))
+      :else
+      (str "### Workspace scale: " (count src-fs) " source files, " (count test-fs) " test files"))))
 
 (defn- git-short-status [cwd]
   (when (and cwd (fs/exists? (fs/path cwd ".git")))
@@ -148,19 +232,34 @@
             (println "[prefetch] codegraph hint skipped:" (.getMessage e)))
           nil)))))
 
+(defn- bb-test-runner-hint [base]
+  (when (fs/regular-file? (fs/path base "bb.edn"))
+    "### Babashka test idiom (pass directly as `edit_file` `:verify_cmd` — zero extra `shell` calls):\n`bb -cp src:test -e '(require (quote [clojure.test :as t]) (quote [<test-ns>])) (let [r (t/run-tests (quote <test-ns>))] (when (or (pos? (:fail r)) (pos? (:error r))) (System/exit 1)))'`"))
+
 (defn prefetch-block
-  "Build a bounded Turn-0 prefetch block for files/dirs/namespaces named in
-   `prompt`, or nil when nothing in the workspace is referenced (zero overhead
-   on ordinary chat)."
+  "Build a bounded Turn-0 prefetch block using CodeGraph impact, transitive
+   require chains, marker scans, and explicit file mentions — or nil when
+   nothing in the workspace is referenced (zero overhead on ordinary chat)."
   [prompt cwd]
   (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
                  (System/getProperty "user.dir"))
+        qsyms (->> (re-seq qualified-sym-re (str (or prompt ""))) (map second) distinct vec)
+        impact (resolve-graph-impact base qsyms)
+        marker-res (find-marker-files base (extract-markers prompt))
+        marker-note (when (and marker-res (:exhaustive? marker-res))
+                      (str "### Exhaustive marker scan (" (str/join ", " (:markers marker-res))
+                           "): scanned ALL " (:total-scanned marker-res)
+                           " files in src/ and found EXACTLY " (count (:paths marker-res))
+                           " matching file(s) shown below — NO other files match (do NOT run `search`)."))
         paths (extract-prompt-paths prompt base)]
-    (when (seq paths)
+    (when (or (seq paths) (seq (:blocks impact)))
       (let [parts (keep identity
                         (concat [(git-short-status base)
                                  (workspace-tree base)
-                                 (codegraph-prefetch-hint base paths)]
+                                 (bb-test-runner-hint base)
+                                 marker-note]
+                                (:blocks impact)
+                                [(codegraph-prefetch-hint base paths)]
                                 (map #(preview-file base %) paths)))
             raw (str "## TURN-0 PREFETCH (COMPLETE ground truth as of Turn 0 — do NOT run read_file/ls/shell to re-read files shown in full below)\n\n"
                      (str/join "\n\n" parts))]

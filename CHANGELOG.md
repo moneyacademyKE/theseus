@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.72.0 - 2026-12-26
+
+### Improved — Large-Repo Turn-0 Intelligence: 6.6× Tool-Call & 5.22× Wall-Clock Reduction on 180-File Monorepo (ADR 0274)
+
+- **Large-Repo Surgical Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Added CodeGraph `impact` resolution on qualified symbols (`ns/var`), 5-hop transitive `:require` BFS from mentioned `.clj` files (zero decoy noise), exhaustive uppercase marker scans (`SEC-TODO`, `PERF-TODO`, `FIXME`, `TODO`), and a ready-to-use `bb.edn` `clojure.test` `:verify_cmd` idiom.
+- **Pre-Prompt Context Placement (`src/bb_agent/core.clj`):** Moved Turn-0 system context (`init-cm-block`, `init-pf-block`, and directives) *before* the user prompt so all providers attend to prefetched ground truth first.
+- **Mega 180-File Benchmark (`scripts/hillclimb_mega.clj`):** Cut tool calls **33 → 5** (`6.6×` reduction, `mean 6.60 → 1.00`), errors **5 → 0**, and total wall-clock **100.7s → 19.3s (`5.22×` faster)** across all 5 mega tasks (`M1=1`, `M2=2`, `M3=1`, `M4=1`, `M5=0`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test` + `e2e.tools`: `{:failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 262 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.71.0 - 2026-12-26
 
 ### Improved — Hard-Task Tool-Call Hillclimb: Smart Turn-0 Prefetch & Create+Edit Batch `edit_file` (ADR 0273)

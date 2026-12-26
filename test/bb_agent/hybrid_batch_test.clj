@@ -58,6 +58,37 @@
       (finally
         (fs/delete-tree dir)))))
 
+(deftest prefetch-large-repo-transitive-deps-markers-and-test-hint-test
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-mega-pf-"}))]
+    (try
+      (spit (str (fs/path dir "bb.edn")) "{:paths [\"src\" \"test\"]}")
+      (fs/create-dirs (fs/path dir "src" "mega" "util"))
+      (fs/create-dirs (fs/path dir "src" "mega" "api"))
+      (fs/create-dirs (fs/path dir "src" "mega" "auth"))
+      (fs/create-dirs (fs/path dir "src" "mega" "decoy"))
+      (fs/create-dirs (fs/path dir "test" "mega"))
+      ;; >12 decoy files so small-repo prefetch does NOT fire
+      (dotimes [i 15]
+        (spit (str (fs/path dir "src" "mega" "decoy" (str "d_" i ".clj")))
+              (str "(ns mega.decoy.d-" i ")\n(def x " i ")\n")))
+      (spit (str (fs/path dir "src" "mega" "util" "leaf.clj")) "(ns mega.util.leaf)\n(defn f [x] x)\n")
+      (spit (str (fs/path dir "src" "mega" "api" "entry.clj"))
+            "(ns mega.api.entry (:require [mega.util.leaf :as leaf]))\n(defn g [x] (leaf/f x))\n")
+      (spit (str (fs/path dir "src" "mega" "auth" "tok.clj"))
+            "(ns mega.auth.tok)\n;; SEC-TODO: raise len\n(def n 8)\n")
+      (spit (str (fs/path dir "test" "mega" "entry_test.clj"))
+            "(ns mega.entry-test (:require [mega.api.entry :as e]))\n")
+      (let [dep-paths (prefetch/extract-prompt-paths "Fix test/mega/entry_test.clj" dir)
+            blk-m (prefetch/prefetch-block "Find all SEC-TODO comments in src/" dir)]
+        (is (some #(= "src/mega/api/entry.clj" %) dep-paths))
+        (is (some #(= "src/mega/util/leaf.clj" %) dep-paths))
+        (is (not-any? #(str/includes? % "decoy") dep-paths) "must skip decoy files in large repos")
+        (is (str/includes? blk-m "Exhaustive marker scan"))
+        (is (str/includes? blk-m "src/mega/auth/tok.clj"))
+        (is (str/includes? blk-m "Babashka test idiom")))
+      (finally
+        (fs/delete-tree dir)))))
+
 (deftest hybrid-prompt-injects-cwd-and-minimal-call-rules-test
   (let [p (wf-helpers/codemode-prompt-block {:tools/mode :hybrid :cwd "/tmp/my-repo"})]
     (is (str/includes? p "HYBRID MINIMAL-CALL MODE"))
