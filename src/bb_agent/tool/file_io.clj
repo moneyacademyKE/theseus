@@ -277,7 +277,7 @@
                                               (or s-line e-line))
                             conflicts (assoc :conflict/blocks conflicts))))))))
 (defn- write-file-unguarded
-  [target content bytes append? create-dirs? snapshot]
+  [target content bytes append? create-dirs? snapshot args]
   (path-lock/with-path-lock
     (str target)
     (fn [_]
@@ -288,14 +288,28 @@
         (spit (str target) content :append true)
         (aio/write-atomic-file! target content))))
   (search/evict-search-text-cache! target)
-  (merge (common/ok-result "write_file"
-                           {:path (str target)
-                            :bytes bytes
-                            :append? (boolean append?)})
-         (when snapshot {:snapshot snapshot})))
+  (let [vcmd (or (:verify_cmd args) (get args "verify_cmd"))
+        vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
+        blood-auto? (and (str/blank? (str (or vcmd "")))
+                         (str/ends-with? (str target) ".blood")
+                         (fs/regular-file? (fs/path vcwd "package.blood"))
+                         (fs/regular-file? (fs/path (System/getProperty "user.home") ".blood" "bin" "blood")))
+        eff-cmd (if blood-auto?
+                  (str (fs/path (System/getProperty "user.home") ".blood" "bin" "blood") " test")
+                  vcmd)
+        verify-res (when (and (string? eff-cmd) (not (str/blank? eff-cmd)))
+                     (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)]
+                       (run-v! eff-cmd vcwd 30000)))]
+    (merge (common/ok-result "write_file"
+                             (cond-> {:path (str target)
+                                      :bytes bytes
+                                      :append? (boolean append?)}
+                               verify-res (assoc :verify verify-res)))
+           (when snapshot {:snapshot snapshot}))))
 
-(defn write-file! [{:keys [path content append? create-dirs?] :as args}]
-  (let [sid (:session/id args)
+(defn write-file! [{:keys [path file content append? create-dirs?] :as args}]
+  (let [path (or path file)
+        sid (:session/id args)
         target (path/checked-write-path "write_file" path)
         content (or content "")
         bytes (count (.getBytes content "UTF-8"))]
@@ -353,7 +367,7 @@
                                         (name (:tier guard)) "): " path)
                                    {:path path :tier (:tier guard)})
               (let [res (write-file-unguarded target content bytes append? create-dirs?
-                                              (:snapshot guard))]
+                                              (:snapshot guard) args)]
                 (when (and sid (not append?) (= :ok (:status res)))
                   (mark-fully-read! sid target content))
                 (if (and (not append?) (= :ok (:status res)) (repl/clojure-file? target))

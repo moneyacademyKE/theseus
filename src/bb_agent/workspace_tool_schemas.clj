@@ -17,13 +17,14 @@
    {:type "function"
     :function
     {:name "write_file"
-     :description "Write content to a file on disk (subject to approval policy)."
+     :description "Write content to a file on disk (subject to approval policy). Pass optional `verify_cmd` to run tests/checks inline in cwd right after writing (saves a follow-up shell round-trip)."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "File path to write"}
                    "content" {:type "string" :description "Full file content"}
                    "append?" {:type "boolean" :description "Append instead of overwrite"}
-                   "create-dirs?" {:type "boolean" :description "Create parent directories"}}
+                   "create-dirs?" {:type "boolean" :description "Create parent directories"}
+                   "verify_cmd" {:type "string" :description "Optional verification shell command run inline in cwd right after writing"}}
       :required ["path" "content"]}}}
    {:type "function"
     :function

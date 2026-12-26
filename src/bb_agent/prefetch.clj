@@ -12,11 +12,11 @@
             [clojure.string :as str]))
 
 (def ^:private max-prefetch-files 14)
-(def ^:private max-lines-per-file 90)
-(def ^:private max-block-chars 18000)
+(def ^:private max-lines-per-file 180)
+(def ^:private max-block-chars 24000)
 
 (def ^:private path-token-re
-  #"(?:^|[\s`\"'(\[,])([A-Za-z0-9_./-]+\.(?:clj|cljs|cljc|edn|md|rs|toml|sh|js|ts|css|html|json|txt))(?=$|[\s`\"')\].,:;?!])")
+  #"(?:^|[\s`\"'(\[,])([A-Za-z0-9_./-]+\.(?:clj|cljs|cljc|edn|md|rs|toml|sh|js|ts|css|html|json|txt|gleam|blood))(?=$|[\s`\"')\].,:;?!])")
 
 (def ^:private dir-token-re
   #"(?:^|[\s`\"'(\[,])((?:src|test|scripts|docs|modules|web)(?:/[A-Za-z0-9_.-]+)*/)(?=$|[\s`\"')\].,:;?!])")
@@ -30,7 +30,7 @@
 (def ^:private marker-token-re
   #"\b((?:[A-Z]{2,8}-)?(?:TODO|FIXME|HACK|XXX))\b")
 
-(def ^:private text-exts #{"clj" "cljs" "cljc" "edn" "md" "rs" "toml" "sh" "js" "ts" "json" "txt"})
+(def ^:private text-exts #{"clj" "cljs" "cljc" "edn" "md" "rs" "toml" "sh" "js" "ts" "json" "txt" "gleam" "blood"})
 
 (defn- safe-readable-file? [p]
   (and (fs/regular-file? p)
@@ -164,8 +164,17 @@
                              (let [src-fs (collect-dir-files base "src")
                                    test-fs (take 4 (collect-dir-files base "test"))]
                                (when (<= (count src-fs) 12)
-                                 (concat src-fs test-fs))))]
-      (->> (concat explicit impact-paths marker-paths dep-paths from-dirs small-repo-files)
+                                 (concat src-fs test-fs))))
+          blood-siblings (when (fs/regular-file? (fs/path base "package.blood"))
+                           (->> (fs/list-dir base)
+                                (filter #(and (fs/regular-file? %)
+                                              (str/ends-with? (str %) ".blood")
+                                              (not= "package.blood" (str (fs/file-name %)))))
+                                (sort-by str)
+                                (map #(str (fs/file-name %)))
+                                (take 8)
+                                vec))]
+      (->> (concat explicit impact-paths marker-paths dep-paths from-dirs small-repo-files blood-siblings)
            distinct
            (take max-prefetch-files)
            vec))))
@@ -233,7 +242,29 @@
           nil)))))
 
 (defn- bb-test-runner-hint [base]
-  (when (fs/regular-file? (fs/path base "bb.edn"))
+  (cond
+    (fs/regular-file? (fs/path base "package.blood"))
+    (str "### Blood v0.0.23 Rules (AUTO-VERIFIED: `write_file` & `edit_file` on `.blood` files AUTOMATICALLY run `blood test` and return compiler diagnostics inline!)\n"
+         "- **NEVER run `shell`** for `blood test`, `blood check`, `blood guide`, `ls`, or grepping `~/.blood` — just call `write_file` once (and `edit_file` only if `:verify` reports an error), then STOP when `:verify.ok?` is true!\n"
+         "- Header: `namespace <pkg>` (matches `package.blood`). Sibling `.blood` files share the namespace — NO `import`/`use` needed for siblings.\n"
+         "- Visibility: `pub` exported, `priv` hidden (never bare items). No trailing `;`. Comments: `//` only (NO `/* */`).\n"
+         "- Locals: `let x: u64 = 0` (mutable by default! NEVER write `let mut`!). Loops: `while i < n { ... i += 1 }` or `for i in 0..n`.\n"
+         "- Types: `@derive(Copy, Eq) pub struct S { pub x: i64 }` | `@derive(Eq) pub enum E { A(i64) B { k: str } }` (keywords `requires`/`region`/`recur` forbidden as field names!).\n"
+         "- Methods: `pub fn Stack.push(mut s: Stack, move x: Item) { s.items.push(move x) }` (NO `impl` blocks, NO `&self`, NO capturing closures stored in structs — store data/tags instead!).\n"
+         "- Ownership: params borrow by default; returning a borrowed field/param needs `.clone()` (or `move p: T`). Pass `mut x`/`move x` at call sites; dot-calls auto-mut (`v.push(move x)`).\n"
+         "- Option/Errors: `.Some(v)` / `.None` (NEVER `Option::Some`), `if o is .Some(v)`, `fn f() -> T fails { Err }`, `fail Err { ... }`, `try { f()? } catch { Err { .. } => fb }`.\n"
+         "- Bytes/Strings/Vecs: `s.len()`, `s.byte(i)` -> `u8` (`40u8`='(', `41u8`=')', `34u8`='\"', `59u8`=';', `92u8`='\\\\', `32u8`=' ', `10u8`='\\n', `13u8`='\\r', `9u8`='\\t', `39u8`='\\''), build strings with `let buf = std.bytes.Bytes.new(); buf.push_byte(b); buf.to_str() catch { std.Malformed { .. } => \"\" }` or `\"$a $b\"` (NEVER `+` on `str`), `Vec.new<T>()`, `v.len()`, `v[i]`, `v.pop() fails { NotFound }`.\n"
+         "- Concrete working pattern:\n"
+         "  ```blood\n"
+         "  namespace bloodunison\n"
+         "  @derive(Eq) pub enum MyErr { Bad(str) }\n"
+         "  pub fn describe_err(e: MyErr) -> str {\n"
+         "      match e { MyErr.Bad(m) => \"bad: $m\" }\n"
+         "  }\n"
+         "  test \"works\" { assert describe_err(MyErr.Bad(\"x\")) == \"bad: x\" }\n"
+         "  ```")
+
+    (fs/regular-file? (fs/path base "bb.edn"))
     "### Babashka test idiom (pass directly as `edit_file` `:verify_cmd` — zero extra `shell` calls):\n`bb -cp src:test -e '(require (quote [clojure.test :as t]) (quote [<test-ns>])) (let [r (t/run-tests (quote <test-ns>))] (when (or (pos? (:fail r)) (pos? (:error r))) (System/exit 1)))'`"))
 
 (defn prefetch-block

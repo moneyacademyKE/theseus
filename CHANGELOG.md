@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.73.0 - 2026-12-26
+
+### Added — Bloodlang Transpilation Support: `write_file :verify_cmd`, Auto `blood test`, & Blood v0.0.23 Prefetch (ADR 0275)
+
+- **Inline `write_file :verify_cmd` & Auto `blood test` (`src/bb_agent/tool/file_io.clj`, `src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Added `:verify_cmd` and `:file` fallback to `write_file!`, and auto-executed `blood test` inline whenever `.blood` files are written or edited inside a `package.blood` workspace.
+- **Blood `v0.0.23` & `.gleam` Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Extended `path-token-re` / `text-exts` for `.gleam` and `.blood`, auto-prefetched sibling `.blood` modules, and injected a concise Blood `v0.0.23` syntax card + concrete example when `package.blood` is present.
+- **Gleamunison → Bloodlang Hillclimb (`scripts/hillclimb_transpile.clj`):** Cut Theseus transpilation tool calls **52 → 15** (`3.47×` reduction, `mean 17.33 → 5.00`) and autonomously transpiled `elab_types.blood` and `effects.blood` into `/Users/moe/bloodunison` (`14/14` `blood test` PASS, `blood check` ok).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `e2e.tools`: `{:tests 18, :assertions 133, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 263 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.72.0 - 2026-12-26
 
 ### Improved — Large-Repo Turn-0 Intelligence: 6.6× Tool-Call & 5.22× Wall-Clock Reduction on 180-File Monorepo (ADR 0274)

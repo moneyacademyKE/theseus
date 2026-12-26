@@ -323,17 +323,24 @@
         (when id (fio/mark-fully-read! id target content))
         (common/ok-result "edit_file" {:path (str target) :mode :write :chars (count content)})))))
 
+(defn- resolve-verify-cmd [vcmd vcwd blood-touched?]
+  (let [blood-bin (fs/path (System/getProperty "user.home") ".blood" "bin" "blood")]
+    (if (and (str/blank? (str (or vcmd ""))) blood-touched?
+             (fs/regular-file? (fs/path vcwd "package.blood")) (fs/regular-file? blood-bin))
+      (str blood-bin " test")
+      vcmd)))
+
 (defn- edit-files-batch! [{:keys [files preview verify_cmd cwd] :as args}]
   (let [items (vec (take 12 files))]
     (if (empty? items)
       (common/error-result "edit_file" "edit_file :files must be a non-empty array of file edit objects" {})
       (loop [rem items acc []]
         (if (empty? rem)
-          (let [vcmd (or verify_cmd (get args "verify_cmd"))
-                verify-res (when (and (not preview) (string? vcmd) (not (str/blank? vcmd)))
-                             (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)
-                                   vcwd (or cwd (System/getProperty "user.dir"))]
-                               (run-v! vcmd vcwd 30000)))]
+          (let [vcwd (or cwd (System/getProperty "user.dir"))
+                eff-cmd (resolve-verify-cmd (or verify_cmd (get args "verify_cmd")) vcwd
+                                            (some #(str/ends-with? (str (:path %)) ".blood") acc))
+                verify-res (when (and (not preview) (string? eff-cmd) (not (str/blank? eff-cmd)))
+                             ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) eff-cmd vcwd 30000))]
             (common/ok-result "edit_file"
                               (cond-> {:batch? true :count (count acc) :files acc}
                                 verify-res (assoc :verify verify-res))))
@@ -472,11 +479,13 @@
                     (when-let [sid (:session/id args)]
                       (when (fio/was-fully-read? sid target)
                         (fio/mark-fully-read! sid target updated)))
-                    (let [verify-cmd (or (:verify_cmd args) (get args "verify_cmd"))
-                          verify-res (when (and (string? verify-cmd) (not (str/blank? verify-cmd)))
-                                       (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)
-                                             vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))]
-                                         (run-v! verify-cmd vcwd 30000)))]
+                    (let [vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
+                          eff-cmd (resolve-verify-cmd (or (:verify_cmd args) (get args "verify_cmd"))
+                                                      vcwd
+                                                      (str/ends-with? (str target) ".blood"))
+                          verify-res (when (and (string? eff-cmd) (not (str/blank? eff-cmd)))
+                                       (let [run-v! (requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)]
+                                         (run-v! eff-cmd vcwd 30000)))]
                       (merge (common/ok-result "edit_file"
                                                (merge (cond-> result
                                                         verify-res (assoc :verify verify-res))
