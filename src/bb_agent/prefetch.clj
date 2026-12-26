@@ -9,15 +9,17 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
             [bb-agent.config :as config]
+            [bb-agent.skill :as skill]
             [bb-agent.tool.path :as tool-path]
             [clojure.string :as str]))
 
-(def ^:private max-prefetch-files 14)
+(def ^:private max-prefetch-files 16)
 (def ^:private max-lines-per-file 180)
-(def ^:private max-block-chars 24000)
+(def ^:private max-block-chars 36000)
+(def ^:private max-skill-chars 8000)
 
 (def ^:private path-token-re
-  #"(?:^|[\s`\"'(\[,])([A-Za-z0-9_./-]+\.(?:clj|cljs|cljc|edn|md|rs|toml|sh|js|ts|css|html|json|txt|gleam|blood))(?=$|[\s`\"')\].,:;?!])")
+  #"(?:^|[\s`\"'(\[,])([A-Za-z0-9_./-]+\.(?:clj|cljs|cljc|edn|md|rs|toml|sh|js|ts|css|html|json|txt|gleam|blood|erl|hrl|py|go|rb|ex|exs|c|h|cpp|hpp|sql|yaml|yml|zig|nim|java|kt|swift))(?=$|[\s`\"')\].,:;?!])")
 
 (def ^:private dir-token-re
   #"(?:^|[\s`\"'(\[,])((?:src|test|scripts|docs|modules|web)(?:/[A-Za-z0-9_.-]+)*/)(?=$|[\s`\"')\].,:;?!])")
@@ -31,7 +33,7 @@
 (def ^:private marker-token-re
   #"\b((?:[A-Z]{2,8}-)?(?:TODO|FIXME|HACK|XXX))\b")
 
-(def ^:private text-exts #{"clj" "cljs" "cljc" "edn" "md" "rs" "toml" "sh" "js" "ts" "json" "txt" "gleam" "blood"})
+(def ^:private text-exts #{"clj" "cljs" "cljc" "edn" "md" "rs" "toml" "sh" "js" "ts" "json" "txt" "gleam" "blood" "erl" "hrl" "py" "go" "rb" "ex" "exs" "c" "h" "cpp" "hpp" "sql" "yaml" "yml" "zig" "nim" "java" "kt" "swift"})
 
 (defn- safe-readable-file? [p]
   (and (fs/regular-file? p)
@@ -160,12 +162,28 @@
                          (mapcat (fn [d]
                                    (let [fs* (collect-dir-files base d)]
                                      (when (<= (count fs*) 16) fs*)))))
-          small-repo-files (when (and (or (seq explicit) (seq from-dirs))
-                                      (fs/directory? (fs/path base "src")))
-                             (let [src-fs (collect-dir-files base "src")
-                                   test-fs (take 4 (collect-dir-files base "test"))]
-                               (when (<= (count src-fs) 12)
-                                 (concat src-fs test-fs))))]
+          small-repo-files (when (or (seq explicit) (seq from-dirs))
+                             (if (fs/directory? (fs/path base "src"))
+                               (let [src-fs (collect-dir-files base "src")
+                                     test-fs (take 4 (collect-dir-files base "test"))]
+                                 (when (<= (count src-fs) 12)
+                                   (concat src-fs test-fs)))
+                               ;; Flat package repo (no src/ dir): include top-level text files if <= 12
+                               (let [root-fs (->> (try (fs/list-dir (fs/path base))
+                                                       (catch Exception e
+                                                         (binding [*out* *err*]
+                                                           (println "[prefetch] list-dir skipped:" (.getMessage e)))
+                                                         []))
+                                                  (filter (fn [p]
+                                                            (and (safe-readable-file? p)
+                                                                 (not= "AGENTS.md" (fs/file-name p))
+                                                                 (contains? text-exts
+                                                                            (str/lower-case (str (or (fs/extension p) "")))))))
+                                                  (sort-by str)
+                                                  (map #(rel-from-base base %))
+                                                  vec)]
+                                 (when (<= (count root-fs) 12)
+                                   root-fs))))]
       (->> (concat explicit impact-paths marker-paths dep-paths from-dirs small-repo-files)
            distinct
            (take max-prefetch-files)
@@ -249,10 +267,27 @@
             (println "[prefetch] AGENTS.md read skipped:" (.getMessage e)))
           nil)))))
 
+(defn- matched-skill-blocks [prompt paths]
+  (try
+    (let [matched (skill/match-skills-for-context prompt paths)]
+      (when (seq matched)
+        (mapv (fn [sk]
+                (let [body (str/trim (str (or (:body sk) "")))
+                      capped (if (> (count body) max-skill-chars)
+                               (str (subs body 0 max-skill-chars) "\n…[truncated]")
+                               body)]
+                  (str "### Active Skill: " (:name sk) "\n" capped)))
+              matched)))
+    (catch Exception e
+      (binding [*out* *err*]
+        (println "[prefetch] skill match skipped:" (.getMessage e)))
+      nil)))
+
 (defn prefetch-block
   "Build a bounded Turn-0 prefetch block using CodeGraph impact, transitive
-   require chains, marker scans, explicit file mentions, and external project
-   `AGENTS.md` — or nil when nothing applies (zero overhead on ordinary chat)."
+   require chains, marker scans, explicit file mentions, external project
+   `AGENTS.md`, and matched skill bodies — or nil when nothing applies
+   (zero overhead on ordinary chat)."
   [prompt cwd]
   (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
                  (System/getProperty "user.dir"))
@@ -265,13 +300,15 @@
                            " files in src/ and found EXACTLY " (count (:paths marker-res))
                            " matching file(s) shown below — NO other files match (do NOT run `search`)."))
         paths (extract-prompt-paths prompt base)
-        agents-doc (project-agents-guide base)]
-    (when (or (seq paths) (seq (:blocks impact)) agents-doc)
+        agents-doc (project-agents-guide base)
+        skill-docs (matched-skill-blocks prompt paths)]
+    (when (or (seq paths) (seq (:blocks impact)) agents-doc (seq skill-docs))
       (let [parts (keep identity
                         (concat [(git-short-status base)
                                  agents-doc
                                  (workspace-tree base)
                                  marker-note]
+                                skill-docs
                                 (:blocks impact)
                                 [(codegraph-prefetch-hint base paths)]
                                 (map #(preview-file base %) paths)))

@@ -92,19 +92,24 @@
   [args load-config usage!]
   (let [ask? (= "--ask" (first args))
         args (if ask? (rest args) args)
-        threaded? (= "--thread" (first args))
+        threaded? (contains? #{"--thread" "--session"} (first args))
         id (when threaded? (thread-session-id (second args)))
-        prompt-args (cond
-                      threaded? (drop 2 args)
-                      (= "--" (first args)) (rest args)
-                      :else args)
+        after-thread (if threaded? (drop 2 args) args)
+        unknown-flag (when (and (seq after-thread)
+                                (not= "--" (first after-thread))
+                                (str/starts-with? (str (first after-thread)) "--"))
+                       (first after-thread))
+        prompt-args (if (= "--" (first after-thread)) (rest after-thread) after-thread)
         prompt (str/join " " prompt-args)]
     (cond
       (and threaded? (nil? id))
       (usage! "Thread name must be 1–64 lowercase letters, digits or hyphens, starting with a letter or digit." 2)
 
+      unknown-flag
+      (usage! (str "Unknown flag: " unknown-flag ". Usage: bb agent [--ask] [--thread|--session NAME] [--] PROMPT") 2)
+
       (str/blank? prompt)
-      (usage! "Usage: bb agent [--ask] [--thread NAME | --] PROMPT" 2)
+      (usage! "Usage: bb agent [--ask] [--thread|--session NAME | --] PROMPT" 2)
 
       :else
       (try

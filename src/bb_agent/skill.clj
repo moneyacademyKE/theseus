@@ -173,6 +173,31 @@
             "Skills — saved workflows triggered by /<name>:\n"
             (str/join "\n" (map #(str "- /" (:name %) ": " (:description %)) skills)))))))
 
+(defn match-skills-for-context
+  "Return installed skills relevant to `prompt` and `paths` (for Turn-0 auto-activation).
+   Matches when either:
+   - a skill's :globs matches any path in `paths`, OR
+   - a skill's :name (length >= 4) appears as a file extension (.<name>) in `paths`
+     or as a whole word in `prompt`."
+  ([prompt paths] (match-skills-for-context (discover-all-skills) prompt paths))
+  ([skills prompt paths]
+   (let [p-str (str/lower-case (str (or prompt "")))
+         path-strs (mapv #(str/lower-case (str %)) (or paths []))]
+     (->> skills
+          (filter (fn [sk]
+                    (let [nm (str/lower-case (str (:name sk)))
+                          ext (str "." nm)]
+                      (or (and (seq (:globs sk))
+                               (some (fn [p] (some #(path-matches-glob? p %) (:globs sk))) path-strs))
+                          (and (>= (count nm) 4)
+                               (or (some #(str/ends-with? % ext) path-strs)
+                                   (boolean (re-find (re-pattern (str "(?i)(?:^|[^a-z0-9_-])"
+                                                                      (java.util.regex.Pattern/quote nm)
+                                                                      "(?:$|[^a-z0-9_-])"))
+                                                     p-str))))))))
+          (take 2)
+          vec))))
+
 (defn executable? [name] (boolean (fs/which name)))
 
 (defn env-value [name] (System/getenv name))

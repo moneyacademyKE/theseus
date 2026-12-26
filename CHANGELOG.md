@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.75.0 - 2026-12-26
+
+### Fixed & Added — Turn-0 Skill Auto-Activation, Flat-Repo/Polyglot Prefetch, Anti-Amnesia Tool Window, & CLI Flag Guard (ADR 0277)
+
+- **Turn-0 Auto-Skill Activation (`src/bb_agent/skill.clj`, `src/bb_agent/prefetch.clj`):** Added `skill/match-skills-for-context` (matches installed skills by `:globs`, file extension `.<name>`, or whole-word name in prompt) and wired bounded (`<= 8 KB`) `### Active Skill: <name>` injection into Turn-0 prefetch, eliminating repeated manual doc/guide shell lookups.
+- **Polyglot & Flat-Repo Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Expanded `path-token-re` and `text-exts` with common source/config extensions (`.erl`, `.hrl`, `.py`, `.go`, `.rb`, `.ex`, `.exs`, `.c`, `.h`, `.cpp`, `.hpp`, `.sql`, `.yaml`, `.yml`, `.zig`, `.nim`, `.java`, `.kt`, `.swift`), and extended small-repo sibling prefetching (`<= 12` files) to flat repos without a `src/` directory.
+- **Anti-Amnesia Mid-Turn Tool Window (`src/bb_agent/core.clj`):** Raised `live-tool-keep-recent` from `6` to `14` so multi-step turns do not prune their own Round-1 file reads mid-turn and enter re-read loops (provider overflow recovery still prunes to `2` when needed).
+- **CLI Flag Guard (`src/bb_agent/cli_agent.clj`):** Accepted `--session NAME` as an alias for `--thread NAME` and rejected unrecognized leading `--flag` arguments with exit `2` instead of silently swallowing them into the prompt on the `default` session.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 36, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 265 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.74.0 - 2026-12-26
 
 ### Added & Fixed — Generic Project `AGENTS.md` Turn-0 Prefetch & Active-Stream Timeout Decoupling (ADR 0276)

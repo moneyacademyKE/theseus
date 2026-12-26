@@ -447,10 +447,10 @@
   #{"read_file" "search" "git_status" "document_read" "read_session_turns" "query_graph" "repo_map"})
 
 ;; How many recent tool rounds stay verbatim in live context before older ones
-;; collapse to breadcrumbs. 4 was tight enough that a five-step investigation
-;; lost the output of its own first step; 6 keeps a working set while still
-;; bounding the window.
-(def ^:private live-tool-keep-recent 6)
+;; collapse to breadcrumbs. 6 was tight enough that a multi-file investigation
+;; lost its own Round-1 file reads mid-turn and re-read them in a loop; 14 keeps
+;; the active working set intact (overflow recovery still prunes to 2 if needed).
+(def ^:private live-tool-keep-recent 14)
 
 (defn- prefix-fingerprint
   "Stable SHA-256 fingerprint of the leading system messages + active tool schemas

@@ -1,7 +1,9 @@
 (ns bb-agent.hybrid-batch-test
   (:require [babashka.fs :as fs]
+            [bb-agent.cli-agent :as cli-agent]
             [bb-agent.prefetch :as prefetch]
             [bb-agent.provider :as provider]
+            [bb-agent.skill :as skill]
             [bb-agent.tool :as tool]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
@@ -110,3 +112,24 @@
   (is (= 180000 (provider/stream-request-timeout-ms {:timeout-ms 120000})))
   (is (= 500 (provider/stream-request-timeout-ms {:timeout-ms 500})))
   (is (= 240000 (provider/stream-request-timeout-ms {:timeout-ms 120000 :stream-total-timeout-ms 240000}))))
+
+(deftest turn0-skill-activation-flat-repo-and-cli-flag-guard-test
+  (let [skills [{:name "blood" :description "Blood lang" :body "Use blood test"}
+                {:name "gleamunison" :description "GU" :body "Use gleam test"}
+                {:name "unrelated" :description "Other" :body "Other"}]]
+    (is (= ["blood"] (mapv :name (skill/match-skills-for-context skills "Fix ast.blood" ["ast.blood"]))))
+    (is (= ["gleamunison"] (mapv :name (skill/match-skills-for-context skills "Check gleamunison parser" [])))))
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-flat-pf-"}))]
+    (try
+      (spit (str (fs/path dir "a.erl")) "-module(a).\n")
+      (spit (str (fs/path dir "b.erl")) "-module(b).\n")
+      (let [blk (prefetch/prefetch-block "Update a.erl" dir)]
+        (is (str/includes? blk "### a.erl"))
+        (is (str/includes? blk "### b.erl") "flat small repo prefetches sibling files"))
+      (finally
+        (fs/delete-tree dir))))
+  (let [usage-err (atom nil)
+        usage! (fn [msg code] (reset! usage-err {:msg msg :code code}))]
+    (cli-agent/run-prompt! ["--bogus-flag" "hello"] (constantly {}) usage!)
+    (is (= 2 (:code @usage-err)))
+    (is (str/includes? (:msg @usage-err) "Unknown flag: --bogus-flag"))))
