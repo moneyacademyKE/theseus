@@ -126,12 +126,12 @@
     (str "## HYBRID MINIMAL-CALL MODE (`:tools/mode hybrid`)\n"
          (when (:cwd cfg)
            (str "Active workspace (`cwd`): `" (:cwd cfg) "` — ALWAYS pass relative paths (e.g. `src/foo.clj`), never guess another repo path.\n"))
-         "GOAL: Complete every task in the FEWEST possible tool calls (target 1–2 total calls, 0 errors).\n"
-         "1. **Direct compound workhorses FIRST** — NEVER wrap 1–4 file reads, searches, edits, or tests in `run_workflow`.\n"
-         "2. **Read ONCE before editing (never edit blind):** batch ALL relevant source + test files in ONE `read_file {:paths [\"src/a.clj\" \"test/a_test.clj\"]}` call (up to 12 files), or use `search {:path \"src\" :query \"...\" :context_lines 4}`.\n"
-         "3. **Edit + Verify in ONE SINGLE CALL:** use `edit_file {:path p :old_text ... :new_text ... :verify_cmd \"...\"}` for 1 file OR `edit_file {:files [{:path p1 ...} {:path p2 ...}] :verify_cmd \"...\"}` for multi-file edits! `verify_cmd` runs in `cwd` right after writing and eliminates the follow-up `shell` call.\n"
-         "4. **Never chain redundant `shell` calls:** if `verify_cmd` passes (exit 0), STOP immediately and report the result.\n"
-         "5. **Zero ceremony** on 1–4 file tasks: skip `plan`, `beads`, `git_status`, and extra re-reads.\n"
+         "GOAL: Complete every task in the FEWEST possible tool calls (target 0–2 total calls, 0 errors).\n"
+         "1. **Check `## TURN-0 PREFETCH` FIRST:** if all files you need are already shown in full (e.g. `12/12 lines`), DO NOT re-read them or run `ls`/`search` — answer directly (0 tool calls for read-only audits!) or jump straight to `edit_file` (1 tool call!).\n"
+         "2. **Direct compound workhorses FIRST** — NEVER wrap 1–4 file reads, searches, edits, or tests in `run_workflow`.\n"
+         "3. **Read ONCE if missing files:** batch ALL needed files in ONE `read_file {:paths [\"src/a.clj\" \"test/a_test.clj\"]}` call (up to 12 files), or `search {:path \"src\" :query \"...\" :context_lines 4}`.\n"
+         "4. **Create + Edit + Verify in ONE SINGLE CALL:** use `edit_file {:files [{:path \"src/new.clj\" :content \"...\"} {:path \"src/old.clj\" :old_text ... :new_text ...}] :verify_cmd \"...\"}` — `:content` creates/overwrites new files alongside edits, and `:verify_cmd` runs in `cwd` right after writing (eliminating separate `write_file` and `shell` calls!).\n"
+         "5. **Stop immediately once `verify_cmd` passes (exit 0):** never run redundant follow-up `shell` or `read_file` calls; skip `plan`, `beads`, `git_status` on small tasks.\n"
          "6. **Reserve `run_workflow`** strictly for 5+ file programmatic fan-outs or CodeGraph queries.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 

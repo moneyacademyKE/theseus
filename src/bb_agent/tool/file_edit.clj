@@ -307,6 +307,22 @@
 
 (declare edit-file!)
 
+(defn- write-batch-entry! [{:keys [path content preview session/id]}]
+  (let [target (path/checked-write-path "edit_file" path)]
+    (cond
+      (= :error (:status target)) target
+      (path/protected-write-path? target)
+      (common/error-result "edit_file" (str "Refused: protected secret path: " path) {:path path :executed? false})
+      preview
+      (common/ok-result "edit_file" {:path (str target) :mode :create-preview :chars (count content)})
+      :else
+      (do
+        (fs/create-dirs (fs/parent target))
+        (path-lock/with-path-lock (str target) (fn [_] (aio/write-atomic-file! target content)))
+        (search/evict-search-text-cache! target)
+        (when id (fio/mark-fully-read! id target content))
+        (common/ok-result "edit_file" {:path (str target) :mode :write :chars (count content)})))))
+
 (defn- edit-files-batch! [{:keys [files preview verify_cmd cwd] :as args}]
   (let [items (vec (take 12 files))]
     (if (empty? items)
@@ -325,8 +341,14 @@
                 item* (if (and (map? item) (nil? (:path item)) (string? (:file item)))
                         (assoc item :path (:file item))
                         item)
-                res (if-not (map? item*)
+                res (cond
+                      (not (map? item*))
                       (common/error-result "edit_file" "Every item in edit_file :files must be an object with :path" {})
+
+                      (string? (:content item*))
+                      (write-batch-entry! (assoc item* :preview preview :session/id (:session/id args)))
+
+                      :else
                       (edit-file! (-> item*
                                       (dissoc :verify_cmd "verify_cmd" :files :file)
                                       (assoc :cwd cwd
@@ -334,9 +356,9 @@
                                              :preview preview))))]
             (if (= :error (:status res))
               (common/error-result "edit_file"
-                                   (str "Batch edit failed on " (:path item) ": " (:error/message res))
+                                   (str "Batch edit failed on " (:path item*) ": " (:error/message res))
                                    {:batch? true :applied acc :failed res})
-              (recur (rest rem) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied]))))))))))
+              (recur (rest rem) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))
 
 (defn edit-file! [{:keys [path preview] :as args}]
   (if (sequential? (:files args))

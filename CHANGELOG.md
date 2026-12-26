@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.71.0 - 2026-12-26
+
+### Improved — Hard-Task Tool-Call Hillclimb: Smart Turn-0 Prefetch & Create+Edit Batch `edit_file` (ADR 0273)
+
+- **Smart Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Extended deterministic Turn-0 prefetch to resolve directory mentions (`src/`, `src/foo/` via `file-seq`), Clojure namespace mentions (`foo.bar`), compact workspace file trees, and sibling `src/` + `test/` files in small repos (bounded at 12 files / `12 KB`, zero overhead on ordinary chat).
+- **Create + Edit + Verify in One `edit_file` Call (`src/bb_agent/tool/file_edit.clj`, `src/bb_agent/workspace_tool_schemas.clj`):** Enabled `{:path ... :content "..."}` entries inside `edit_file {:files [...] :verify_cmd "..."}` so creating new modules/tests, editing callers, and running verification collapse into 1 call.
+- **Hard 12-File Benchmark (`scripts/hillclimb_hard.clj`):** Cut tool calls **27 → 7** (`3.86×` further reduction on top of `v2.70.0`, `mean 5.40 → 1.40`), errors **3 → 0**, `5/5 PASS` (`H1=1`, `H2=1`, `H3=2`, `H4=3`, `H5=0` in `9.2s`).
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test` + `e2e.tools`: `{:failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 261 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.70.0 - 2026-12-26
 
 ### Improved & Fixed — 5.25× Tool-Call Reduction via Karpathy Autoresearch (ADR 0272)

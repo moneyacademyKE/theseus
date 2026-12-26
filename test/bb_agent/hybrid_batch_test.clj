@@ -1,5 +1,6 @@
 (ns bb-agent.hybrid-batch-test
   (:require [babashka.fs :as fs]
+            [bb-agent.prefetch :as prefetch]
             [bb-agent.tool :as tool]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
@@ -17,21 +18,43 @@
                 {:tool/name "read_file"
                  :tool/args {:paths ["src/a.txt" {:path "src/b.txt"}]}}
                 cfg)
-            ;; 2. Multi-file edit_file resolves :files paths + runs :verify_cmd in :cwd
+            ;; 2. Multi-file edit_file edits existing + creates new file + runs :verify_cmd in :cwd
             r2 (tool/handle-tool-request
                 {:tool/name "edit_file"
                  :tool/args {:files [{:path "src/a.txt" :old_text "hello" :new_text "HI"}
-                                     {:path "src/b.txt" :old_text "foo" :new_text "FOO"}]
-                             :verify_cmd "grep -q HI src/a.txt && grep -q FOO src/b.txt"}}
+                                     {:path "src/b.txt" :old_text "foo" :new_text "FOO"}
+                                     {:path "src/new_mod.txt" :content "fresh module\n"}]
+                             :verify_cmd "grep -q HI src/a.txt && grep -q FOO src/b.txt && grep -q fresh src/new_mod.txt"}}
                 cfg)]
         (is (= :ok (:status r1)))
         (is (= 2 (:count r1)))
         (is (= :ok (:status r2)))
         (is (true? (:batch? r2)))
-        (is (= 2 (:count r2)))
+        (is (= 3 (:count r2)))
         (is (true? (get-in r2 [:verify :ok?])) "verify_cmd must execute in workspace root :cwd")
         (is (= "HI world\n" (slurp (str (fs/path dir "src" "a.txt")))))
-        (is (= "FOO bar\n" (slurp (str (fs/path dir "src" "b.txt"))))))
+        (is (= "FOO bar\n" (slurp (str (fs/path dir "src" "b.txt")))))
+        (is (= "fresh module\n" (slurp (str (fs/path dir "src" "new_mod.txt"))))))
+      (finally
+        (fs/delete-tree dir)))))
+
+(deftest prefetch-resolves-dirs-namespaces-and-test-siblings-test
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-pf-"}))]
+    (try
+      (fs/create-dirs (fs/path dir "src" "shop"))
+      (fs/create-dirs (fs/path dir "test" "shop"))
+      (spit (str (fs/path dir "src" "shop" "money.clj")) "(ns shop.money)\n(def a 1)\n")
+      (spit (str (fs/path dir "src" "shop" "order.clj")) "(ns shop.order)\n(def b 2)\n")
+      (spit (str (fs/path dir "test" "shop" "order_test.clj")) "(ns shop.order-test)\n")
+      (let [p-dir (prefetch/extract-prompt-paths "Audit all files in src/shop/" dir)
+            p-ns (prefetch/extract-prompt-paths "Rename shop.money/format-money" dir)
+            blk (prefetch/prefetch-block "Audit all files in src/shop/" dir)]
+        (is (some #(= "src/shop/money.clj" %) p-dir))
+        (is (some #(= "src/shop/order.clj" %) p-dir))
+        (is (some #(= "test/shop/order_test.clj" %) p-dir))
+        (is (some #(= "src/shop/money.clj" %) p-ns))
+        (is (str/includes? blk "COMPLETE ground truth"))
+        (is (str/includes? blk "Workspace files")))
       (finally
         (fs/delete-tree dir)))))
 

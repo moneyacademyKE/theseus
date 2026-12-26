@@ -28,11 +28,11 @@
    {:type "function"
     :function
     {:name "edit_file"
-     :description "Surgically edit one file (via path + old_text/new_text, hashlines, line range, or edits array) OR up to 12 files in one call via `files: [{path, old_text, new_text, ...}]`, with an optional single `verify_cmd` run in the workspace root right after writing (saves a follow-up shell round-trip). Prefer this over write_file when modifying existing files."
+     :description "Surgically edit one file (via path + old_text/new_text, hashlines, line range, or edits array) OR batch edit/create up to 12 files in ONE call via `files: [{path, old_text, new_text} | {path, content}]`, with an optional single `verify_cmd` run in the workspace root right after writing (saves follow-up write_file and shell calls)."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Existing file path to edit (omit when using `files`)"}
-                   "files" {:type "array" :description "Batch edit up to 12 files in ONE tool call: array of {path, old_text, new_text, edits?, ...} objects; optional top-level verify_cmd runs once after all files succeed"}
+                   "files" {:type "array" :description "Batch edit or create up to 12 files in ONE tool call: array of {path, old_text, new_text, edits?} OR {path, content} (to create/overwrite a new file); optional top-level verify_cmd runs once in cwd after all files succeed"}
                    "start_anchor" {:type "string" :description "Hashline start anchor `<line>:<4-hex>` from read_file(hashlines=true)"}
                    "end_anchor" {:type "string" :description "Optional hashline end anchor `<line>:<4-hex>` (defaults to start_anchor)"}
                    "old_text" {:type "string" :description "Exact text to replace (for search-replace mode)"}
