@@ -310,47 +310,50 @@
 
 (defn- accumulate-sse-chunk
   "Fold one parsed OpenAI SSE chunk into the streaming response accumulator."
-  [acc chunk on-delta]
-  (if-let [err (:error chunk)]
-    (assoc acc :stream-error err)
-    (let [choice (get-in chunk [:choices 0])
-          delta (:delta choice)
-          txt (:content delta)
-          reasoning (or (:reasoning_content delta) (:reasoning delta))
-          finish (:finish_reason choice)
-          tcs (:tool_calls delta)
-          usage (:usage chunk)]
-      (when (and (string? txt) (not (empty? txt)) (fn? on-delta))
-        (try (on-delta txt) (catch Exception e (recovered/report! :bb-agent.provider/accumulate-sse-chunk e))))
-      (-> acc
-          (cond-> (string? txt) (update :content str txt)
-                  (string? reasoning) (update :reasoning str reasoning)
-                  finish (assoc :finish-reason finish)
-                  usage (assoc :usage usage))
-          (update :tool-calls
-                  (fn [m]
-                    (reduce (fn [tm tc]
-                              (let [idx (safe-tool-index (:index tc))
-                                    cur (get tm idx {:id nil :function {:name "" :arguments ""}})
-                                    fn-d (:function tc)]
-                                (assoc tm idx
-                                       {:id (or (:id tc) (:id cur))
-                                        :function {:name (str (get-in cur [:function :name])
-                                                              (or (:name fn-d) ""))
-                                                   :arguments (str (get-in cur [:function :arguments])
-                                                                   (or (:arguments fn-d) ""))}})))
-                            m
-                            (or tcs []))))))))
+  ([acc chunk on-delta] (accumulate-sse-chunk acc chunk on-delta nil))
+  ([acc chunk on-delta on-reasoning]
+   (if-let [err (:error chunk)]
+     (assoc acc :stream-error err)
+     (let [choice (get-in chunk [:choices 0])
+           delta (:delta choice)
+           txt (:content delta)
+           reasoning (or (:reasoning_content delta) (:reasoning delta))
+           finish (:finish_reason choice)
+           tcs (:tool_calls delta)
+           usage (:usage chunk)]
+       (when (and (string? txt) (not (empty? txt)) (fn? on-delta))
+         (try (on-delta txt) (catch Exception e (recovered/report! :bb-agent.provider/accumulate-sse-chunk e))))
+       (when (and (string? reasoning) (not (empty? reasoning)) (fn? on-reasoning))
+         (try (on-reasoning reasoning) (catch Exception e (recovered/report! :bb-agent.provider/accumulate-sse-reasoning e))))
+       (-> acc
+           (cond-> (string? txt) (update :content str txt)
+                   (string? reasoning) (update :reasoning str reasoning)
+                   finish (assoc :finish-reason finish)
+                   usage (assoc :usage usage))
+           (update :tool-calls
+                   (fn [m]
+                     (reduce (fn [tm tc]
+                               (let [idx (safe-tool-index (:index tc))
+                                     cur (get tm idx {:id nil :function {:name "" :arguments ""}})
+                                     fn-d (:function tc)]
+                                 (assoc tm idx
+                                        {:id (or (:id tc) (:id cur))
+                                         :function {:name (str (get-in cur [:function :name])
+                                                               (or (:name fn-d) ""))
+                                                    :arguments (str (get-in cur [:function :arguments])
+                                                                    (or (:arguments fn-d) ""))}})))
+                             m
+                             (or tcs [])))))))))
 
 (defn- read-openai-sse-stream!
-  "Consume an OpenAI SSE InputStream, emitting deltas via `on-delta`, and return
-   the normalized assistant message map. Guards against silent TCP stalls with a
-   bounded per-chunk idle timeout, surfaces in-stream {\"error\": ...} frames as
-   typed exceptions, preserves reasoning-only deltas, and flags :stream/cut-off?
-   true on mid-flight drops so core can self-heal."
+  "Consume an OpenAI SSE InputStream, emitting deltas via `on-delta` (and optional
+   `on-reasoning` for reasoning-only streams), and return the normalized assistant
+   message map."
   ([^java.io.InputStream is status on-delta]
-   (read-openai-sse-stream! is status on-delta default-stream-idle-timeout-ms))
+   (read-openai-sse-stream! is status on-delta default-stream-idle-timeout-ms nil))
   ([^java.io.InputStream is status on-delta idle-timeout-ms]
+   (read-openai-sse-stream! is status on-delta idle-timeout-ms nil))
+  ([^java.io.InputStream is status on-delta idle-timeout-ms on-reasoning]
    (let [idle-ms (max 50 (long (or idle-timeout-ms default-stream-idle-timeout-ms)))
          last-activity (atom (System/currentTimeMillis))
          finished? (atom false)
@@ -389,7 +392,7 @@
                            (= t "data: [DONE]") (recur (assoc acc :done? true))
                            (str/starts-with? t "data:")
                            (if-let [chunk (safe-parse-json (str/trim (subs t 5)))]
-                             (let [acc* (accumulate-sse-chunk acc chunk on-delta)]
+                             (let [acc* (accumulate-sse-chunk acc chunk on-delta on-reasoning)]
                                (if (:stream-error acc*)
                                  acc*
                                  (recur acc*)))
@@ -457,6 +460,7 @@
         ;; be optional).
         advertised-tools (or (:provider/tools request) (tools/active-definitions nil))
         on-delta (:stream/on-delta request)
+        on-reasoning (:stream/on-reasoning request)
         stream? (and (fn? on-delta) (empty? images))
         inf-headers (infered-request-headers provider request)
         ;; Some gateways only answer clients that identify themselves: the
@@ -513,7 +517,7 @@
                             (cond-> {:status status :body (redact/redact-secrets err-body)}
                               retry-after (assoc :retry-after-ms retry-after))))))
         (if (str/includes? ctype "text/event-stream")
-          (let [msg (cond-> (read-openai-sse-stream! (:body resp) status on-delta (adaptive-stream-idle-timeout-ms config))
+          (let [msg (cond-> (read-openai-sse-stream! (:body resp) status on-delta (adaptive-stream-idle-timeout-ms config) on-reasoning)
                       inf-meta (assoc :infered/meta inf-meta))]
             ;; A vision model that answers with reasoning only (or nothing) has
             ;; not described the image. Left alone the turn ends silently blank;

@@ -330,11 +330,12 @@
 
 (defn render-flow
   "Pure: flow state → final Telegram HTML. Renders rotating Eileen Narrative
-   Beat + Archetype/Effort Badges + live streaming preview while active, with
+   Beat + Archetype/Effort Badges + live streaming narration (assistant text,
+   reasoning thought tail, or active workflow description) while active, with
    the tool trace folded inside `<blockquote expandable>` and a rich whimsical
    completion footer when settled."
   [{:keys [entries started-ms settled archetype archetype-label stream-preview
-           stream-round-break? workflow-inner-ops] :as state}]
+           reasoning-preview workflow-narration stream-round-break? workflow-inner-ops] :as state}]
   (let [now-ms (System/currentTimeMillis)
         deduped (dedup-exact-entries entries)
         line-strs (map #(exact-group-line-html % now-ms) deduped)
@@ -355,11 +356,29 @@
                            (fit-preview-paragraphs preview-cap)))
         preview-html (when (and live-preview (not (str/blank? live-preview)))
                        (balance-html-tags (tr/to-html live-preview)))
-        preview-blk (when preview-html
-                      (str "\n💬 " preview-html))]
+        thought-tail (when (and (not settled) (nil? preview-html)
+                                (not (str/blank? (str reasoning-preview))))
+                       (-> reasoning-preview
+                           str/trim
+                           (str/replace #"\s+" " ")
+                           (snap-live-frontier true)
+                           (tail-on-word-boundary 260)))
+        wf-narr (when (and (not settled) (nil? preview-html) (nil? thought-tail)
+                           (not (str/blank? (str workflow-narration))))
+                  (middle-truncate (str/trim (str workflow-narration)) 160))
+        preview-blk (cond
+                      preview-html (str "\n💬 " preview-html)
+                      (and thought-tail (not (str/blank? thought-tail)))
+                      (str "\n💭 <i>" (esc thought-tail) "</i>")
+                      (and wf-narr (not (str/blank? wf-narr)))
+                      (str "\n💬 <i>" (esc wf-narr) "</i>")
+                      :else nil)]
     (cond
       (and (zero? n) preview-html)
       (str (or beat-hdr "") "💬 " preview-html)
+
+      (and (zero? n) thought-tail (not (str/blank? thought-tail)))
+      (str (or beat-hdr "") "💭 <i>" (esc thought-tail) "</i>")
 
       (<= n 1)
       (str (or beat-hdr "") (or (first line-strs) "") (or preview-blk ""))

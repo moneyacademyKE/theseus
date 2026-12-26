@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.64.0 - 2026-12-26
+
+### Added — Restore Live Mid-Turn Narration in Telegram Flow Cards (ADR 0266)
+
+- **3-Layer Live Mid-Turn Narration (`provider.clj`, `core.clj`, `telegram_flow.clj`, `telegram_flow_render.clj`, `workflow_helpers.clj`):**
+  1. Invited a crisp 1-sentence mid-turn narration before each tool/workflow round in `codemode-prompt-block` (streamed live via `:text/delta` → `💬 …`).
+  2. Streamed `:reasoning_content` / `:reasoning` SSE deltas via `:stream/on-reasoning` → `:reasoning/delta` so silent reasoning-model rounds show a live bounded `💭 <i>…</i>` thought tail (superseded immediately when real assistant text arrives).
+  3. Surfaced `run_workflow` `:description` as `💬 <i>…</i>` fallback narration when both prose and reasoning streams are empty.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 254 ADRs indexed; what-changed clean", :exit 0}`
+- `telegram-flow-test` + `telegram-delight-test`: `{:tests 26, :assertions 116, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.63.0 - 2026-12-26
 
 ### Fixed — Telegram `ex-data` Error Classification & Reasoning-Stall Effort Step-Down (ADR 0265)

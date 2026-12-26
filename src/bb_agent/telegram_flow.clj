@@ -131,7 +131,9 @@
                                          :consecutive-errors 0
                                          :backoff-until 0)
                                   (update :edit-count (fnil inc 0))))))
-              (when (or (seq (:entries state)) (not (str/blank? (str (:stream-preview state)))))
+              (when (or (seq (:entries state))
+                        (not (str/blank? (str (:stream-preview state))))
+                        (not (str/blank? (str (:reasoning-preview state)))))
                 (send-fresh-flow! flow telegram-cfg chat-id thread-id html)))
             (catch Exception e
               (let [n (inc (long (or (:consecutive-errors @flow) 0)))
@@ -298,12 +300,30 @@
               should-edit? (volatile! false)]
           (swap! flow (fn [s]
                         (let [prev (:stream-preview s)
-                              s* (render/append-stream-delta s delta)
+                              s* (-> (render/append-stream-delta s delta)
+                                     (assoc :reasoning-preview "" :workflow-narration nil))
                               next-p (:stream-preview s*)
                               elapsed (- now (long (or (:last-stream-edit-ms s) 0)))]
                           (if (and (>= elapsed 1200)
                                    (not= next-p prev)
                                    (not (str/blank? next-p)))
+                            (do (vreset! should-edit? true)
+                                (assoc s* :last-stream-edit-ms now))
+                            s*))))
+          (when @should-edit?
+            (upsert! flow telegram-cfg chat-id thread-id))))
+
+      :reasoning/delta
+      (when (and (string? delta) (pos? (count delta)))
+        (let [now (System/currentTimeMillis)
+              should-edit? (volatile! false)]
+          (swap! flow (fn [s]
+                        (let [next-r (render/bound-preview-buffer (str (:reasoning-preview s) delta) 600)
+                              elapsed (- now (long (or (:last-stream-edit-ms s) 0)))
+                              s* (assoc s :reasoning-preview next-r)]
+                          (if (and (str/blank? (str (:stream-preview s)))
+                                   (>= elapsed 1500)
+                                   (not (str/blank? next-r)))
                             (do (vreset! should-edit? true)
                                 (assoc s* :last-stream-edit-ms now))
                             s*))))
@@ -344,7 +364,9 @@
           (upsert! flow telegram-cfg chat-id thread-id))
 
       :tool/call
-      (do (push-break-entry! flow {:name tool
+      (do (when (and (= "run_workflow" tool) (not (str/blank? (str (:description args)))))
+            (swap! flow assoc :workflow-narration (:description args)))
+          (push-break-entry! flow {:name tool
                                    :context (tool-context tool args)
                                    :status :running
                                    :started-ms (System/currentTimeMillis)})

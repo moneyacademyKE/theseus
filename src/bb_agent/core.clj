@@ -820,7 +820,8 @@
                    request (cond-> request
                              (seq user-images) (assoc :images user-images)
                              (and (:stream/enabled? active-cfg) (:status/emit active-cfg))
-                             (assoc :stream/on-delta #(safe-emit active-cfg {:status :text/delta :delta %})))
+                             (assoc :stream/on-delta #(safe-emit active-cfg {:status :text/delta :delta %})
+                                    :stream/on-reasoning #(safe-emit active-cfg {:status :reasoning/delta :delta %})))
                    response (try
                               (complete-chain active-cfg request)
                               (catch Exception e

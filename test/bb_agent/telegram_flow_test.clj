@@ -411,4 +411,21 @@
          (flow/classify-telegram-error
           (ex-info "Telegram delivery failed: rate-limited"
                    {:failure/kind :rate-limited :failure/status 429 :failure/retry-after 12})
-          1))))
+          1)))
+  ;; v2.64.0: mid-turn narration (reasoning/delta thought tail, workflow :description fallback, text/delta priority)
+  (let [f (flow/make-flow)
+        emit (flow/flow-emit f {:token "t"} 1 2)]
+    (with-redefs [bb-agent.telegram-delivery/send-message! (fn [& _] {:message-id 701})
+                  bb-agent.telegram-delivery/edit-message-text! (fn [& _] {:ok true})
+                  bb-agent.telegram-presence/typing! (fn [& _] nil)]
+      (emit {:status :reasoning/delta :delta "Checking the 46 ACX roundups before building the EPUB."})
+      (is (str/includes? (flow/render-flow @f) "💭 <i>Checking the 46 ACX roundups")
+          "reasoning/delta renders live thought tail when assistant content is silent")
+      (emit {:status :tool/call :tool "run_workflow" :args {:description "Verify 46 ACX roundup files" :script "(inspect-repo \".\")"}})
+      (swap! f assoc :reasoning-preview "")
+      (is (str/includes? (flow/render-flow @f) "💬 <i>Verify 46 ACX roundup files</i>")
+          "workflow :description narrates active round when both content and reasoning are blank")
+      (emit {:status :text/delta :delta "All 46 roundups verified — building the EPUB now."})
+      (let [html (flow/render-flow @f)]
+        (is (str/includes? html "💬 All 46 roundups verified"))
+        (is (not (str/includes? html "💭")) "real assistant text/delta supersedes reasoning tail")))))
