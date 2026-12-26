@@ -385,8 +385,8 @@
     "search" "list_files" "shell" "git_status" "git_diff" "git_log"})
 
 (def core-hybrid-tools
-  "Compact 6-tool set advertised alongside `discover_tools` in `:tools/mode :hybrid` (ADR 0140)."
-  #{"read_file" "write_file" "edit_file" "shell" "plan" "run_workflow"})
+  "Direct 8-tool workhorse set advertised alongside `discover_tools` in `:tools/mode :hybrid` (ADRs 0140, 0269)."
+  #{"read_file" "write_file" "edit_file" "clj_edit" "search" "shell" "plan" "run_workflow"})
 
 (def core-codemode-tools
   "Minimal 2-tool set advertised alongside `discover_tools` in `:tools/mode :codemode` (ADR 0140)."

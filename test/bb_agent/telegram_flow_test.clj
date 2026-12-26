@@ -428,4 +428,12 @@
       (emit {:status :text/delta :delta "All 46 roundups verified — building the EPUB now."})
       (let [html (flow/render-flow @f)]
         (is (str/includes? html "💬 All 46 roundups verified"))
-        (is (not (str/includes? html "💭")) "real assistant text/delta supersedes reasoning tail")))))
+        (is (not (str/includes? html "💭")) "real assistant text/delta supersedes reasoning tail"))))
+  ;; v2.67.0: edit-message-text! treats 400 message is not modified as a benign no-op
+  (let [res (delivery/edit-message-text!
+             {:token "t"} 1 99 "same text"
+             {:transport (fn [_ _]
+                           {:status 400
+                            :body "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: message is not modified\"}"})})]
+    (is (true? (:ok res)))
+    (is (true? (:not-modified? res)))))

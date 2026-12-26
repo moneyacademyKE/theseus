@@ -125,7 +125,7 @@
     (str "## TURBO CODE MODE (`:tools/mode " (name (:tools/mode cfg)) "`)\n"
          "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
          "Narrate mid-turn: before each `run_workflow`/tool round, write 1 crisp sentence on what you learned and what you're doing next.\n"
-         "Pre-loaded aliases: `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
+         "Pre-loaded bindings: `cwd` / `repo` (active workspace path), `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
          "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
          "- `(inspect-repo dir)` | `(find-symbol \"ns/sym\")` | `(graph-impact \"ns/sym\")` | `(graph-context \"ns/sym\")` | `(graph-callees \"ns/sym\")` | `(call-path from to)`\n"
          "- `(file-outline p)` | `(read-range p 1 80)` | `(read-with-callers p \"ns/sym\")` | `(search-and-read pat dir 4)` | `(changed-files dir)` | `(diff-summary dir)`\n"

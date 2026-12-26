@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.67.0 - 2026-12-26
+
+### Improved & Fixed — Hybrid Direct-Workhorse Mode, Pre-Bound `cwd`/`repo`, & Telegram Edit Guards (ADR 0269)
+
+- **Upgraded `:tools/mode :hybrid` (`src/bb_agent/tools.clj`, `src/bb_agent/core.clj`):** Expanded `core-hybrid-tools` to 8 direct workhorses (`read_file`, `write_file`, `edit_file`, `clj_edit`, `search`, `shell`, `plan`, `run_workflow`) so parallel reads/edits/searches/shell run directly without double-escaping tax while keeping `run_workflow` for true batch/CodeGraph fan-outs; restricted `promote-hybrid?` to `:classic` so explicit `:hybrid` is never overridden on Round 3.
+- **Pre-Bound `cwd` & `repo` in `run_workflow` (`src/bb_agent/workflow.clj`, `src/bb_agent/workflow_helpers.clj`):** Bound `cwd` and `repo` directly in the SCI sandbox, eliminating repeated `(def repo ...)` boilerplate.
+- **Global Telegram Edit Guards (`src/bb_agent/telegram_delivery.clj`, `src/bb_agent/telegram_flow.clj`):** Treated `400 Bad Request: message is not modified` as a benign no-op in `edit-message-text!` across all callers and skipped blank HTML in `telegram_flow/do-upsert!`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 257 ADRs indexed; what-changed clean", :exit 0}`
+- `workflow-test` + `telegram-flow-test`: `{:tests 30, :assertions 128, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.66.0 - 2026-12-26
 
 ### Fixed — Path-Lock Reflection Hints, Full `str`/`set` Workflow Stdlib, & Code Mode `:repl-gate` Credit (ADR 0268)

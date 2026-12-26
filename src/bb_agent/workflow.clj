@@ -411,6 +411,8 @@
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
                   :bindings (merge {'args (or args {})
+                                    'cwd (str (or (:cwd cfg) (System/getProperty "user.dir")))
+                                    'repo (str (or (:cwd cfg) (System/getProperty "user.dir")))
                                     'log log-fn
                                     'phase phase-fn
                                     'call-tool call-tool-fn

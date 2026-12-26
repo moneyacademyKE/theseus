@@ -258,20 +258,27 @@
 (defn edit-message-text!
   "Replace a sent message's text and update its inline keyboard (defaults to
    empty `{}` so a decided approval or settled flow clears buttons). Rides
-   the bounded ladder."
+   the bounded ladder. Treats benign `400 message is not modified` as a
+   harmless no-op so duplicate edits never abort a turn (ADR 0269)."
   ([cfg chat-id message-id text] (edit-message-text! cfg chat-id message-id text {}))
   ([cfg chat-id message-id text {:keys [parse-mode reply-markup timeout-ms] :as opts}]
-   (post-api cfg "editMessageText"
-             (cond-> {:headers {"content-type" "application/json"}
-                      :body (json/generate-string
-                             (cond-> {:chat_id chat-id
-                                      :message_id message-id
-                                      :text text
-                                      :reply_markup (or reply-markup {})}
-                               parse-mode (assoc :parse_mode parse-mode)))}
-               timeout-ms (assoc :timeout timeout-ms))
-             {:chat-id chat-id}
-             (merge default-runtime (select-keys opts [:transport :sleep-fn])))))
+   (try
+     (post-api cfg "editMessageText"
+               (cond-> {:headers {"content-type" "application/json"}
+                        :body (json/generate-string
+                               (cond-> {:chat_id chat-id
+                                        :message_id message-id
+                                        :text text
+                                        :reply_markup (or reply-markup {})}
+                                 parse-mode (assoc :parse_mode parse-mode)))}
+                 timeout-ms (assoc :timeout timeout-ms))
+               {:chat-id chat-id}
+               (merge default-runtime (select-keys opts [:transport :sleep-fn])))
+     (catch Exception e
+       (let [desc (str/lower-case (str (or (:failure/description (ex-data e)) (.getMessage e) "")))]
+         (if (str/includes? desc "message is not modified")
+           {:ok true :not-modified? true :message-id message-id}
+           (throw e)))))))
 
 (defn send-html!
   "Send an HTML message, split into Telegram-safe chunks. Every chunk rides

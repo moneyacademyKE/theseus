@@ -1148,6 +1148,7 @@
                              cur-tools-mode (or (:tools/mode active-cfg) :classic)
                              promote-hybrid? (and (not @auto-hybrid-fired?)
                                                   (not (false? (:tools/auto-hybrid? active-cfg)))
+                                                  (= :classic cur-tools-mode)
                                                   (not= cur-tools-mode auto-target)
                                                   (>= (inc consumed) auto-hybrid-threshold))
                              _ (when promote-hybrid?

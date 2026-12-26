@@ -117,7 +117,7 @@
     (when (>= now (long (or (:backoff-until state) 0)))
       (let [html (render-flow state)
             mid (:msg-id state)]
-        (when-not (and mid (= html (:last-sent-html state)))
+        (when-not (or (str/blank? html) (and mid (= html (:last-sent-html state))))
           (try
             (if mid
               (do
