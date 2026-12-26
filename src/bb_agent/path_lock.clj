@@ -8,6 +8,7 @@
             [babashka.fs :as fs]
             [bb-agent.config :as config])
   (:import [java.io RandomAccessFile]
+           [java.nio.channels FileChannel]
            [java.security MessageDigest]))
 
 (def ^:private wait-ms 750)
@@ -37,7 +38,7 @@
     (let [raf (try (RandomAccessFile. ^String lp "rw") (catch Exception e (recovered/report! :bb-agent.path-lock/open-path-lock e)))]
       (if-not raf
         (f {:held? false})
-        (let [ch (.getChannel raf)
+        (let [^FileChannel ch (.getChannel ^RandomAccessFile raf)
               deadline (+ (System/currentTimeMillis) wait-ms)
               lock (loop []
                      (let [lk (try (.tryLock ch)
@@ -49,7 +50,10 @@
           (try
             (f {:held? (boolean lock)})
             (finally
-              (when lock (try (.release lock) (catch Exception e (recovered/report! :bb-agent.path-lock/release-path-lock e))))
-              (try (.close ch) (catch Exception e (recovered/report! :bb-agent.path-lock/close-lock-channel e)))
-              (try (.close raf) (catch Exception e (recovered/report! :bb-agent.path-lock/close-lock-file e))))))))
+              ;; FileLock is not exposed in Babashka's SCI class table (calling .release throws
+              ;; NoSuchFieldException), and FileLock implements AutoCloseable whose .close
+              ;; invokes .release; closing ch + raf also releases the OS lock cleanly (ADR 0268).
+              (when lock (try (.close ^java.lang.AutoCloseable lock) (catch Exception e (recovered/report! :bb-agent.path-lock/release-path-lock e))))
+              (try (.close ^FileChannel ch) (catch Exception e (recovered/report! :bb-agent.path-lock/close-lock-channel e)))
+              (try (.close ^RandomAccessFile raf) (catch Exception e (recovered/report! :bb-agent.path-lock/close-lock-file e))))))))
     (f {:held? false})))

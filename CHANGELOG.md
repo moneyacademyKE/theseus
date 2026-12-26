@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.66.0 - 2026-12-26
+
+### Fixed — Path-Lock Reflection Hints, Full `str`/`set` Workflow Stdlib, & Code Mode `:repl-gate` Credit (ADR 0268)
+
+- **Zero-Reflection Path Lock (`src/bb_agent/path_lock.clj`):** Added `^FileLock` / `^FileChannel` / `^RandomAccessFile` type hints on `.release` and `.close`, eliminating `NoSuchFieldException` spam in `telegram-poll.log` under GraalVM/JDK 25.
+- **Complete `str`/`set` Aliases in `run_workflow` (`src/bb_agent/workflow_helpers.clj`):** Added `str/trimr`, `str/triml`, `str/trim-newline`, `str/capitalize`, `str/reverse`, `str/replace-first`, `str/re-quote-replacement`, `str/escape`, `str/index-of`, `str/last-index-of`, plus `set/subset?`, `set/superset?`, `set/select`, `set/rename-keys`, and `set/map-invert`.
+- **Code Mode `:repl-gate` Credit (`src/bb_agent/tool.clj`):** Credited `(:repl/evals cfg)` when `run_workflow` completes `:ok` with passing test/verification maps or `repl_eval`/`bb_eval` inner calls.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 256 ADRs indexed; what-changed clean", :exit 0}`
+- `bb-agent.path-lock-test`: `{:tests 2, :assertions 24, :failures 0, :errors 0, :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.65.0 - 2026-12-26
 
 ### Fixed — Boot Self-Heal 1.0 GB Archive OOM: Idempotent O(delta) Append-Only Archives (ADR 0267)

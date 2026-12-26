@@ -12,12 +12,22 @@
 
 (def static-str-ns
   {'trim str/trim
+   'triml str/triml
+   'trimr str/trimr
+   'trim-newline str/trim-newline
    'lower-case str/lower-case
    'upper-case str/upper-case
+   'capitalize str/capitalize
+   'reverse str/reverse
    'split str/split
    'split-lines str/split-lines
    'join str/join
    'replace str/replace
+   'replace-first str/replace-first
+   're-quote-replacement str/re-quote-replacement
+   'escape str/escape
+   'index-of str/index-of
+   'last-index-of str/last-index-of
    'includes? str/includes?
    'starts-with? str/starts-with?
    'ends-with? str/ends-with?
@@ -26,7 +36,12 @@
 (def static-set-ns
   {'union cset/union
    'intersection cset/intersection
-   'difference cset/difference})
+   'difference cset/difference
+   'subset? cset/subset?
+   'superset? cset/superset?
+   'select cset/select
+   'rename-keys cset/rename-keys
+   'map-invert cset/map-invert})
 
 (def static-edn-ns
   {'read-string edn/read-string})
