@@ -118,11 +118,19 @@
   ;; the real seam and every instrument row printed INSTRUMENT MISSING — measured
   ;; 2026-11-12 on the first live run, not assumed. `tier-of` matches either
   ;; spelling, so a caller holding a repo-relative path is not silently wrong.
+   ;; Every entry MUST name a file that exists. `tier-of` is a pure string classifier,
+   ;; so a roster entry survives the deletion of the thing it names, and a test asserting
+   ;; `tier-of` on it passes vacuously. Measured 2026-12-26: the roster still carried
+   ;; `theseus/src/bb_agent/goal_liveness.clj` long after 983f699 deleted it, `bb knowledge
+   ;; tiers` printed INSTRUMENT MISSING on every honest run and nothing failed. The exit
+   ;; code deliberately still watches only the :forbidden rows (the note at the tiers CLI
+   ;; explains why widening it was reverted), so the load-bearing guard here is
+   ;; instrument-roster-entries-exist-test: it refuses a roster entry whose file is not on
+   ;; disk, and a retired grader fails the suite instead of printing a line nobody reads.
    :instrument ["theseus/src/bb_agent/coordinates.clj"
                 "theseus/src/bb_agent/knowledge.clj"
                 "theseus/src/bb_agent/preflight.clj"
-                "theseus/src/bb_agent/test_roster.clj"
-                "theseus/src/bb_agent/goal_liveness.clj"]
+                "theseus/src/bb_agent/test_roster.clj"]
    :strict ["brain/"]
    :soft ["state/"]})
 
@@ -435,8 +443,10 @@
     [(str "not checked: content only. A matching digest does not prove nobody edited "
           "and restored the file, does not cover the :strict or :soft tiers (which "
           "change by design), and says nothing about what the bytes MEAN — a protected artifact "
-          "whose digest is intact can still be wrong. Report only unless a verdict is "
-          ":tampered or :missing, which exits 1.")]))))
+          "whose digest is intact can still be wrong. Exits 1 only when a :forbidden row "
+          "is :tampered or :missing, or the baseline gained a new :forbidden path. An "
+          "INSTRUMENT MISSING row is reported but does not move this exit code, because "
+          "fixture homes legitimately hold no checkout; the roster is guarded by the suite.")]))))
 
 ;; --------------------------------------------------------------- snapshots
 
@@ -1224,8 +1234,15 @@
                 baseline (tiers-baseline-audit h)
                 instruments (instrument-rows h)]
             (println (tiers-report rows baseline instruments))
+            ;; Exit stays keyed to the :forbidden rows ONLY. Widening it to instrument
+            ;; verdicts was tried and reverted in this same pass, measured: this CLI also
+            ;; runs against fixture homes that legitimately hold no checkout, so a
+            ;; :missing grader row is normal there and the wider clause turned 2 tests
+            ;; red. An exit code that fires on a healthy fixture is noise that gets
+            ;; ignored; the roster is guarded by instrument-roster-entries-exist-test
+            ;; instead, which is a suite failure nobody can shrug past.
             (if (or (some #{:tampered :missing} (map :verdict rows))
-                    (seq (:new-forbidden baseline)))
+                       (seq (:new-forbidden baseline)))
               1
               0))))
 

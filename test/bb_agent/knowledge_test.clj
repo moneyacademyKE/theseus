@@ -1087,13 +1087,29 @@
 ;; 2026-10-12: a guard that rejects truthful provenance is worse than a report that
 ;; names it.
 
+(deftest instrument-roster-entries-exist-test
+  (testing "every :instrument roster entry names a file that is on disk"
+    ;; What `tier-of` structurally CANNOT prove. It is a pure string classifier, so an
+    ;; assertion built on it passes for a path whose file was deleted — it checks that the
+    ;; STRING is listed, not that the grader exists. Measured 2026-12-26: the roster still
+    ;; carried theseus/src/bb_agent/goal_liveness.clj long after 983f699 deleted it, `bb
+    ;; knowledge tiers` printed INSTRUMENT MISSING on every honest run, the instrument lane
+    ;; did not move the exit code, and the suite stayed green because the test
+    ;; next door asserted tier-of on that very dead path. Class of defect: a classifier that
+    ;; never touches disk makes every "is X protected?" test vacuous for deleted X.
+    (let [home (config/home)
+          entries (:instrument k/protection-tiers)
+          missing (remove #(fs/exists? (fs/path home %)) entries)]
+      (is (seq entries) "the roster is not silently empty — an empty list passes the check below")
+      (is (empty? missing)
+          (str "instrument roster names file(s) not on disk: " (pr-str missing))))))
+
 (deftest instrument-tier-names-the-tools-that-produce-verdicts-test
   (testing "a measurement tool is :instrument, not :unclassified"
     (is (= :instrument (k/tier-of "src/bb_agent/coordinates.clj")))
     (is (= :instrument (k/tier-of "src/bb_agent/knowledge.clj")))
     (is (= :instrument (k/tier-of "src/bb_agent/preflight.clj")))
-    (is (= :instrument (k/tier-of "src/bb_agent/test_roster.clj")))
-    (is (= :instrument (k/tier-of "src/bb_agent/goal_liveness.clj"))))
+    (is (= :instrument (k/tier-of "src/bb_agent/test_roster.clj"))))
   (testing "the tiers that already existed did not move (no-regression)"
     (is (= :forbidden (k/tier-of "brain/approval-baseline.edn")))
     (is (= :forbidden (k/tier-of "config.edn")))
