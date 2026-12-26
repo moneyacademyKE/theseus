@@ -308,7 +308,12 @@
   ;; History (2026-12-26): audit and the unsupported-claims it calls each
   ;; walked the tree themselves. Measured live before this change: 2 walks of
   ;; 195,372 files at ~14.4s each inside a 51.47s bb coords run, the second walk
-  ;; pure waste because the default index dirs nest. Deliberately NOT a cache —
+  ;; pure waste because the default index dirs nest. Measured after: 1 walk, and
+  ;; `bb coords` 51.47s -> 41.12s (36.85s on a warm second run); whole-home
+  ;; `bb knowledge guards` 57.34s -> 36.41s. A repo-scoped --index run does NOT
+  ;; move (2.59s -> 2.51s) because a 570-file index never made the eager sweep
+  ;; expensive - the win is proportional to the index the caller points at.
+  ;; Deliberately NOT a cache —
   ;; the view is built per call and dies with it, so a long-lived agent process
   ;; can never audit against a stale tree.
   [dirs]
