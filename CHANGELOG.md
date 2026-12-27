@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.85.0 - 2026-12-27
+
+### Fixed — DeepSeek/DSML Phantom Tool-Call Detection & Safe Synthesis Guard (ADR 0287)
+
+- **DSML / Pipe-Tag Phantom Detection (`src/bb_agent/truncation.clj`):** Extended `phantom-xml-re` to catch `<｜DSML｜ ...>`, `<|DSML| ...>`, `<|tool_calls_section_begin|>`, and `<|tool_call_begin|>` pseudo-tool markup emitted in plain text instead of structured `tool_calls`.
+- **Safe Tool-Less Synthesis (`src/bb_agent/truncation.clj`, `src/bb_agent/core.clj`):** Added `truncation/safe-synthesis-text` and routed all three tool-less synthesis sites (`deadline-synthesis`, `max-rounds-synthesis`, `progress-guard-synthesis`) through it so raw XML/DSML tool attempts never leak as final replies.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `v285-dsml-phantom-xml-detection-and-safe-synthesis-guard`: `{:tests 1, :assertions 5, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 275 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.84.0 - 2026-12-27
 
 ### Fixed — Actionable Split Guidance on Truncated Large-Payload Tool JSON (ADR 0286)

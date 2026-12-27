@@ -16,6 +16,7 @@
             [bb-agent.taste :as taste]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
+            [bb-agent.truncation :as trunc]
             [bb-agent.usage :as usage]
             [bb-agent.workflow :as workflow]
             [bb-agent.workflow-helpers :as wf-helpers]
@@ -574,3 +575,15 @@
         "oversized write/edit malformed JSON must instruct splitting instead of blind retry")
     (is (= :error (:status res-read)))
     (is (str/includes? (:error/message res-read) "retry this tool call with valid JSON"))))
+
+(deftest v285-dsml-phantom-xml-detection-and-safe-synthesis-guard
+  (let [dsml "<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"shell\">\n<｜DSML｜ parameter name=\"cmd\">ls</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>"
+        pipe "<|tool_calls_section_begin|><|tool_call_begin|>shell"]
+    (is (true? (trunc/phantom-xml-tool-call? dsml))
+        "fullwidth DSML pseudo-tool blocks must be detected")
+    (is (true? (trunc/phantom-xml-tool-call? pipe))
+        "pipe-delimited tool_call_begin blocks must be detected")
+    (is (= :phantom-xml (:kind (trunc/phantom-tool-signal dsml [] #{"shell"}))))
+    (is (= "fallback-summary" (trunc/safe-synthesis-text dsml "fallback-summary"))
+        "safe-synthesis-text must reject raw DSML markup in favor of fallback")
+    (is (= "Clean summary." (trunc/safe-synthesis-text "  Clean summary.  " "fallback-summary")))))

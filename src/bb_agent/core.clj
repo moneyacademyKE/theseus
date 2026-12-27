@@ -755,7 +755,7 @@
                                      (catch Exception e
                                        (recovered/report! :bb-agent.core/deadline-synthesis e)
                                        nil))))
-                 final-txt (or (not-empty (str/trim (str (:content synth-resp)))) fallback-txt)]
+                 final-txt (trunc/safe-synthesis-text (:content synth-resp) fallback-txt)]
              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                           (assoc turn :turn/ok false :turn/timed-out? true
                                  :turn/synthesized? (boolean (seq (:content synth-resp))))
@@ -783,8 +783,8 @@
                                  (catch Exception e
                                    {:content (str "⚠️ Reached tool round limit (" max-rounds
                                                   ") and synthesis failed: " (ex-message e))}))
-                 final-txt (or (not-empty (str/trim (str (:content synth-resp))))
-                               (str "⚠️ Reached tool round limit (" max-rounds ")."))]
+                 final-txt (trunc/safe-synthesis-text (:content synth-resp)
+                                                      (str "⚠️ Reached tool round limit (" max-rounds ")."))]
              (finish-turn id active-cfg prompt memory-matches semantic-ctx
                           (assoc turn :turn/max-rounds-synthesized? true)
                           final-txt (:usage synth-resp)))
@@ -1282,7 +1282,7 @@
                                                      (catch Exception e
                                                        (recovered/report! :bb-agent.core/progress-guard-synthesis e)
                                                        nil))))
-                                 final-txt (or (not-empty (str/trim (str (:content synth-resp)))) fallback-txt)]
+                                 final-txt (trunc/safe-synthesis-text (:content synth-resp) fallback-txt)]
                              (finish-turn id active-cfg* prompt memory-matches semantic-ctx
                                           (assoc turn* :turn/ok false :turn/progress-halted? true
                                                  :progress-guard/reason (:reason prog-res))

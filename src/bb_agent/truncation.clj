@@ -172,16 +172,25 @@
 ;; ---------- Phantom tool-call & broken-provider detector (ADR 0117) ----------
 
 (def ^:private phantom-xml-re
-  #"(?is)<\s*(?:function_calls|antml:function_calls|tool_call)\b[^>]*>|<\s*invoke\s+name=")
+  #"(?is)<\s*(?:function_calls|antml:function_calls|tool_call)\b[^>]*>|<\s*invoke\s+name=|<[|｜]\s*(?:DSML|tool_calls?_section_begin|tool_call_begin)\s*[|｜]")
 
 (def ^:private phantom-stop-tool-re
   #"(?i)^(?:done|stop|final|end|halt|break|finish|no[-_]?more)(?:[-_](?:done|stop|final|end|halt|break|loop|now|logging|truly|real|actually|everything|\d+))*$")
 
 (defn phantom-xml-tool-call?
   "True when assistant text contains raw XML `<function_calls>` / `<invoke name=...>`
-   pseudo-tool markup instead of structured tool calls."
+   or DSML `<｜DSML｜ ...>` pseudo-tool markup instead of structured tool calls."
   [content]
   (boolean (and (string? content) (re-find phantom-xml-re content))))
+
+(defn safe-synthesis-text
+  "Return trimmed `content` unless blank or raw phantom XML/DSML pseudo-tool
+   markup, in which case return `fallback`."
+  [content fallback]
+  (let [trimmed (not-empty (str/trim (str (or content ""))))]
+    (if (or (nil? trimmed) (phantom-xml-tool-call? trimmed))
+      fallback
+      trimmed)))
 
 (defn phantom-stop-tool?
   "True when `tool-name` is a hallucinated turn-termination tool (e.g. `done`,
