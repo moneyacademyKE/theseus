@@ -278,19 +278,11 @@
                     (not (str/blank? err)) err
                     :else "blood repl failed"))))))))
 
-(def ^:private default-baseline-file
-  "The baseline file the health watch reads when the operator names no path."
-  ".theseus/blood_bench_baseline.edn")
-
 (defn- watch-baseline-path
-  "The baseline file for the health watch: an explicit :baseline wins, and the
-  default sits under the user's home."
+  "The baseline file for the health watch via the shared resolver:
+  :baseline / :baseline-path > $BLOOD_BENCH_BASELINE > ~/.theseus/blood_bench_baseline.edn."
   [opts]
-  (let [explicit (str/trim (str (or (:baseline opts) "")))]
-    (if (str/blank? explicit)
-      (str (or (System/getenv "HOME") (System/getProperty "user.home"))
-           "/" default-baseline-file)
-      explicit)))
+  (watch/resolve-baseline-path opts))
 
 (defn- watch-row-count
   "How many bench rows a report carries."

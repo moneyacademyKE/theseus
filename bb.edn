@@ -580,9 +580,7 @@
                 :requires ([bb-agent.blood-bench :as bench]
                            [bb-agent.blood-health-watch :as watch])
                 :task (let [args (remove #{"--"} *command-line-args*)
-                            home (or (System/getenv "HOME") (System/getProperty "user.home"))
-                            baseline-path (or (System/getenv "BLOOD_BENCH_BASELINE")
-                                              (str home "/.theseus/blood_bench_baseline.edn"))
+                            baseline-path (watch/resolve-baseline-path)
                             save? (boolean (some #{"--save"} args))
                             n (or (some->> args (filter (fn [a] (re-matches (re-pattern "[0-9]+") a))) first parse-long) 5)
                             result (if save?

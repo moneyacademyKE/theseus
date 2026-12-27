@@ -352,3 +352,19 @@
   (t/is (string? (watch/format-alerts nil)))
   (t/is (string? (watch/format-alerts {})))
   (t/is (str/includes? (watch/format-alerts {}) "no summary")))
+
+(deftest resolve-baseline-path-precedence
+  (t/is (= "/opt/explicit.edn"
+           (watch/resolve-baseline-path
+            {:baseline-path "/opt/explicit.edn" :baseline "/opt/alt.edn"}
+            {watch/baseline-env-var "/opt/env.edn"})))
+  (t/is (= "/opt/alt.edn"
+           (watch/resolve-baseline-path
+            {:baseline-path "   " :baseline "/opt/alt.edn"}
+            {watch/baseline-env-var "/opt/env.edn"})))
+  (t/is (= "/opt/env.edn"
+           (watch/resolve-baseline-path
+            {:baseline "  "}
+            {watch/baseline-env-var "/opt/env.edn"})))
+  (t/is (= (watch/default-baseline-path)
+           (watch/resolve-baseline-path {} {watch/baseline-env-var "  "}))))

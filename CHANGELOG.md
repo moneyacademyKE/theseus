@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.99.0 - 2026-12-28
+
+### Fixed — Single-Seam `BLOOD_BENCH_BASELINE` Resolution Across Watch, Doctor, Chat & `bb.edn` (ADR 0301)
+
+- Moved `baseline-env-var`, `baseline-relative-path`, `default-baseline-path`, and `resolve-baseline-path` (`:baseline-path` / `:baseline` > `$BLOOD_BENCH_BASELINE` > `~/.theseus/blood_bench_baseline.edn`, blank = unset) into `src/bb_agent/blood_health_watch.clj`.
+- Delegated `src/bb_agent/blood_doctor.clj`, `src/bb_agent/blood_chat.clj`, and `bb.edn` (`blood:watch`) to the single shared resolver so exporting `BLOOD_BENCH_BASELINE` moves every surface in lockstep.
+- Added `resolve-baseline-path-precedence` in `test/bb_agent/blood_health_watch_test.clj`.
+
+### Verification
+
+- `bb lint` on all 4 modified Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- `blood-health-watch-test` + `blood-doctor-test` + `blood-doctor-baseline-test` + `blood-chat-watch-test` + `blood-tasks-wire-test` + `blood-hybrid-e2e-test` → **`126` tests, `663` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.98.0 - 2026-12-28
 
 ### Added — Wave 9: 23/23 Blood Roster, Live Subprocess Smoke Tests, Doctor Baseline Status & Docs (6-Worker Max Swarm, ADR 0300)

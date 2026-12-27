@@ -27,6 +27,43 @@
   "Percentage a p50 may grow before the drift is called a regression."
   25.0)
 
+(def baseline-env-var
+  "Environment override consulted for the saved latency baseline path."
+  "BLOOD_BENCH_BASELINE")
+
+(def baseline-relative-path
+  "Where the baseline lives under the user's home directory when neither an
+  explicit path nor $BLOOD_BENCH_BASELINE is supplied."
+  ".theseus/blood_bench_baseline.edn")
+
+(defn- non-blank-str
+  "Return x when it is a non-blank string, else nil."
+  [x]
+  (when (and (string? x) (not (str/blank? x))) x))
+
+(defn default-baseline-path
+  "The configured baseline location on this machine: ~/.theseus/blood_bench_baseline.edn.
+  Resolved at call time, not at load time, so a relocated home is honoured."
+  []
+  (str (or (System/getProperty "user.home")
+           (System/getenv "HOME"))
+       "/" baseline-relative-path))
+
+(defn resolve-baseline-path
+  "Resolve the baseline path. Precedence: (:baseline-path opts) or
+  (:baseline opts) > $BLOOD_BENCH_BASELINE > (default-baseline-path).
+
+  Blank overrides count as absent rather than as a path. The env map is
+  injectable so the precedence is testable without mutating process state."
+  ([] (resolve-baseline-path {} (System/getenv)))
+  ([opts] (resolve-baseline-path opts (System/getenv)))
+  ([opts env]
+   (let [m (when (map? opts) opts)]
+     (or (non-blank-str (:baseline-path m))
+         (non-blank-str (:baseline m))
+         (non-blank-str (get env baseline-env-var))
+         (default-baseline-path)))))
+
 ;; --- pure helpers -----------------------------------------------------------
 
 (defn- metric-ms

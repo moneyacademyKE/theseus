@@ -17,6 +17,7 @@
   version exit 1 with a usage blob - so its identity ping is help, whose first
   line names the tool. bloodunison version does exist and is used verbatim."
   (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-unison :as unison]
             [clojure.string :as str]))
 
@@ -138,35 +139,26 @@
 ;; --- baseline presence (informational, never a check) -----------------------
 
 (def baseline-env-var
-  "Environment override consulted for the saved latency baseline path."
-  "BLOOD_BENCH_BASELINE")
+  "Environment override consulted for the saved latency baseline path.
+  Owned by bb-agent.blood-health-watch."
+  watch/baseline-env-var)
 
 (def baseline-relative-path
-  "Where the baseline lives under the user's home directory, used when neither
-  :baseline-path nor $BLOOD_BENCH_BASELINE is supplied. This is the file
-  bb-agent.blood-health-watch/save-baseline! writes and check! reads, so the
-  doctor and the watcher point at the same artefact by construction."
-  ".theseus/blood_bench_baseline.edn")
+  "Relative baseline path under the user's home directory.
+  Owned by bb-agent.blood-health-watch."
+  watch/baseline-relative-path)
 
 (defn default-baseline-path
   "The configured baseline location on this machine: ~/.theseus/blood_bench_baseline.edn.
-  Resolved at call time, not at load time, so a relocated home is honoured."
+  Delegates to bb-agent.blood-health-watch/default-baseline-path."
   []
-  (str (System/getProperty "user.home") "/" baseline-relative-path))
+  (watch/default-baseline-path))
 
 (defn resolve-baseline-path
-  "Resolve the baseline path. Precedence: (:baseline-path opts) >
-  $BLOOD_BENCH_BASELINE > (default-baseline-path).
-
-  Blank overrides count as absent rather than as a path, because an empty
-  environment value means 'unset' to every other tool on this machine. The env
-  map is injectable so the precedence is testable without mutating process
-  state - the same convention bb-agent.blood-bankai/resolve-bin uses."
-  ([opts] (resolve-baseline-path opts (System/getenv)))
-  ([opts env]
-   (or (non-blank (:baseline-path (when (map? opts) opts)))
-       (non-blank (get env baseline-env-var))
-       (default-baseline-path))))
+  "Resolve the baseline path via bb-agent.blood-health-watch/resolve-baseline-path.
+  Precedence: (:baseline-path opts) > $BLOOD_BENCH_BASELINE > (default-baseline-path)."
+  ([opts] (watch/resolve-baseline-path opts))
+  ([opts env] (watch/resolve-baseline-path opts env)))
 
 (defn- stat-file
   "Existence and size of `path` as a regular file, returned as [present? bytes].
