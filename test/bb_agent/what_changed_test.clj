@@ -179,29 +179,53 @@
     (is (str/includes? v255 "and edit-and-verify! helpers.") "Clojure ! bang functions do not chop the sentence")
     (is (str/includes? v252 "Unified self-heal/heal! Hygiene") "self-heal/heal! does not truncate the bullet")
     (is (not (str/includes? v248 "*")) "no stray markdown asterisk after bold+code heading")
-    (is (str/includes? rollup "v2.48.0 → v2.55.0 (2 releases)"))
+    (is (str/includes? rollup "v2.48.0 → v2.55.0 (2 releases"))
     (is (str/includes? rollup "v2.55.0"))
     (is (str/includes? rollup "v2.52.0"))
     (is (not (str/includes? rollup "• v2.48.0")))))
 
-(deftest audit-docs-drift-catches-unindexed-adrs-and-passes-when-synced
+(deftest inline-code-asterisks-and-change-intelligence-summary
+  (let [cl (str "## v2.103.0 - 2026-12-28\n"
+                "### Added\n"
+                "- **Test-Tree `:repl-gate` Exemption:** Exempted `(^|/)test/.*\\.clj$` while keeping `src/**/*.clj` gated.\n"
+                "- **Second Highlight:** Added `0291-*.md` backfill.\n"
+                "## v2.102.0 - 2026-12-28\n"
+                "### Added\n"
+                "- **Prior Release:** Baseline release.\n")
+        found (wc/releases cl)
+        ci (wc/change-intelligence found "v2.102.0")
+        rollup (wc/render-since found "v2.102.0")]
+    (is (= 1 (:release-count ci)))
+    (is (= 2 (:total-highlights ci)))
+    (is (str/includes? rollup "src/**/*.clj") "asterisks inside inline code globs survive")
+    (is (str/includes? rollup "(+1 more)") "multi-highlight releases report remaining count")))
+
+(deftest audit-docs-drift-catches-unindexed-adrs-broken-links-and-version-mismatch
   (let [dir (fs/create-temp-dir {:prefix "docs-drift-"})]
     (try
       (fs/create-dirs (fs/path dir "docs" "adr"))
+      (fs/create-dirs (fs/path dir "src" "bb_agent"))
       (spit (str (fs/path dir "docs" "adr" "0001-one.md")) "# ADR 0001\n")
       (spit (str (fs/path dir "docs" "adr" "0002-two.md")) "# ADR 0002\n")
-      (spit (str (fs/path dir "docs" "INDEX.md")) "- [ADR 0001](adr/0001-one.md)\n")
+      (spit (str (fs/path dir "docs" "INDEX.md"))
+            "- [ADR 0001](adr/0001-one.md)\n- [Ghost](adr/9999-missing.md)\n")
       (spit (str (fs/path dir "CHANGELOG.md"))
             "## v1.0.0 - 2026-12-25\n### Added\n- **Feature:** Real user-visible change description.\n")
+      (spit (str (fs/path dir "src" "bb_agent" "version.clj")) "(ns bb-agent.version)\n(def v \"v0.9.9\")\n")
       (let [bad (wc/audit-docs-drift (str dir))]
         (is (true? (:applicable? bad)))
         (is (false? (:ok? bad)))
-        (is (= ["0002-two.md"] (:unindexed-adrs bad))))
+        (is (= ["0002-two.md"] (:unindexed-adrs bad)))
+        (is (= ["adr/9999-missing.md"] (:broken-index-links bad)))
+        (is (= {:version-clj "v0.9.9" :changelog "v1.0.0"} (:version-mismatch bad))))
       (spit (str (fs/path dir "docs" "INDEX.md"))
             "- [ADR 0001](adr/0001-one.md)\n- [ADR 0002](adr/0002-two.md)\n")
+      (spit (str (fs/path dir "src" "bb_agent" "version.clj")) "(ns bb-agent.version)\n(def v \"v1.0.0\")\n")
       (let [good (wc/audit-docs-drift (str dir))]
         (is (true? (:ok? good)))
         (is (empty? (:unindexed-adrs good)))
+        (is (empty? (:broken-index-links good)))
+        (is (nil? (:version-mismatch good)))
         (is (empty? (:what-changed-stubs good))))
       (finally
         (fs/delete-tree dir)))))

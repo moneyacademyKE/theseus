@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.106.0 - 2026-12-28
+
+### Improved — Change Intelligence, Mechanical Factual-Drift Gate & Brain Sync (ADR 0308)
+
+- **Code-Safe `strip-markdown` & Structured Change Intelligence (`src/bb_agent/what_changed.clj`, `test/bb_agent/what_changed_test.clj`):** Protected inline code spans during markdown stripping so `*` inside globs/regexes (`src/**/*.clj`, `test/.*\.clj`, `0291-*.md`) survives verbatim; added `change-intelligence` data API, `(+N more)` highlight counts in `render-since`, and `--max N` / `--json` flags in `bb what-changed`.
+- **Expanded Factual-Drift Gate (`src/bb_agent/what_changed.clj`, `src/bb_agent/doctor.clj`):** Extended `audit-docs-drift` and `bb doctor` `:docs-drift` to catch broken relative links in `docs/INDEX.md` (`:broken-index-links`) and `src/bb_agent/version.clj` vs. `CHANGELOG.md` mismatches (`:version-mismatch`).
+- **Brain Knowledge Sync (`/Users/moe/Theseus/brain/knowledge/`):** Updated `repl-driven-development.md` (`v2.105.0`, `test/**/*.clj` `:repl-gate` exemption, Crystallizer hygiene, Option A Blood REPL) and `execution-discipline.md` (`--new` / `THESEUS_CLI_ISOLATE=1`, `bb heal --apply` ephemeral pruning, `blood-session-scan`, `blood-brain-search`).
+
+### Verification
+
+- `bb lint` on `what_changed.clj`, `doctor.clj`, `what_changed_test.clj` → **`errors: 0, warnings: 0`**, exit `0`.
+- `bb-agent.what-changed-test` → **`11` tests, `64` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.105.0 - 2026-12-28
 
 ### Added — Wave 15: Full `blood-brain-search` Surface Parity, 100% Fast-Unit Roster Closure & Cleanup (6-Worker `--new` Swarm, ADR 0307)

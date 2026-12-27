@@ -364,7 +364,8 @@
          :message (format "%d trajectory fixture(s) (%.1f KB)" (count files) (/ bytes 1024.0))}))))
 
 (defn- check-docs-drift []
-  (let [{:keys [applicable? ok? adr-count unindexed-adrs what-changed-stubs]}
+  (let [{:keys [applicable? ok? adr-count unindexed-adrs broken-index-links
+                what-changed-stubs version-mismatch]}
         (try (what-changed/audit-docs-drift) (catch Exception _ {:applicable? false :ok? true}))]
     (cond
       (not applicable?)
@@ -372,12 +373,16 @@
 
       ok?
       {:check :docs-drift :status :ok
-       :message (str "All " adr-count " ADRs indexed; what-changed clean")}
+       :message (str "All " adr-count " ADRs indexed; 0 broken links; version synced; what-changed clean")}
 
       :else
       {:check :docs-drift :status :warning
        :message (str (count unindexed-adrs) " unindexed ADR(s), "
-                     (count what-changed-stubs) " stubbed what-changed point(s)")})))
+                     (count broken-index-links) " broken INDEX link(s), "
+                     (count what-changed-stubs) " stubbed what-changed point(s)"
+                     (when version-mismatch
+                       (str ", version mismatch (version.clj=" (:version-clj version-mismatch)
+                            " vs CHANGELOG=" (:changelog version-mismatch) ")")))})))
 
 (defn run-checks
   ([] (run-checks {}))
