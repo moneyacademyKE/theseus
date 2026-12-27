@@ -16,6 +16,7 @@
   `bindings-map` is the injection point: a symbol -> fn map a SCI or
   run_workflow script can splice into its environment."
   (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-bankai-sync :as bbsync]
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-verify :as bv]
             [bb-agent.blood-repl :as brepl]
@@ -59,6 +60,28 @@
   "List the built-in formula preset names."
   ([] (bbk-presets {}))
   ([opts] (safely #(bankai/formula-presets opts))))
+
+;; ---------------------------------------------------------------------------
+;; blood-bankai-sync - the Beads -> BloodBankai migration
+;; ---------------------------------------------------------------------------
+
+(defn bbk-sync-plan
+  "Plan the Beads -> BloodBankai migration without touching the store.
+
+  `beads` is a seq of Beads bead maps; `existing-tasks` is the task list
+  already in the BloodBankai store. Returns the plan the sync module
+  computes: {:to-create [...] :skipped [...] :existing-count n}."
+  [beads existing-tasks]
+  (safely #(bbsync/plan-sync beads existing-tasks)))
+
+(defn bbk-sync!
+  "Create the BloodBankai tasks missing for `beads`.
+
+  With one argument the opts map is empty; with two it carries :dry-run?
+  :cwd :bin :existing-tasks plus anything `blood-bankai` accepts
+  (:timeout :extra-env). A dry run plans and creates nothing."
+  ([beads] (bbk-sync! beads {}))
+  ([beads opts] (safely #(bbsync/sync! beads opts))))
 
 ;; ---------------------------------------------------------------------------
 ;; bloodunison / blood-verify - the compiler bridge
@@ -123,6 +146,8 @@
    ['bbk-ready "List the tasks an agent may start now, in policy order."]
    ['bbk-create! "File a new task in the bloodbankai store."]
    ['bbk-presets "List the built-in formula preset names."]
+   ['bbk-sync-plan "Plan the Beads -> BloodBankai migration."]
+   ['bbk-sync! "Create the BloodBankai tasks missing for a set of beads."]
    ['bu-eval "Evaluate one expression with bloodunison."]
    ['bu-type "Report the inferred type of one expression."]
    ['bu-hash "Content hash of one expression."]

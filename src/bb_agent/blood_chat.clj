@@ -10,6 +10,7 @@
   throws), and every delegate is reached through a plain var so tests can
   with-redefs it instead of shelling out to a real binary."
   (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-bankai-sync :as sync]
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-repl :as repl]
             [bb-agent.blood-unison :as unison]
@@ -31,6 +32,11 @@
     []
     (vec (remove str/blank? (str/split (str s) #"\s+")))))
 
+(defn- apply-flag?
+  "True for the `--apply` switch, in any casing."
+  [tok]
+  (and (string? tok) (= "--apply" (str/lower-case (str/trim tok)))))
+
 (defn parse-command
   "Parse one chat line into a plain map. Never throws, never calls out.
 
@@ -41,6 +47,7 @@
     :bankai    `/blood bankai <args...>`  (:args holds the argv)
     :unison    `/blood unison <args...>`  (:args holds the argv)
     :repl      `/blood repl <expr>`       (:expr holds the whole remainder)
+    :sync      `/blood sync [--apply]`    (:apply? is true when --apply is given)
     :unknown   a subcommand we do not own (:subcommand holds it)
     :not-blood the line is not a /blood command at all
 
@@ -64,6 +71,9 @@
           (= "unison" sub) {:command :unison :args (vec more)}
           (= "repl" sub) {:command :repl
                          :expr (str/trim (subs tail (count raw-sub)))}
+          (= "sync" sub) {:command :sync
+                          :apply? (boolean (some apply-flag? more))
+                          :args (vec (remove apply-flag? more))}
           :else {:command :unknown :subcommand sub :args (vec more)})))))
 
 ;; ---------------------------------------------------------------------------
@@ -81,13 +91,16 @@
     "  /blood bankai <args...>   run the bloodbankai task-store binary"
     "  /blood unison <args...>   run the bloodunison compiler bridge"
     "  /blood repl <expr>        evaluate a Blood expression; the session persists"
+    "  /blood sync [--apply]     sync Beads tasks into the BloodBankai store"
     "  /blood help               show this message"
     ""
     "Examples:"
     "  /blood doctor"
     "  /blood bankai list --human"
     "  /blood unison version"
-    "  /blood repl assert triple(4) == 12"]))
+    "  /blood repl assert triple(4) == 12"
+    "  /blood sync"
+    "  /blood sync --apply"]))
 
 ;; ---------------------------------------------------------------------------
 ;; Rendering (total)
@@ -148,6 +161,57 @@
             (fn []
               (render-receipt (bankai/run-cmd! args (or (:bankai opts) {}))
                               "bloodbankai"))))))
+
+(defn- count-label
+  "A count with a pluralized noun: 1 task, 3 tasks."
+  [n noun]
+  (str n " " noun (when (not= 1 n) "s")))
+
+(defn- render-sync
+  "Render one sync result as plain text.
+
+  A missing binary is a graceful sentence; a failed create says how many of
+  the planned tasks actually landed. Every summary carries the same three
+  counts - to create, created, skipped - so a reader on a phone never has to
+  guess which number moved."
+  [result apply?]
+  (let [planned (count (:planned result))
+        created (count (:created result))
+        skipped (count (:skipped result))
+        dry? (if (contains? result :dry-run?)
+               (boolean (:dry-run? result))
+               (not apply?))
+        counts (str (count-label planned "task") " to create, "
+                    (count-label created "task") " created, "
+                    (count-label skipped "task") " skipped")]
+    (cond
+      (= :binary-missing (:error result))
+      "bloodbankai binary not found. Install it, or point the environment at it."
+
+      (= :list-failed (:error result))
+      "blood sync could not read the existing task store. Nothing was created."
+
+      (= :create-failed (:error result))
+      (str "Applied: " created " of " planned " created, "
+           (max 0 (- planned created)) " failed, "
+           (count-label skipped "task") " skipped.")
+
+      (not (:ok? result))
+      "blood sync failed."
+
+      dry?
+      (str "Dry run: " counts ". Nothing written - re-run with --apply.")
+
+      :else
+      (str "Applied: " counts "."))))
+
+(defn- sync-text [parsed opts]
+  (let [apply? (boolean (:apply? parsed))
+        beads (or (:beads opts) [])
+        sync-opts (merge (:sync opts) {:dry-run? (not apply?)})]
+    (safe "blood sync"
+          (fn []
+            (render-sync (sync/sync! beads sync-opts) apply?)))))
 
 (defn- unison-text [parsed opts]
   (let [args (vec (:args parsed))]
@@ -216,6 +280,9 @@
     :unison        run opts forwarded to bb-agent.blood-unison
     :repl          run opts forwarded to bb-agent.blood-repl
     :doctor        run opts forwarded to bb-agent.blood-doctor
+    :beads         the Beads beads to sync (default: none)
+    :sync          run opts forwarded to bb-agent.blood-bankai-sync; the
+                  operator's --apply decides :dry-run?, never the ambient opts
 
   Returns a string, always. A missing binary, an unknown subcommand and a
   delegate that throws all come back as prose, never as a stack trace. An
@@ -230,4 +297,5 @@
       :bankai (bankai-text parsed opts)
       :unison (unison-text parsed opts)
       :repl (repl-text parsed opts)
+      :sync (sync-text parsed opts)
       (unknown-text parsed))))

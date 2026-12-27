@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.96.0 - 2026-12-27
+
+### Added — Wave 7: REPL History CLI, Sync Surfaces, Latency Watch & `docs/INDEX.md` (6-Worker Max Swarm, ADR 0298)
+
+Built via a 6-worker max-parallel **`theseus v2.95.0`** swarm with 100% disjoint file ownership:
+
+- **REPL History CLI Wiring (`bb.edn`, `test/bb_agent/blood_repl_cli_test.clj`):** Wired `bb-agent.blood-repl-history` into `bb blood:repl` (`BLOOD_REPL_HISTORY` / `BLOOD_REPL_SESSION`, startup load, interactive append, session save, `:history` / `:save`). Fixed `'blood:repl` symbol-key lookup in the test.
+- **Code Mode Sync Helpers (`src/bb_agent/blood_codemode.clj`, `test/bb_agent/blood_codemode_sync_test.clj`, `test/bb_agent/blood_codemode_test.clj`):** Added `bbk-sync-plan` and `bbk-sync!` wrapped in `safely` and exposed via `helper-entries` (`helpers-doc` + `bindings-map`).
+- **Telegram/CLI `/blood sync [--apply]` (`src/bb_agent/blood_chat.clj`, `test/bb_agent/blood_chat_sync_test.clj`):** Dry-run by default (`:dry-run? (not apply?)`), phone-readable counts, graceful `:binary-missing` and exception prose.
+- **Standalone Read-Only Sync CLI (`src/bb_agent/blood_sync_cli.clj`, `test/bb_agent/blood_sync_cli_test.clj`):** `--beads-file`, `--apply`, `--limit`, `--help`; read-only EDN loader; fixed inverted `--limit` guard.
+- **Latency Drift & Missing-Binary Watcher (`src/bb_agent/blood_health_watch.clj`, `test/bb_agent/blood_health_watch_test.clj`):** Atomic EDN baseline (`bb-agent.atomic-io`), `default-regression-pct` `25.0`, pure `compare-reports`, `check!`, `format-alerts`.
+- **`docs/INDEX.md` Refresh:** Added verified links for ADRs `0293`–`0297` and `docs/BLOOD_HYBRID.md`; noted `0291`/`0292` unlinked until backfilled (`NO_BROKEN_TARGETS`).
+
+### Verification
+
+- `bb lint` (all 10 Wave 7 source/test files) → **`errors: 0, warnings: 0`**, exit `0`.
+- `blood-repl-cli-test` + `blood-codemode-test` + `blood-codemode-sync-test` + `blood-chat-test` + `blood-chat-sync-test` + `blood-sync-cli-test` + `blood-health-watch-test` + `blood-hybrid-e2e-test` → **`151` tests, `728` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.95.0 - 2026-12-27
 
 ### Added — Wave 6: ADRs `0293`–`0296`, Beads→Bankai Sync, REPL History & Hybrid E2E Suite (4-Worker Swarm, ADR 0297)
