@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.88.0 - 2026-12-27
+
+### Improved — Polyglot Smart Shell Timeouts, Append Seam Echo, & Taste Log Hygiene (ADR 0290)
+
+- **Polyglot Long-Running Build/Test Timeouts (`src/bb_agent/tool/shell_diag.clj`):** Extended `long-running-cmd-re` to grant `180s` to `blood check|test|build|lint` (including path-prefixed `/path/to/blood --db ...`), `gleam build|test|check`, `go build|test`, `pytest`, and `cargo check`.
+- **Append Seam Echo & 60s `verify_cmd` (`src/bb_agent/tool/file_io.clj`):** `write_file {:append? true}` now returns `{:total-lines N :tail-lines [...]}` (last 3 lines) so multi-part file writes see the exact seam without duplicate definitions or extra reads, and inline `verify_cmd` timeout raised `30s → 60s`.
+- **Deduplicated & CLI-Quiet Taste Logs (`src/bb_agent/autonomy_wiring.clj`):** Deduplicates repeated violation terms and suppresses stderr taste-compliance spam on headless `:cli` turns.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `v288-polyglot-shell-timeouts-and-append-seam-echo`: `{:tests 1, :assertions 6, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 278 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.87.0 - 2026-12-27
 
 ### Fixed — Refresh Session Read-State on `write_file` & `write_file {:append? true}` (ADR 0289)

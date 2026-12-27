@@ -3,7 +3,7 @@
   (:require [clojure.string :as str]))
 
 (def ^:private long-running-cmd-re
-  #"(?i)(?:^|[;&|]\s*)(?:bb\s+(?:test|certify|binary|chaos|stress|e2e)\b|yt-dlp\b|ffmpeg\b|cargo\s+(?:build|test|clippy)\b|docker\s+build\b|gradle\b|mvn\b|git\s+(?:clone|push|fetch)\b)")
+  #"(?i)(?:^|[;&|]\s*)(?:bb\s+(?:test|certify|binary|chaos|stress|e2e)\b|yt-dlp\b|ffmpeg\b|cargo\s+(?:build|test|clippy|check)\b|docker\s+build\b|gradle\b|mvn\b|git\s+(?:clone|push|fetch)\b|(?:[^\s]*/)?blood\b[^\n;&|]*\b(?:check|test|build|lint)\b|gleam\s+(?:build|test|check)\b|go\s+(?:build|test)\b|pytest\b)")
 
 (def long-shell-timeout-ms 180000)
 

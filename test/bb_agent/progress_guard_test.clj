@@ -17,6 +17,7 @@
             [bb-agent.taste :as taste]
             [bb-agent.telegram-lifecycle :as tg]
             [bb-agent.tool :as tool]
+            [bb-agent.tool.shell-diag :as shell-diag]
             [bb-agent.truncation :as trunc]
             [bb-agent.usage :as usage]
             [bb-agent.workflow :as workflow]
@@ -618,5 +619,24 @@
         (is (= :ok (:status ed))
             (str "edit_file right after write_file + append must not trip stale-read guard: " (:error/message ed)))
         (is (= "line1\nline2\nline3-fixed\n" (slurp p))))
+      (finally
+        (fs/delete-tree dir)))))
+
+(deftest v288-polyglot-shell-timeouts-and-append-seam-echo
+  (is (= 180000 (shell-diag/smart-default-timeout-ms "/Users/moe/.blood/bin/blood --db /tmp/db check foo.blood" nil)))
+  (is (= 180000 (shell-diag/smart-default-timeout-ms "cd /tmp/x && blood test foo.blood" nil)))
+  (is (= 180000 (shell-diag/smart-default-timeout-ms "gleam test" nil)))
+  (is (= 180000 (shell-diag/smart-default-timeout-ms "go test ./..." nil)))
+  (is (nil? (shell-diag/smart-default-timeout-ms "ls -la" nil)))
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-v288-"}))
+        p (str (fs/path dir "seam.blood"))
+        cfg {:cwd dir :session/id "v288-sess" :approval/mode :auto}]
+    (try
+      (tool/handle-tool-request {:tool/name "write_file" :approval/policy :auto-all
+                                 :tool/args {:path p :content "a\nb\n"}} cfg)
+      (let [w2 (tool/handle-tool-request {:tool/name "write_file" :approval/policy :auto-all
+                                          :tool/args {:path p :content "c\nd\n" :append? true}} cfg)]
+        (is (= 4 (:total-lines w2)))
+        (is (= ["b" "c" "d"] (:tail-lines w2))))
       (finally
         (fs/delete-tree dir)))))

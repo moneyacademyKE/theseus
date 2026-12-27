@@ -310,6 +310,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0287 — DeepSeek/DSML Phantom Tool-Call Detection & Safe Synthesis Guard (`v2.85.0`)](adr/0287-v2-85-0-dsml-phantom-tool-detection-and-safe-synthesis-guard.md)
 - [ADR 0288 — Self-Heal Nudge on Phantom XML/DSML Tool Markup & Honest Exhaustion Message (`v2.86.0`)](adr/0288-v2-86-0-phantom-xml-self-heal-nudge-and-honest-exhaustion.md)
 - [ADR 0289 — Refresh Session Read-State on `write_file` & `write_file {:append? true}` (`v2.87.0`)](adr/0289-v2-87-0-write-file-refresh-read-state.md)
+- [ADR 0290 — Polyglot Smart Shell Timeouts, Append Seam Echo, & Deduplicated Taste Logs (`v2.88.0`)](adr/0290-v2-88-0-polyglot-shell-timeouts-append-seam-and-taste-log-hygiene.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

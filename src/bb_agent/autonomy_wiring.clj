@@ -466,8 +466,8 @@
                      (action-receipts/unbacked-claims (:assistant/final completed)
                                                        (:tool/results completed))
                      (catch Throwable t (log-err "unbacked-claims" t) []))]
-      (when (seq (:violations taste-comp))
-        (log-err "taste-compliance" (ex-info (str "Taste violations in reply: " (pr-str (mapv :term (:violations taste-comp)))) {})))
+      (when (and (seq (:violations taste-comp)) (not= :cli (:surface cfg)))
+        (log-err "taste-compliance" (ex-info (str "Taste violations in reply: " (pr-str (vec (distinct (map :term (:violations taste-comp)))))) {})))
       (when (seq unbacked)
         (log-err "unbacked-claims" (ex-info (str "Unbacked claim kinds in reply: " (pr-str unbacked)) {})))
       (cond-> {:unbacked-claims unbacked}

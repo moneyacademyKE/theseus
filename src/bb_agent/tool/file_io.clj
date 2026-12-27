@@ -288,16 +288,22 @@
         (spit (str target) content :append true)
         (aio/write-atomic-file! target content))))
   (search/evict-search-text-cache! target)
-  (when-let [sid (:session/id args)]
-    (mark-fully-read! sid target (if append? (slurp (str target)) content)))
-  (let [vcmd (or (:verify_cmd args) (get args "verify_cmd"))
+  (let [final-text (if append? (slurp (str target)) content)
+        _ (when-let [sid (:session/id args)]
+            (mark-fully-read! sid target final-text))
+        append-seam (when append?
+                      (let [lines (str/split-lines (str final-text))]
+                        {:total-lines (count lines)
+                         :tail-lines (vec (take-last 3 lines))}))
+        vcmd (or (:verify_cmd args) (get args "verify_cmd"))
         vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
         verify-res (when (and (string? vcmd) (not (str/blank? vcmd)))
-                     ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 30000))]
+                     ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 60000))]
     (merge (common/ok-result "write_file"
                              (cond-> {:path (str target)
                                       :bytes bytes
                                       :append? (boolean append?)}
+                               append-seam (merge append-seam)
                                verify-res (assoc :verify verify-res)))
            (when snapshot {:snapshot snapshot}))))
 
