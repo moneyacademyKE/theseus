@@ -1,5 +1,5 @@
 (ns bb-agent.progress-guard
-  "Pure, progress-aware anti-runaway watchdog (v2.41.0, ADR 0242).
+  "Pure, progress-aware anti-runaway watchdog (v2.41.0, ADR 0242; v2.83.0, ADR 0285).
 
    Detects zero-progress churn in ~2 minutes instead of waiting for a 15-minute
    wall-clock seatbelt:
@@ -30,7 +30,8 @@
    :stagnant-plan-nudge 25
    :stagnant-plan-stop 40
    ;; Sliding no-progress clock (8 min): resets on every verified milestone
-   ;; (passing test, plan advance, non-churn file mutation, or file delivery).
+   ;; (passing test/check/build or inline verify_cmd, plan advance, non-churn
+   ;; file mutation, or file delivery).
    ;; Never kills a healthy turn mid-finish; stops genuine spins quickly.
    :max-stagnant-ms (* 8 60 1000)
    ;; One-shot finish-up pacing nudge (10 min): accelerates slow turns to wrap
@@ -50,11 +51,17 @@
     :last-progress-ms (long now-ms)
     :pacing-nudged? false}))
 
+(defn- inline-verify-passed? [res]
+  (or (true? (get-in res [:verify :ok?]))
+      (true? (get-in res [:result :verify :ok?]))))
+
 (defn- verification-passed? [req res]
   (and (= :ok (:status res))
        (let [tname (:tool/name req)
              args (:tool/args req)]
-         (or (and (= "run_workflow" tname)
+         (or (and (contains? edit-tools tname)
+                  (inline-verify-passed? res))
+             (and (= "run_workflow" tname)
                   (map? (:result res))
                   (true? (:ok? (:result res)))
                   (or (contains? (:result res) :lint)
@@ -62,7 +69,7 @@
              (and (= "repl_eval" tname)
                   (= "test" (some-> (:action args) str str/lower-case)))
              (and (= "shell" tname)
-                  (boolean (re-find #"(?i)\b(test|lint|certify|chaos|verify|anti-slop)\b"
+                  (boolean (re-find #"(?i)\b(test|lint|certify|chaos|verify|anti-slop|check|build)\b"
                                     (str (or (:cmd args) (:command args) "")))))))))
 
 (defn- plan-progressed? [req res]
@@ -75,10 +82,18 @@
   (and (= :ok (:status res))
        (contains? delivery-tools (:tool/name req))))
 
-(defn- edit-path [req]
+(defn- edit-paths [req]
   (when (contains? edit-tools (:tool/name req))
-    (let [a (:tool/args req)]
-      (or (:path a) (:file_path a) (:filename a) (:file a)))))
+    (let [a (:tool/args req)
+          single (or (:path a) (:file_path a) (:filename a) (:file a))
+          batch (when (sequential? (:files a))
+                  (keep (fn [item]
+                          (when (map? item)
+                            (or (:path item) (:file_path item) (:filename item) (:file item))))
+                        (:files a)))]
+      (seq (map str (cond-> []
+                      single (conj single)
+                      (seq batch) (into batch)))))))
 
 (defn observe-round
   "Pure: update `tracker` from one round's `tool-requests` and `tool-results`.
@@ -112,9 +127,9 @@
          file-edits* (if (or verified? progressed?)
                        {}
                        (reduce (fn [m [req _res]]
-                                 (if-let [p (edit-path req)]
-                                   (update m (str p) (fnil inc 0))
-                                   m))
+                                 (reduce (fn [acc p] (update acc p (fnil inc 0)))
+                                         m
+                                         (edit-paths req)))
                                (:file-edits tracker)
                                pairs))
          rolled-back? (boolean (some #(and (= "run_workflow" (:tool/name %))
@@ -123,8 +138,9 @@
          productive-mutation? (and (not rolled-back?)
                                    (boolean
                                     (some (fn [[req res]]
-                                            (when (and (= :ok (:status res)) (edit-path req))
-                                              (<= (long (get file-edits* (str (edit-path req)) 0)) 3)))
+                                            (when (= :ok (:status res))
+                                              (some #(<= (long (get file-edits* % 0)) 3)
+                                                    (edit-paths req))))
                                           pairs)))
          last-progress* (if (or verified? progressed? delivered? productive-mutation?)
                           now

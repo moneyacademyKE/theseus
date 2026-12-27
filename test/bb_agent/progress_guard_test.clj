@@ -516,3 +516,48 @@
                                 {:now-ms t1})]
       (is (= t0 (:last-progress-ms (:tracker obs)))
           "rolled-back edit must not reset stagnant clock"))))
+
+(deftest v283-progress-guard-inline-verify-check-build-and-batch-edits
+  (testing "inline verify_cmd {:verify {:ok? true}} resets edit churn and stagnant clock"
+    (let [t0 1000000
+          t1 (+ t0 (* 7 60 1000))
+          req {:tool/name "edit_file" :tool/args {:path "lsp.blood" :verify_cmd "blood check lsp.blood"}}
+          fail-res {:tool/name "edit_file" :status :ok :verify {:ok? false :exit/code 1}}
+          pass-res {:tool/name "edit_file" :status :ok :verify {:ok? true :exit/code 0}}
+          after-9 (nth (iterate #(pg/observe-round (:tracker %) [req] [fail-res] {:now-ms t0})
+                                {:tracker (pg/new-tracker t0)}) 9)
+          ;; 10th edit passes inline verify_cmd -> must NOT fire :same-file-edit-churn or :stagnant-clock!
+          r10 (pg/observe-round (:tracker after-9) [req] [pass-res] {:now-ms t1})]
+      (is (= :ok (:verdict r10))
+          "passing inline verify_cmd on 10th edit must not halt with :same-file-edit-churn")
+      (is (= {} (:file-edits (:tracker r10))))
+      (is (= t1 (:last-progress-ms (:tracker r10))))))
+  (testing "inline verify_cmd {:verify {:ok? false}} still catches genuine churn"
+    (let [req {:tool/name "edit_file" :tool/args {:path "a.blood" :verify_cmd "blood check a.blood"}}
+          fail-res {:tool/name "edit_file" :status :ok :verify {:ok? false :exit/code 1}}
+          after-9 (nth (iterate #(pg/observe-round (:tracker %) [req] [fail-res])
+                                {:tracker (pg/new-tracker)}) 9)
+          r10 (pg/observe-round (:tracker after-9) [req] [fail-res])]
+      (is (= :synthesize (:verdict r10)))
+      (is (= :same-file-edit-churn (:reason r10)))))
+  (testing "shell check/build commands count as verified progress"
+    (let [t0 1000000
+          t1 (+ t0 (* 6 60 1000))
+          tr0 (pg/new-tracker t0)
+          obs (pg/observe-round tr0
+                                [{:tool/name "shell" :tool/args {:cmd "blood check store_report.blood"}}]
+                                [{:tool/name "shell" :status :ok}]
+                                {:now-ms t1})]
+      (is (= :ok (:verdict obs)))
+      (is (= t1 (:last-progress-ms (:tracker obs))))))
+  (testing "batch edit_file :files credits productive mutation and tracks every edited path"
+    (let [t0 1000000
+          t1 (+ t0 (* 4 60 1000))
+          tr0 (pg/new-tracker t0)
+          req {:tool/name "edit_file" :tool/args {:files [{:path "a.blood" :content "x"}
+                                                          {:path "b.blood" :content "y"}]}}
+          res {:tool/name "edit_file" :status :ok :batch? true :count 2}
+          obs (pg/observe-round tr0 [req] [res] {:now-ms t1})]
+      (is (= :ok (:verdict obs)))
+      (is (= t1 (:last-progress-ms (:tracker obs))))
+      (is (= {"a.blood" 1 "b.blood" 1} (:file-edits (:tracker obs)))))))

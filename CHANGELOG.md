@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.83.0 - 2026-12-27
+
+### Fixed — Credit Inline `:verify_cmd`, `shell` `check|build`, & Batch `edit_file :files` in `progress_guard` (ADR 0285)
+
+- **Inline `:verify_cmd` Progress Credit (`src/bb_agent/progress_guard.clj`):** `verification-passed?` now checks `(true? (get-in res [:verify :ok?]))` (and nested `:result :verify :ok?`) on `write_file`/`edit_file`/`clj_edit`/`hashline_edit`/`patch_file`, resetting `:file-edits` and `:last-progress-ms` immediately when inline `:verify_cmd` passes so healthy turns never false-halt with `:same-file-edit-churn` or `:stagnant-clock` on victory.
+- **`shell` `check|build` Verification Credit (`src/bb_agent/progress_guard.clj`):** Extended `shell` verification detection with `check|build` so passing compiler checks and builds reset progress clocks.
+- **Batch `edit_file :files` Path Tracking (`src/bb_agent/progress_guard.clj`):** Replaced single-path `edit-path` with `edit-paths` covering batched `:files` edits so multi-file mutations credit `productive-mutation?`.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `v283-progress-guard-inline-verify-check-build-and-batch-edits`: `{:tests 1, :assertions 9, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 273 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.82.0 - 2026-12-27
 
 ### Fixed — Add `combo` & `opencrabs` (200K Window / 40K Output Cap) to `model-token-prefixes` (ADR 0284)
