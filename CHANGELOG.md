@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.91.0 - 2026-12-27
+
+### Added — Babashka + Blood Hybrid Adapters (`blood_bankai.clj` & `blood_unison.clj`, ADR 0293)
+
+- **`blood_bankai` Adapter (`src/bb_agent/blood_bankai.clj`):** Zero-new-dep Babashka bridge over `/Users/moe/.local/bin/bloodbankai` (`:bin` / `$BLOODBANKAI_BIN` overridable, graceful `{:ok? false :error :binary-missing}` when absent, `15s` timeout). Supports `init!`, `create!`, `list-tasks` (`:human?`), `ready`, `show`, `prime`, `pipeline`, `formula-presets`, `snapshot!`, and `branch-list`, plus JSON/plain-text `parse-output`.
+- **`blood_unison` Adapter (`src/bb_agent/blood_unison.clj`):** Zero-new-dep Babashka bridge over `/Users/moe/.local/bin/bloodunison` (`:bin` / `$BLOODUNISON_BIN` overridable, graceful `{:ok? false :error :binary-missing}`, bounded `deref` timeout with `p/destroy-tree`). Supports `version`, `eval-expr`, `type-expr`, `hash-expr`, `format-expr`, `lsp-diag`, `verify`, and `metrics`.
+- Built via a 2-worker parallel **`theseus v2.90.0`** swarm with zero file collisions; verified live against both native Blood binaries.
+
+### Verification
+
+- `bb-agent.blood-bankai-test` → `9` tests, `87` assertions, `0` failures, `0` errors.
+- `bb-agent.blood-unison-test` → `6` tests, `80` assertions, `0` failures, `0` errors.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.90.0 - 2026-12-27
 
 ### Improved — File-Edit Safety, 60s `verify_cmd` Parity, Delimiter Warnings & Stale Lock Hygiene (ADR 0292)
