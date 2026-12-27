@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.90.0 - 2026-12-27
+
+### Improved — File-Edit Safety, 60s `verify_cmd` Parity, Delimiter Warnings & Stale Lock Hygiene (ADR 0292)
+
+- **Shared `60s` `verify_cmd` Timeout (`src/bb_agent/tool/file_edit.clj`):** Replaced all 3 missed hardcoded `30000` ms `run-verify-cmd!` calls (`edit-files-batch!`, write branch, edit branch) with a single `default-verify-cmd-timeout-ms` (`60000`), matching `file_io.clj` (`v2.88.0`).
+- **Batch Error Context (`src/bb_agent/tool/file_edit.clj`):** When a `:files` batch item fails without `:path`, error output now names the batch index and received keys (e.g. `Batch edit failed on item #0 (keys: [:old_text]): ...`) plus `:failed-index`.
+- **Actionable `old_text` Recovery Hint (`src/bb_agent/tool/file_edit.clj`):** `old_text not found` errors with a nearest line now instruct the model not to resend the same `old_text` and point to the exact line range to re-read or replace via `start_line`/`end_line`.
+- **Non-Blocking Delimiter-Balance Warnings (`src/bb_agent/tool/file_edit.clj`):** Added comment/string-aware `delimiter-balance` + `delimiter-transition-warning` for `.blood`, `.rs`, `.go`, `.js`, `.ts`, `.tsx`, `.jsx`, `.java`, `.c`, `.h`, `.cpp`, `.hpp`, `.css`, `.json`. Attaches `:warnings` only when an edit transitions a file from balanced to unbalanced (never blocks).
+- **Stale `.cli-thread-*.lock` Hygiene (`src/bb_agent/state_hygiene.clj`):** Added `prune-stale-session-locks!` and `prune-stale-home-session-locks!` (built by `theseus v2.89.0` swarm worker) with 5-guard verification (name pattern, regular non-symlink, 0-byte, mtime > TTL, re-checked under OS lock before unlink).
+
+### Verification
+
+- `bb -e ...`: `bb-agent.file-edit-swarm-fixes-test` + `bb-agent.state-hygiene-lock-test` → `17` tests, `66` assertions, `0` failures, `0` errors.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.89.0 - 2026-12-27
 
 ### Improved — Parallel Swarm Fan-Out, Untracked Worktree Diffs, Workspace Leases & Schema Parity (ADR 0291)

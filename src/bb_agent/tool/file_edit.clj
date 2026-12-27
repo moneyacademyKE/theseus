@@ -13,6 +13,80 @@
             [bb-agent.tool.path :as path]
             [clojure.string :as str]))
 
+(def default-verify-cmd-timeout-ms 60000)
+
+(def ^:private brace-check-exts
+  #{"blood" "rs" "go" "js" "ts" "tsx" "jsx" "java" "c" "h" "cpp" "hpp" "css" "json"})
+
+(defn- delimiter-check-path? [p]
+  (when (string? p)
+    (let [ext (some-> (fs/extension p) str/lower-case)]
+      (contains? brace-check-exts ext))))
+
+(defn delimiter-balance
+  "Pure, comment/string-aware delimiter counter for brace languages.
+   Returns {:ok? bool :unclosed char-or-nil :unexpected char-or-nil :line line-no}."
+  [content]
+  (let [s (str content)
+        n (count s)
+        match-open {\) \( \] \[ \} \{}]
+    (loop [i 0 line 1 state :code stack []]
+      (if (>= i n)
+        (if (empty? stack)
+          {:ok? true}
+          (let [[ch ln] (peek stack)]
+            {:ok? false :unclosed ch :line ln}))
+        (let [ch (.charAt s i)
+              nxt (when (< (inc i) n) (.charAt s (inc i)))]
+          (case state
+            :line-comment
+            (recur (inc i) (if (= ch \newline) (inc line) line)
+                   (if (= ch \newline) :code :line-comment) stack)
+
+            :block-comment
+            (if (and (= ch \*) (= nxt \/))
+              (recur (+ i 2) line :code stack)
+              (recur (inc i) (if (= ch \newline) (inc line) line) :block-comment stack))
+
+            :dquote
+            (cond
+              (and (= ch \\) nxt) (recur (+ i 2) (if (= nxt \newline) (inc line) line) :dquote stack)
+              (= ch \") (recur (inc i) line :code stack)
+              :else (recur (inc i) (if (= ch \newline) (inc line) line) :dquote stack))
+
+            :squote
+            (cond
+              (and (= ch \\) nxt) (recur (+ i 2) (if (= nxt \newline) (inc line) line) :squote stack)
+              (= ch \') (recur (inc i) line :code stack)
+              :else (recur (inc i) (if (= ch \newline) (inc line) line) :squote stack))
+
+            :code
+            (cond
+              (and (= ch \/) (= nxt \/)) (recur (+ i 2) line :line-comment stack)
+              (and (= ch \/) (= nxt \*)) (recur (+ i 2) line :block-comment stack)
+              (= ch \") (recur (inc i) line :dquote stack)
+              (= ch \') (recur (inc i) line :squote stack)
+              (contains? #{\( \[ \{} ch) (recur (inc i) line :code (conj stack [ch line]))
+              (contains? #{\) \] \}} ch)
+              (if (and (seq stack) (= (first (peek stack)) (get match-open ch)))
+                (recur (inc i) line :code (pop stack))
+                {:ok? false :unexpected ch :line line})
+              :else (recur (inc i) (if (= ch \newline) (inc line) line) :code stack))))))))
+
+(defn delimiter-transition-warning
+  "Return a non-blocking warning string ONLY when an edit transitions a supported
+   brace-language file from balanced to unbalanced delimiters."
+  [path before after]
+  (when (delimiter-check-path? path)
+    (let [b (delimiter-balance before)
+          a (delimiter-balance after)]
+      (when (and (:ok? b) (not (:ok? a)))
+        (if (:unexpected a)
+          (str "Unbalanced delimiters introduced in " path ": unexpected '"
+               (:unexpected a) "' near line " (:line a))
+          (str "Unbalanced delimiters introduced in " path ": unclosed '"
+               (:unclosed a) "' opened at line " (:line a)))))))
+
 ;; ---------- surgical edit_file ----------
 
 (defn- count-occurrences [haystack needle]
@@ -207,10 +281,15 @@
             (cond
               (zero? (count hits))
               (if-let [hint (nearest-line-hint file-lines needle-lines)]
-                {:error (str "old_text not found in file (exact or trimmed-line match). "
-                             "Closest match near line " (:line hint) ":\n" (:context hint))
-                 :nearest-line (:line hint)
-                 :nearest-context (:context hint)}
+                (let [nl (:line hint)
+                      lo (max 1 (- (long nl) 10))
+                      hi (min (count file-lines) (+ (long nl) 10))]
+                  {:error (str "old_text not found in file (exact or trimmed-line match). "
+                               "Closest match near line " nl ":\n" (:context hint)
+                               "\nTip: do NOT resend the same old_text — re-read lines "
+                               lo "-" hi " or use start_line/end_line.")
+                   :nearest-line nl
+                   :nearest-context (:context hint)})
                 {:error "old_text not found in file (exact or trimmed-line match)"})
 
               (> (count hits) 1)
@@ -327,12 +406,12 @@
   (let [items (vec (take 12 files))]
     (if (empty? items)
       (common/error-result "edit_file" "edit_file :files must be a non-empty array of file edit objects" {})
-      (loop [rem items acc []]
+      (loop [rem items idx 0 acc []]
         (if (empty? rem)
           (let [vcmd (or verify_cmd (get args "verify_cmd"))
                 vcwd (or cwd (System/getProperty "user.dir"))
                 verify-res (when (and (not preview) (string? vcmd) (not (str/blank? vcmd)))
-                             ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 30000))]
+                             ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd default-verify-cmd-timeout-ms))]
             (common/ok-result "edit_file"
                               (cond-> {:batch? true :count (count acc) :files acc}
                                 verify-res (assoc :verify verify-res))))
@@ -356,10 +435,14 @@
                                              :session/id (:session/id args)
                                              :preview preview))))]
             (if (= :error (:status res))
-              (common/error-result "edit_file"
-                                   (str "Batch edit failed on " (:path item*) ": " (:error/message res))
-                                   {:batch? true :applied acc :failed res})
-              (recur (rest rem) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))
+              (let [target-desc (if (and (map? item*) (not (str/blank? (str (:path item*)))))
+                                  (:path item*)
+                                  (str "item #" idx
+                                       (when (map? item*) (str " (keys: " (pr-str (vec (sort-by str (keys item*)))) ")"))))]
+                (common/error-result "edit_file"
+                                     (str "Batch edit failed on " target-desc ": " (:error/message res))
+                                     {:batch? true :failed-index idx :applied acc :failed res}))
+              (recur (rest rem) (inc idx) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))
 
 (defn edit-file! [{:keys [path preview] :as args}]
   (cond
@@ -374,7 +457,7 @@
           vcmd (or (:verify_cmd args) (get args "verify_cmd"))
           vcwd (or (:cwd args) (System/getProperty "user.dir"))]
       (if (and (= :ok (:status res)) (not preview) (string? vcmd) (not (str/blank? vcmd)))
-        (assoc res :verify ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 30000))
+        (assoc res :verify ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd default-verify-cmd-timeout-ms))
         res))
 
     :else
@@ -461,12 +544,14 @@
               (let [guard (if (true? preview)
                             (preview-write-verdict path)
                             (knowledge/guard-write! path))
+                    delim-warn (delimiter-transition-warning path original updated)
                     result (cond-> {:path (str target)
                                     :bytes bytes
                                     :mode (:mode tx)
                                     :replacements (:replacements tx)
                                     :changed? (not= original updated)}
-                             (:edits-applied tx) (assoc :edits-applied (:edits-applied tx)))]
+                             (:edits-applied tx) (assoc :edits-applied (:edits-applied tx))
+                             delim-warn (assoc :warnings [delim-warn]))]
                 (cond
                   (= :refused (:verdict guard))
                   (common/error-result "edit_file"
@@ -490,7 +575,7 @@
                     (let [vcmd (or (:verify_cmd args) (get args "verify_cmd"))
                           vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
                           verify-res (when (and (string? vcmd) (not (str/blank? vcmd)))
-                                       ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 30000))]
+                                       ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd default-verify-cmd-timeout-ms))]
                       (merge (common/ok-result "edit_file"
                                                (merge (cond-> result
                                                         verify-res (assoc :verify verify-res))
