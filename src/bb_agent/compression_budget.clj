@@ -11,6 +11,7 @@
 (def ^:private model-token-prefixes
   [["gemini-4" 256000] ["gemini-3" 256000] ["gemini-2" 256000] ["gemini-1.5" 256000]
    ["gpt-6" 256000] ["grok-4" 256000] ["claude-" 200000]
+   ["combo" 200000] ["opencrabs" 200000]
    ["infered/" 128000] ["gpt-5" 128000] ["gpt-4.1" 128000] ["gpt-4o" 128000] ["o3" 128000] ["o4" 128000]
    ["glm-5" 128000] ["kimi-k" 128000] ["minimax-m" 128000] ["muse-spark" 128000]
    ["deepseek" 64000] ["qwen" 64000] ["llama" 64000]])

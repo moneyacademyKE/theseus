@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.82.0 - 2026-12-27
+
+### Fixed — Add `combo` & `opencrabs` (200K Window / 40K Output Cap) to `model-token-prefixes` (ADR 0284)
+
+- **Uncap OpenCrabs `combo` Output & Context Window (`src/bb_agent/compression_budget.clj`):** `"combo"` and `"opencrabs"` were absent from `model-token-prefixes`, causing `model-context-tokens` to fall back to `32,000` and `bounded-output-tokens` to clamp `max_tokens` to `6,400` (`20% × 32K`). Reasoning + large `write_file` tool calls exhausted all `6,400` tokens on reasoning alone and returned empty replies 3× in a row. Registering `["combo" 200000]` and `["opencrabs" 200000]` raises the bounded output cap 6.25× to `40,000` tokens and stops premature mid-turn context pruning.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 50, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 272 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.81.0 - 2026-12-27
 
 ### Fixed — Honest Recon-Only Stall Failure & 3-Strike Action-Forcing Reasoning Budget (ADR 0283)

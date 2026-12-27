@@ -1,6 +1,7 @@
 (ns bb-agent.hybrid-batch-test
   (:require [babashka.fs :as fs]
             [bb-agent.cli-agent :as cli-agent]
+            [bb-agent.compression-budget :as cb]
             [bb-agent.core :as core]
             [bb-agent.prefetch :as prefetch]
             [bb-agent.provider :as provider]
@@ -175,4 +176,7 @@
   (is (not (ti/narration-without-mutation?
             "Port namespace.gleam to namespace.blood"
             {:tool/results [{:tool/name "write_file" :status :ok :executed? true}]}
-            "I've written namespace.blood."))))
+            "I've written namespace.blood.")))
+  ;; v2.82.0: OpenCrabs combo model gets 200K context window and 40K bounded output cap (not 32K/6.4K)
+  (is (= 200000 (cb/model-context-tokens "combo")))
+  (is (= 40000 (cb/bounded-output-tokens "combo" 65536))))

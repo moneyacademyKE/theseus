@@ -304,6 +304,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0281 — Deep Turn-0 Prefetch (450 LOC), Top-Level `edit_file :content` Create, & Round-10 Hard Recon Guard (`v2.79.0`)](adr/0281-v2-79-0-deep-turn0-prefetch-top-level-edit-create-and-round10-recon-guard.md)
 - [ADR 0282 — Separate File-Write Tools from `shell` Recon, Catch Promised-Write Narration, & Action-Forcing Reasoning-Stall Nudge (`v2.80.0`)](adr/0282-v2-80-0-file-write-narration-guard-and-reasoning-stall-action-nudge.md)
 - [ADR 0283 — Honest Recon-Only Stall Failure & 3-Strike Action-Forcing Reasoning Budget (`v2.81.0`)](adr/0283-v2-81-0-honest-recon-only-stall-and-3strike-reasoning-budget.md)
+- [ADR 0284 — Add `combo` & `opencrabs` (200K Window / 40K Output Cap) to `model-token-prefixes` (`v2.82.0`)](adr/0284-v2-82-0-combo-200k-context-window-and-40k-output-cap.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
