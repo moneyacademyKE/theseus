@@ -306,6 +306,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0283 — Honest Recon-Only Stall Failure & 3-Strike Action-Forcing Reasoning Budget (`v2.81.0`)](adr/0283-v2-81-0-honest-recon-only-stall-and-3strike-reasoning-budget.md)
 - [ADR 0284 — Add `combo` & `opencrabs` (200K Window / 40K Output Cap) to `model-token-prefixes` (`v2.82.0`)](adr/0284-v2-82-0-combo-200k-context-window-and-40k-output-cap.md)
 - [ADR 0285 — Credit Inline `:verify_cmd`, `shell` `check|build`, & Batch `edit_file :files` in `progress_guard` (`v2.83.0`)](adr/0285-v2-83-0-progress-guard-inline-verify-and-batch-edit-credit.md)
+- [ADR 0286 — Actionable Split Guidance on Truncated Large-Payload Tool JSON (`v2.84.0`)](adr/0286-v2-84-0-truncated-tool-args-split-guidance.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

@@ -305,7 +305,10 @@
                       {:tool/name (:tool/name request)
                        :status :error
                        :executed? false
-                       :error/message "Malformed JSON in tool arguments — retry this tool call with valid JSON."}
+                       :error/message (if (contains? #{"write_file" "edit_file" "clj_edit" "patch_file" "run_workflow"}
+                                                     (:tool/name request))
+                                        "Malformed or truncated JSON in tool arguments (likely an oversized payload truncated mid-stream). Do NOT resend the same giant payload — split it: call `write_file` with the first ~250 lines, then `write_file {:append? true}` or `edit_file` for the remainder + tests."
+                                        "Malformed JSON in tool arguments — retry this tool call with valid JSON.")}
 
                       (= "discover_tools" (:tool/name request))
                       (case approval-decision*

@@ -561,3 +561,16 @@
       (is (= :ok (:verdict obs)))
       (is (= t1 (:last-progress-ms (:tracker obs))))
       (is (= {"a.blood" 1 "b.blood" 1} (:file-edits (:tracker obs)))))))
+
+(deftest v284-malformed-large-write-tool-args-prescribe-split
+  (let [res-edit (tool/handle-tool-request
+                  {:tool/name "edit_file" :tool/args-malformed? true :tool/args {}}
+                  {:cwd (System/getProperty "user.dir")})
+        res-read (tool/handle-tool-request
+                  {:tool/name "read_file" :tool/args-malformed? true :tool/args {}}
+                  {:cwd (System/getProperty "user.dir")})]
+    (is (= :error (:status res-edit)))
+    (is (str/includes? (:error/message res-edit) "append? true")
+        "oversized write/edit malformed JSON must instruct splitting instead of blind retry")
+    (is (= :error (:status res-read)))
+    (is (str/includes? (:error/message res-read) "retry this tool call with valid JSON"))))

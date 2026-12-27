@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.84.0 - 2026-12-27
+
+### Fixed — Actionable Split Guidance on Truncated Large-Payload Tool JSON (ADR 0286)
+
+- **Truncated Write/Edit JSON Diagnosis (`src/bb_agent/tool.clj`):** When `write_file`, `edit_file`, `clj_edit`, `patch_file`, or `run_workflow` hits `:tool/args-malformed? true`, return explicit truncation diagnosis and split instructions (`write_file` ~250 lines + `write_file {:append? true}` or `edit_file`) instead of telling the model to blindly resend the same oversized payload.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `v284-malformed-large-write-tool-args-prescribe-split`: `{:tests 1, :assertions 4, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 274 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.83.0 - 2026-12-27
 
 ### Fixed — Credit Inline `:verify_cmd`, `shell` `check|build`, & Batch `edit_file :files` in `progress_guard` (ADR 0285)
