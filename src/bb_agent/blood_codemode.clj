@@ -22,6 +22,7 @@
             [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-health-watch :as watch]
+            [bb-agent.blood-session-scan :as session-scan]
             [clojure.string :as str]))
 
 (defn- safely
@@ -154,6 +155,23 @@
   ([baseline-path opts] (safely #(watch/check! baseline-path opts))))
 
 ;; ---------------------------------------------------------------------------
+;; blood-session-scan - forensic counts over session logs
+;; ---------------------------------------------------------------------------
+
+(defn scan-sessions!
+  "Scan Theseus session logs for forensic counts: turns, halted turns, tool
+  results, errors, denials, and the named defect-class markers.
+
+  `path` is one `.edn` session file or a directory of them. `opts` may carry
+  :bin, :timeout-ms and :no-fallback?. The native Blood scanner is used when
+  its binary is present; pure Babashka otherwise.
+
+  The receipt is the scanner's own: {:ok? bool :engine :blood|:babashka
+  :data {:files n :turns n :errors n ...}}."
+  ([path] (scan-sessions! path {}))
+  ([path opts] (safely #(session-scan/scan! path opts))))
+
+;; ---------------------------------------------------------------------------
 ;; The helper list, the doc, and the injection map
 ;; ---------------------------------------------------------------------------
 
@@ -174,6 +192,7 @@
    ['brepl-eval! "Evaluate a Blood expression in a REPL session."]
    ['doctor! "Health and latency report for the Blood toolchain."]
    ['watch! "Check the hybrid toolchain against a saved latency baseline."]
+   ['scan-sessions! "Scan Theseus session logs for forensic counts."]
    ['helpers-doc "This description of every helper."]])
 
 (def helpers-doc
@@ -182,7 +201,7 @@
   (str "bb-agent.blood-codemode helpers (Code Mode / run_workflow):\n\n"
        (str/join "\n"
                  (map (fn [[sym desc]]
-                        (format "  %-13s %s" (name sym) desc))
+                        (format "  %-15s %s" (name sym) desc))
                       helper-entries))))
 
 (def ^:private this-ns

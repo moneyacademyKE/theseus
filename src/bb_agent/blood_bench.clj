@@ -12,9 +12,11 @@
     sample-call       time n invocations of a thunk
     bench-binary!     time n cold invocations of a real binary
     compare-hybrid!   the fixed three-binary comparison
+    bench-session-scan! cold-start of the native blood-session-scan binary
     format-comparison plain-text table with speedup vs theseus"
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.blood-session-scan :as bscan]
             [clojure.string :as str]))
 
 (def default-timeout-ms
@@ -126,6 +128,41 @@
                     (some #{:spawn-failed} exits) :spawn-failed
                     :else :nonzero-exit))}))))
 
+;; --- session-scan benchmark ------------------------------------------------
+
+(def default-scan-args
+  "Cold-start probe for the native Blood session scanner."
+  ["--version"])
+
+(defn- non-blank [s]
+  (when (and (string? s) (not (str/blank? s))) s))
+
+(defn bench-session-scan-bin
+  "Resolve the blood-session-scan binary: (:scan-bin opts) when non-blank, else
+  blood-session-scan/resolve-bin ($BLOOD_SESSION_SCAN_BIN >
+  ~/.local/bin/blood-session-scan)."
+  [opts]
+  (or (non-blank (:scan-bin (when (map? opts) opts)))
+      (bscan/resolve-bin (select-keys (when (map? opts) opts) [:bin]))))
+
+(defn bench-session-scan!
+  "Cold-start benchmark of the native Blood `blood-session-scan` binary.
+
+  Opts: :n / :samples (sample count, default 5), :scan-bin (explicit binary
+  path, overriding $BLOOD_SESSION_SCAN_BIN and the ~/.local/bin default),
+  :scan-args (arguments to invoke, default [\"--version\"]). Returns one
+  bench-binary! map labelled \"blood-session-scan\"; a missing binary is a
+  value (:error :binary-missing), never a throw."
+  ([] (bench-session-scan! {}))
+  ([opts]
+   (let [opts (or opts {})
+         n (max 1 (long (or (:n opts) (:samples opts) 5)))
+         bin (bench-session-scan-bin opts)
+         args (if (contains? opts :scan-args)
+                (vec (:scan-args opts))
+                default-scan-args)]
+     (bench-binary! "blood-session-scan" bin args n))))
+
 ;; --- comparison -------------------------------------------------------------
 
 (defn compare-hybrid!
@@ -134,18 +171,23 @@
 
   Opts: :n (sample count, default 5), :plan (label -> {:bin :args}, replaces
   the default plan wholesale), :bins (label -> {:bin :args} overrides for
-  individual labels). Returns a vector of bench-binary! maps in plan order."
+  individual labels), :include-scan? (when true, append the blood-session-scan
+  row, honouring :scan-bin / :scan-args). Returns a vector of bench-binary!
+  maps in plan order."
   ([] (compare-hybrid! {}))
   ([opts]
    (let [n (max 1 (long (or (:n opts) (:samples opts) 5)))
          plan (or (:plan opts) default-plan)
-         overrides (or (:bins opts) {})]
-     (mapv (fn [[label spec]]
-             (let [o (get overrides label {})
-                   bin (or (:bin o) (:bin spec))
-                   args (if (contains? o :args) (vec (:args o)) (vec (:args spec)))]
-               (bench-binary! label bin args n)))
-           plan))))
+         overrides (or (:bins opts) {})
+         rows (mapv (fn [[label spec]]
+                      (let [o (get overrides label {})
+                            bin (or (:bin o) (:bin spec))
+                            args (if (contains? o :args) (vec (:args o)) (vec (:args spec)))]
+                        (bench-binary! label bin args n)))
+                    plan)]
+     (if (:include-scan? opts)
+       (conj rows (bench-session-scan! (assoc opts :n n)))
+       rows))))
 
 (defn- fmt-ms [d]
   (if (number? d) (format "%.2f" (double d)) "-"))
@@ -180,7 +222,7 @@
                                           (pos? (double p50)))
                                      (format "%.2fx" (/ (double base-p50) (double p50)))
                                      :else "-")]
-                         (format "%-14s %5s %9s %9s %9s %9s %16s"
+                         (format "%-18s %5s %9s %9s %9s %9s %16s"
                                  (str (:label r))
                                  (or (:samples stats) "-")
                                  (fmt-ms (:min stats))
@@ -188,7 +230,7 @@
                                  (fmt-ms (:p95 stats))
                                  (fmt-ms (:max stats))
                                  speed)))
-            header (format "%-14s %5s %9s %9s %9s %9s %16s"
+            header (format "%-18s %5s %9s %9s %9s %9s %16s"
                             "label" "n" "min" "p50" "p95" "max" "speedup")
             title (str "Cold-startup latency (ms per invocation; "
                        "speedup = theseus p50 / row p50)")]

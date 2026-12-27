@@ -15,7 +15,9 @@
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-repl :as repl]
+            [bb-agent.blood-session-scan :as bscan]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.config :as config]
             [clojure.string :as str]))
 
 ;; ---------------------------------------------------------------------------
@@ -56,6 +58,9 @@
     :repl      `/blood repl <expr>`       (:expr holds the whole remainder)
     :sync      `/blood sync [--apply]`    (:apply? is true when --apply is given)
     :watch     `/blood watch [--save]`    (:save? is true when --save is given)
+    :scan      `/blood scan [path]`      (:path is the target, nil when the
+                                         operator gave none; :args holds the
+                                         remaining tokens)
     :unknown   a subcommand we do not own (:subcommand holds it)
     :not-blood the line is not a /blood command at all
 
@@ -85,6 +90,9 @@
           (= "watch" sub) {:command :watch
                            :save? (boolean (some save-flag? more))
                            :args (vec (remove save-flag? more))}
+          (= "scan" sub) {:command :scan
+                          :path (first more)
+                          :args (vec (rest more))}
           :else {:command :unknown :subcommand sub :args (vec more)})))))
 
 ;; ---------------------------------------------------------------------------
@@ -105,6 +113,8 @@
     "                          meta: :defs :reset :vm :native :help"
     "  /blood sync [--apply]     sync Beads tasks into the BloodBankai store"
     "  /blood watch [--save]     latency-drift watch against the saved baseline"
+    "  /blood scan [path]        forensic counts over session .edn logs"
+    "                          (default: <theseus home>/state/sessions)"
     "  /blood help               show this message"
     ""
     "Examples:"
@@ -116,7 +126,9 @@
     "  /blood sync"
     "  /blood sync --apply"
     "  /blood watch"
-    "  /blood watch --save"]))
+    "  /blood watch --save"
+    "  /blood scan"
+    "  /blood scan /path/to/session.edn"]))
 
 ;; ---------------------------------------------------------------------------
 ;; Rendering (total)
@@ -328,6 +340,22 @@
               (watch-clean-text result)
               (watch/format-alerts result))))))
 
+(defn- scan-target
+  "Resolve what /blood scan reads.
+
+  The explicit path wins, then the caller's :scan-path, then the default
+  session-log directory under the Theseus home. A blank path is not a path."
+  [parsed opts]
+  (let [non-blank (fn [s] (when (and (string? s) (not (str/blank? s))) s))]
+    (or (non-blank (:path parsed))
+        (non-blank (:scan-path opts))
+        (str (config/home) "/state/sessions"))))
+
+(defn- scan-text [parsed opts]
+  (safe "blood scan"
+        (fn []
+          (bscan/format-summary (bscan/scan! (scan-target parsed opts))))))
+
 (defn- unknown-text [parsed]
   (str "Unknown /blood subcommand: " (:subcommand parsed)
        "\n\n" (usage-text)))
@@ -352,6 +380,8 @@
     :baseline      the latency baseline /blood watch compares against
                   (default: ~/.theseus/blood_bench_baseline.edn)
     :watch         run opts forwarded to bb-agent.blood-health-watch
+    :scan-path     the directory or .edn file /blood scan reads
+                  (default: <theseus home>/state/sessions)
 
   Returns a string, always. A missing binary, an unknown subcommand and a
   delegate that throws all come back as prose, never as a stack trace. An
@@ -370,4 +400,5 @@
       :watch (if (:save? parsed)
                (watch-save-text opts)
                (watch-check-text opts))
+      :scan (scan-text parsed opts)
       (unknown-text parsed))))

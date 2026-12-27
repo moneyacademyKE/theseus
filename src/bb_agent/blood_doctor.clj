@@ -16,8 +16,10 @@
   One measured quirk: bloodbankai has no version verb - both --version and
   version exit 1 with a usage blob - so its identity ping is help, whose first
   line names the tool. bloodunison version does exist and is used verbatim."
-  (:require [bb-agent.blood-bankai :as bankai]
+  (:require [babashka.process :as p]
+            [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-health-watch :as watch]
+            [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-unison :as unison]
             [clojure.string :as str]))
 
@@ -116,25 +118,46 @@
            :latency-ms nil
            :detail (str "probe threw: " (or (ex-message t) (str t)))})))))
 
+(defn- probe-session-scan-version
+  "Run `blood-session-scan --version` under a bounded timeout."
+  [so]
+  (let [bin (session-scan/resolve-bin (or so {}))
+        timeout-ms (long (or (:timeout-ms so) 5000))
+        proc (p/process {:out :string :err :string} bin "--version")
+        res (deref proc timeout-ms ::timeout)]
+    (if (= ::timeout res)
+      (do (p/destroy-tree proc)
+          {:ok? false :error :timeout :err "timed out"})
+      {:ok? (zero? (long (or (:exit res) 1)))
+       :out (:out res)
+       :err (:err res)
+       :exit (:exit res)})))
+
 (defn default-probes
   "The checks doctor! runs when :probes is not supplied: an identity ping per
   binary plus one real feature verb, formula presets, on the store. Each row is
-  {:label :available :probe}; :bankai and :unison in opts are forwarded to those
-  adapters as run opts, namely :bin and :timeout plus :cwd and :extra-env for
-  bankai."
+  {:label :available :probe}; :bankai, :unison, and :scan in opts are forwarded
+  as run opts. When :include-scan? is truthy, appends a fourth probe for the
+  native `blood-session-scan` forensic kernel."
   [opts]
   (let [opts (or opts {})
         bo (:bankai opts)
-        uo (:unison opts)]
-    [{:label "bloodbankai help"
-      :available #(bankai/available? bo)
-      :probe #(bankai/run-cmd! bankai-identity-args bo)}
-     {:label "bloodbankai presets"
-      :available #(bankai/available? bo)
-      :probe #(bankai/formula-presets bo)}
-     {:label "bloodunison version"
-      :available #(unison/available? uo)
-      :probe #(unison/version uo)}]))
+        uo (:unison opts)
+        so (:scan opts)
+        base [{:label "bloodbankai help"
+               :available #(bankai/available? bo)
+               :probe #(bankai/run-cmd! bankai-identity-args bo)}
+              {:label "bloodbankai presets"
+               :available #(bankai/available? bo)
+               :probe #(bankai/formula-presets bo)}
+              {:label "bloodunison version"
+               :available #(unison/available? uo)
+               :probe #(unison/version uo)}]]
+    (if (:include-scan? opts)
+      (conj base {:label "blood-session-scan version"
+                  :available #(session-scan/available? so)
+                  :probe #(probe-session-scan-version so)})
+      base)))
 
 ;; --- baseline presence (informational, never a check) -----------------------
 

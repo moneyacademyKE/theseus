@@ -1,11 +1,12 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.97.0 (ADR 0293 – ADR 0299, all 2026-12-27).
+**Shipped:** v2.91.0 → v2.101.0 (ADR 0293 – ADR 0303; 0293–0299 on 2026-12-27,
+0300–0303 on 2026-12-28).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> ADR files `0291`–`0299` live under `docs/adr/`.
+> ADR files `0293`–`0303` live under `docs/adr/`.
 
 ---
 
@@ -48,10 +49,14 @@ Three rules hold across every module:
 | `bloodbankai` | `/Users/moe/.local/bin/bloodbankai` | `$BLOODBANKAI_BIN` | 15 000 ms |
 | `bloodunison`  | `/Users/moe/.local/bin/bloodunison`  | `$BLOODUNISON_BIN`  | 15 000 ms |
 | `blood`        | `/Users/moe/.blood/bin/blood`        | `$BLOOD_BIN`        | 60 000 ms |
+| `blood-session-scan` | `/Users/moe/.local/bin/blood-session-scan` | `$BLOOD_SESSION_SCAN_BIN` | 15 000 ms |
 
 Precedence is uniform: `opts :bin` > env var > default path. `blood_bench.clj`
 resolves differently — a value containing `/` is used verbatim, a bare name is
-looked up on `PATH`.
+looked up on `PATH`. `blood_session_scan.clj` follows the uniform triple
+(`resolve-bin`), and unlike the other three it has a **fallback**: an absent
+binary degrades to a pure-Babashka scan of the same markers instead of failing
+(§10).
 
 The `bloodbankai` store keys off the working directory
 (`<cwd>/.bankai/tasks.bdb`); `init!` is what creates the `.bankai` directory.
@@ -86,7 +91,8 @@ read from source.
 |---|---|---|
 | `src/bb_agent/blood_doctor.clj` | `bb-agent.blood-doctor` | `measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail` |
 | `src/bb_agent/blood_bench.clj` | `bb-agent.blood-bench` | `summarize`, `sample-call`, `resolve-bin`, `available?`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan` |
-| `src/bb_agent/blood_health_watch.clj` | `bb-agent.blood-health-watch` | `compare-reports`, `save-baseline!`, `load-baseline`, `check!`, `format-alerts`; `default-regression-pct` |
+| `src/bb_agent/blood_health_watch.clj` | `bb-agent.blood-health-watch` | `compare-reports`, `save-baseline!`, `load-baseline`, `check!`, `format-alerts`; `default-regression-pct`; the single baseline-path seam `resolve-baseline-path`, `default-baseline-path`, `baseline-env-var`, `baseline-relative-path` |
+| `src/bb_agent/blood_session_scan.clj` | `bb-agent.blood-session-scan` | `resolve-bin`, `available?`, `scan-text-fallback`, `scan!`, `format-summary`; `bin-env-var`, `default-timeout-ms`, `default-bin` |
 
 ### Surfaces
 
@@ -123,27 +129,34 @@ read from source.
 | `bb-agent.blood-codemode-watch-test` | `test/bb_agent/blood_codemode_watch_test.clj` | 7 / 32 |
 | `bb-agent.blood-tasks-wire-test` | `test/bb_agent/blood_tasks_wire_test.clj` | 13 / 39 |
 | `bb-agent.blood-telegram-wiring-test` | `test/bb_agent/blood_telegram_wiring_test.clj` | 7 / 29 |
+| `bb-agent.blood-session-scan-test` | `test/bb_agent/blood_session_scan_test.clj` | 4 / 23 |
+| `bb-agent.blood-doctor-baseline-test` | `test/bb_agent/blood_doctor_baseline_test.clj` | 22 / 95 |
+| `bb-agent.blood-chat-repl-cmd-test` | `test/bb_agent/blood_chat_repl_cmd_test.clj` | 7 / 65 |
+| `bb-agent.blood-watch-live-test` | `test/bb_agent/blood_watch_live_test.clj` | 3 / 24 |
+| `bb-agent.blood-sync-live-test` | `test/bb_agent/blood_sync_live_test.clj` | 6 / 19 |
 
-All twenty-three suites were run together on this machine: **360 tests, 1 993
-assertions, 0 failures, 0 errors.** `bb-agent.blood-hybrid-e2e-test` is the
+All twenty-three Wave 1–8 suites were run together on this machine: **360 tests, 1 993
+assertions, 0 failures, 0 errors.** (That total is the v2.97.0 receipt; the
+Wave 9–11 rows added above were each receipted on their own runs — see the
+ADR map — and are not re-summed into one figure here.) `bb-agent.blood-hybrid-e2e-test` is the
 cross-module suite — it exercises the wiring end to end (schema ↔ dispatcher ↔
 chat ↔ Code Mode ↔ CLI) rather than one namespace in isolation.
 
 **All twenty-three of those suites are named by `test/bb_agent/unit_runner.clj`**,
 so `bb test:bb-agent` actually runs them instead of leaving them green only on
 demand. `bb test-roster` is the machine that proves it: a static read of
-`bb.edn` and the runner files reports `329` suites named by a `run-tests`
-call, `0` ghosts, `0` unparsed, and `0` run-but-not-required. The three
-Wave 8 suites (`blood-chat-watch-test`, `blood-codemode-watch-test`,
-`blood-tasks-wire-test`) joined the roster after ADR 0299 was written, which is
-why the roster line in that ADR reads `326/332` and this table reads 23.
+`bb.edn` and the runner files reports the named/required suite counts, ghosts,
+unparsed and run-but-not-required calls. The three Wave 8 suites
+(`blood-chat-watch-test`, `blood-codemode-watch-test`, `blood-tasks-wire-test`)
+joined the roster in v2.98.0 (ADR 0300, `329` named / `329` required), the five
+v2.100.0 fix-swarm suites joined in v2.101.0 (ADR 0303), and the roster then
+read **`334` named / `334` required, `0` ghosts, `0` unparsed**.
 
-Three further Blood suites exist on disk but are named by no runner, so they
-assert nothing in any gate: `blood-chat-repl-cmd-test`, `blood-sync-live-test`
-and `blood-watch-live-test`. They are live-binary suites — they shell out to
-the real `bloodbankai` / `bloodunison` — which is presumably why the roster
-leaves them out of the unit runner. Naming them is the roster owner's call,
-not this document's.
+Three of the Wave 9 additions are live-binary suites —
+`blood-chat-repl-cmd-test`, `blood-sync-live-test` and `blood-watch-live-test`
+— which shell out to the real `bloodbankai` / `bloodunison` binaries. They are
+what makes the CLI surfaces verified against the shipped tools rather than
+against a stub.
 
 Each release cut also carried `bb certify` → 100/100 (Grade A+), all six gates
 PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`,
@@ -513,6 +526,14 @@ answering**.
 - A baseline is one saved bench report, written as EDN atomically (temp file,
   fsync, rename, owner-only) via `bb-agent.atomic-io`. A half-written
   baseline is worse than no baseline, so the write is all-or-nothing.
+- **One seam decides where the baseline lives** (ADR 0301).
+  `resolve-baseline-path` in `blood_health_watch.clj` is the only resolver:
+  `:baseline-path` / `:baseline` opt > `$BLOOD_BENCH_BASELINE` > the default
+  `~/.theseus/blood_bench_baseline.edn`, with a blank value treated as unset.
+  `blood_doctor.clj` re-exports the constants and delegates,
+  `blood_chat.clj` (`/blood watch`) and `bb.edn` (`blood:watch`) both call it,
+  so exporting the env var moves chat, doctor and the CLI task in lockstep
+  instead of three surfaces disagreeing about where the file is.
 - `compare-reports` is **pure**: it takes a baseline and a fresh report and
   returns `{:ok? bool :regressions [...] :missing [...] :improved [...]
   :summary str}`. Everything that touches the disk lives in its own two
@@ -556,6 +577,7 @@ degraded state is distinguishable from a working one.**
 | `blood-repl-history/load-history` | `[]` | a missing or corrupt history file reads as an empty history |
 | `blood-repl-history/load-session` | `nil` | a missing or corrupt session file reads as no session, never as a wrong one |
 | `blood-health-watch/compare-reports` | `{:ok? true :summary "no baseline - nothing to compare"}` | no baseline is a state, not an error |
+| `blood-session-scan/scan!` | `{:ok? true :engine :babashka :data {…}}` (pure-Babashka fallback); with `:no-fallback? true` → `{:ok? false :engine :blood :error :binary-missing :bin <bin> :err "binary not found: <bin>"}` | the fallback counts the identical marker set, so a missing binary changes the `:engine`, not the verdict |
 | `tool/blood.clj` handlers | `common/error-result` with `:executed? false :error :binary-missing` | plus the install hint naming `$BLOODBANKAI_BIN`/`$BLOODUNISON_BIN` |
 | `tool/blood-schema/validate-args` | `{:ok? false :error "..."}` | pure; never runs a binary |
 | `blood-codemode` helpers | `{:ok? false :error :exception :err "<message>"}` | `safely` wraps every helper — no adapter throw escapes into a workflow script |
@@ -569,6 +591,64 @@ hung process is destroyed (`p/destroy-tree`) rather than leaked.
 
 ---
 
+## 10. Native Blood kernel — `blood-session-scan`
+
+The first real **Strangler Hybrid** kernel (ADR 0303): a job that used to be
+Babashka SCI walking megabytes of session EDN is now a native Blood `v0.0.23`
+binary, with the Babashka path kept as the fallback rather than deleted.
+
+| | |
+|---|---|
+| Binary | `/Users/moe/.local/bin/blood-session-scan` (`263 KB`, `arm64`) |
+| Source project | `/Users/moe/blood-session-scan` |
+| Override | `$BLOOD_SESSION_SCAN_BIN`, or `:bin` in opts (`resolve-bin`) |
+| Adapter | `src/bb_agent/blood_session_scan.clj` (`bb-agent.blood-session-scan`) |
+| CLI task | `bb blood:scan [dir-or-file.edn]` (defaults to `<theseus-home>/state/sessions`) |
+
+**Measured, live:** one pass over **56.46 MB** — `348` session files,
+`34,854` tool results — returned all ten markers in **137.49 ms**. The pure
+Babashka scan of a *single* marker over the same corpus took **2.03×** longer,
+which is the whole argument for putting the scan in the muscle.
+
+`scan!` takes an `.edn` file or a directory of them and returns
+`{:ok? true :engine :blood :bin … :data {…}}`; the `:data` map carries
+`:files :bytes :turns :halted_turns :progress_halted :tool_results :errors
+:denied :cce :old_text_not_found :syntax_refused :telegram_no_chat`. Those keys
+are the forensic marker set that ADR 0302's five defect classes were found
+with — the scanner and the fix swarm are two halves of one loop.
+
+- **Fallback is a first-class result, not an error.** With no binary present,
+  `scan!` runs `scan-text-fallback` per file and returns the same `:data` shape
+  with `:engine :babashka`. On this corpus the native and fallback counts were
+  identical (`bb-agent.blood-session-scan-test`: 4 tests / 23 assertions).
+- `:no-fallback? true` disables the fallback for callers that want a missing
+  binary to be loud.
+- A hung scan is destroyed (`p/destroy-tree`) and returns
+  `{:ok? false :engine :blood :error :timeout :bin … :err "timed out"}`;
+  `default-timeout-ms` is **15 000**.
+- `format-summary` renders one operator line — engine, file/byte counts, turns,
+  halted/`progress_halted`, tools, errors, denials, and each marker count.
+
+---
+
+## 11. CLI thread isolation — `--new` / `--ephemeral`
+
+Parallel headless CLI workers used to pile into `default.edn` (measured:
+`1.78 MB`, `54` turns), so every worker inherited the others' history. ADR 0303
+closed that in `src/bb_agent/cli_agent.clj`:
+
+- **`--new` and `--ephemeral`** strip off the front of the argv and run the
+  turn under a freshly minted session id, `cli-ephemeral-<12 hex>` (the first 12
+  characters of a UUID with its hyphens removed) — `ephemeral-session-id`.
+- **`THESEUS_CLI_ISOLATE=1`** does the same without a flag, so a harness can
+  isolate every worker it spawns just by setting the environment.
+- **An explicit `--thread` / `--session` wins**, and bare `theseus PROMPT` keeps
+  its old behaviour exactly — isolation is opt-in, never a surprise default.
+- An unknown flag still exits 2 with the usage line (which now lists the new
+  flags), so a typo never silently becomes a prompt.
+
+---
+
 ## Appendix — ADR map
 
 | Release | ADR | What it added |
@@ -579,7 +659,10 @@ hung process is destroyed (`p/destroy-tree`) rather than leaked.
 | v2.94.0 | ADR 0296 | End-to-end hybrid wiring (`discover_tools`, `bb blood:*`, Telegram `/blood`, `docs/BLOOD_HYBRID.md`) |
 | v2.95.0 | ADR 0297 | Wave 6: ADRs `0293`–`0296`, `blood_bankai_sync.clj`, `blood_repl_history.clj`, `blood_hybrid_e2e_test.clj` |
 | v2.96.0 | ADR 0298 | Wave 7: REPL history/session CLI wiring (`BLOOD_REPL_HISTORY`, `BLOOD_REPL_SESSION`, `:history`, `:save`), Code Mode `bbk-sync-plan` / `bbk-sync!`, `/blood sync [--apply]`, `blood_sync_cli.clj`, `blood_health_watch.clj`, `docs/INDEX.md` refresh |
+| v2.97.0 | ADR 0299 | Wave 8: watch/sync wiring into chat and Code Mode, `blood_chat_watch_test.clj`, `blood_codemode_watch_test.clj`, `blood_tasks_wire_test.clj` |
+| v2.98.0 | ADR 0300 | Wave 9: 23/23 Blood suites rostered (`329` named / `329` required), live subprocess smoke tests (`blood_watch_live_test.clj`, `blood_sync_live_test.clj`), `/blood repl` meta-commands documented (`:defs :reset :vm :native :help`), doctor `:baseline?` / `baseline-status` (`stat`-only, never fails `doctor!`) |
+| v2.99.0 | ADR 0301 | Single-seam `BLOOD_BENCH_BASELINE` resolution moved into `blood_health_watch.clj` (`resolve-baseline-path`: `:baseline-path`/`:baseline` > env > `~/.theseus/blood_bench_baseline.edn`, blank = unset), delegated by `blood_doctor.clj`, `blood_chat.clj` and `bb.edn` |
+| v2.100.0 | ADR 0302 | Session-log forensic fix swarm — 5 runtime defect classes: `shell` `ClassCastException` guards on 9 string seams, `tool_hints` classification (`:not-found` over `:timeout`, syntax refusals not `:permission-denied`), crystallizer hint hygiene (out-of-workspace paths, generic no-op hints), CLI channel gate (`telegram_send_file` omitted with no `:telegram/chat-id`), denial/error preservation across slimming and compaction |
+| v2.101.0 | ADR 0303 | Strangler hybrid kernel: native Blood `blood-session-scan` (`263 KB` arm64, `137.49 ms` over `56.46 MB` / `348` files / `34,854` tool calls, graceful Babashka fallback, `bb blood:scan`); CLI isolation `--new` / `--ephemeral` / `THESEUS_CLI_ISOLATE=1` (`cli-ephemeral-<12 hex>`); 5 v2.100.0 suites rostered (`334` named / `334` required) |
 
-All ADR files `0293`–`0298` live under `docs/adr/`. ADR `0291` and `0292` are
-being backfilled separately; they are cited by number here until those files
-land, and no link in this document points at them.
+All ADR files `0293`–`0303` live under `docs/adr/`.

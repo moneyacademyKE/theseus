@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.102.0 - 2026-12-28
+
+### Added — Wave 12: Full `blood-session-scan` Surface Wiring, Roster & Docs (6-Worker `--new` Swarm, ADR 0304)
+
+Built via a 6-worker max-parallel **`theseus v2.101.0 --new`** swarm (dogfooding `cli-ephemeral-<12-hex>` isolation; 5/6 workers completed in `28s`–`5m08s`, Worker 3's doctor probe finished directly):
+
+- **`/blood scan [path]` (`src/bb_agent/blood_chat.clj`, `test/bb_agent/blood_chat_scan_test.clj`):** Chat command delegating to `blood-session-scan/scan!` + `format-summary` inside `safe` (`39` tests / `97` assertions across chat suites).
+- **Code Mode `scan-sessions!` (`src/bb_agent/blood_codemode.clj`, `test/bb_agent/blood_codemode_scan_test.clj`, `test/bb_agent/blood_codemode_test.clj`):** Exposed via single-source `helper-entries` (`16` helpers; `16` tests / `113` assertions).
+- **Doctor `:include-scan?` Probe (`src/bb_agent/blood_doctor.clj`, `test/bb_agent/blood_doctor_scan_test.clj`):** Opt-in fourth probe for native `blood-session-scan --version` (default 3-probe `doctor!` unchanged).
+- **Bench `bench-session-scan!` & `:include-scan?` (`src/bb_agent/blood_bench.clj`, `test/bb_agent/blood_bench_scan_test.clj`):** Cold-start benchmark & opt-in 4th row in `compare-hybrid!` (`36` tests / `119` assertions).
+- **Test Roster (`test/bb_agent/unit_runner.clj`):** Registered `blood-session-scan-test`, `cli-agent-isolate-test`, `blood-chat-repl-cmd-test`, and `blood-doctor-baseline-test` (`bb test-roster`: `338` named / `338` required, `0` ghosts, `0` unparsed).
+- **Docs (`docs/BLOOD_HYBRID.md`):** Updated through `v2.101.0` / ADR `0303` (added §10 `blood-session-scan` and §11 CLI `--new` isolation).
+
+### Verification
+
+- `bb lint` on all 10 modified/new Wave 12 Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- All 10 Wave 12 + E2E suites → **`162` tests, `794` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.101.0 - 2026-12-28
 
 ### Added — Strangler Hybrid Kernel `blood-session-scan`, CLI Isolation (`--new` / `THESEUS_CLI_ISOLATE`) & Roster Closure (ADR 0303)

@@ -267,7 +267,11 @@
             [bb-agent.tool-hints-classify-test]
             [bb-agent.crystallizer-hygiene-test]
             [bb-agent.tools-cli-channel-gate-test]
-            [bb-agent.session-denial-preserve-test]))
+            [bb-agent.session-denial-preserve-test]
+            [bb-agent.blood-session-scan-test]
+            [bb-agent.cli-agent-isolate-test]
+            [bb-agent.blood-chat-repl-cmd-test]
+            [bb-agent.blood-doctor-baseline-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -537,5 +541,9 @@
                      'bb-agent.tool-hints-classify-test
                      'bb-agent.crystallizer-hygiene-test
                      'bb-agent.tools-cli-channel-gate-test
-                     'bb-agent.session-denial-preserve-test)]
+                     'bb-agent.session-denial-preserve-test
+                     'bb-agent.blood-session-scan-test
+                     'bb-agent.cli-agent-isolate-test
+                     'bb-agent.blood-chat-repl-cmd-test
+                     'bb-agent.blood-doctor-baseline-test)]
     (when (pos? (+ fail error)) (System/exit 1))))
