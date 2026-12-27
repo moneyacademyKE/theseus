@@ -376,6 +376,35 @@
      :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\" \"blood_bankai\" \"blood_unison\"]"
   (into #{"web_search" "browser_read" "a2a_task"} blood-schema-tool-names))
 
+(def chat-bound-tools
+  "Tools that only exist inside a specific chat binding. A headless CLI turn
+   has no chat to send into, so advertising `telegram_send_file` there buys a
+   failed call and nothing else. These are gated by the binding the turn
+   carries, not by owner opt-in."
+  #{"telegram_send_file"})
+
+(defn chat-binding
+  "The chat id this turn is bound to, or nil when it has none. Two shapes
+   carry it: `:telegram/chat-id` (explicit) and `:telegram/send-context
+   {:chat-id ...}` (the live session binding the dispatcher injects).
+   `:delivery {:chat-id ...}` is deliberately NOT a binding — that is the
+   operator's default delivery target, not this turn's chat."
+  [cfg]
+  (when (map? cfg)
+    (or (get cfg :telegram/chat-id)
+        (get-in cfg [:telegram/send-context :chat-id]))))
+
+(defn chat-unbound?
+  "True when `name` is a chat-bound tool and `cfg` carries no binding for it.
+   A nil cfg is the registry default (the provider fallback), not a turn:
+   there is no turn to gate, so the registry keeps the schema."
+  [cfg name]
+  (boolean
+   (and (contains? chat-bound-tools (str name))
+        (map? cfg)
+        (let [id (chat-binding cfg)]
+          (or (nil? id) (clojure.string/blank? (str id)))))))
+
 (defn- enabled-set
   "Names cfg opted into. Strings and keywords both work (:web_search ==
    \"web_search\"); nils and unknown names fall away — enabling is additive,
@@ -449,6 +478,7 @@
     (filterv (fn [d]
                (let [n (get-in d [:function :name])]
                  (and (not (codemode-locked? cfg n))
+                      (not (chat-unbound? cfg n))
                       (if (optional-tools n)
                         (contains? enabled n)
                         (boolean (and allowed-set (not (contains? allowed-set n))))))))
@@ -489,6 +519,9 @@
                    (remove (fn [d]
                              (let [n (get-in d [:function :name])]
                                (cond
+                                 (chat-unbound? cfg n)
+                                 true
+
                                  (codemode-locked? cfg n)
                                  true
 

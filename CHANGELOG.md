@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.100.0 - 2026-12-28
+
+### Fixed — Session-Log Forensic Fix Swarm: 5 Runtime Defect Classes Closed (5-Worker Swarm, ADR 0302)
+
+Built via a 5-worker parallel **`theseus v2.99.0`** swarm with 100% disjoint file ownership after auditing `655` live tool calls:
+
+- **`shell` `ClassCastException` Guard (`src/bb_agent/tool/process.clj`, `test/bb_agent/shell_cce_guard_test.clj`):** Guarded all 9 string seams (`:cmd`, `:commands`, `:commands[i]` before spawn, `:cwd`, args map, `run-verify-cmd!`, `browser_cli`, `document_read`, `git_*`) with structured type errors instead of throwing `PersistentArrayMap cannot be cast to CharSequence` (`11` tests / `95` assertions).
+- **Tool-Hints Classification (`src/bb_agent/tool_hints.clj`, `test/bb_agent/tool_hints_classify_test.clj`):** Stopped `old_text not found` snippets containing `timeout` from misclassifying as `:timeout`, and stopped syntax/edit `"Refused:"` messages from misclassifying as `:permission-denied`.
+- **Crystallizer Hint Hygiene (`src/bb_agent/crystallizer.clj`, `test/bb_agent/crystallizer_hygiene_test.clj`):** Blocked cross-project absolute path leaks (segment-boundary workspace check) and generic/empty no-op hints at both record and lookup time (`7` new tests / `55` assertions).
+- **CLI Channel Gate (`src/bb_agent/tools.clj`, `test/bb_agent/tools_cli_channel_gate_test.clj`):** Omitted `telegram_send_file` from `active-definitions` when `:telegram/chat-id` is absent/nil so headless CLI turns stop wasting calls on a Telegram-only tool.
+- **Session Denial Preservation (`src/bb_agent/session.clj`, `test/bb_agent/session_denial_preserve_test.clj`):** Preserved `:denial/source` and bounded `:error/message` across hot slimming and compaction on `:denied` and `:error` tool results.
+
+### Verification
+
+- `bb lint` across all 10 modified/new files → **`errors: 0, warnings: 0`**, exit `0`.
+- All 5 new suites + `v1199-sensor-crystallizer-test` + `e2e.tool-advertisement-test` + `session-test` → **`59` tests, `399` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.99.0 - 2026-12-28
 
 ### Fixed — Single-Seam `BLOOD_BENCH_BASELINE` Resolution Across Watch, Doctor, Chat & `bb.edn` (ADR 0301)

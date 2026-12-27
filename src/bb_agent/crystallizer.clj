@@ -15,6 +15,70 @@
 (def ^:private recovery-window-ms (* 5 60 1000))
 (def ^:private retired-recovery-tools #{"launch_goal"})
 
+;; ── Recovery-hint hygiene (class of defect: polluted hints) ───────────────
+;; Live session logs surfaced two pollution shapes reaching the model:
+;;   1. cross-project leakage — a hint citing an absolute path from another
+;;      checkout (`/Users/moe/Projects/infered-local/...`,
+;;      `/Users/moe/bloodbankai/...`) injected while running inside theseus;
+;;   2. argument-less generic hints (`shell:`, `edit_file`, `read_file`, ...)
+;;      carrying no target and accruing hundreds of fake wins.
+;; One pair of pure predicates owns both, applied at injection (`lookup-hint`)
+;; and at record time (`record-recovery!`) — the seam, not the symptom.
+
+(def ^:private host-absolute-path-pattern
+  "Absolute paths anchored at a host-owned root. Deliberately host-shaped: a
+   relative path (`src/bb_agent/core.clj`) names a file in *whatever* workspace
+   you are standing in and is never cross-project leakage."
+  #"(?:^|[\s\"'()=:])(/(?:Users|home|opt|etc|tmp|var|private|root|mnt|srv|usr|Volumes)/[^\s\"'();,<>]*)")
+
+(defn- under-prefix?
+  "True when path `p` equals `prefix` or lies beneath it on a segment boundary
+   (`/a/b` contains `/a/b/c` but not `/a/bc`)."
+  [p prefix]
+  (and (string? p) (string? prefix) (not= "" prefix)
+       (or (= p prefix)
+           (str/starts-with? p (str (str/replace prefix #"/+$" "") "/")))))
+
+(defn out-of-scope-paths
+  "Pure: distinct absolute paths cited by `text` that do not lie under `cwd`.
+   Empty when `cwd` is nil/blank — without a workspace there is no scope to
+   judge against, so nothing is filtered."
+  [text cwd]
+  (let [cwd (some-> cwd str str/trim not-empty)]
+    (if (nil? cwd)
+      []
+      (let [root (str/replace cwd #"/+$" "")]
+        (->> (re-seq host-absolute-path-pattern (str text))
+             (map second)
+             (remove #(under-prefix? % root))
+             distinct
+             vec)))))
+
+(defn out-of-scope-hint?
+  "Pure: true when `text` cites an absolute path outside the current workspace."
+  [text cwd]
+  (boolean (seq (out-of-scope-paths text cwd))))
+
+(def ^:private targeted-hint-tools
+  "Tools whose recovery hint is only meaningful with a concrete target argument."
+  #{"shell" "read_file" "write_file" "edit_file" "clj_edit" "hashline_edit"
+    "patch_file" "search" "repl_eval" "bb_eval" "run_workflow" "discover_tools"
+    "repo_map" "spawn_subagent"})
+
+(defn generic-hint?
+  "Pure: true when `hint` is an argument-less generic summary — a bare tool name
+   (`edit_file`), a tool name with a dangling colon (`shell:`), or blank. Such a
+   hint carries no target and no actionable instruction."
+  [hint]
+  (let [h (some-> hint str str/trim)]
+    (if (str/blank? h)
+      true
+      (let [tokens (str/split h #"\s+")
+            head (str/replace (first tokens) #":$" "")
+            target (str/trim (str/join " " (rest tokens)))]
+        (and (contains? targeted-hint-tools head)
+             (or (str/blank? target) (= \: (last h))))))))
+
 ;; Per-session last failure slot: {session-id {:tool s :failure/key k :at-ms ms}}
 (defonce ^:private pending-failures (atom {}))
 
@@ -79,14 +143,19 @@
          (>= (/ (double helped) (double shown)) (double min-rate))))))
 
 (defn lookup-hint
-  "Pure/read: if an effective crystallized recovery exists for `failure-key`,
-   return a concise, actionable hint string; else nil."
-  ([fkey] (lookup-hint (load-recipes) fkey))
-  ([recipes fkey]
+  "Pure/read: if an effective, hygienic crystallized recovery exists for
+   `failure-key`, return a concise, actionable hint string; else nil.
+   `cwd` (optional) scopes the hint: a recipe citing a path outside the current
+   workspace is never injected, and neither is an argument-less generic one."
+  ([fkey] (lookup-hint (load-recipes) fkey nil))
+  ([recipes fkey] (lookup-hint recipes fkey nil))
+  ([recipes fkey cwd]
    (when-let [{:keys [recovery-tool recovery-hint wins] :as rec} (get recipes fkey)]
-     (when (hint-effective? rec)
-       (str "Past verified recovery (" wins " win" (when (not= 1 wins) "s")
-            ") for " fkey ": try `" recovery-tool "` (" recovery-hint ").")))))
+     (when (and (hint-effective? rec) (not (generic-hint? recovery-hint)))
+       (let [hint (str "Past verified recovery (" wins " win" (when (not= 1 wins) "s")
+                       ") for " fkey ": try `" recovery-tool "` (" recovery-hint ").")]
+         (when-not (out-of-scope-hint? hint cwd)
+           hint))))))
 
 (defn- record-hint-shown! [fkey now-ms]
   (when (and (string? fkey) (not (str/blank? fkey)))
@@ -103,10 +172,14 @@
                 nxt))))))))
 
 (defn record-recovery!
-  "Persist a verified `[failure-key -> recovery]` win into the durable store."
-  [{:keys [failed-tool recovery-tool recovery-hint now-ms hint-helped?] fkey :failure/key}]
+  "Persist a verified `[failure-key -> recovery]` win into the durable store.
+   Refuses generic/argument-less hints and hints citing a path outside `cwd`
+   (when `cwd` is known) so polluted recipes never enter the store."
+  [{:keys [failed-tool recovery-tool recovery-hint now-ms hint-helped? cwd] fkey :failure/key}]
   (when (and (string? fkey) (not (str/blank? fkey)) (string? recovery-tool)
-             (not (contains? retired-recovery-tools recovery-tool)))
+             (not (contains? retired-recovery-tools recovery-tool))
+             (not (generic-hint? recovery-hint))
+             (not (out-of-scope-hint? recovery-hint cwd)))
     (let [now (long (or now-ms (System/currentTimeMillis)))
           p (store-path)
           lock (str p ".lock")]
@@ -138,7 +211,7 @@
      recovery recipe (crediting `:hints-helped` when a hint was shown) and clears
      the pending failure slot.
    Returns {:hint s-or-nil :crystallized recipe-or-nil}."
-  [{:keys [session-id tool args ok? error now-ms persist?]
+  [{:keys [session-id tool args ok? error now-ms persist? cwd]
     :or {persist? true}}]
   (let [sid (str (or session-id "default"))
         now (long (or now-ms (System/currentTimeMillis)))]
@@ -154,12 +227,13 @@
                                            :recovery-tool (str tool)
                                            :recovery-hint hint
                                            :hint-helped? (boolean (:hint-shown? prev))
+                                           :cwd cwd
                                            :now-ms now}))]
               {:hint nil :crystallized rec})
             {:hint nil :crystallized nil}))
         {:hint nil :crystallized nil})
       (let [fkey (receipts/failure-key tool error)
-            hint (lookup-hint fkey)]
+            hint (lookup-hint (load-recipes) fkey cwd)]
         (when (and hint persist?)
           (record-hint-shown! fkey now))
         (swap! pending-failures assoc sid {:tool (str tool) :failure/key fkey
@@ -177,6 +251,7 @@
     (observe-outcome!
      {:session-id (:session/id cfg) :tool tname :args args :ok? (= :ok (:status res))
       :error (when (not= :ok (:status res)) (or (:error/message res) (:stderr res) (:output res)))
+      :cwd (:cwd cfg)
       :persist? (boolean persist?)})
     (catch Throwable t
       (binding [*out* *err*] (println (str "[autonomy:crystallizer] " (.getMessage t))))

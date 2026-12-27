@@ -170,28 +170,75 @@
              :label (str "… [truncated " (- (count v) cap) " chars at persistence]")
              :strict-cap? true}))))
 
+(def ^:private denial-message-cap 240)
+
+(defn- bounded-denial-message
+  "Bound a denial message to `denial-message-cap` chars and mark the cut, so a
+   truncated message is never mistaken for a whole one."
+  [m]
+  (let [s (str (or m ""))]
+    (if (> (count s) denial-message-cap)
+      (str (subs s 0 denial-message-cap) "…")
+      s)))
+
+(defn- denial-keys
+  "The keys a tool result must keep through slimming, compaction and
+   persistence: on a :denied result the denial source, its rule/category/reason,
+   and the message explaining the refusal.
+
+   A denial whose source and message are dropped is unreadable — the operator
+   sees a refusal with no explanation of which rule fired. A missing source is
+   recorded as :unknown and a missing message is synthesised from the status,
+   never left nil or blank."
+  [r]
+  (let [status (:status r)]
+    (if (= :denied status)
+      (let [source (if (some? (:denial/source r)) (:denial/source r) :unknown)
+            label (if (keyword? source) (name source) (str source))
+            msg (if (str/blank? (str (:error/message r "")))
+                  (str "Tool " (or (:tool/name r) "unknown")
+                       " was denied (source: " label ").")
+                  (:error/message r))]
+        (cond-> {:denial/source source
+                 :error/message (bounded-denial-message msg)}
+          (some? (:denial/rule r)) (assoc :denial/rule (bounded-denial-message (:denial/rule r)))
+          (some? (:denial/category r)) (assoc :denial/category (str (:denial/category r)))
+          (some? (:denial/reason r)) (assoc :denial/reason (bounded-denial-message (:denial/reason r)))))
+      (if (some? (:denial/source r))
+        {:denial/source (:denial/source r)}
+        {}))))
+
 (defn- cap-tool-results
   "Turn -> turn with over-long string/collection fields in :tool/results bounded
-   to tool-result-field-cap and the whole vector bounded to 128 KB (ADR 0270)."
+   to tool-result-field-cap and the whole vector bounded to 128 KB (ADR 0270).
+
+   Denial keys are re-applied after the budget cap: the spill path replaces a
+   result map wholesale, so a :denied result that spilled would otherwise come
+   back with a nil :denial/source and no :error/message."
   [session-id turn]
-  (update turn :tool/results
-          (fn [results]
-            (->> (or results [])
-                 (mapv (fn [r]
-                         (into {}
-                               (map (fn [[k v]]
-                                      (cond
-                                        (and (string? v) (> (count v) tool-result-field-cap))
-                                        [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
+  (let [results (mapv (fn [r] (merge r (denial-keys r))) (vec (or (:tool/results turn) [])))
+        preserved (mapv denial-keys results)
+        capped (->> results
+                    (mapv (fn [r]
+                            (into {}
+                                  (map (fn [[k v]]
+                                         (cond
+                                           (and (string? v) (> (count v) tool-result-field-cap))
+                                           [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
 
-                                        (and (coll? v) (> (count (pr-str v)) tool-result-field-cap))
-                                        [k {:truncated? true
-                                            :preview (cap-persisted-str session-id (str "session_res_" (name k))
-                                                                        (pr-str v) tool-result-field-cap)}]
+                                           (and (coll? v) (> (count (pr-str v)) tool-result-field-cap))
+                                           [k {:truncated? true
+                                               :preview (cap-persisted-str session-id (str "session_res_" (name k))
+                                                                           (pr-str v) tool-result-field-cap)}]
 
-                                        :else [k v])))
-                               r)))
-                 (session-ops/cap-turn-results-budget session-id)))))
+                                           :else [k v])))
+                                  r)))
+                    (session-ops/cap-turn-results-budget session-id))]
+    (assoc turn :tool/results
+           (vec (map-indexed (fn [i r]
+                               (let [extra (get preserved i)]
+                                 (if (seq extra) (merge r extra) r)))
+                             capped)))))
 
 (def ^:private tool-request-arg-cap 4096)
 
@@ -274,7 +321,9 @@
                             (= :error (:status r))
                             (assoc :error/message
                                    (let [m (str (or (:error/message r) ""))]
-                                     (subs m 0 (min 160 (count m)))))))
+                                     (subs m 0 (min 160 (count m)))))
+                            (= :denied (:status r))
+                            (merge (denial-keys r))))
                         (or rs [])))))))
 
 (defn- append-edn-jsonl!

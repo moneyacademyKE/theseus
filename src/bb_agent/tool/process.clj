@@ -5,6 +5,7 @@
             [bb-agent.security :as security]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
+            [bb-agent.tool.process-guards :as guards]
             [bb-agent.tool.shell-diag :as diag]
             [bb-agent.tool.shell-jobs :as jobs]
             [bb-agent.tool.subprocess :as child]
@@ -28,22 +29,25 @@
   "Strip single-quoted strings and double-quoted literals while keeping
    shell command substitutions ($(...) and `...`) visible to the safety floor."
   [cmd]
-  (-> (or cmd "")
+  (-> (if (string? cmd) cmd "")
       ;; Single-quoted strings never expand commands in POSIX sh.
       (str/replace #"'[^']*'" "''")
       ;; Double-quoted strings without command substitution ($( or `).
       (str/replace #"\"(?:[^\"\\$`]|\\.)*\"" "\"\"")))
 
 (defn- never-auto-shell-command? [cmd]
-  (let [trimmed (str/trim (or cmd ""))
-        unquoted (str/trim (strip-quoted-literals trimmed))]
-    (or (some #(str/starts-with? unquoted %) never-auto-shell-prefixes)
-        (boolean (re-find dangerous-cmd-re unquoted)))))
+  (if-not (string? cmd)
+    false
+    (let [trimmed (str/trim cmd)
+          unquoted (str/trim (strip-quoted-literals trimmed))]
+      (or (some #(str/starts-with? unquoted %) never-auto-shell-prefixes)
+          (boolean (re-find dangerous-cmd-re unquoted))))))
 
 (defn- checked-cwd [tool-name cwd]
-  (if cwd
-    (path/checked-read-path tool-name cwd)
-    (path/checked-read-path tool-name (config/home))))
+  (cond
+    (and (some? cwd) (not (string? cwd))) (guards/invalid-string-arg tool-name :cwd cwd)
+    cwd (path/checked-read-path tool-name cwd)
+    :else (path/checked-read-path tool-name (config/home))))
 
 (defn sanitized-shell-env
   "Build the noninteractive, secret-scrubbed environment used by shell tools."
@@ -68,9 +72,10 @@
 (defn run-verify-cmd!
   "Safe inline verification runner used by compound `edit_file` `:verify_cmd` (ADR 0141)."
   [cmd cwd timeout-ms]
-  (if (never-auto-shell-command? cmd)
-    {:ok? false :exit/code -1 :error "Denied unsafe verify_cmd"}
-    (let [cwd* (checked-cwd "edit_file" cwd)]
+  (or (guards/validate-verify-cmd cmd)
+      (if (never-auto-shell-command? cmd)
+        {:ok? false :exit/code -1 :error "Denied unsafe verify_cmd"}
+        (let [cwd* (checked-cwd "edit_file" cwd)]
       (if (= :error (:status cwd*))
         {:ok? false :exit/code -1 :error (:error/message cwd*)}
         (let [r (run-bounded-process! (platform/shell-argv cmd)
@@ -85,12 +90,12 @@
                    :stderr (str (or (:stderr r) ""))}
             (:timed-out? r) (assoc :timed-out? true)
             (seq fp) (assoc :failure/footprint fp)
-            diag (assoc :failure/class (:class diag) :failure/hint (:hint diag))))))))
+            diag (assoc :failure/class (:class diag) :failure/hint (:hint diag)))))))))
 
 (declare run-shell!)
 
-(defn- run-shell-batch! [{:keys [commands cwd timeout-ms fail_fast]
-                          :or {fail_fast true}}]
+(defn- run-shell-batch-core! [{:keys [commands cwd timeout-ms fail_fast]
+                               :or {fail_fast true}}]
   (let [cmds (vec (take 12 (remove #(str/blank? (str (or % ""))) commands)))]
     (if (empty? cmds)
       (common/error-result "shell" "commands array must contain at least one command" {:executed? false})
@@ -122,7 +127,11 @@
                                      (:failure/class r) (assoc :failure/class (:failure/class r) :failure/hint (:failure/hint r))))
               (recur (inc idx) acc*))))))))
 
-(defn- run-shell! [{:keys [cmd commands cwd timeout-ms background] :as args}]
+(defn- run-shell-batch! [args]
+  (or (guards/validate-batch-commands (:commands args))
+      (run-shell-batch-core! args)))
+
+(defn- run-shell-core! [{:keys [cmd commands cwd timeout-ms background] :as args}]
   (if (seq commands)
     (run-shell-batch! args)
     (if (never-auto-shell-command? cmd)
@@ -158,6 +167,12 @@
                                        (cond-> body
                                          (seq fp) (assoc :failure/footprint fp)
                                          diag (assoc :failure/class (:class diag) :failure/hint (:hint diag)))))))))))))
+
+(defn- run-shell! [args]
+  (or (guards/validate-shell-args args)
+      (if (seq (:commands args))
+        (run-shell-batch! args)
+        (run-shell-core! args))))
 
 (def ^:private safe-git-prefix
   "Read-only Git invocation prefix neutralizing GitSpawn repo-local hooks
@@ -345,8 +360,14 @@
     [command url]))
 
 (defn- browser-cli! [{:keys [url timeout-ms]}]
-  (if (str/blank? (or url ""))
+  (cond
+    (and (some? url) (not (string? url)))
+    (guards/invalid-string-arg "browser_cli" :url url)
+
+    (str/blank? (or url ""))
     (common/error-result "browser_cli" "browser_cli requires :url" {:executed? false})
+
+    :else
     (let [ssrf (security/check-url-ssrf-resolved (str/trim (str url)) {:fail-closed-on-dns-error? true})]
       (if-not (:allowed? ssrf)
         (common/error-result "browser_cli"
@@ -377,7 +398,12 @@
                                {:url url :executed? false}))))))
 
 (defn- document-read! [{:keys [path]}]
-  (let [target (path/checked-read-path "document_read" path)]
+  (let [target (cond
+                 (and (some? path) (not (string? path)))
+                 (guards/invalid-string-arg "document_read" :path path)
+
+                 :else
+                 (path/checked-read-path "document_read" path))]
     (cond
       (= :error (:status target)) target
 
