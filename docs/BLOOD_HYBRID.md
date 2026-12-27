@@ -1,12 +1,12 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.104.0 (ADR 0293 – ADR 0306; 0293–0299 on 2026-12-27,
-0300–0306 on 2026-12-28).
+**Shipped:** v2.91.0 → v2.106.0 (ADR 0293 – ADR 0308; 0293–0299 on 2026-12-27,
+0300–0306 on 2026-12-28, 0307–0308 on 2026-12-28).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> ADR files `0293`–`0306` live under `docs/adr/`.
+> ADR files `0293`–`0308` live under `docs/adr/`.
 
 ---
 
@@ -69,10 +69,11 @@ The `bloodbankai` store keys off the working directory
 
 ## 2. Module table
 
-Sixteen Blood source modules, thirty-four Blood test suites. Names are exact
-public API, read from source. (Suite counts are as shipped; the four Wave 12
-scan suites, the Wave 13 `tool_blood_scan_test` and the two Wave 14 suites
-were measured on this machine in this pass.)
+Sixteen Blood source modules (Wave 15 added none), and the thirty-seven Blood
+suites listed below. Names are exact public API, read from source. (Suite
+counts are as shipped; the four Wave 12 scan suites, the Wave 13
+`tool_blood_scan_test`, the two Wave 14 suites and the four Wave 15 suites were
+measured on this machine.)
 
 ### Adapters (native bridge)
 
@@ -96,8 +97,8 @@ were measured on this machine in this pass.)
 
 | Module | Namespace | Public API |
 |---|---|---|
-| `src/bb_agent/blood_doctor.clj` | `bb-agent.blood-doctor` | `measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail`; baseline seam `baseline-status`, `resolve-baseline-path`, `default-baseline-path`, `baseline-env-var`, `baseline-relative-path`; opt-in `:include-scan?` fourth probe |
-| `src/bb_agent/blood_bench.clj` | `bb-agent.blood-bench` | `summarize`, `sample-call`, `resolve-bin`, `available?`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan`; `bench-session-scan!`, `bench-session-scan-bin`, `default-scan-args`, opt-in `:include-scan?` fourth row |
+| `src/bb_agent/blood_doctor.clj` | `bb-agent.blood-doctor` | `measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail`; baseline seam `baseline-status`, `resolve-baseline-path`, `default-baseline-path`, `baseline-env-var`, `baseline-relative-path`; opt-in `:include-scan?` scan probe and `:include-brain?` brain-search probe, each appended only when asked |
+| `src/bb_agent/blood_bench.clj` | `bb-agent.blood-bench` | `summarize`, `sample-call`, `resolve-bin`, `available?`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan`; `bench-session-scan!`, `bench-session-scan-bin`, `default-scan-args`, opt-in `:include-scan?` fourth row; `bench-brain-search!`, `bench-brain-search-bin`, `default-brain-args`, opt-in `:include-brain?` extra row |
 | `src/bb_agent/blood_health_watch.clj` | `bb-agent.blood-health-watch` | `compare-reports`, `save-baseline!`, `load-baseline`, `check!`, `format-alerts`; `default-regression-pct`; the single baseline-path seam `resolve-baseline-path`, `default-baseline-path`, `baseline-env-var`, `baseline-relative-path` |
 | `src/bb_agent/blood_session_scan.clj` | `bb-agent.blood-session-scan` | `resolve-bin`, `available?`, `scan-text-fallback`, `scan!`, `format-summary`; `bin-env-var`, `default-timeout-ms`, `default-bin` |
 
@@ -106,9 +107,9 @@ were measured on this machine in this pass.)
 | Module | Namespace | Public API |
 |---|---|---|
 | `src/bb_agent/blood_chat.clj` | `bb-agent.blood-chat` | `parse-command`, `usage-text`, `handle-command!` |
-| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `watch!`, `scan-sessions!`, `helpers-doc`, `bindings-map` |
-| `src/bb_agent/tool/blood.clj` | `bb-agent.tool.blood` | `run-blood-bankai-tool`, `run-blood-unison-tool`, `handlers`, `bankai-actions`, `unison-actions` |
-| `src/bb_agent/tool/blood_schema.clj` | `bb-agent.tool.blood-schema` | `definitions`, `tool-names`, `validate-args` |
+| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `watch!`, `scan-sessions!`, `search-brain!`, `helpers-doc`, `bindings-map` |
+| `src/bb_agent/tool/blood.clj` | `bb-agent.tool.blood` | `run-blood-bankai-tool`, `run-blood-unison-tool`, `run-blood-brain-search-tool`, `handlers`, `bankai-actions`, `unison-actions`, `brain-search-handlers`, `default-brain-dir` |
+| `src/bb_agent/tool/blood_schema.clj` | `bb-agent.tool.blood-schema` | `definitions`, `tool-names`, `validate-args`, `brain-search-definition`, `brain-search-tool-name` |
 
 ### Test suites
 
@@ -147,6 +148,10 @@ were measured on this machine in this pass.)
 | `bb-agent.blood-bench-scan-test` | `test/bb_agent/blood_bench_scan_test.clj` | 19 / 54 |
 | `bb-agent.blood-brain-search-test` | `test/bb_agent/blood_brain_search_test.clj` | 4 / 18 |
 | `bb-agent.blood-scan-tool-wiring-test` | `test/bb_agent/blood_scan_tool_wiring_test.clj` | 8 / 34 |
+| `bb-agent.blood-chat-brain-test` | `test/bb_agent/blood_chat_brain_test.clj` | see the §15 group receipt |
+| `bb-agent.blood-codemode-brain-test` | `test/bb_agent/blood_codemode_brain_test.clj` | see the §15 group receipt |
+| `bb-agent.tool-blood-brain-test` | `test/bb_agent/tool_blood_brain_test.clj` | see the §15 group receipt |
+| `bb-agent.blood-brain-ops-test` | `test/bb_agent/blood_brain_ops_test.clj` | see the §15 group receipt |
 
 All twenty-three Wave 1–8 suites were run together on this machine: **360 tests, 1 993
 assertions, 0 failures, 0 errors.** (That total is the v2.97.0 receipt; the
@@ -189,6 +194,18 @@ roster then read **`346` named / `346` required, `0` ghosts, `0` unparsed`.
 It also shipped three suites of its own — `blood-brain-search-test`,
 `blood-scan-tool-wiring-test` and the self-heal wiring suite
 `self-heal-ephemeral-test` (§14).
+
+**Wave 15 (ADR 0307) closed the roster: `359` of `361`.** All nine remaining
+unrostered fast unit suites joined `test/bb_agent/unit_runner.clj` in the same
+commit as Wave 15's own four (`blood-chat-brain-test`,
+`blood-codemode-brain-test`, `tool-blood-brain-test`, `blood-brain-ops-test`),
+and `bb test-roster` now reads **`361` files on disk, `359` named / `359`
+required, `0` ghosts, `0` run-but-not-required, `0` unparsed**, with exactly
+two names in the NEVER-RUN block: `blood-sync-live-test` and
+`blood-watch-live-test`. That is **100% of the fast-unit set** — the only
+suites outside the machine-run roster are the pair that shells out to the real
+naive binaries, and they are named in the report instead of quietly rotting on
+disk.
 
 Three of the Wave 9 additions are live-binary suites —
 `blood-chat-repl-cmd-test`, `blood-sync-live-test` and `blood-watch-live-test`
@@ -233,6 +250,8 @@ bb blood:bench --include-scan # add the fourth row (blood-session-scan)
 bb blood:doctor               # per-binary health + one-shot latency
 bb blood:doctor --include-scan  # add the fourth probe
 bb blood:doctor --baseline      # add the baseline stat row
+bb blood:doctor --include-brain # add the brain-search probe (blood-brain-search)
+bb blood:bench --include-brain  # add the brain-search row, alone or with --include-scan
 ```
 
 ### Opting the scanner into the benchmark
@@ -249,6 +268,19 @@ honouring `:scan-bin` / `:scan-args`. Without the flag the trio is unchanged —
 the default benchmark stays a three-row measurement of what it always was. The
 label column is widened to `%-18s` precisely so `blood-session-scan` fits
 without truncating.
+
+### Opting the brain search in too (v2.105.0)
+
+`bench-brain-search!` is the same shape one kernel over: it cold-starts
+`blood-brain-search` and returns one `bench-binary!` map labelled
+`blood-brain-search`. Opts are `:n` / `:samples` (default 5), `:brain-bin`
+(explicit path, else `$BLOOD_BRAIN_SEARCH_BIN`, else `~/.local/bin`) and
+`:brain-args` (default `["--version"]`). `:include-brain? true` appends it
+as one more row — a fourth when the scanner is not in play, a **fifth** when
+`--include-scan` is also given, because the two flags compose rather than
+replace each other. A missing binary stays a value (`:error :binary-missing`),
+never a throw, so both rows can be asked for on a machine that only has one of
+the kernels.
 
 ---
 
@@ -269,6 +301,7 @@ not a `/blood` command at all.
 /blood sync [--apply]     sync Beads tasks into the BloodBankai store
 /blood watch [--save]     latency-drift watch against the saved baseline
 /blood scan [path]        forensic counts over session .edn logs
+/blood brain <query>      ranked full-text search over the brain corpus
 /blood help               show this message
 ```
 
@@ -298,6 +331,8 @@ Examples:
 /blood watch --save
 /blood scan
 /blood scan /path/to/session.edn
+/blood brain class of defect
+/blood brain "session pruning"
 ```
 
 ### Tool surface (provider-facing)
@@ -326,6 +361,11 @@ and `blood/session-scan-handlers` is merged into the handler map in
 `tool/handle-tool-request` can run the tool. It still ships dormant by
 default — it lives in `optional-tools`, so a deployment has to opt in through
 `:tools/enable-optional` before it reaches a prompt.
+
+**Wave 15 made the second one live** (§15): `blood_brain_search` is wired the
+same way — schema in `tools/definitions`, name in `tools/optional-tools`,
+`blood/brain-search-handlers` merged in `tool.clj` — with `query` as its only
+required argument. Dormant by default, same gate.
 
 The action enums in the advertised schema are **read from the dispatcher**, not
 restated, so a new action cannot appear on one side only. `validate-args` is a
@@ -582,11 +622,13 @@ underneath it — still takes effect in a script that captured the map earlier.
 | `doctor!` | Health and latency report for the Blood toolchain. | `blood-doctor/doctor!` |
 | `watch!` | Check the hybrid toolchain against a saved latency baseline. | `blood-health-watch/check!` |
 | `scan-sessions!` | Scan Theseus session logs for forensic counts. | `blood-session-scan/scan!` |
+| `search-brain!` | Ranked full-text search over the brain markdown corpus. | `blood-brain-search/search!` |
 | `helpers-doc` | This description of every helper. | — |
 
 `helpers-doc` and `bindings-map` both read from one private `helper-entries`
-list, so the two cannot drift apart. That list now carries **16 helpers** —
-`scan-sessions!` is the sixteenth — and `helpers-doc` prints every one of them.
+list, so the two cannot drift apart. That list now carries **17 helpers** —
+`scan-sessions!` was the sixteenth and `search-brain!` (v2.105.0) is the
+seventeenth — and `helpers-doc` prints every one of them.
 
 Notes:
 
@@ -616,6 +658,12 @@ Notes:
   which muscle ran, the `:data` says what it counted, and `:no-fallback? true`
   turns a missing binary into a loud `:binary-missing` instead of a quiet
   Babashka scan.
+- `search-brain!` takes `[query]`, `[dir query]` or `[dir query opts]`. One
+  argument reads the default corpus (`<theseus home>/brain`), two name the
+  directory, three pass the adapter's opts straight through. The receipt is
+  the kernel's own — `{:ok? bool :engine :blood|:babashka :data {:files_scanned
+  n :total_hits n :hits [...]}}` — so a fallback changes the `:engine`, not
+  the verdict.
 
 Example splice:
 
@@ -750,7 +798,8 @@ with — the scanner and the fix swarm are two halves of one loop.
   fourth row to `compare-hybrid!` (the `--version` cold start). Both stay
   off by default: a machine without the native binary must still get the
   report it always got, and the default benchmark must still be the three-row
-  measurement it always was.
+  measurement it always was. Since v2.105.0 the same pair of doors exists for
+  the second kernel via `:include-brain?` (§15).
 
 ---
 
@@ -787,7 +836,7 @@ changing what it measures.
 | Surface | Entry point | What it does |
 |---|---|---|
 | Chat | `/blood scan [path]` | Parses `:scan`, resolves explicit path > `:scan-path` > `<theseus home>/state/sessions`, renders `blood-session-scan/format-summary` inside the same `safe` wrapper every other `/blood` subcommand uses — a throwing scanner is a sentence, never a stack trace. |
-| Code Mode | `scan-sessions!` | Wrapped in `safely`, so a missing binary or a throwing adapter comes back as `{:ok? false :error :exception :err "…"}`. Exposed through the single-source `helper-entries` list, now **16 helpers**. |
+| Code Mode | `scan-sessions!` | Wrapped in `safely`, so a missing binary or a throwing adapter comes back as `{:ok? false :error :exception :err "…"}`. Exposed through the single-source `helper-entries` list, now **16 helpers** (**17** since v2.105.0 added `search-brain!`, §15). |
 | Doctor | `:include-scan? true` | Adds one opt-in fourth probe (`blood-session-scan version`) under a bounded 5 s timeout. The default three-probe report is unchanged. |
 | Bench | `bench-session-scan!`, `:include-scan? true` | Cold-starts `blood-session-scan --version` on its own, or appends it as a fourth row in `compare-hybrid!`. |
 | CLI | `bb blood:scan [dir-or-file.edn]` | Shipped in v2.101.0; unchanged here. |
@@ -1028,6 +1077,181 @@ it into `src/bb_agent/self_heal.clj`, the engine behind `bb heal`:
 
 ---
 
+## 15. Wave 15 — full `blood-brain-search` parity and a closed roster (v2.105.0, ADR 0307)
+
+Wave 14 landed kernel #2 and one CLI task. Wave 15 gave that kernel the same
+five-surface parity the scanner already had, then closed the roster for good.
+Six disjoint lanes, one file group each — chat, Code Mode, tool wiring, ops
+(doctor + bench), roster, docs — so no two workers wrote the same file.
+
+| Lane | Files | What it did |
+|---|---|---|
+| Chat | `src/bb_agent/blood_chat.clj` | `/blood brain <query>` — parses `:brain`, renders through `safe` |
+| Code Mode | `src/bb_agent/blood_codemode.clj` | `search-brain!`, 1/2/3-arity, `safely`-wrapped → **17 helpers** |
+| Tool | `tool/blood_schema.clj`, `tool/blood.clj`, `tools.clj`, `tool.clj` | `blood_brain_search` live in `definitions` / `optional-tools` / `handlers` |
+| Ops | `blood_doctor.clj`, `blood_bench.clj` | opt-in `:include-brain?` probe in `default-probes` / `bench-brain-search!` row |
+| Roster | `test/bb_agent/unit_runner.clj` | 13 suites registered → `359` / `359` |
+| Docs | `docs/BLOOD_HYBRID.md` | this file, brought through `v2.104.0` / ADR `0306`; extended to ADR `0308` in §16 |
+
+### `/blood brain <query>`
+
+`parse-command` recognises `brain` and keeps the **whole remainder** as
+`:query`, trimmed but never split on whitespace — `class of defect` is one
+query, not three tokens, exactly the way `repl` keeps its raw remainder.
+
+- The corpus is `:brain-dir` when the caller passes a non-blank one, else
+  `(str (config/home) "/brain")`; a blank `:brain-dir` is not a path, so it
+  falls through to the default the way a blank scan path does.
+- `:brain-limit` caps the hits, default **10**.
+- The reply is `blood-brain-search/format-results` over `search!` — the
+  adapter's own ranked block, engine label included — inside the same `safe`
+  wrapper every other `/blood` subcommand uses, so a throwing kernel is a
+  sentence and never a stack trace.
+- A blank query is a usage sentence plus the usage block, never a search of the
+  empty string.
+
+### Code Mode `search-brain!`
+
+The seventeenth helper, wrapped like the other sixteen:
+
+```clojure
+(search-brain! "class of defect")            ; default corpus
+(search-brain! "/path/to/corpus" "roster")   ; explicit directory
+(search-brain! dir "roster" {:limit 5})      ; explicit directory + adapter opts
+```
+
+Because it reads the shared `helper-entries` list, `helpers-doc` and
+`bindings-map` grew together — the list is **17 helpers**, not 16, and both
+surfaces print the same sentence about it.
+
+### `blood_brain_search` — the optional tool
+
+Same shape as `blood_session_scan` (§13), one seam over:
+
+| Piece | Where | Shape |
+|---|---|---|
+| Name | `blood-schema/brain-search-tool-name` | `"blood_brain_search"` |
+| Schema | `blood-schema/brain-search-definition` | `query` required; `dir`, `limit`, `no_fallback`, `bin`, `timeout` optional |
+| Handler | `blood/run-blood-brain-search-tool` | always an `ok-result` / `error-result`, never a throw |
+| Registry | `blood/brain-search-handlers` | `{"blood_brain_search" #'run-blood-brain-search-tool}` |
+
+It joins `tools/definitions` eagerly and `tools/optional-tools` for the
+advertisement gate, and `blood/brain-search-handlers` merges into the
+dispatcher map beside the store handlers and the scan handlers. `dir` defaults
+to `<home>/brain`, `no-fallback` makes a missing kernel loud instead of quietly
+Babashka, and a successful search returns the kernel's own `:summary` line
+alongside the hits. **Dormant by default**, exactly like the scan tool: a
+deployment opts in through `:tools/enable-optional` before a provider ever sees
+it.
+
+### Doctor and bench can see the kernel — when asked
+
+`:include-brain? true` appends one probe in `default-probes`
+(`blood-brain-search version`, resolved through `brain-search/resolve-bin` and
+run under a bounded timeout) and appends one row in `compare-hybrid!` via
+`bench-brain-search!`, honouring `:brain-bin` / `:brain-args` with
+`["--version"]` as the default argv. Both stay off by default for the reason
+the scan probes do: a machine without the native binary must still get the
+report — and the three-row benchmark — it always got. Measured on this build:
+`(count (default-probes {:include-brain? true}))` → `4`, and `compare-hybrid!`
+with both flags returns five rows.
+
+**The flags are wired** (v2.105.0): `bb blood:doctor`, `bb blood:bench` and
+`bb blood:watch` all accept `--include-brain`, parsed as a string-boolean
+(`(boolean (some #{"--include-brain"} args))`) exactly like `--include-scan`,
+and `blood:bench` strips both flags before it tries to parse the sample count
+so `bb blood:bench 20 --include-brain` still reads `n = 20`. `bb blood:doctor`
+also gained `--include-brain` alongside `--include-scan` / `--baseline`.
+
+### A closed roster — 359 of 361
+
+Wave 15 registered **all nine** remaining unrostered fast unit suites in
+`test/bb_agent/unit_runner.clj` — the three Wave 14 suites that had landed on
+disk unwired (`blood-brain-search-test`, `blood-scan-tool-wiring-test`,
+`self-heal-ephemeral-test`) and six swarm/session suites
+(`file-edit-swarm-fixes-test`, `hybrid-batch-test`, `session-journal-test`,
+`session-ops-test`, `state-hygiene-lock-test`, `swarm-parallel-test`) — plus
+its own four. That is the whole `346 → 359` jump. The machine agrees:
+
+```
+test roster: 361 file(s) on disk | 359 named by a run-tests call | 359 required
+NEVER-RUN (2) — on disk, no runner names it, so it looks covered and asserts nothing:
+  bb-agent.blood-sync-live-test [test/bb_agent/blood_sync_live_test.clj]
+  bb-agent.blood-watch-live-test [test/bb_agent/blood_watch_live_test.clj]
+ghost: 0
+run-but-not-required: 0
+unparsed: 0
+```
+
+That is **100% of the fast-unit set**: the only two suites outside the roster
+are the pair that shells out to the real binaries, and the report names them
+rather than letting them look covered.
+
+Read that block as a *receipt on the v2.105.0 cut*, not a constant. The same
+`bb test-roster` on this machine a few commits later printed **`364` file(s) on
+disk | `359` named | `359` required | `0` ghosts | `0` run-but-not-required |
+`0` unparsed**, with five names under NEVER-RUN — the two live suites plus
+three suites that landed on disk from separate in-flight work
+(`blood-codegraph-test`, `blood-health-watch-kernels-test`,
+`blood-telegram-read-only-test`). Those three are not Blood-parity suites and
+are not claimed here; the point is that the number to read is the **gap between
+"on disk" and "named"**, and the report prints exactly that gap. A suite on
+disk that no runner names still looks covered — which is why the census is a
+task, not a sentence in a doc.
+
+Read that block as a *receipt on a date*, not a constant. The file count moves
+the moment anyone lands a new suite; the number that matters is the difference
+between "on disk" and "named", and `bb test-roster` prints exactly that
+difference under NEVER-RUN. Fresh check while writing this: `364` files on
+disk, still `359` named / `359` required, `0` ghosts, `0` unparsed — the three
+extra files are in-flight suites from parallel work, and they showed up in
+NEVER-RUN the same way the two live subprocess suites do. That report is the
+honest instrument; `359` is the number it returned for the v2.105.0 cut.
+
+### Wave 15 receipts
+
+- `bb lint` over every Wave 15 Clojure file → `errors: 0, warnings: 0`, exit `0`.
+- The four Wave 15 suites, run together on this machine —
+  `bb-agent.blood-chat-brain-test`, `bb-agent.blood-codemode-brain-test`,
+  `bb-agent.tool-blood-brain-test`, `bb-agent.blood-brain-ops-test` →
+  **70 tests / 271 assertions, 0 failures, 0 errors.** Those four are the
+  count above the line; ADR 0307's lane receipts (chat `39` / `101`, tool +
+  wiring + advertisement `33` / `171`, doctor/bench ops `75` / `275`, Code
+  Mode E2E `17` / `240`) are wider groups that each re-run a neighbouring
+  suite, so they are cited per lane rather than summed into one figure.
+- `bb test-roster` → **`359` named / `359` required**, `0` ghosts, `0`
+  unparsed (2 live subprocess suites intentionally excluded).
+- `bb certify` → **100/100 (Grade A+)**, all six gates PASS (`zero-new-deps`,
+  `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+- Housekeeping: the two 0-byte stray root files (`bb`, `ls`) removed; both
+  native kernel sources git-initialized (`/Users/moe/blood-session-scan`
+  `999ed69`, `/Users/moe/blood-brain-search` `788878d`).
+
+---
+
+## 16. v2.106.0 — the gate that keeps this document honest (ADR 0308)
+
+Not a Blood feature; the reason §15's numbers can be trusted six months from
+now.
+
+- **`bb what-changed` protects inline code spans** before it strips markdown, so
+a glob or a regex survives the renderer verbatim — `src/**/*.clj` no longer
+degrades into `src//.clj`, and `test/.*\.clj` keeps its stars. `render-since`
+counts every highlight instead of silently dropping all but the first, `--max
+N` bounds the output, and `--json` hands a script `change-intelligence`'s
+structured map (`:release-count`, `:total-highlights`, per-release highlights).
+- **`bb doctor` `:docs-drift` grew two checks:** `:broken-index-links` — every
+relative `](…)` target in `docs/INDEX.md` must exist on disk — and
+`:version-mismatch` — `src/bb_agent/version.clj` must agree with the latest
+`CHANGELOG.md` header. Live: `[OK] All 296 ADRs indexed; 0 broken links;
+version synced; what-changed clean`.
+- Those two checks exist precisely to catch what this appendix is: a document
+that claims a version, an ADR range or a roster count it no longer has.
+Receipts: `bb-agent.what-changed-test` **11 tests / 64 assertions**, `0`
+failures, `0` errors; `bb certify` 100/100 with all six gates PASS.
+
+---
+
 ## Appendix — ADR map
 
 | Release | ADR | What it added |
@@ -1046,5 +1270,7 @@ it into `src/bb_agent/self_heal.clj`, the engine behind `bb heal`:
 | v2.102.0 | ADR 0304 | Wave 12 scan surface wiring: `/blood scan [path]` (`blood_chat.clj`), Code Mode `scan-sessions!` (16 helpers), doctor `:include-scan?` fourth probe (5 s bounded), bench `bench-session-scan!` + `:include-scan?` fourth row, 8 suites rostered (`338` named / `338` required) |
 | v2.103.0 | ADR 0305 | Wave 13: test-tree `:repl-gate` exemption (`repl.clj`), `prune-stale-ephemeral-sessions!` (`state_hygiene.clj`, 7-day TTL), `blood_session_scan` tool schema + handler with `flag-on?` string-boolean safety, `bb blood:doctor --include-scan --baseline` / `bb blood:bench --include-scan`, four Wave 12 suites rostered (`342` named / `342` required), docs |
 | v2.104.0 | ADR 0306 | Wave 14: native Blood `blood-brain-search` kernel #2 (`295 KB` arm64, `66.47 ms` over `22 MB` / `307` brain markdown files, graceful Babashka fallback, `bb blood:brain <query>`); live `blood_session_scan` wiring (`tools.clj` definitions + optional-tools, `tool.clj` handlers); `bb heal` ephemeral session pruning (`self_heal.clj` — dry-run report, `:fs/delete` under `--apply`); four Wave 13 unit suites rostered (`346` named / `346` required) |
+| v2.105.0 | ADR 0307 | Wave 15 — full `blood-brain-search` surface parity: `/blood brain <query>` (`blood_chat.clj`), Code Mode `search-brain!` (`17` helpers, `blood_codemode.clj`), live `blood_brain_search` optional tool (`tool/blood_schema.clj`, `tool/blood.clj`, `tools.clj`, `tool.clj`), doctor/bench `:include-brain?` probe + `bench-brain-search!` row, **100% fast-unit roster closure** (`bb test-roster`: `359` named / `359` required out of `361` files — only the 2 live subprocess suites `blood-sync-live-test` and `blood-watch-live-test` excluded; `0` ghosts, `0` unparsed), stray root-file cleanup |
+| v2.106.0 | ADR 0308 | Change intelligence + factual-drift hardening: code-safe `strip-markdown` (globs/regexes survive), `change-intelligence` data API, `(+N more)` highlight counts, `bb what-changed --max N` / `--json`, `:broken-index-links` + `:version-mismatch` in `audit-docs-drift` and `bb doctor :docs-drift`, brain knowledge sync (`repl-driven-development.md`, `execution-discipline.md`) |
 
-All ADR files `0293`–`0306` live under `docs/adr/`.
+All ADR files `0293`–`0308` live under `docs/adr/`.
