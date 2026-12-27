@@ -598,3 +598,25 @@
         "never render empty backticks")
     (is (str/includes? tool-msg "`shell` repeated 3x"))
     (is (str/includes? tool-msg "dropped call: shell"))))
+
+(deftest v287-write-file-and-append-refresh-read-state-for-subsequent-edit-file
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-v287-"}))
+        p (str (fs/path dir "sample.blood"))
+        cfg {:cwd dir :session/id "v287-sess" :approval/mode :auto}]
+    (try
+      (let [w1 (tool/handle-tool-request {:tool/name "write_file"
+                                          :approval/policy :auto-all
+                                          :tool/args {:path p :content "line1\nline2\n"}} cfg)
+            w2 (tool/handle-tool-request {:tool/name "write_file"
+                                          :approval/policy :auto-all
+                                          :tool/args {:path p :content "line3\n" :append? true}} cfg)
+            ed (tool/handle-tool-request {:tool/name "edit_file"
+                                          :approval/policy :auto-all
+                                          :tool/args {:path p :old_text "line3" :new_text "line3-fixed"}} cfg)]
+        (is (= :ok (:status w1)))
+        (is (= :ok (:status w2)))
+        (is (= :ok (:status ed))
+            (str "edit_file right after write_file + append must not trip stale-read guard: " (:error/message ed)))
+        (is (= "line1\nline2\nline3-fixed\n" (slurp p))))
+      (finally
+        (fs/delete-tree dir)))))

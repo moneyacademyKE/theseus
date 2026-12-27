@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.87.0 - 2026-12-27
+
+### Fixed — Refresh Session Read-State on `write_file` & `write_file {:append? true}` (ADR 0289)
+
+- **No Self-Induced Stale-Read Refusals (`src/bb_agent/tool/file_io.clj`):** `write-file-unguarded` now calls `mark-fully-read!` with the newly written (or appended) file contents so an immediate follow-up `edit_file` no longer fails with `"file modified externally since last read"` on the session's own `write_file` / `append?` call.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `v287-write-file-and-append-refresh-read-state-for-subsequent-edit-file`: `{:tests 1, :assertions 4, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 277 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.86.0 - 2026-12-27
 
 ### Fixed — Self-Heal Nudge on Phantom XML/DSML Tool Markup & Honest Exhaustion Message (ADR 0288)

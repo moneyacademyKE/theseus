@@ -288,6 +288,8 @@
         (spit (str target) content :append true)
         (aio/write-atomic-file! target content))))
   (search/evict-search-text-cache! target)
+  (when-let [sid (:session/id args)]
+    (mark-fully-read! sid target (if append? (slurp (str target)) content)))
   (let [vcmd (or (:verify_cmd args) (get args "verify_cmd"))
         vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
         verify-res (when (and (string? vcmd) (not (str/blank? vcmd)))
