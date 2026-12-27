@@ -14,7 +14,8 @@
      bbk-sync-plan bbk-sync!
      bu-eval bu-type bu-hash bu-lsp bu-verify
      brepl-eval! doctor! watch!
-     scan-sessions! helpers-doc})
+     scan-sessions! search-brain!
+     helpers-doc})
 
 ;; ---------------------------------------------------------------------------
 ;; bindings-map

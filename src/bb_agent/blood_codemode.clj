@@ -23,6 +23,8 @@
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-session-scan :as session-scan]
+            [bb-agent.blood-brain-search :as brain-search]
+            [bb-agent.config :as config]
             [clojure.string :as str]))
 
 (defn- safely
@@ -172,6 +174,29 @@
   ([path opts] (safely #(session-scan/scan! path opts))))
 
 ;; ---------------------------------------------------------------------------
+;; blood-brain-search - ranked search over the Theseus brain corpus
+;; ---------------------------------------------------------------------------
+
+(defn- default-brain-dir
+  "The corpus `search-brain!` reads when the caller names no directory: the
+  brain markdown tree under the Theseus data home."
+  []
+  (str (config/home) "/brain"))
+
+(defn search-brain!
+  "Search the brain markdown corpus for `query`, best hit first.
+
+  With one argument the corpus is the default brain directory under the
+  Theseus home; with two the corpus is `dir`; with three `opts` is handed to
+  the search adapter (:limit :bin :timeout-ms :no-fallback?).
+
+  The receipt is the adapter's own: {:ok? bool :engine :blood|:babashka
+  :data {:files_scanned n :total_hits n :hits [...]}}."
+  ([query] (search-brain! (default-brain-dir) query))
+  ([dir query] (search-brain! dir query {}))
+  ([dir query opts] (safely #(brain-search/search! dir query opts))))
+
+;; ---------------------------------------------------------------------------
 ;; The helper list, the doc, and the injection map
 ;; ---------------------------------------------------------------------------
 
@@ -193,6 +218,7 @@
    ['doctor! "Health and latency report for the Blood toolchain."]
    ['watch! "Check the hybrid toolchain against a saved latency baseline."]
    ['scan-sessions! "Scan Theseus session logs for forensic counts."]
+   ['search-brain! "Search the brain corpus for a query, ranked."]
    ['helpers-doc "This description of every helper."]])
 
 (def helpers-doc
