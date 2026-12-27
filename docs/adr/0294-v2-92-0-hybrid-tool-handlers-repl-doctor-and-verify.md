@@ -1,0 +1,21 @@
+# ADR 0294 — Hybrid Tool Handlers, Option A `blood-repl`, Doctor & Verify (`v2.92.0`)
+
+- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Version:** `v2.92.0`
+
+## Context
+
+With the adapters in place (ADR 0293), the Blood toolchain was reachable only by calling adapter functions from a REPL — there was no provider-facing tool, no interactive evaluation surface, no health report, and no trustworthy verification. Three measured constraints set the shape of the answer:
+
+1. **Exit status alone is not a verdict.** `bloodunison lsp-diag` and `verify` both exit `0` on failure, so the stdout text must be parsed to learn what actually happened.
+2. **A Blood evaluation needs a package context.** Option A — no line protocol and no hidden process — renders a self-contained Blood test block into a throwaway package directory, runs `blood test --engine <vm|native>`, and deletes the directory; the value channel is the test verdict.
+3. **Two rendering quirks bite.** A bare expression statement is rejected by the type checker (`expected '()', found value`), so the fallback body for a definition-only expression is the *typed* `assert 1u64 == 1u64` (a bare `assert 1 == 1` is rejected with `untyped_literal` when a definition is in scope); and `--show-output` is deliberately never passed, because the VM engine refuses it (`--engine vm cannot capture output; host effects require native execution`).
+
+## Decision
+
+1. Add `src/bb_agent/tool/blood.clj` (`bb-agent.tool.blood`, wired into `src/bb_agent/tool.clj`): registers the `blood_bankai` and `blood_unison` tool handlers — `prime`, `list`, `ready`, `show`, `create`, `pipeline`, `formula-presets`, `snapshot`, `branch-list` and `version`, `eval`, `type`, `hash`, `format`, `lsp-diag`, `verify`, `metrics` — with string/keyword action normalization and graceful `:binary-missing` / `:timeout` handling (`common/error-result` with `:executed? false`). The tool layer never rebuilds a command line; it delegates to the adapter that owns the wire shape.
+2. Add `src/bb_agent/blood_repl.clj` (`bb-agent.blood-repl`): the Option A REPL wrapping `blood test --engine vm|native`. Session state is pure (`new-session`, `add-def`, `reset-session`, `set-engine`, `list-defs`, `definition?`); `render-package` / `render-snippet` wrap a body in `provide { Host|MemFs } { … }` (`opts :provide` → `std.sys.Host` / `std.sys.MemFs`) and fall back to the typed `assert 1u64 == 1u64` body; `blood-args` builds the engine flags; bounded timeout cleanup destroys the process tree; `handle-command!` dispatches `:help` (`help-text`), `:defs`, `:reset`, `:vm`, `:native`, and otherwise evaluates. A successful definition-shaped expression joins the session — a failed eval leaves the session exactly as it was passed in.
+3. Add `src/bb_agent/blood_doctor.clj` (`bb-agent.blood-doctor`): hybrid health and latency diagnostics (`measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail`). A missing binary is a `:missing` row with `:latency-ms nil` — never `0` — and a probe that throws becomes a `:fail` row rather than killing the report: a doctor that dies on the patient cannot finish the report.
+4. Add `src/bb_agent/blood_verify.clj` (`bb-agent.blood-verify`): structured `parse-diag-lines`, `content-hash`, `lsp-check-file!`, and `verify-snippet!`, catching `bloodunison`'s exit-0-on-error cases by parsing stdout directly. Stderr folds into `:diagnostics` only when the binary actually ran, so "missing binary" stays distinguishable from "sick file".
+5. Ship with receipts: `bb-agent.tool-blood-test` → `10` tests, `203` assertions; `bb-agent.blood-repl-test` → `21` / `102`; `bb-agent.blood-doctor-test` → `28` / `120`; `bb-agent.blood-verify-test` → `8` / `64` — together `67` tests, `489` assertions, `0` failures, `0` errors; `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`). Measured live on the native binaries: `bloodunison version` `3.42 ms`, `bloodbankai presets` `5.15 ms`, `bloodbankai help` `6.15 ms`. Built via a 4-worker parallel `theseus v2.91.0` swarm with 100% disjoint file ownership and zero collisions.

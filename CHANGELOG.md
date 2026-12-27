@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.95.0 - 2026-12-27
+
+### Added — Wave 6: ADRs `0293`–`0296`, Beads→Bankai Sync, REPL History & Hybrid E2E Suite (4-Worker Swarm, ADR 0297)
+
+Built via a 4-worker parallel **`theseus v2.94.0`** swarm with 100% disjoint file ownership and zero collisions:
+
+- **Backfilled ADRs (`docs/adr/0293`–`0296`, updated `docs/BLOOD_HYBRID.md` appendix):** Added `0293-v2-91-0-blood-bankai-and-blood-unison-adapters.md`, `0294-v2-92-0-hybrid-tool-handlers-repl-doctor-and-verify.md`, `0295-v2-93-0-hybrid-schema-chat-bench-and-codemode.md`, and `0296-v2-94-0-hybrid-wiring-and-leaf-schema-dag.md`, format-locked to `0290`.
+- **Beads→BloodBankai Sync (`src/bb_agent/blood_bankai_sync.clj`):** Pure, idempotent task migration helper (`bead->bankai-spec`, `plan-sync`, `sync!`) deduplicating on normalized title or `bead:<id>` label without reading `.beads/tasks.edn` directly.
+- **Blood REPL History & Session Persistence (`src/bb_agent/blood_repl_history.clj`):** Bounded (`default-max-history` `200`), consecutive-deduplicated line history and EDN session persistence (`push-history`, `load-history`, `append-history!`, `save-session!`, `load-session`) using `bb-agent.atomic-io` (file lock + temp file + atomic rename) and UTF-8 corruption guards.
+- **Full Hybrid End-to-End Suite (`test/bb_agent/blood_hybrid_e2e_test.clj`):** Live integration suite exercising `tools`, `tool/blood`, `blood_schema`, `blood_codemode`, `blood_chat`, `blood_bankai`, `blood_verify`, `blood_repl`, `blood_doctor`, and `blood_bench`.
+
+### Verification
+
+- `bb-agent.blood-bankai-sync-test` + `bb-agent.blood-repl-history-test` + `bb-agent.blood-hybrid-e2e-test` → **`70` tests, `410` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.94.0 - 2026-12-27
 
 ### Added — End-to-End Hybrid Wiring: `discover_tools`, `bb blood:*`, Telegram `/blood`, & `docs/BLOOD_HYBRID.md` (4-Worker Swarm, ADR 0296)

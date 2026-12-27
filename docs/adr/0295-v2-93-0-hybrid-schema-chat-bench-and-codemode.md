@@ -1,0 +1,21 @@
+# ADR 0295 — Hybrid Schemas, `/blood` Chat Router, Latency Bench & Code Mode Helpers (`v2.93.0`)
+
+- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Version:** `v2.93.0`
+
+## Context
+
+The v2.92.0 layer had handlers but no advertised schema, no chat surface, no latency evidence, and no short verb set for Code Mode scripts. Two problems drove the design:
+
+1. **Restated enums drift.** An action enum written down in two places lets a new action appear on one side only — the provider advertises a verb the dispatcher rejects, or worse, the dispatcher accepts a verb the schema never mentioned. The fix is structural, not editorial: the advertised enum must be *read from* the dispatcher, not retyped.
+2. **The hybrid thesis needs evidence.** Babashka is the brain and pays the JVM startup tax; the native Blood binaries are the muscle and do not. That claim needed a measurement harness, not an assertion.
+
+## Decision
+
+1. Add `src/bb_agent/tool/blood_schema.clj` (`bb-agent.tool.blood-schema`): OpenAI-compatible schemas (`definitions`) that read the action enums directly from `bb-agent.tool.blood` — zero drift by construction — plus `tool-names` and a pure `validate-args`. `validate-args` is a pre-flight that answers "would the dispatcher reject this?" without touching the filesystem or running a binary.
+2. Add `src/bb_agent/blood_chat.clj` (`bb-agent.blood-chat`): the `/blood` Telegram/CLI router (`parse-command`, `usage-text`, `handle-command!`) — `doctor`, `bankai <args...>`, `unison <args...>`, `repl <expr>`, `help`. It is `@bot`-tolerant (`/blood@somebot doctor` parses the same) and preserves the raw remainder for `repl` (`assert triple(4) == 12` is one expression, not three tokens) while `bankai`/`unison` args split on whitespace, because those are argv. `handle-command!` always returns a string: a missing binary, an unknown subcommand, and a delegate that throws all come back as prose, never a stack trace; an empty string means the line was not a `/blood` command at all.
+3. Add `src/bb_agent/blood_bench.clj` (`bb-agent.blood-bench`): a cold-startup latency benchmark harness (`summarize`, `sample-call`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan`) reporting `speedup = theseus p50 / row p50`. Its binary resolution differs from the adapters': a value containing `/` is used verbatim, a bare name is looked up on `PATH`.
+4. Add `src/bb_agent/blood_codemode.clj` (`bb-agent.blood-codemode`): concise workflow helpers — `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!` — plus a single-source `helpers-doc` and a call-time-resolved `bindings-map`. `helpers-doc` and `bindings-map` both read one private `helper-entries` list, so the two cannot drift apart; each binding is a thin lambda over its helper var resolved *at call time*, so a redefined helper still takes effect in a script that captured the map earlier. Every helper is wrapped so no adapter throw escapes into a workflow script (`{:ok? false :error :exception :err "<message>"}`).
+5. The measured numbers are the point: native Blood starts ~6–9× faster than the Babashka brain, so the hybrid pays the JVM tax only when the *brain* runs — that is the whole argument for keeping heavy work in the muscle and orchestration in the brain.
+6. Ship with receipts: `bb-agent.tool-blood-schema-test` → `11` tests, `205` assertions; `bb-agent.blood-chat-test` → `26` / `68`; `bb-agent.blood-bench-test` → `17` / `65`; `bb-agent.blood-codemode-test` → `9` / `70` — together `63` tests, `408` assertions, `0` failures, `0` errors; `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`). Live `n=5` cold-start measurement: `theseus` (`--version`) `31.97 ms` p50 (`1.00×`), `bloodbankai` (`help`) `5.26 ms` p50 (`6.08×`), `bloodunison` (`version`) `3.46 ms` p50 (`9.24×`). Built via a 4-worker parallel `theseus v2.92.0` swarm: 100% disjoint new files, zero collisions, all 4 workers completed in under 5 minutes.

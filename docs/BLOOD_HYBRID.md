@@ -360,7 +360,7 @@ hung process is destroyed (`p/destroy-tree`) rather than leaked.
 | v2.91.0 | ADR 0293 | `blood_bankai` + `blood_unison` adapters |
 | v2.92.0 | ADR 0294 | Full hybrid layer: `tool/blood.clj`, `blood_repl.clj` (Option A), `blood_doctor.clj`, `blood_verify.clj` |
 | v2.93.0 | ADR 0295 | `tool/blood_schema.clj`, `blood_chat.clj` (`/blood` router), `blood_bench.clj` (latency harness), `blood_codemode.clj` (Code Mode helpers) |
+| v2.94.0 | ADR 0296 | End-to-end hybrid wiring (`discover_tools`, `bb blood:*`, Telegram `/blood`, `docs/BLOOD_HYBRID.md`) |
+| v2.95.0 | ADR 0297 | Wave 6: ADRs `0293`–`0296`, `blood_bankai_sync.clj`, `blood_repl_history.clj`, `blood_hybrid_e2e_test.clj` |
 
-The ADRs are cited in `CHANGELOG.md` for v2.91.0–v2.93.0; the corresponding
-files are not yet present under `docs/adr/` (that directory currently ends at
-`0290-v2-88-0-polyglot-shell-timeouts-append-seam-and-taste-log-hygiene.md`).
+All ADR files `0293`–`0297` live under `docs/adr/`.
