@@ -362,8 +362,22 @@
               (recur (rest rem) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))
 
 (defn edit-file! [{:keys [path preview] :as args}]
-  (if (sequential? (:files args))
+  (cond
+    (sequential? (:files args))
     (edit-files-batch! args)
+
+    (and (or (string? (:content args)) (string? (:text args)))
+         (nil? (:old_text args))
+         (nil? (:edits args)))
+    (let [content (or (:content args) (:text args))
+          res (write-batch-entry! (assoc args :content content :preview preview))
+          vcmd (or (:verify_cmd args) (get args "verify_cmd"))
+          vcwd (or (:cwd args) (System/getProperty "user.dir"))]
+      (if (and (= :ok (:status res)) (not preview) (string? vcmd) (not (str/blank? vcmd)))
+        (assoc res :verify ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd 30000))
+        res))
+
+    :else
     (let [sid (:session/id args)
         target (path/checked-write-path "edit_file" path)]
     (cond

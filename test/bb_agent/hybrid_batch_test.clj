@@ -154,6 +154,15 @@
         (is (str/includes? blk "### note.txt (1/1 lines)"))
         (is (= :ok (:status w)) "write_file must allow overwriting Turn-0 full-prefetched file")
         (is (= :ok (:status e)) "edit_file :files must accept :text alias for :content")
-        (is (= "v3\n" (slurp (str (fs/path dir "note.txt"))))))
+        (is (= "v3\n" (slurp (str (fs/path dir "note.txt")))))
+        ;; v2.79.0: top-level edit_file with :content creates a brand-new file cleanly
+        (let [c (tool/handle-tool-request
+                 {:tool/name "edit_file"
+                  :tool/args {:path "brand_new.txt" :content "fresh\n"}}
+                 {:cwd dir :session/id sid :approval/mode :auto-all :repl/enforce false})]
+          (is (= :ok (:status c)))
+          (is (= "fresh\n" (slurp (str (fs/path dir "brand_new.txt")))))))
       (finally
-        (fs/delete-tree dir)))))
+        (fs/delete-tree dir))))
+  (is (str/includes? (core/recon-paralysis-nudge 10 "Port formatter.gleam" [{:tool/name "shell"}])
+                     "HARD STOP on recon")))

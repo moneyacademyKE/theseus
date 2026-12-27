@@ -15,8 +15,8 @@
             [clojure.string :as str]))
 
 (def ^:private max-prefetch-files 16)
-(def ^:private max-lines-per-file 180)
-(def ^:private max-block-chars 36000)
+(def ^:private max-lines-per-file 450)
+(def ^:private max-block-chars 48000)
 (def ^:private max-skill-chars 8000)
 
 (def ^:private path-token-re

@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.79.0 - 2026-12-27
+
+### Added & Fixed — Deep Turn-0 Prefetch (450 LOC), Top-Level `edit_file :content` Create, & Round-10 Hard Recon Guard (ADR 0281)
+
+- **Deep Turn-0 Prefetch (`src/bb_agent/prefetch.clj`):** Raised `max-lines-per-file` from `180` to `450` and `max-block-chars` from `36000` to `48000` so typical 200–450 LOC source modules arrive 100% intact on Turn 0 (and seed `file-io/mark-fully-read!` immediately) instead of forcing extra `read_file` rounds for lines 181+.
+- **Top-Level `edit_file {:path :content|:text}` Create/Overwrite (`src/bb_agent/tool/file_edit.clj`):** When `edit_file` receives top-level `:content` or `:text` without `:old_text`/`:edits`, it now delegates cleanly to `write-batch-entry!` (plus `:verify_cmd`) instead of failing `File not found` on new files.
+- **Round-10 Hard-Stop Recon Guard (`src/bb_agent/core.clj`):** Extended `recon-paralysis-nudge` to fire at rounds `3`, `6`, and `10` with an escalating hard-stop directive at round 10 when an implementation turn still has 0 mutations.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 46, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 269 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.78.0 - 2026-12-27
 
 ### Fixed — Enable SSE Streaming in Headless CLI Mode (ADR 0280)
