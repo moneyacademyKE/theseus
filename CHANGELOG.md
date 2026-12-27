@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.81.0 - 2026-12-27
+
+### Fixed — Honest Recon-Only Stall Failure & 3-Strike Action-Forcing Reasoning Budget (ADR 0283)
+
+- **No False-Green Recon Receipts (`src/bb_agent/core.clj`):** When an implementation prompt ends in repeated empty replies with 0 file-write tools (`write_file`/`edit_file`/`clj_edit`/`run_workflow`) succeeded, `core.clj` no longer synthesizes a `:turn/ok true` `"Completed actions: - Ran ls..."` receipt; it fails honestly with `:turn/ok false`.
+- **3-Strike Reasoning Budget (`src/bb_agent/core.clj`):** Raised `default-reasoning-nudge-threshold` from `2` to `3` so models get two action-forcing write nudges before halting.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test` + `turn-integrity-test`: `{:tests 12, :assertions 76, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 271 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.80.0 - 2026-12-27
 
 ### Fixed — Stop Treating `shell` Recon as File Mutation, Catch Promised-Write Narration, & Direct Reasoning-Only Stalls to Emit `write_file` (ADR 0282)

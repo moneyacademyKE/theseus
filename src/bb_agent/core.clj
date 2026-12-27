@@ -100,7 +100,7 @@
        "approach, or produce the final answer now. The next identical call "
        "ENDS this turn (limit " kill-threshold ")."))
 
-(def ^:private default-reasoning-nudge-threshold 2)
+(def ^:private default-reasoning-nudge-threshold 3)
 
 (defn- reasoning-nudge-message
   "The model produced reasoning but neither an answer nor a tool call —
@@ -1615,34 +1615,44 @@
                                     loop-tried-providers
                                     eos-attempts
                                     nil))
-                           (if-let [receipt (ti/synthesize-silent-receipt turn*)]
-                             (let [low-cfg (assoc active-cfg :reasoning-effort/override "low")
-                                   summary-resp
-                                   (when-not (deadline-expired?)
-                                     (try
-                                       (complete-chain
-                                        low-cfg
-                                        {:provider (:provider low-cfg)
-                                         :model (:model low-cfg)
-                                         :messages (conj (vec messages)
-                                                         {:role :user
-                                                          :content (str "[System: Your tool calls completed, but your closing reply was empty. "
-                                                                        "Write a concise, factual summary of what you completed, key outputs/paths, "
-                                                                        "and any remaining blocker. Do not call any tools.]")})
-                                         :provider/config (provider-config-for low-cfg (:provider low-cfg))})
-                                       (catch Exception e
-                                         (recovered/report! :bb-agent.core/closing-summary-retry e)
-                                         nil)))
-                                   summary-txt (not-empty (str/trim (str (:content summary-resp))))
-                                   final-out (or summary-txt receipt)]
+                           (let [edit-intent? (and (string? prompt)
+                                                   (boolean (re-find #"(?i)\b(fix|add|implement|update|edit|refactor|close|port|transpile|write|create|enforce|replace|remove|build|migrate)\b" prompt)))
+                                 any-file-write? (boolean (some #(and (contains? #{"edit_file" "write_file" "clj_edit" "run_workflow"} (:tool/name %))
+                                                                      (= :ok (:status %)))
+                                                                (:tool/results turn*)))
+                                 recon-only-stall? (and edit-intent? (not any-file-write?))]
+                             (if-let [receipt (and (not recon-only-stall?) (ti/synthesize-silent-receipt turn*))]
+                               (let [low-cfg (assoc active-cfg :reasoning-effort/override "low")
+                                     summary-resp
+                                     (when-not (deadline-expired?)
+                                       (try
+                                         (complete-chain
+                                          low-cfg
+                                          {:provider (:provider low-cfg)
+                                           :model (:model low-cfg)
+                                           :messages (conj (vec messages)
+                                                           {:role :user
+                                                            :content (str "[System: Your tool calls completed, but your closing reply was empty. "
+                                                                          "Write a concise, factual summary of what you completed, key outputs/paths, "
+                                                                          "and any remaining blocker. Do not call any tools.]")})
+                                           :provider/config (provider-config-for low-cfg (:provider low-cfg))})
+                                         (catch Exception e
+                                           (recovered/report! :bb-agent.core/closing-summary-retry e)
+                                           nil)))
+                                     summary-txt (not-empty (str/trim (str (:content summary-resp))))
+                                     final-out (or summary-txt receipt)]
+                                 (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                                              (cond-> (assoc turn* :turn/ok true
+                                                             :turn/synthesized-receipt? (nil? summary-txt)
+                                                             :turn/closing-summary-retried? (some? summary-txt))
+                                                (pos? eos-attempts)
+                                                (assoc :turn/self-healed? true
+                                                       :turn/self-heal-attempts eos-attempts))
+                                              final-out (or (:usage summary-resp) (:usage response))))
                                (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                                            (cond-> (assoc turn* :turn/ok true
-                                                           :turn/synthesized-receipt? (nil? summary-txt)
-                                                           :turn/closing-summary-retried? (some? summary-txt))
-                                              (pos? eos-attempts)
-                                              (assoc :turn/self-healed? true
-                                                     :turn/self-heal-attempts eos-attempts))
-                                            final-out (or (:usage summary-resp) (:usage response))))
-                             (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                                          (assoc turn* :turn/ok false)
-                                          (reasoning-death-message streak) (:usage response))))))))))))))))))))
+                                            (assoc turn* :turn/ok false)
+                                            (if recon-only-stall?
+                                              (str "\u26a0\ufe0f Turn stopped after " (count (:tool/results turn*))
+                                                   " recon call(s) with 0 file edits (" streak " empty replies). No files were changed.")
+                                              (reasoning-death-message streak))
+                                            (:usage response)))))))))))))))))))))
