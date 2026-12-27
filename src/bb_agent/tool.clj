@@ -48,7 +48,7 @@
   (merge file/handlers process/handlers telegram/handlers goal/handlers
          web/handlers net-search/handlers browser-tool/handlers
          a2a-tool/handlers datalog/handlers repl/handlers clj-edit/handlers beads/handlers
-         bb-eval/handlers blood/handlers
+         bb-eval/handlers blood/handlers blood/session-scan-handlers
          (repo-map/handlers-map) (aw/tool-handlers)))
 
 (def ^:private handler-symbols

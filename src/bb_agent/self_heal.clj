@@ -19,6 +19,7 @@
             [bb-agent.retention :as retention]
             [bb-agent.session :as session]
             [bb-agent.session-ops :as session-ops]
+            [bb-agent.state-hygiene :as state-hygiene]
             [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -119,6 +120,20 @@
   (cond-> {:now-ms now-ms :check-pid? (not boot?)}
     (not boot?) (assoc :max-idle-ms default-pending-turn-idle-ms)))
 
+(defn stale-ephemeral-session-files
+  "Names of the stale `cli-ephemeral-*.edn` session files under `sessions-dir`
+   that `bb heal --apply` would delete.
+
+   Always a dry-run: the name, symlink, regular-file and age guards all live
+   in bb-agent.state-hygiene, so the report `bb heal` prints is produced by
+   the same code that decides what is deletable. The returned names become
+   `:fs/delete` directives (see `plan-fs-directives`), which is what actually
+   removes them under `--apply`."
+  ([sessions-dir] (stale-ephemeral-session-files sessions-dir {}))
+  ([sessions-dir opts]
+   (vec (:pruned (state-hygiene/prune-stale-ephemeral-sessions!
+                  sessions-dir (assoc opts :dry-run? true))))))
+
 (defn diagnose
   "Inspect ~/.theseus runtime state without mutating disk."
   ([] (diagnose {}))
@@ -168,6 +183,8 @@
          stale-dead (:expired (outbox/prune-dead! {} {:apply? false :now-ms now-ms}))
          stale-trajs (:expired (eval-harness/prune-trajectories! {:apply? false :now-ms now-ms}))
          stale-pts (pending-turns/stale-entries (pending-turn-staleness now-ms boot?))
+         stale-eph (stale-ephemeral-session-files (state-hygiene/sessions-dir home)
+                                                 {:now-ms now-ms})
          big-logs (oversized-logs home max-log-bytes)
          sv-jobs-path (fs/path home "state" "social-video" "jobs.edn")
          sv-jobs (when (fs/regular-file? sv-jobs-path)
@@ -196,6 +213,7 @@
       :stale-checkpoints stale-cps
       :stale-recipe-runs stale-rrs
       :stale-timelines stale-tls
+      :stale-ephemeral-sessions stale-eph
       :oversized-logs big-logs
       :retention-reclaimable reclaimable
       :stale-tool-outputs stale-outs
@@ -221,7 +239,11 @@
       (for [f (:stale-recipe-runs diag)]
         (directives/directive :fs/delete {:path f :tag :stale-recipe-run}))
       (for [f (:stale-timelines diag)]
-        (directives/directive :fs/delete {:path f :tag :stale-timeline}))))))
+        (directives/directive :fs/delete {:path f :tag :stale-timeline}))
+      (for [nm (:stale-ephemeral-sessions diag)]
+        (directives/directive :fs/delete
+                              {:path (str (fs/path home "state" "sessions" nm))
+                               :tag :stale-ephemeral-session}))))))
 
 (defn heal!
   "Diagnose and optionally apply safe repairs (:apply? true to mutate)."
@@ -261,6 +283,8 @@
              pruned-cps (:pruned (checkpoints/prune-stale-repos! {:apply? true :ttl-ms checkpoint-ttl-ms :now-ms now-ms}))
              pruned-rrs (count (filter #(get-in (second %) [:result :deleted?]) (get by-tag :stale-recipe-run)))
              pruned-tls (count (filter #(get-in (second %) [:result :deleted?]) (get by-tag :stale-timeline)))
+             pruned-eph (count (filter #(get-in (second %) [:result :deleted?])
+                                       (get by-tag :stale-ephemeral-session)))
              pruned-dead (:pruned (outbox/prune-dead! {} {:apply? true :now-ms now-ms}))
              pruned-trajs (:pruned (eval-harness/prune-trajectories! {:apply? true :now-ms now-ms}))
              pruned-pts (pending-turns/prune-stale! (pending-turn-staleness now-ms boot?))
@@ -298,6 +322,7 @@
                   :pruned-checkpoints pruned-cps
                   :pruned-recipe-runs pruned-rrs
                   :pruned-timelines pruned-tls
+                  :pruned-ephemeral-sessions pruned-eph
                   :pruned-dead-letters pruned-dead
                   :purged-dead-letters purged-dead
                   :pruned-pending-turns pruned-pts
@@ -393,7 +418,8 @@
     (let [trimmed (long (or (:trimmed-logs res) 0))
           pruned-dead (long (or (:pruned-dead-letters res) 0))
           purged-dead (long (or (:purged-dead-letters res) 0))
-          pruned-pts (long (or (:pruned-pending-turns res) 0))]
+          pruned-pts (long (or (:pruned-pending-turns res) 0))
+          pruned-eph (long (or (:pruned-ephemeral-sessions res) 0))]
       (str "🩺 **Self-Heal Applied** — quarantined=`" (count (:quarantined res)) "` corrupt EDN, "
            "swept=`" (:swept-leases res) "` expired lease(s), removed=`" (count (:removed-locks res))
            "` stale lock(s), created=`" (count (:created-dirs res)) "` dir(s)"
@@ -401,12 +427,15 @@
            (when (pos? pruned-dead) (str ", pruned-dead-letters=`" pruned-dead "`"))
            (when (pos? purged-dead) (str ", purged-dead-letters=`" purged-dead "`"))
            (when (pos? pruned-pts) (str ", pruned-pending-turns=`" pruned-pts "`"))
+           (when (pos? pruned-eph)
+             (str ", pruned-ephemeral-sessions=`" pruned-eph "`"))
            "."))
     (let [big-logs (count (:oversized-logs res))
           stale-dead (long (or (:stale-dead-letters res) 0))
           stale-pts (count (:stale-pending-turns res))
           stuck-sv (long (or (:stuck-social-video-jobs res) 0))
-          unconfirmed-sv (long (or (:unconfirmed-social-video-jobs res) 0))]
+          unconfirmed-sv (long (or (:unconfirmed-social-video-jobs res) 0))
+          stale-eph (count (or (:stale-ephemeral-sessions res) []))]
       (str "🩺 **Self-Heal Dry-Run** (`--apply` to repair) — "
            "corrupt-edn=`" (count (:corrupt-edn res)) "`, "
            "stale-locks=`" (count (:stale-locks res)) "`, "
@@ -416,6 +445,7 @@
            (when (pos? big-logs) (str ", oversized-logs=`" big-logs "`"))
            (when (pos? stale-dead) (str ", stale-dead-letters=`" stale-dead "`"))
            (when (pos? stale-pts) (str ", stale-pending-turns=`" stale-pts "`"))
+           (when (pos? stale-eph) (str ", stale-ephemeral-sessions=`" stale-eph "`"))
            (when (pos? stuck-sv) (str ", stuck-social-video-jobs=`" stuck-sv "`"))
            (when (pos? unconfirmed-sv)
              (str ", unconfirmed-social-video-jobs=`" unconfirmed-sv "` (terminal, never retried)"))

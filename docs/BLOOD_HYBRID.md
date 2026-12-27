@@ -1,12 +1,12 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.102.0 (ADR 0293 – ADR 0304; 0293–0299 on 2026-12-27,
-0300–0304 on 2026-12-28).
+**Shipped:** v2.91.0 → v2.103.0 (ADR 0293 – ADR 0305; 0293–0299 on 2026-12-27,
+0300–0305 on 2026-12-28).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> ADR files `0293`–`0304` live under `docs/adr/`.
+> ADR files `0293`–`0305` live under `docs/adr/`.
 
 ---
 
@@ -65,9 +65,10 @@ The `bloodbankai` store keys off the working directory
 
 ## 2. Module table
 
-Fifteen source modules, thirty-one test suites. Names are exact public API,
-read from source. (Suite counts are as shipped; the four Wave 12 scan suites
-were measured on this machine in this pass.)
+Fifteen Blood source modules, thirty-two Blood test suites. Names are exact
+public API, read from source. (Suite counts are as shipped; the four Wave 12
+scan suites and the Wave 13 `tool_blood_scan_test` were measured on this
+machine in this pass.)
 
 ### Adapters (native bridge)
 
@@ -168,9 +169,13 @@ The four Wave 12 scan suites joined the roster in v2.102.0 (ADR 0304) —
 and `blood-bench-scan-test` — alongside `blood-session-scan-test`,
 `cli-agent-isolate-test`, `blood-chat-repl-cmd-test` and
 `blood-doctor-baseline-test`, and the roster then read **`338` named /
-`338` required, `0` ghosts, `0` unparsed`.** (A later static read of the same
-machine reads `342` / `342` as the Wave 13 suites land; the roster grows, the
-shape does not.)
+`338` required, `0` ghosts, `0` unparsed`.**
+
+The Wave 13 registration (ADR 0305) put the four Wave 12 unit suites into
+`test/bb_agent/unit_runner.clj`, and the roster then read **`342` named /
+`342` required, `0` ghosts, `0` unparsed`** — the Wave 12 suites had landed on
+disk in v2.102.0 but only joined the machine-run set here. The roster grows;
+the shape does not.
 
 Three of the Wave 9 additions are live-binary suites —
 `blood-chat-repl-cmd-test`, `blood-sync-live-test` and `blood-watch-live-test`
@@ -209,9 +214,12 @@ argument for keeping heavy work in the muscle and orchestration in the brain.
 Reproduce:
 
 ```bash
-bb blood:bench          # n defaults to 5
-bb blood:bench 20       # more samples
-bb blood:doctor         # per-binary health + one-shot latency
+bb blood:bench                # n defaults to 5
+bb blood:bench 20             # more samples
+bb blood:bench --include-scan # add the fourth row (blood-session-scan)
+bb blood:doctor               # per-binary health + one-shot latency
+bb blood:doctor --include-scan  # add the fourth probe
+bb blood:doctor --baseline      # add the baseline stat row
 ```
 
 ### Opting the scanner into the benchmark
@@ -281,13 +289,24 @@ Examples:
 
 ### Tool surface (provider-facing)
 
-Two tools registered in `src/bb_agent/tool.clj`; schemas and pure validation
+Two tools advertised in `src/bb_agent/tool.clj`; schemas and pure validation
 live in `bb-agent.tool.blood-schema`.
 
 - `blood_bankai` actions: `prime`, `list`, `ready`, `show`, `create`,
   `pipeline`, `formula-presets`, `snapshot`, `branch-list`
 - `blood_unison` actions: `version`, `eval`, `type`, `hash`, `format`,
   `lsp-diag`, `verify`, `metrics`
+
+The Wave 13 scanner tool ships as a **definition plus a handler, not yet in the
+advertised set** (§13):
+
+- `blood_session_scan` — **no action enum**: both arguments are optional.
+  `path` defaults to `<theseus home>/state/sessions`, and `no-fallback` (plus
+  the run opts `bin` and `timeout`) forwards to the scanner adapter. It sits in
+  `session-scan-definition` / `session-scan-handlers`, deliberately *beside*
+  `definitions` and `handlers`: the two store tools are gated end-to-end
+  against the dispatcher, and this one becomes a third advertised tool only
+  when the tool table wires it in.
 
 The action enums in the advertised schema are **read from the dispatcher**, not
 restated, so a new action cannot appear on one side only. `validate-args` is a
@@ -297,8 +316,8 @@ touches the filesystem or runs a binary.
 ### CLI tasks (`bb.edn`)
 
 ```bash
-bb blood:doctor
-bb blood:bench [n-samples]
+bb blood:doctor [--include-scan] [--baseline]
+bb blood:bench [n-samples] [--include-scan]
 bb blood:repl "assert 1u64 == 1u64"
 bb blood:repl            # reads REPL lines from stdin, session persists
 bb blood:sync [--beads-file PATH] [--apply] [--limit N]
@@ -309,6 +328,12 @@ bb blood:scan [dir-or-file.edn]
 `bb blood:repl` exits 1 when the evaluation is not `:ok?`. Its history and
 session files can be relocated with `BLOOD_REPL_HISTORY` and
 `BLOOD_REPL_SESSION` — see §5.
+
+Two flags are opt-in on the two report tasks (§13): `--include-scan` adds the
+scanner as a fourth row/probe on both `bb blood:doctor` and `bb blood:bench`,
+and `--baseline` adds the baseline stat row to `bb blood:doctor`. A bare
+invocation passes exactly the options it always passed, so neither task's
+default report grew a section nobody asked for.
 
 `bb blood:sync` is the registered task wrapping `bb-agent.blood-sync-cli`. A
 dry run is the default and `--apply` is the flag an operator has to type, so a
@@ -711,6 +736,12 @@ closed that in `src/bb_agent/cli_agent.clj`:
   its old behaviour exactly — isolation is opt-in, never a surprise default.
 - An unknown flag still exits 2 with the usage line (which now lists the new
   flags), so a typo never silently becomes a prompt.
+- **Isolation without hygiene is just litter.** Every `--new` worker leaves a
+  `cli-ephemeral-<12 hex>.edn` behind and nothing deleted them, so Wave 13 gave
+  them a pruner — `prune-stale-ephemeral-sessions!` in `state_hygiene.clj`
+  (§13). Durable `default.edn` and `cli-thread-*.edn` are out of its reach by
+  construction, which is the property that makes an automatic delete safe to
+  run unattended.
 
 ---
 
@@ -744,6 +775,114 @@ unparsed** (ADR 0304).
 
 ---
 
+## 13. Wave 13 — the tool, the flags, and the hygiene a swarm pays for (v2.103.0, ADR 0305)
+
+Wave 12 put the scanner on every *operator* surface. Wave 13 put it on the
+**provider** surface, gave the two report tasks their opt-in flags, and closed
+the two pieces of runtime friction a six-worker swarm kept paying for. Built as
+a 6-worker, fully disjoint-file-ownership swarm on `theseus v2.102.0 --new`.
+
+| Lane | Files | What it did |
+|---|---|---|
+| Tool | `tool/blood_schema.clj`, `tool/blood.clj` | `blood_session_scan` — one tool, both args optional (§4) |
+| CLI  | `bb.edn` | `--include-scan` / `--baseline` on `blood:doctor`, `--include-scan` on `blood:bench` |
+| Gate | `repl.clj` | `:repl-gate` no longer blocks edits under `test/` |
+| Hygiene | `state_hygiene.clj` | `prune-stale-ephemeral-sessions!` for `cli-ephemeral-*.edn` |
+| Roster | `test/bb_agent/unit_runner.clj` | four Wave 12 suites registered → `342` / `342` |
+
+### Test-tree `:repl-gate` exemption
+
+`repl-gate-blocked?` keeps every guard it had — `:repl/enforce` on, a mutating
+file tool (`write_file` `edit_file` `clj_edit`), a Clojure source path, and no
+successful `repl_eval` yet this turn — and adds one exclusion:
+`test-clojure-file?`. A path matching `(^|/)test/.*\.(clj|cljc|cljs|bb)$` no
+longer needs a REPL eval before an edit, because a brand-new test file has
+nothing to eval against yet and `unit_runner.clj` is a registry, not a
+namespace under test.
+
+The gate still covers production `src/**/*.clj`, and it still covers lookalike
+paths (`contest/`, `latest/`) — the pattern is anchored on a real `test/`
+segment, not the substring. Read-only `clj_edit` ops (`list_forms`, `read_form`)
+stay exempt exactly as before. `repl-test` with
+`repl-gate-test-exempt-test`: **15 tests / 151 assertions**.
+
+### `prune-stale-ephemeral-sessions!`
+
+The pruner touches **one shape** and only when every guard agrees:
+
+| Guard | Meaning |
+|---|---|
+| name matches `^cli-ephemeral-.+\.edn$` | `default.edn` and `cli-thread-*.edn` can never match — durable sessions are out of reach by construction |
+| `fs/regular-file?` and not `fs/sym-link?` | never follow a link out of the directory, never delete a directory |
+| mtime strictly older than the TTL | `default-stale-ephemeral-ttl-ms` = **7 days**: far longer than any worker run, short enough that the trail drains itself |
+
+Options are `:ttl-ms`, `:now-ms` (injectable, so the age boundary is testable
+without waiting a week) and `:dry-run?`, which reports what would go and
+deletes nothing. The receipt is
+`{:scanned n :pruned [...] :kept [...] :reasons {...} :dry-run? bool}`, with
+`scanned = (count pruned) + (count kept)` and a reason per kept file
+(`:symlink`, `:not-a-file`, `:vanished`, `:recent`, `:delete-failed`) — a
+**delete that failed is a kept file with a reason**, never a silent
+half-success. A missing sessions directory is an empty receipt, not a throw.
+`state-hygiene-lock-test` + `state-hygiene-ephemeral-test`: **26 tests / 112
+assertions**.
+
+### The opt-in CLI flags
+
+`bb blood:doctor` and `bb blood:bench` strip a bare `--` and then read
+`:include-scan?` / `:baseline?` off the remaining args; everything else keeps
+its old meaning, so `bb blood:bench 20` is still twenty samples and a bare
+invocation still prints the report it always printed. The flags exist because
+the fourth probe and fourth row are genuinely optional (§3, §10): a machine
+without the native binary must still get the default report, and the default
+benchmark must still be the three-row measurement. `blood-scan-flags-test`:
+**6 tests / 17 assertions**.
+
+### `blood_session_scan` — the tool
+
+One tool, **no action enum**; both arguments are optional.
+
+| Piece | Where | Shape |
+|---|---|---|
+| Name | `blood-schema/session-scan-tool-name` | `"blood_session_scan"` |
+| Schema | `blood-schema/session-scan-definition` | `path`, `no-fallback`, `bin`, `timeout` — all optional |
+| Handler | `blood/run-blood-session-scan-tool` | always a `common/ok-result` / `common/error-result`, never a throw |
+| Registry | `blood/session-scan-handlers` | `{"blood_session_scan" #'run-blood-session-scan-tool}` |
+
+- `path` absent → `default-scan-path` = `<theseus home>/state/sessions`.
+- **`flag-on?` is the seam that matters.** A model that spells the flag
+  `"true"`, `"1"`, `"yes"` or `"on"` means yes; one that spells it `"false"`
+  means no — even though every non-nil string is truthy in Clojure. Reading
+  `"false"` as yes would *invert* the flag, so the string-boolean read lives in
+  one private helper rather than in the argument heal, which does not reach
+  this seam yet. `no-fallback` is accepted under `:no-fallback`, `:no_fallback`
+  and `:no-fallback?`.
+- `scan-opts` maps the tool's `:timeout` onto the adapter's `:timeout-ms` and
+  forwards `:bin` / `:no-fallback?` **only when present**, so the adapter's own
+  defaults hold instead of being overwritten by an always-on merge.
+- A successful scan returns `:path`, `:engine`, `:data` and the scanner's own
+  one-line `:summary`. A failure goes through `common/error-result`, and only
+  `:binary-missing` sets `:executed? false` — "we never ran it" and "it ran and
+  came back bad" stay distinguishable.
+- `session-scan-handlers` sits *beside* `handlers`, and the definition sits
+  *beside* `definitions`, on purpose: the two store tools' schema is gated
+  end-to-end against the dispatcher, and mixing an unadvertised tool into that
+  set would weaken the gate. This schema is the seam the tool-table step wires
+  to.
+
+All three tool suites together — `tool-blood-test`, `tool-blood-schema-test`,
+`tool-blood-scan-test` — **35 tests / 480 assertions**.
+
+### Wave 13 receipts
+
+- `bb lint` over all nine modified/new Clojure files → `errors: 0, warnings: 0`,
+  exit `0`.
+- All nine Wave 13 suites plus the cross-module E2E suite → **99 tests, 998
+  assertions, 0 failures, 0 errors**.
+- `bb test-roster` → **`342` named / `342` required, `0` ghosts, `0` unparsed**.
+
+---
+
 ## Appendix — ADR map
 
 | Release | ADR | What it added |
@@ -761,5 +900,6 @@ unparsed** (ADR 0304).
 | v2.101.0 | ADR 0303 | Strangler hybrid kernel: native Blood `blood-session-scan` (`263 KB` arm64, `137.49 ms` over `56.46 MB` / `348` files / `34,854` tool calls, graceful Babashka fallback, `bb blood:scan`); CLI isolation `--new` / `--ephemeral` / `THESEUS_CLI_ISOLATE=1` (`cli-ephemeral-<12 hex>`); 5 v2.100.0 suites rostered (`334` named / `334` required) |
 
 | v2.102.0 | ADR 0304 | Wave 12 scan surface wiring: `/blood scan [path]` (`blood_chat.clj`), Code Mode `scan-sessions!` (16 helpers), doctor `:include-scan?` fourth probe (5 s bounded), bench `bench-session-scan!` + `:include-scan?` fourth row, 8 suites rostered (`338` named / `338` required) |
+| v2.103.0 | ADR 0305 | Wave 13: test-tree `:repl-gate` exemption (`repl.clj`), `prune-stale-ephemeral-sessions!` (`state_hygiene.clj`, 7-day TTL), `blood_session_scan` tool schema + handler with `flag-on?` string-boolean safety, `bb blood:doctor --include-scan --baseline` / `bb blood:bench --include-scan`, four Wave 12 suites rostered (`342` named / `342` required), docs |
 
-All ADR files `0293`–`0304` live under `docs/adr/`.
+All ADR files `0293`–`0305` live under `docs/adr/`.

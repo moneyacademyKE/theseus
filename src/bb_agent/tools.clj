@@ -23,6 +23,18 @@
   "The tool names the Blood schemas describe."
   blood-schema/tool-names)
 
+(def ^:private blood-session-scan-definition
+  "The `blood_session_scan` tool schema, owned by `bb-agent.tool.blood-schema`.
+
+  It sits beside `blood-schema/definitions` rather than inside it: the store
+  tools' advertised set stays exactly the two store tools, and the scan tool
+  joins the advertised registry on its own seam."
+  blood-schema/session-scan-definition)
+
+(def ^:private blood-session-scan-tool-name
+  "The tool name the session-scan schema describes."
+  blood-schema/session-scan-tool-name)
+
 (def ^:private base-definitions
   "Every tool definition except the ones owned by a schema module."
   (into workspace/definitions
@@ -364,8 +376,10 @@
 (def definitions
   "Every tool definition advertised to the provider: the workspace and
    Theseus-specific tools, plus the Blood tool schemas owned by
-   `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`)."
-  (into base-definitions blood-schema-definitions))
+   `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`), plus the
+   session-scan schema (`blood_session_scan`)."
+  (into (into base-definitions blood-schema-definitions)
+        [blood-session-scan-definition]))
 
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per
@@ -373,8 +387,9 @@
    priority. they should be optional\"). They are absent from every provider
    prompt and refused at dispatch until config.edn opts in:
 
-     :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\" \"blood_bankai\" \"blood_unison\"]"
-  (into #{"web_search" "browser_read" "a2a_task"} blood-schema-tool-names))
+     :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\" \"blood_bankai\" \"blood_unison\" \"blood_session_scan\"]"
+  (into #{"web_search" "browser_read" "a2a_task" blood-session-scan-tool-name}
+        blood-schema-tool-names))
 
 (def chat-bound-tools
   "Tools that only exist inside a specific chat binding. A headless CLI turn

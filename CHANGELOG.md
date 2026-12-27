@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.104.0 - 2026-12-28
+
+### Added — Wave 14: Strangler Hybrid Kernel #2 `blood-brain-search`, Live `blood_session_scan` Tool, `bb heal` Ephemeral Pruning & Roster (ADR 0306)
+
+- **Native Blood `blood-brain-search` Kernel & Task (`src/bb_agent/blood_brain_search.clj`, `test/bb_agent/blood_brain_search_test.clj`, `bb.edn`):** Built `/Users/moe/.local/bin/blood-brain-search` (`295 KB` native `arm64`, Blood `v0.0.23`, `0` lint findings, `2/2` tests) with graceful pure-Babashka fallback and `bb blood:brain <query>`. Live benchmark across `22 MB` (`307` brain markdown files): **`66.47 ms`** for full TF-saturated + path-boosted + snippet-extracted ranking (`2.00×` faster than Babashka bare `str/includes?`).
+- **Live `blood_session_scan` Tool Wiring (`src/bb_agent/tools.clj`, `src/bb_agent/tool.clj`, `test/bb_agent/blood_scan_tool_wiring_test.clj`):** Wired `session-scan-definition` and `session-scan-handlers` into `tools/definitions`, `tools/optional-tools`, and `tool/handlers`.
+- **`bb heal` Ephemeral Pruning (`src/bb_agent/self_heal.clj`, `test/bb_agent/self_heal_ephemeral_test.clj`):** Wired `state-hygiene/prune-stale-ephemeral-sessions!` through pure `:fs/delete` directives (dry-run reports `:stale-ephemeral-sessions`, `--apply` prunes and counts observed deletions; `9` tests / `20` assertions + live CLI receipt).
+- **Test Roster (`test/bb_agent/unit_runner.clj`):** Registered all 4 Wave 13 unit suites (`bb test-roster`: `346` named / `346` required, `0` ghosts, `0` unparsed).
+- **Docs (`docs/BLOOD_HYBRID.md`):** Updated through `v2.103.0` / ADR `0305` (`+156/-16` lines).
+
+### Verification
+
+- `bb lint` on all 8 modified/new Wave 14 Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- All 6 Wave 14 + E2E suites → **`48` tests, `354` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.103.0 - 2026-12-28
 
 ### Added — Wave 13: Test-Tree `:repl-gate` Exemption, Ephemeral Pruner, `blood_session_scan` Tool & CLI Flags (6-Worker `--new` Swarm, ADR 0305)
