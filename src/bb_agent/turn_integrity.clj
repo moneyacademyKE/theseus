@@ -36,16 +36,16 @@
 ;; ---------- Execute-mode narration guard (#10) ----------
 
 (def mutating-tools
-  #{"write_file" "edit_file" "shell" "launch_goal"})
+  #{"write_file" "edit_file" "clj_edit" "run_workflow"})
 
 (def ^:private imperative-edit-re
-  #"(?i)\b(?:fix|implement|refactor|edit|modify|update|patch|add|create|write|delete|remove|build|wire|migrate)\b.*\b(?:file|code|bug|test|function|endpoint|handler|config|script|module|feature|class|namespace|repo)\b")
+  #"(?i)\b(?:fix|implement|refactor|edit|modify|update|patch|add|create|write|delete|remove|build|wire|migrate|port|transpile)\b.*(?:\b(?:file|code|bug|test|function|endpoint|handler|config|script|module|feature|class|namespace|repo)\b|\.[a-z]{1,6}\b)")
 
 (def ^:private text-deliverable-re
   #"(?i)^\s*(?:write\s+(?:a|an|me)\s+(?:poem|email|letter|essay|summary|story|blog|tweet|draft|message|haiku)|explain|what\s+is|why\s+does|how\s+does|summarize|translate)\b")
 
 (def ^:private fake-done-claim-re
-  #"(?i)\b(?:i(?:'ve| have)\s+(?:fixed|updated|implemented|written|edited|modified|created|patched|added|refactored|completed)|changes\s+(?:have\s+been\s+)?(?:made|applied|saved)|the\s+bug\s+is\s+(?:now\s+)?fixed)\b")
+  #"(?i)(?:\b(?:i(?:'ve| have)\s+(?:fixed|updated|implemented|written|edited|modified|created|patched|added|refactored|completed)|changes\s+(?:have\s+been\s+)?(?:made|applied|saved)|the\s+bug\s+is\s+(?:now\s+)?fixed)\b|\bconverging\s+now\s*[—–-]\s*writing\b|\bwriting\s+`?[A-Za-z0-9_./-]+\.[a-z]{1,6}`?.*in\s+one\s+call\b)")
 
 (defn- any-mutating-tool-succeeded? [turn]
   (boolean
@@ -78,8 +78,8 @@
        "The only evidence a tool ran is its result present in this conversation."))
 
 (def execute-guard-nudge-message
-  (str "[System: Execution guard — you claimed changes were made, but no mutating tool "
-       "(write_file, edit_file, shell, launch_goal) succeeded in this turn. "
+  (str "[System: Execution guard — you claimed or narrated file changes, but no file-editing tool "
+       "(write_file, edit_file, clj_edit, run_workflow) succeeded in this turn. "
        no-execution-while-reasoning
        " Either perform the edit through the structured tool-call API now, "
        "or honestly report what blocked you."

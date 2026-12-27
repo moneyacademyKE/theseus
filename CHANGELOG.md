@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.80.0 - 2026-12-27
+
+### Fixed — Stop Treating `shell` Recon as File Mutation, Catch Promised-Write Narration, & Direct Reasoning-Only Stalls to Emit `write_file` (ADR 0282)
+
+- **File-Write vs Recon Separation (`src/bb_agent/turn_integrity.clj`):** Removed `shell` (and retired `launch_goal`) from `mutating-tools`, replacing with `#{"write_file" "edit_file" "clj_edit" "run_workflow"}` so running `ls`/`grep`/`cat` via `shell` no longer disables `narration-without-mutation?`.
+- **Promised-Write Narration Guard (`src/bb_agent/turn_integrity.clj`):** Extended `imperative-edit-re` (`port`, `transpile`, file-extension targets) and `fake-done-claim-re` to catch promised-write narration without a tool call (e.g. `"Converging now — writing foo.blood ... in one call"`).
+- **Action-Forcing Reasoning-Stall Nudge (`src/bb_agent/core.clj`):** When an implementation turn produces a reasoning-only blank reply with 0 file edits, the retry nudge now explicitly instructs emitting `write_file`/`edit_file` with `:verify_cmd` instead of generic prose.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 48, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 270 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.79.0 - 2026-12-27
 
 ### Added & Fixed — Deep Turn-0 Prefetch (450 LOC), Top-Level `edit_file :content` Create, & Round-10 Hard Recon Guard (ADR 0281)

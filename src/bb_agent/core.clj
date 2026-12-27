@@ -1594,7 +1594,12 @@
                                              stepped-eff (assoc :reasoning-effort stepped-eff
                                                                 :reasoning-effort/override stepped-eff))]
                              (recur (conj messages {:role :user
-                                                    :content (reasoning-nudge-message streak rthreshold)})
+                                                    :content (if (and (string? prompt)
+                                                                      (boolean (re-find #"(?i)\b(fix|add|implement|update|edit|refactor|close|port|transpile|write|create|enforce|replace|remove|build|migrate)\b" prompt))
+                                                                      (not-any? #(contains? #{"edit_file" "write_file" "clj_edit" "run_workflow"} (:tool/name %))
+                                                                                (:tool/requests turn*)))
+                                                               "[System: Your previous round produced reasoning with no tool call and 0 files have been edited yet. Emit `write_file` or `edit_file` NOW with `:verify_cmd` — do not run more recon.]"
+                                                               (reasoning-nudge-message streak rthreshold))})
                                     turn*
                                     (dec rounds-left)
                                     seen-calls*

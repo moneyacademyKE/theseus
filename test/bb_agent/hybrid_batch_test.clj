@@ -6,6 +6,7 @@
             [bb-agent.provider :as provider]
             [bb-agent.skill :as skill]
             [bb-agent.tool :as tool]
+            [bb-agent.turn-integrity :as ti]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
@@ -165,4 +166,13 @@
       (finally
         (fs/delete-tree dir))))
   (is (str/includes? (core/recon-paralysis-nudge 10 "Port formatter.gleam" [{:tool/name "shell"}])
-                     "HARD STOP on recon")))
+                     "HARD STOP on recon"))
+  ;; v2.80.0: shell recon does not satisfy file-edit guard; promised-write narration is caught
+  (is (ti/narration-without-mutation?
+       "Port namespace.gleam to namespace.blood"
+       {:tool/results [{:tool/name "shell" :status :ok :executed? true}]}
+       "Converging now — writing `namespace.blood` plus its tests in one call."))
+  (is (not (ti/narration-without-mutation?
+            "Port namespace.gleam to namespace.blood"
+            {:tool/results [{:tool/name "write_file" :status :ok :executed? true}]}
+            "I've written namespace.blood."))))

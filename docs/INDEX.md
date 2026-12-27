@@ -302,6 +302,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0279 — Turn-0 Prefetch Read-State Seeding, `edit_file :files` `:text` Alias, & CLI Failure Details (`v2.77.0`)](adr/0279-v2-77-0-prefetch-read-state-seeding-and-batch-text-alias.md)
 - [ADR 0280 — Enable SSE Streaming in Headless CLI Mode (`v2.78.0`)](adr/0280-v2-78-0-headless-cli-sse-streaming.md)
 - [ADR 0281 — Deep Turn-0 Prefetch (450 LOC), Top-Level `edit_file :content` Create, & Round-10 Hard Recon Guard (`v2.79.0`)](adr/0281-v2-79-0-deep-turn0-prefetch-top-level-edit-create-and-round10-recon-guard.md)
+- [ADR 0282 — Separate File-Write Tools from `shell` Recon, Catch Promised-Write Narration, & Action-Forcing Reasoning-Stall Nudge (`v2.80.0`)](adr/0282-v2-80-0-file-write-narration-guard-and-reasoning-stall-action-nudge.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
