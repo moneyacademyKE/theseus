@@ -442,10 +442,24 @@
 ;; definitions between messages.
 (defonce ^:private blood-repl-sessions (atom {}))
 
-(def ^:private blood-code-subcommands
-  "Blood subcommands that run code or write to a store. Everyone else gets
-   help and a health report."
-  #{:bankai :unison :repl})
+(def ^:private blood-mutating-subcommands
+  "Blood subcommands that run code or write to a store. Everything else —
+   help, doctor, scan, brain, and a bare latency watch — is a read."
+  #{:bankai :unison :repl :sync})
+
+(defn blood-operator-only?
+  "True when one parsed `/blood` line mutates state, and therefore needs
+   `:operator? true`.
+
+   Pure and total, because it is the single seam the intake gate reads: the
+   subcommand set above plus the one flag that turns a read into a write
+   (`watch --save` rewrites the saved latency baseline). A bare `watch`,
+   `scan`, `brain`, `doctor` and `help` stay open to every participant; the
+   dry-run/`--apply` split inside `sync` does not widen the gate, because
+   the whole subcommand is operator work."
+  [parsed]
+  (or (contains? blood-mutating-subcommands (:command parsed))
+      (and (= :watch (:command parsed)) (true? (:save? parsed)))))
 
 (defn- blood-repl-session
   "The Blood REPL session atom for one chat session, or nil when the
@@ -501,8 +515,7 @@
                  ;; :operator? true, and a missing operator flag is no
                  ;; operator (fail closed).
                  operator? (boolean (:operator? opts))]
-             (if (and (not operator?)
-                      (contains? blood-code-subcommands (:command parsed)))
+             (if (and (not operator?) (blood-operator-only? parsed))
                "🔒 Operator only: this command modifies state or configuration."
                (blood-chat/handle-command! text
                                           {:operator? operator?

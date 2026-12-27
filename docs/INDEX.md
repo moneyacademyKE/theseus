@@ -329,6 +329,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0306 — Wave 14: Strangler Hybrid Kernel #2 `blood-brain-search`, `blood_session_scan` Live Wiring, `bb heal` Ephemeral Pruning & Roster (`v2.104.0`)](adr/0306-v2-104-0-wave-14-blood-brain-search-scan-wiring-heal-ephemeral.md)
 - [ADR 0307 — Wave 15: Full `blood-brain-search` Surface Parity, 100% Fast-Unit Roster Closure & Cleanup (`v2.105.0`)](adr/0307-v2-105-0-wave-15-brain-search-full-parity-and-100pct-unit-roster.md)
 - [ADR 0308 — Change Intelligence & Factual-Drift Hardening + Brain Sync (`v2.106.0`)](adr/0308-v2-106-0-change-intelligence-factual-drift-hardening-and-brain-sync.md)
+- [ADR 0309 — Wave 16: Option 2 Strangler Hybrid Complete — Kernel #3 `blood-codegraph`, 5-Kernel Watch, Telegram Gate Fix & Expanded E2E (`v2.107.0`)](adr/0309-v2-107-0-wave-16-option2-complete-blood-codegraph-5kernel-watch-telegram-gate.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

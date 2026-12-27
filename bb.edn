@@ -485,18 +485,20 @@
                  :requires ([bb-agent.blood-doctor :as doctor])
                  :task (let [args (remove #{"--"} *command-line-args*)
                              opts {:include-scan? (boolean (some #{"--include-scan"} args))
+                                   :include-brain? (boolean (some #{"--include-brain"} args))
                                    :baseline? (boolean (some #{"--baseline"} args))}
                              report (doctor/doctor! opts)
                              text (doctor/format-report report)]
                          (println text))}
-   blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples] [--include-scan]"
+   blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples] [--include-scan] [--include-brain]"
                 :requires ([bb-agent.blood-bench :as bench])
                 :task (let [args (remove #{"--"} *command-line-args*)
-                            n (or (try (parse-long (first (remove #{"--include-scan"} args)))
+                            n (or (try (parse-long (first (remove #{"--include-scan" "--include-brain"} args)))
                                   (catch Exception _ nil))
                             5)
                             opts (cond-> {:n n}
-                                   (some #{"--include-scan"} args) (assoc :include-scan? true))]
+                                   (some #{"--include-scan"} args) (assoc :include-scan? true)
+                                   (some #{"--include-brain"} args) (assoc :include-brain? true))]
                         (println (bench/format-comparison (bench/compare-hybrid! opts))))}
    blood:repl {:doc "Blood REPL: evaluate one expression, or read REPL lines from stdin. History and session persist under ~/.theseus (override with BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION). Usage: bb blood:repl \"assert 1u64 == 1u64\""
                :requires ([bb-agent.blood-repl :as repl]
@@ -584,19 +586,22 @@
    blood:sync {:doc "Sync Beads tasks into the BloodBankai store. Dry run by default: the Beads file is read, never written. Usage: bb blood:sync [--beads-file PATH] [--apply] [--limit N] [--help]"
               :requires ([bb-agent.blood-sync-cli :as sync-cli])
               :task (System/exit (apply sync-cli/-main *command-line-args*))}
-   blood:watch {:doc "Watch the hybrid binaries for latency drift against a saved baseline. Usage: bb blood:watch [--save] [--n N]  (baseline path: BLOOD_BENCH_BASELINE, default ~/.theseus/blood_bench_baseline.edn)"
+   blood:watch {:doc "Watch the hybrid binaries for latency drift against a saved baseline. Usage: bb blood:watch [--save] [--n N] [--include-scan] [--include-brain]  (baseline path: BLOOD_BENCH_BASELINE, default ~/.theseus/blood_bench_baseline.edn)"
                 :requires ([bb-agent.blood-bench :as bench]
                            [bb-agent.blood-health-watch :as watch])
                 :task (let [args (remove #{"--"} *command-line-args*)
                             baseline-path (watch/resolve-baseline-path)
                             save? (boolean (some #{"--save"} args))
                             n (or (some->> args (filter (fn [a] (re-matches (re-pattern "[0-9]+") a))) first parse-long) 5)
+                            bopts (cond-> {:n n}
+                                    (some #{"--include-scan"} args) (assoc :include-scan? true)
+                                    (some #{"--include-brain"} args) (assoc :include-brain? true))
                             result (if save?
-                                     (let [report (bench/compare-hybrid! {:n n})]
+                                     (let [report (bench/compare-hybrid! bopts)]
                                        (watch/save-baseline! baseline-path report)
                                        (println (str "baseline saved: " baseline-path))
                                        (watch/compare-reports (watch/load-baseline baseline-path) report))
-                                     (watch/check! baseline-path {:n n}))]
+                                     (watch/check! baseline-path bopts))]
                         (println (watch/format-alerts result))
                         (println (str "summary: " (:summary result)))
                         (when-not (:ok? result) (System/exit 1)))}
@@ -618,6 +623,18 @@
                           (let [r (bbs/search! (str (config/home) "/brain") q {:limit 10})]
                             (println (bbs/format-results r))
                             (when-not (:ok? r) (System/exit 1)))))}
+   blood:graph {:doc "Static Clojure CodeGraph scan (files, LOC, defs, tests, require edges, callers) using native Blood blood-codegraph (graceful Babashka fallback). Usage: bb blood:graph [--callers SYM] [dirs...]"
+                :requires ([bb-agent.blood-codegraph :as bcg])
+                :task (let [args (vec (remove #{"--"} *command-line-args*))
+                            ci (.indexOf args "--callers")
+                            callers (when (and (>= ci 0) (< (inc ci) (count args))) (nth args (inc ci)))
+                            dirs (let [clean (if callers
+                                               (vec (concat (subvec args 0 ci) (subvec args (+ ci 2))))
+                                               args)]
+                                   (if (seq clean) clean ["src" "test"]))
+                            r (bcg/scan! dirs (cond-> {} callers (assoc :callers callers)))]
+                        (println (bcg/format-summary r))
+                        (when-not (:ok? r) (System/exit 1)))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]

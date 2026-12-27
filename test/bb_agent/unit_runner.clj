@@ -292,7 +292,10 @@
             [bb-agent.blood-chat-brain-test]
             [bb-agent.blood-codemode-brain-test]
             [bb-agent.tool-blood-brain-test]
-            [bb-agent.blood-brain-ops-test]))
+            [bb-agent.blood-brain-ops-test]
+            [bb-agent.blood-codegraph-test]
+            [bb-agent.blood-health-watch-kernels-test]
+            [bb-agent.blood-telegram-read-only-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -587,5 +590,8 @@
                      'bb-agent.blood-chat-brain-test
                      'bb-agent.blood-codemode-brain-test
                      'bb-agent.tool-blood-brain-test
-                     'bb-agent.blood-brain-ops-test)]
+                     'bb-agent.blood-brain-ops-test
+                     'bb-agent.blood-codegraph-test
+                     'bb-agent.blood-health-watch-kernels-test
+                     'bb-agent.blood-telegram-read-only-test)]
     (when (pos? (+ fail error)) (System/exit 1))))
