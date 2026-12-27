@@ -239,6 +239,26 @@
             [bb-agent.p1-canonical-roots-test]
             [bb-agent.denial-message-test]
             [bb-agent.platform-test]
+            [bb-agent.blood-bankai-sync-test]
+            [bb-agent.blood-bankai-test]
+            [bb-agent.blood-bench-test]
+            [bb-agent.blood-chat-sync-test]
+            [bb-agent.blood-chat-test]
+            [bb-agent.blood-codemode-sync-test]
+            [bb-agent.blood-codemode-test]
+            [bb-agent.blood-doctor-test]
+            [bb-agent.blood-health-watch-test]
+            [bb-agent.blood-hybrid-e2e-test]
+            [bb-agent.blood-repl-cli-test]
+            [bb-agent.blood-repl-history-test]
+            [bb-agent.blood-repl-test]
+            [bb-agent.blood-sync-cli-test]
+            [bb-agent.blood-telegram-wiring-test]
+            [bb-agent.blood-unison-test]
+            [bb-agent.blood-verify-test]
+            [bb-agent.tool-blood-schema-test]
+            [bb-agent.tool-blood-schema-wiring-test]
+            [bb-agent.tool-blood-test]
             [bb-agent.opencrabs-provider-test]))
 
 (defn run-unit! []
@@ -481,5 +501,25 @@
                      'bb-agent.delivery-target-test
                      'bb-agent.v1109-full-rdd-test
                      'bb-agent.v1110-rdd-bottlenecks-test
+                     'bb-agent.blood-bankai-sync-test
+                     'bb-agent.blood-bankai-test
+                     'bb-agent.blood-bench-test
+                     'bb-agent.blood-chat-sync-test
+                     'bb-agent.blood-chat-test
+                     'bb-agent.blood-codemode-sync-test
+                     'bb-agent.blood-codemode-test
+                     'bb-agent.blood-doctor-test
+                     'bb-agent.blood-health-watch-test
+                     'bb-agent.blood-hybrid-e2e-test
+                     'bb-agent.blood-repl-cli-test
+                     'bb-agent.blood-repl-history-test
+                     'bb-agent.blood-repl-test
+                     'bb-agent.blood-sync-cli-test
+                     'bb-agent.blood-telegram-wiring-test
+                     'bb-agent.blood-unison-test
+                     'bb-agent.blood-verify-test
+                     'bb-agent.tool-blood-schema-test
+                     'bb-agent.tool-blood-schema-wiring-test
+                     'bb-agent.tool-blood-test
                      'bb-agent.opencrabs-provider-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

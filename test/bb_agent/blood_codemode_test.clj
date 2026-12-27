@@ -13,7 +13,7 @@
   '#{bbk-prime bbk-ready bbk-create! bbk-presets
      bbk-sync-plan bbk-sync!
      bu-eval bu-type bu-hash bu-lsp bu-verify
-     brepl-eval! doctor! helpers-doc})
+     brepl-eval! doctor! watch! helpers-doc})
 
 ;; ---------------------------------------------------------------------------
 ;; bindings-map

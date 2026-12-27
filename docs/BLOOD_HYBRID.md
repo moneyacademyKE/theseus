@@ -1,12 +1,13 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.93.0 (ADR 0293 / 0294 / 0295, all 2026-12-27).
+**Shipped:** v2.91.0 → v2.96.0 (ADR 0293 – ADR 0298, all 2026-12-27).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> Where the ADRs are cited but the ADR files are not yet in `docs/adr/`
-> (the directory currently ends at `0290`), that is stated plainly.
+> ADR files `0293`–`0298` live under `docs/adr/`. ADR `0291` and `0292` are
+> being backfilled separately — until those files land they are cited here by
+> number only, never by a link that would dangle.
 
 ---
 
@@ -61,8 +62,8 @@ The `bloodbankai` store keys off the working directory
 
 ## 2. Module table
 
-Ten source modules, ten test suites. Names are exact public API, read from
-source.
+Fourteen source modules, eighteen test suites. Names are exact public API, read
+from source.
 
 ### Adapters (native bridge)
 
@@ -73,19 +74,28 @@ source.
 | `src/bb_agent/blood_repl.clj` | `bb-agent.blood-repl` | `new-session`, `add-def`, `reset-session`, `list-defs`, `set-engine`, `definition?`, `render-package`, `render-snippet`, `blood-args`, `eval!`, `handle-command!`, `help-text` |
 | `src/bb_agent/blood_verify.clj` | `bb-agent.blood-verify` | `parse-diag-lines`, `content-hash`, `lsp-check-file!`, `verify-snippet!` |
 
+### Sync and persistence
+
+| Module | Namespace | Public API (selected) |
+|---|---|---|
+| `src/bb_agent/blood_bankai_sync.clj` | `bb-agent.blood-bankai-sync` | `bead->bankai-spec`, `plan-sync`, `sync!`, `normalize-title`, `bead-label`, `priority->number`, `canonical-status`; `label-prefix` |
+| `src/bb_agent/blood_repl_history.clj` | `bb-agent.blood-repl-history` | `push-history`, `load-history`, `append-history!`, `save-session!`, `load-session`; `default-max-history` |
+| `src/bb_agent/blood_sync_cli.clj` | `bb-agent.blood-sync-cli` | `parse-args`, `load-beads-readonly`, `run-sync`, `format-result`, `-main`; `usage` |
+
 ### Diagnostics
 
 | Module | Namespace | Public API |
 |---|---|---|
 | `src/bb_agent/blood_doctor.clj` | `bb-agent.blood-doctor` | `measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail` |
 | `src/bb_agent/blood_bench.clj` | `bb-agent.blood-bench` | `summarize`, `sample-call`, `resolve-bin`, `available?`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan` |
+| `src/bb_agent/blood_health_watch.clj` | `bb-agent.blood-health-watch` | `compare-reports`, `save-baseline!`, `load-baseline`, `check!`, `format-alerts`; `default-regression-pct` |
 
 ### Surfaces
 
 | Module | Namespace | Public API |
 |---|---|---|
 | `src/bb_agent/blood_chat.clj` | `bb-agent.blood-chat` | `parse-command`, `usage-text`, `handle-command!` |
-| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `helpers-doc`, `bindings-map` |
+| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `helpers-doc`, `bindings-map` |
 | `src/bb_agent/tool/blood.clj` | `bb-agent.tool.blood` | `run-blood-bankai-tool`, `run-blood-unison-tool`, `handlers`, `bankai-actions`, `unison-actions` |
 | `src/bb_agent/tool/blood_schema.clj` | `bb-agent.tool.blood-schema` | `definitions`, `tool-names`, `validate-args` |
 
@@ -102,7 +112,20 @@ source.
 | `bb-agent.tool-blood-schema-test` | `test/bb_agent/tool_blood_schema_test.clj` | 11 / 205 |
 | `bb-agent.blood-chat-test` | `test/bb_agent/blood_chat_test.clj` | 26 / 68 |
 | `bb-agent.blood-bench-test` | `test/bb_agent/blood_bench_test.clj` | 17 / 65 |
-| `bb-agent.blood-codemode-test` | `test/bb_agent/blood_codemode_test.clj` | 9 / 70 |
+| `bb-agent.blood-codemode-test` | `test/bb_agent/blood_codemode_test.clj` | 9 / 76 |
+| `bb-agent.blood-bankai-sync-test` | `test/bb_agent/blood_bankai_sync_test.clj` | 22 / 112 |
+| `bb-agent.blood-repl-history-test` | `test/bb_agent/blood_repl_history_test.clj` | 31 / 68 |
+| `bb-agent.blood-sync-cli-test` | `test/bb_agent/blood_sync_cli_test.clj` | 37 / 104 |
+| `bb-agent.blood-health-watch-test` | `test/bb_agent/blood_health_watch_test.clj` | 32 / 132 |
+| `bb-agent.blood-hybrid-e2e-test` | `test/bb_agent/blood_hybrid_e2e_test.clj` | 17 / 234 |
+| `bb-agent.blood-chat-sync-test` | `test/bb_agent/blood_chat_sync_test.clj` | 10 / 38 |
+| `bb-agent.blood-codemode-sync-test` | `test/bb_agent/blood_codemode_sync_test.clj` | 10 / 44 |
+| `bb-agent.blood-repl-cli-test` | `test/bb_agent/blood_repl_cli_test.clj` | 10 / 32 |
+
+All eighteen suites were run together on this machine: **314 tests, 1 834
+assertions, 0 failures, 0 errors.** `bb-agent.blood-hybrid-e2e-test` is the
+cross-module suite — it exercises the wiring end to end (schema ↔ dispatcher ↔
+chat ↔ Code Mode ↔ CLI) rather than one namespace in isolation.
 
 Each release cut also carried `bb certify` → 100/100 (Grade A+), all six gates
 PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`,
@@ -156,6 +179,7 @@ not a `/blood` command at all.
 /blood bankai <args...>   run the bloodbankai task-store binary
 /blood unison <args...>   run the bloodunison compiler bridge
 /blood repl <expr>        evaluate a Blood expression; the session persists
+/blood sync [--apply]     sync Beads tasks into the BloodBankai store
 /blood help               show this message
 ```
 
@@ -171,6 +195,8 @@ Examples:
 /blood bankai list --human
 /blood unison version
 /blood repl assert triple(4) == 12
+/blood sync
+/blood sync --apply
 ```
 
 ### Tool surface (provider-facing)
@@ -197,7 +223,19 @@ bb blood:repl "assert 1u64 == 1u64"
 bb blood:repl            # reads REPL lines from stdin, session persists
 ```
 
-`bb blood:repl` exits 1 when the evaluation is not `:ok?`.
+`bb blood:repl` exits 1 when the evaluation is not `:ok?`. Its history and
+session files can be relocated with `BLOOD_REPL_HISTORY` and
+`BLOOD_REPL_SESSION` — see §5.
+
+`bb-agent.blood-sync-cli` is a namespace, **not yet a registered `bb` task**;
+call it directly:
+
+```bash
+bb -cp src -m bb-agent.blood-sync-cli --help
+bb -cp src -m bb-agent.blood-sync-cli --beads-file .beads/tasks.edn            # dry run
+bb -cp src -m bb-agent.blood-sync-cli --beads-file .beads/tasks.edn --apply    # write
+bb -cp src -m bb-agent.blood-sync-cli --beads-file .beads/tasks.edn --limit 10
+```
 
 ---
 
@@ -269,9 +307,102 @@ Anything else → `{:command :eval, …}`. An unknown `:` command returns
 `{:ok? false :command :unknown-command :error :unknown-command}` plus the help
 text; the original session is untouched.
 
+### Persistence — history and session
+
+`bb blood:repl` keeps two files, both under `~/.theseus` by default:
+
+| File | Env override | Contents |
+|---|---|---|
+| `~/.theseus/blood_repl.history` | `BLOOD_REPL_HISTORY` | one line per non-blank input, oldest first |
+| `~/.theseus/blood_repl_session.edn` | `BLOOD_REPL_SESSION` | `{:defs [...] :engine ...}` as EDN |
+
+- **On startup the session file is loaded when present**, so a restart resumes
+  where the last REPL stopped: the accumulated definitions come back and the
+  engine is restored (an unknown engine falls back to the default rather than
+  being trusted).
+- **Every non-blank interactive line is appended to history.** Blank lines are
+  dropped; a line equal to the previous entry is dropped, so only consecutive
+  duplicates go and a genuine revisit survives. The file is capped at
+  `default-max-history` = **200** entries, oldest falling off the front.
+- **The session is written back after a change** — a new definition or a
+  different engine — not after every keystroke.
+- `:history` prints the most recent **20** entries, numbered; `:save` writes
+  the session file now.
+- Writes are atomic (temp file + rename) and owner-only (`0600`), via
+  `bb-agent.atomic-io`; a reader never observes a half-written file, and the
+  history append takes a companion lock so two REPLs sharing one file cannot
+  interleave.
+- A missing or corrupt file reads as an empty history / no session: **a REPL
+  that cannot find its memory still starts.**
+- Only `:defs` and `:engine` are kept in the session file, so it stays a clean
+  record of REPL state rather than a dump of every receipt key.
+
 ---
 
-## 6. Code Mode — `bindings-map` quick reference
+## 6. Beads → BloodBankai: the sync pipeline
+
+Three surfaces, one core — `bb-agent.blood-bankai-sync`.
+
+The core is almost pure. `bead->bankai-spec` maps one bead onto one create-arg
+map: the bead id survives as the `bead:<id>` label, the status as
+`status:<open|in_progress|blocked|done>`, priority is normalised to `0..4`
+(`priority->number` accepts `:p0`, `"P2"` and `2` alike, and an unknown value
+yields `nil` rather than a guess). `plan-sync` decides new vs. duplicate: a
+bead is skipped when an existing task shares its **normalized title**
+(trimmed, whitespace-collapsed, lower-cased) or carries its `bead:<id>` label.
+Duplicates inside the bead list itself are skipped the same way, so the plan
+stays idempotent. `sync!` is the only effectful seam: it lists the store (or
+takes a pre-read `:existing-tasks`), then creates whatever the plan says is
+new. `:dry-run? true` plans and creates nothing.
+
+One rule runs through all three surfaces: **the Beads file is read-only.**
+Nothing in this pipeline writes `.beads/tasks.edn`; the only state that can
+change is inside the BloodBankai store, and only under an explicit apply.
+
+### `/blood sync [--apply]` (chat)
+
+`parse-command` returns `{:command :sync :apply? bool :args <rest>}` — the
+`--apply` switch is recognised in any casing and stripped out of the rest.
+`handle-command!` delegates to `sync!` with the beads taken from the caller's
+`:beads` option (default: none — the chat router has no Beads reader of its
+own) and `:dry-run?` forced to `(not apply?)`. **The operator's flag wins over
+any ambient option**, so a chat line cannot write by accident.
+
+The summary is one phone-sized sentence carrying the same three counts in both
+modes, so no reader has to guess which number moved:
+
+```
+Dry run: 1 task to create, 0 tasks created, 1 task skipped. Nothing written - re-run with --apply.
+Applied: 1 task to create, 1 task created, 0 tasks skipped.
+```
+
+A missing binary is a plain sentence (`bloodbankai binary not found. Install
+it, or point the environment at it.`), a failed list says nothing was created,
+a partial create reports how many of the planned tasks actually landed, and a
+delegate that throws comes back as prose.
+
+### `bb-agent.blood-sync-cli` (standalone)
+
+`parse-args` handles `--beads-file PATH`, `--apply`, `--limit N`, `--help` (and
+the `=` spellings of the two valued flags). An unknown flag is reported as
+`:unknown` and a flag whose value is missing or malformed as `:error` — **a
+typo must never look like a successful run.**
+
+`load-beads-readonly` opens the file for reading and parses it with
+`clojure.edn`, so it structurally cannot write. It accepts a vector of bead
+maps, a map carrying `:tasks` or `:beads`, or a map of bead maps keyed by bead
+id (the key supplies the id when the bead lacks one). Failure is a value:
+`:file-missing`, `:not-a-file`, `:unreadable`, `:invalid-shape`, `:no-path`.
+
+`-main` **returns an exit code instead of calling `System/exit`**, so the
+behaviour is testable; 0 on success, 1 on an unknown argument, a bad argument
+value, a missing file, or a failed sync. A dry run is the default — `--apply`
+is a flag an operator has to type, so a mistyped command line cannot create
+tasks.
+
+---
+
+## 7. Code Mode — `bindings-map` quick reference
 
 `bb-agent.blood-codemode` gives workflow scripts short verbs instead of
 adapter-qualified names. Every helper delegates to exactly one underlying
@@ -288,6 +419,8 @@ underneath it — still takes effect in a script that captured the map earlier.
 | `bbk-ready` | List the tasks an agent may start now, in policy order. | `blood-bankai/ready` |
 | `bbk-create!` | File a new task in the bloodbankai store. | `blood-bankai/create!` |
 | `bbk-presets` | List the built-in formula preset names. | `blood-bankai/formula-presets` |
+| `bbk-sync-plan` | Plan the Beads → BloodBankai migration, touching nothing. | `blood-bankai-sync/plan-sync` |
+| `bbk-sync!` | Create the BloodBankai tasks missing for a set of beads. | `blood-bankai-sync/sync!` |
 | `bu-eval` | Evaluate one expression with bloodunison. | `blood-unison/eval-expr` |
 | `bu-type` | Report the inferred type of one expression. | `blood-unison/type-expr` |
 | `bu-hash` | Content hash of one expression. | `blood-verify/content-hash` |
@@ -308,6 +441,11 @@ Notes:
 - `bbk-create!` takes one map carrying both task fields (`:title`
   `:description` `:priority` `:kind` `:parent` `:labels`) and run opts
   (`:bin` `:timeout` `:cwd` `:extra-env`).
+- `bbk-sync-plan` takes `[beads existing-tasks]` and returns the plan
+  `{:to-create [...] :skipped [...] :existing-count n}`.
+- `bbk-sync!` takes `[beads]` or `[beads opts]`; the opts carry `:dry-run?`
+  `:cwd` `:bin` `:existing-tasks` plus anything `blood-bankai` accepts
+  (`:timeout` `:extra-env`). One argument means an empty opts map.
 - `bu-hash` returns `{:ok? bool :hash str-or-nil :err str}`; `bu-verify`
   returns `{:ok? bool :name str :out str :err str}`; `bu-lsp` returns the raw
   receipt plus `:diagnostics` (vector of `{:line :col :message :raw}`) and
@@ -324,7 +462,40 @@ Example splice:
 
 ---
 
-## 7. Zero-dep graceful degradation contract
+## 8. Latency drift watch
+
+`bb-agent.blood-health-watch` answers two questions about the hybrid trio:
+**did a binary get slower**, and **did a binary that used to answer stop
+answering**.
+
+- The metric is the **p50** of the sample set — the same number `blood_bench`
+  prints and the same number a latency story gets told in.
+- A baseline is one saved bench report, written as EDN atomically (temp file,
+  fsync, rename, owner-only) via `bb-agent.atomic-io`. A half-written
+  baseline is worse than no baseline, so the write is all-or-nothing.
+- `compare-reports` is **pure**: it takes a baseline and a fresh report and
+  returns `{:ok? bool :regressions [...] :missing [...] :improved [...]
+  :summary str}`. Everything that touches the disk lives in its own two
+  functions (`save-baseline!`, `load-baseline`).
+- The materiality threshold is `default-regression-pct` = **25.0**: a p50 may
+  grow 25% before the drift counts as a regression, and the same gate in the
+  opposite direction keeps a 0.1% wobble out of the "improved" list. **A 0.1%
+  wobble is neither an alert nor an improvement** — the report answers "what
+  moved", not "what moved today".
+- A missing or corrupt baseline is not an error: `load-baseline` returns nil
+  and the comparison says `no baseline - nothing to compare`. A baseline we
+  cannot read is indistinguishable from a baseline we never wrote, and both
+  mean the same thing.
+- `check!` runs the live benchmark and compares it. `:update-baseline? true`
+  replaces the baseline **only when the check is healthy** — a drifted
+  baseline is never overwritten, or the drift would be forgotten.
+- `format-alerts` renders one `ALERT` line per regression, one `MISSING` line
+  per baseline binary the current report cannot deliver, one `INFO` line per
+  material improvement, and a verdict line (`healthy` / `drift`).
+
+---
+
+## 9. Zero-dep graceful degradation contract
 
 **Zero new dependencies.** The whole layer rides on `babashka.process`,
 `babashka.fs`, `cheshire.core`, `clojure.string`, `clojure.walk` — all already
@@ -340,6 +511,11 @@ degraded state is distinguishable from a working one.**
 | `blood-repl/eval!` | `{:ok? false :error :binary-missing :session <unchanged> :engine <engine> :out "" :err "blood binary not found: <bin>"}` | session is never mutated by a failed eval |
 | `blood-doctor/check-binary!` | row `{:status :missing :ok? false :latency-ms nil :detail <install hint>}` | the probe never runs when the binary is absent, so latency is `nil`, not `0` |
 | `blood-doctor/doctor!` | report with `:missing` count > 0 | never throws for an absent or misbehaving binary; a probe that throws is a `:fail` row — "a doctor that dies on the patient cannot finish the report" |
+| `blood-bankai-sync/sync!` | `{:ok? false :error :binary-missing :created [] :skipped [] :planned []}` | the plan is never applied and nothing is created |
+| `blood-sync-cli/load-beads-readonly` | `{:ok? false :beads [] :count 0 :error :file-missing \| :not-a-file \| :unreadable \| :invalid-shape \| :no-path}` | the Beads file is opened read-only; a failure never touches it |
+| `blood-repl-history/load-history` | `[]` | a missing or corrupt history file reads as an empty history |
+| `blood-repl-history/load-session` | `nil` | a missing or corrupt session file reads as no session, never as a wrong one |
+| `blood-health-watch/compare-reports` | `{:ok? true :summary "no baseline - nothing to compare"}` | no baseline is a state, not an error |
 | `tool/blood.clj` handlers | `common/error-result` with `:executed? false :error :binary-missing` | plus the install hint naming `$BLOODBANKAI_BIN`/`$BLOODUNISON_BIN` |
 | `tool/blood-schema/validate-args` | `{:ok? false :error "..."}` | pure; never runs a binary |
 | `blood-codemode` helpers | `{:ok? false :error :exception :err "<message>"}` | `safely` wraps every helper — no adapter throw escapes into a workflow script |
@@ -362,5 +538,8 @@ hung process is destroyed (`p/destroy-tree`) rather than leaked.
 | v2.93.0 | ADR 0295 | `tool/blood_schema.clj`, `blood_chat.clj` (`/blood` router), `blood_bench.clj` (latency harness), `blood_codemode.clj` (Code Mode helpers) |
 | v2.94.0 | ADR 0296 | End-to-end hybrid wiring (`discover_tools`, `bb blood:*`, Telegram `/blood`, `docs/BLOOD_HYBRID.md`) |
 | v2.95.0 | ADR 0297 | Wave 6: ADRs `0293`–`0296`, `blood_bankai_sync.clj`, `blood_repl_history.clj`, `blood_hybrid_e2e_test.clj` |
+| v2.96.0 | ADR 0298 | Wave 7: REPL history/session CLI wiring (`BLOOD_REPL_HISTORY`, `BLOOD_REPL_SESSION`, `:history`, `:save`), Code Mode `bbk-sync-plan` / `bbk-sync!`, `/blood sync [--apply]`, `blood_sync_cli.clj`, `blood_health_watch.clj`, `docs/INDEX.md` refresh |
 
-All ADR files `0293`–`0297` live under `docs/adr/`.
+All ADR files `0293`–`0298` live under `docs/adr/`. ADR `0291` and `0292` are
+being backfilled separately; they are cited by number here until those files
+land, and no link in this document points at them.

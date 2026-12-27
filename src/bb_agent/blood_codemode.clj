@@ -21,6 +21,7 @@
             [bb-agent.blood-verify :as bv]
             [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]
+            [bb-agent.blood-health-watch :as watch]
             [clojure.string :as str]))
 
 (defn- safely
@@ -136,6 +137,23 @@
   ([opts] (safely #(doctor/doctor! opts))))
 
 ;; ---------------------------------------------------------------------------
+;; blood-health-watch - latency drift and missing binaries
+;; ---------------------------------------------------------------------------
+
+(defn watch!
+  "Check the hybrid toolchain against a saved blood-bench baseline.
+
+  `baseline-path` is the saved report to compare against. With no baseline
+  the check reads healthy: a machine nobody has baselined yet has nothing to
+  have drifted from. `opts` may carry :n, :plan, :bins,
+  :max-regression-pct and :update-baseline?.
+
+  The receipt is the watcher's own: {:ok? bool :regressions [...] :missing
+  [...] :improved [...] :summary str :current [...] :baseline-path str}."
+  ([baseline-path] (watch! baseline-path {}))
+  ([baseline-path opts] (safely #(watch/check! baseline-path opts))))
+
+;; ---------------------------------------------------------------------------
 ;; The helper list, the doc, and the injection map
 ;; ---------------------------------------------------------------------------
 
@@ -155,6 +173,7 @@
    ['bu-verify "Verify one named snippet inside source."]
    ['brepl-eval! "Evaluate a Blood expression in a REPL session."]
    ['doctor! "Health and latency report for the Blood toolchain."]
+   ['watch! "Check the hybrid toolchain against a saved latency baseline."]
    ['helpers-doc "This description of every helper."]])
 
 (def helpers-doc

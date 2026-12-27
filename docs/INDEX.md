@@ -311,13 +311,15 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0288 — Self-Heal Nudge on Phantom XML/DSML Tool Markup & Honest Exhaustion Message (`v2.86.0`)](adr/0288-v2-86-0-phantom-xml-self-heal-nudge-and-honest-exhaustion.md)
 - [ADR 0289 — Refresh Session Read-State on `write_file` & `write_file {:append? true}` (`v2.87.0`)](adr/0289-v2-87-0-write-file-refresh-read-state.md)
 - [ADR 0290 — Polyglot Smart Shell Timeouts, Append Seam Echo, & Deduplicated Taste Logs (`v2.88.0`)](adr/0290-v2-88-0-polyglot-shell-timeouts-append-seam-and-taste-log-hygiene.md)
-- ADR 0291 — Parallel Swarm Fan-Out, Untracked Worktree Diffs, Workspace Leases & Schema Parity (`v2.89.0`) — cited in `CHANGELOG.md`; no `docs/adr/0291-*.md` file on disk at index time (unlinked to avoid a dead link).
-- ADR 0292 — File-Edit Safety, 60s `verify_cmd` Parity, Delimiter Warnings & Stale Lock Hygiene (`v2.90.0`) — cited in `CHANGELOG.md`; no `docs/adr/0292-*.md` file on disk at index time (unlinked to avoid a dead link).
+- [ADR 0291 — Parallel Swarm Fan-Out, Untracked Worktree Diffs, Workspace Leases & Schema Parity (`v2.89.0`)](adr/0291-v2-89-0-parallel-swarm-fanout-worktree-diffs-leases-and-schema-parity.md)
+- [ADR 0292 — File-Edit Safety, 60s `verify_cmd` Parity, Delimiter Warnings & Stale Lock Hygiene (`v2.90.0`)](adr/0292-v2-90-0-file-edit-safety-verify-timeout-delims-and-stale-locks.md)
 - [ADR 0293 — Babashka + Blood Hybrid Adapters: `blood_bankai` & `blood_unison` (`v2.91.0`)](adr/0293-v2-91-0-blood-bankai-and-blood-unison-adapters.md)
 - [ADR 0294 — Hybrid Tool Handlers, Option A `blood-repl`, Doctor & Verify (`v2.92.0`)](adr/0294-v2-92-0-hybrid-tool-handlers-repl-doctor-and-verify.md)
 - [ADR 0295 — Hybrid Schemas, `/blood` Chat Router, Latency Bench & Code Mode Helpers (`v2.93.0`)](adr/0295-v2-93-0-hybrid-schema-chat-bench-and-codemode.md)
 - [ADR 0296 — End-to-End Hybrid Wiring & the Leaf Schema DAG (`v2.94.0`)](adr/0296-v2-94-0-hybrid-wiring-and-leaf-schema-dag.md)
 - [ADR 0297 — Wave 6: Backfilled ADRs, Beads-to-Bankai Sync, REPL History & Hybrid E2E Suite (`v2.95.0`)](adr/0297-v2-95-0-wave-6-adrs-bankai-sync-repl-history-and-e2e.md)
+- [ADR 0298 — Wave 7: REPL History CLI Wiring, Sync Surfaces, Latency Watch & `docs/INDEX.md` (`v2.96.0`)](adr/0298-v2-96-0-wave-7-repl-history-cli-sync-surfaces-health-watch-and-index.md)
+- [ADR 0299 — Wave 8: ADRs `0291`–`0292`, `blood:sync`/`blood:watch`, Test Roster, Watch Surfaces & Docs (`v2.97.0`)](adr/0299-v2-97-0-wave-8-adrs-0291-0292-tasks-roster-watch-and-docs.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

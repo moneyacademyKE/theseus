@@ -11,7 +11,9 @@
   with-redefs it instead of shelling out to a real binary."
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-bankai-sync :as sync]
+            [bb-agent.blood-bench :as bench]
             [bb-agent.blood-doctor :as doctor]
+            [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-repl :as repl]
             [bb-agent.blood-unison :as unison]
             [clojure.string :as str]))
@@ -37,6 +39,11 @@
   [tok]
   (and (string? tok) (= "--apply" (str/lower-case (str/trim tok)))))
 
+(defn- save-flag?
+  "True for the `--save` switch, in any casing."
+  [tok]
+  (and (string? tok) (= "--save" (str/lower-case (str/trim tok)))))
+
 (defn parse-command
   "Parse one chat line into a plain map. Never throws, never calls out.
 
@@ -48,6 +55,7 @@
     :unison    `/blood unison <args...>`  (:args holds the argv)
     :repl      `/blood repl <expr>`       (:expr holds the whole remainder)
     :sync      `/blood sync [--apply]`    (:apply? is true when --apply is given)
+    :watch     `/blood watch [--save]`    (:save? is true when --save is given)
     :unknown   a subcommand we do not own (:subcommand holds it)
     :not-blood the line is not a /blood command at all
 
@@ -74,6 +82,9 @@
           (= "sync" sub) {:command :sync
                           :apply? (boolean (some apply-flag? more))
                           :args (vec (remove apply-flag? more))}
+          (= "watch" sub) {:command :watch
+                           :save? (boolean (some save-flag? more))
+                           :args (vec (remove save-flag? more))}
           :else {:command :unknown :subcommand sub :args (vec more)})))))
 
 ;; ---------------------------------------------------------------------------
@@ -92,6 +103,7 @@
     "  /blood unison <args...>   run the bloodunison compiler bridge"
     "  /blood repl <expr>        evaluate a Blood expression; the session persists"
     "  /blood sync [--apply]     sync Beads tasks into the BloodBankai store"
+    "  /blood watch [--save]     latency-drift watch against the saved baseline"
     "  /blood help               show this message"
     ""
     "Examples:"
@@ -100,7 +112,9 @@
     "  /blood unison version"
     "  /blood repl assert triple(4) == 12"
     "  /blood sync"
-    "  /blood sync --apply"]))
+    "  /blood sync --apply"
+    "  /blood watch"
+    "  /blood watch --save"]))
 
 ;; ---------------------------------------------------------------------------
 ;; Rendering (total)
@@ -262,6 +276,64 @@
                     (not (str/blank? err)) err
                     :else "blood repl failed"))))))))
 
+(def ^:private default-baseline-file
+  "The baseline file the health watch reads when the operator names no path."
+  ".theseus/blood_bench_baseline.edn")
+
+(defn- watch-baseline-path
+  "The baseline file for the health watch: an explicit :baseline wins, and the
+  default sits under the user's home."
+  [opts]
+  (let [explicit (str/trim (str (or (:baseline opts) "")))]
+    (if (str/blank? explicit)
+      (str (or (System/getenv "HOME") (System/getProperty "user.home"))
+           "/" default-baseline-file)
+      explicit)))
+
+(defn- watch-row-count
+  "How many bench rows a report carries."
+  [report]
+  (count (if (map? report) (or (:reports report) []) (or report []))))
+
+(defn- watch-save-text
+  "Benchmark the hybrid trio and write the report as the new baseline.
+
+  A save is a measurement, not a judgement: it records what this machine does
+  today, so every later watch has something honest to compare against."
+  [opts]
+  (safe "blood watch"
+        (fn []
+          (let [path (watch-baseline-path opts)
+                report (bench/compare-hybrid! (or (:watch opts) {}))]
+            (watch/save-baseline! path report)
+            (str "Baseline saved: " path
+                 " (" (watch-row-count report) " rows).")))))
+
+(defn- watch-clean-text
+  "One line for a healthy watch.
+
+  A machine with no baseline yet is not a healthy machine - it is an
+  unmeasured one - so it gets its own sentence."
+  [result]
+  (let [summary (str (or (:summary result) "healthy"))]
+    (if (str/starts-with? summary "no baseline")
+      (str "blood health watch: no baseline yet - run /blood watch --save "
+           "to record one.")
+      (str "blood health watch: clean - " summary))))
+
+(defn- watch-check-text
+  "Run the health watch against the saved baseline and render the result.
+
+  Drift renders the alert table; a healthy machine renders one clean line."
+  [opts]
+  (safe "blood watch"
+        (fn []
+          (let [path (watch-baseline-path opts)
+                result (watch/check! path (or (:watch opts) {}))]
+            (if (:ok? result)
+              (watch-clean-text result)
+              (watch/format-alerts result))))))
+
 (defn- unknown-text [parsed]
   (str "Unknown /blood subcommand: " (:subcommand parsed)
        "\n\n" (usage-text)))
@@ -283,6 +355,9 @@
     :beads         the Beads beads to sync (default: none)
     :sync          run opts forwarded to bb-agent.blood-bankai-sync; the
                   operator's --apply decides :dry-run?, never the ambient opts
+    :baseline      the latency baseline /blood watch compares against
+                  (default: ~/.theseus/blood_bench_baseline.edn)
+    :watch         run opts forwarded to bb-agent.blood-health-watch
 
   Returns a string, always. A missing binary, an unknown subcommand and a
   delegate that throws all come back as prose, never as a stack trace. An
@@ -298,4 +373,7 @@
       :unison (unison-text parsed opts)
       :repl (repl-text parsed opts)
       :sync (sync-text parsed opts)
+      :watch (if (:save? parsed)
+               (watch-save-text opts)
+               (watch-check-text opts))
       (unknown-text parsed))))

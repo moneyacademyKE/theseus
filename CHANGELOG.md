@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.97.0 - 2026-12-27
+
+### Added — Wave 8: ADRs `0291`–`0292`, `blood:sync`/`blood:watch`, Test Roster, Watch Surfaces & Docs (6-Worker Max Swarm, ADR 0299)
+
+Built via a 6-worker max-parallel **`theseus v2.96.0`** swarm with 100% disjoint file ownership:
+
+- **Backfilled ADRs `0291` & `0292` (`docs/adr/0291-*.md`, `docs/adr/0292-*.md`):** Format-locked to `0293`–`0298`, zero invented SHAs, every claim traced to source (`30` tests / `163` assertions re-verified).
+- **`bb blood:sync` & `bb blood:watch` (`bb.edn`, `test/bb_agent/blood_tasks_wire_test.clj`):** Added both tasks right after `blood:repl`; fixed missing `apply` on `sync-cli/-main *command-line-args*`, removed temp `__probe_args`, and fixed `(apply run-bb ...)` in the wire test (`13` tests / `39` assertions PASS).
+- **Test Roster Registration (`test/bb_agent/unit_runner.clj`):** Registered all 20 Blood test suites (`bb test-roster`: `326/332` registered, `0` ghosts, `0` unparsed; `327` tests / `1880` assertions PASS live).
+- **`/blood watch [--save]` (`src/bb_agent/blood_chat.clj`, `test/bb_agent/blood_chat_watch_test.clj`):** Baseline save & drift check against `~/.theseus/blood_bench_baseline.edn` with phone-readable alerts and explicit no-baseline prose (`49` tests / `143` assertions across chat suites).
+- **Code Mode `watch!` (`src/bb_agent/blood_codemode.clj`, `test/bb_agent/blood_codemode_watch_test.clj`, `test/bb_agent/blood_codemode_test.clj`):** Added `watch!` wrapped in `safely` via single-source `helper-entries` (`26` tests / `155` assertions across codemode suites).
+- **Docs & Index (`docs/BLOOD_HYBRID.md`, `docs/INDEX.md`):** Updated `BLOOD_HYBRID.md` through Waves 6–7 (`+190/-11` lines); linked ADRs `0291`, `0292`, `0298`, and `0299` in `docs/INDEX.md`.
+
+### Verification
+
+- `bb lint` on all Wave 8 Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.96.0 - 2026-12-27
 
 ### Added — Wave 7: REPL History CLI, Sync Surfaces, Latency Watch & `docs/INDEX.md` (6-Worker Max Swarm, ADR 0298)

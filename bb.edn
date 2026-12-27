@@ -573,6 +573,27 @@
                                (let [[next-session ok?] (run-line session line)]
                                  (when-not ok? (System/exit 1))
                                  (recur next-session)))))))}
+   blood:sync {:doc "Sync Beads tasks into the BloodBankai store. Dry run by default: the Beads file is read, never written. Usage: bb blood:sync [--beads-file PATH] [--apply] [--limit N] [--help]"
+              :requires ([bb-agent.blood-sync-cli :as sync-cli])
+              :task (System/exit (apply sync-cli/-main *command-line-args*))}
+   blood:watch {:doc "Watch the hybrid binaries for latency drift against a saved baseline. Usage: bb blood:watch [--save] [--n N]  (baseline path: BLOOD_BENCH_BASELINE, default ~/.theseus/blood_bench_baseline.edn)"
+                :requires ([bb-agent.blood-bench :as bench]
+                           [bb-agent.blood-health-watch :as watch])
+                :task (let [args (remove #{"--"} *command-line-args*)
+                            home (or (System/getenv "HOME") (System/getProperty "user.home"))
+                            baseline-path (or (System/getenv "BLOOD_BENCH_BASELINE")
+                                              (str home "/.theseus/blood_bench_baseline.edn"))
+                            save? (boolean (some #{"--save"} args))
+                            n (or (some->> args (filter (fn [a] (re-matches (re-pattern "[0-9]+") a))) first parse-long) 5)
+                            result (if save?
+                                     (let [report (bench/compare-hybrid! {:n n})]
+                                       (watch/save-baseline! baseline-path report)
+                                       (println (str "baseline saved: " baseline-path))
+                                       (watch/compare-reports (watch/load-baseline baseline-path) report))
+                                     (watch/check! baseline-path {:n n}))]
+                        (println (watch/format-alerts result))
+                        (println (str "summary: " (:summary result)))
+                        (when-not (:ok? result) (System/exit 1)))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]
