@@ -8,6 +8,27 @@
 
 (def ^:private thread-name-pattern #"[a-z0-9][a-z0-9-]{0,63}")
 (def ^:private thread-prefix "cli-thread-")
+(def ^:private ephemeral-prefix "cli-ephemeral-")
+(def ^:private isolate-flags #{"--new" "--ephemeral"})
+(def ^:private isolate-env-var "THESEUS_CLI_ISOLATE")
+(def ^:private isolate-truthy #{"1" "true" "on" "yes"})
+
+(defn isolate-requested?
+  "True when the caller asked for an isolated CLI session.
+
+   Pure over the raw env value so the rule is testable without mutating the
+   process environment; the no-arg arity reads THESEUS_CLI_ISOLATE."
+  ([env-val]
+   (contains? isolate-truthy (some-> env-val str str/trim str/lower-case)))
+  ([] (isolate-requested? (System/getenv isolate-env-var))))
+
+(defn ephemeral-session-id
+  "A unique isolated session id for one headless CLI worker.
+
+   Parallel workers each get their own file under state/sessions/, so they
+   never append to each other's history (the default.edn collision)."
+  []
+  (str ephemeral-prefix (subs (str/replace (str (java.util.UUID/randomUUID)) "-" "") 0 12)))
 
 (defn thread-session-id
   "Resolve a valid CLI thread name to its persisted session identity."
@@ -87,36 +108,66 @@
           (usage! "Could not search saved CLI threads; no repair attempted." 1)))
       (usage! "Usage: bb session find QUERY [--limit 1-100] [--after THREAD]" 2))))
 
+(defn- leading-flags
+  "Strip the leading --ask / --new / --ephemeral flags.
+
+   Returns {:ask? bool :isolate? bool :args remaining}. --ask is stripped at
+   most once — a second --ask stays in :args and is reported as an unknown
+   flag, exactly as it was before isolation existed — while the isolate flags
+   may repeat and may appear in any order with --ask."
+  [args]
+  (loop [args (seq args), ask? false, isolate? false]
+    (cond
+      (nil? args) {:ask? ask? :isolate? isolate? :args []}
+      (= "--ask" (first args)) (if ask?
+                                {:ask? ask? :isolate? isolate? :args args}
+                                (recur (next args) true isolate?))
+      (contains? isolate-flags (first args)) (recur (next args) ask? true)
+      :else {:ask? ask? :isolate? isolate? :args args})))
+
 (defn run-prompt!
-  "Run the prompt command, reporting usage and execution errors through `usage!`."
+  "Run the prompt command, reporting usage and execution errors through `usage!`.
+
+   Isolation: `--new` / `--ephemeral` (or THESEUS_CLI_ISOLATE=1) runs the turn
+   under a freshly minted session id (`cli-ephemeral-<uuid prefix>`) so
+   parallel headless CLI workers never append to the same default.edn. An
+   explicit --thread/--session always wins: isolation never overrides a named
+   thread. Without either, the prompt lands in the configured session exactly
+   as it always has."
   [args load-config usage!]
-  (let [ask? (= "--ask" (first args))
-        args (if ask? (rest args) args)
+  (let [{:keys [ask? isolate?] args :args} (leading-flags args)
         threaded? (contains? #{"--thread" "--session"} (first args))
         id (when threaded? (thread-session-id (second args)))
         after-thread (if threaded? (drop 2 args) args)
-        unknown-flag (when (and (seq after-thread)
-                                (not= "--" (first after-thread))
-                                (str/starts-with? (str (first after-thread)) "--"))
-                       (first after-thread))
-        prompt-args (if (= "--" (first after-thread)) (rest after-thread) after-thread)
+        isolate-after? (contains? isolate-flags (first after-thread))
+        after-flags (if isolate-after? (rest after-thread) after-thread)
+        isolate? (or isolate? isolate-after? (isolate-requested?))
+        session-id (cond
+                     id id
+                     (and isolate? (not threaded?)) (ephemeral-session-id)
+                     :else nil)
+        unknown-flag (when (and (seq after-flags)
+                                (not= "--" (first after-flags))
+                                (str/starts-with? (str (first after-flags)) "--"))
+                       (first after-flags))
+        prompt-args (if (= "--" (first after-flags)) (rest after-flags) after-flags)
         prompt (str/join " " prompt-args)]
     (cond
       (and threaded? (nil? id))
       (usage! "Thread name must be 1–64 lowercase letters, digits or hyphens, starting with a letter or digit." 2)
 
       unknown-flag
-      (usage! (str "Unknown flag: " unknown-flag ". Usage: bb agent [--ask] [--thread|--session NAME] [--] PROMPT") 2)
+      (usage! (str "Unknown flag: " unknown-flag ". Usage: bb agent [--ask] [--new] [--thread|--session NAME] [--] PROMPT") 2)
 
       (str/blank? prompt)
-      (usage! "Usage: bb agent [--ask] [--thread|--session NAME | --] PROMPT" 2)
+      (usage! "Usage: bb agent [--ask] [--new] [--thread|--session NAME | --] PROMPT" 2)
 
       :else
       (try
         (let [base (load-config)
               saved-cwd (when id (:cwd (session/load-metadata id)))
               cfg (cond-> base
-                    id (assoc :session/id id)
+                    session-id (assoc :session/id session-id)
                     saved-cwd (assoc :cwd saved-cwd)
                     (not (contains? base :stream/enabled?)) (assoc :stream/enabled? true)
                     ask? (assoc :approval/ask (approval/interactive-approver)))]

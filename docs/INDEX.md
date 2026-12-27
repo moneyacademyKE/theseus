@@ -323,6 +323,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0300 — Wave 9: 23/23 Blood Roster, Live Subprocess Smoke Tests, Doctor Baseline Status & Docs (`v2.98.0`)](adr/0300-v2-98-0-wave-9-roster-live-smoke-tests-doctor-baseline-and-docs.md)
 - [ADR 0301 — Single-Seam `BLOOD_BENCH_BASELINE` Resolution (`v2.99.0`)](adr/0301-v2-99-0-single-seam-baseline-path-resolution.md)
 - [ADR 0302 — Session-Log Forensic Fix Swarm: 5 Runtime Defect Classes Closed (`v2.100.0`)](adr/0302-v2-100-0-session-log-forensic-five-bug-fix-swarm.md)
+- [ADR 0303 — Strangler Hybrid Kernel `blood-session-scan`, CLI Thread Isolation (`--new` / `THESEUS_CLI_ISOLATE`), & Roster Closure (`v2.101.0`)](adr/0303-v2-101-0-native-blood-session-scan-cli-isolation-and-roster.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

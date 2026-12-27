@@ -262,7 +262,12 @@
             [bb-agent.tool-blood-schema-test]
             [bb-agent.tool-blood-schema-wiring-test]
             [bb-agent.tool-blood-test]
-            [bb-agent.opencrabs-provider-test]))
+            [bb-agent.opencrabs-provider-test]
+            [bb-agent.shell-cce-guard-test]
+            [bb-agent.tool-hints-classify-test]
+            [bb-agent.crystallizer-hygiene-test]
+            [bb-agent.tools-cli-channel-gate-test]
+            [bb-agent.session-denial-preserve-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -527,5 +532,10 @@
                      'bb-agent.tool-blood-schema-test
                      'bb-agent.tool-blood-schema-wiring-test
                      'bb-agent.tool-blood-test
-                     'bb-agent.opencrabs-provider-test)]
+                     'bb-agent.opencrabs-provider-test
+                     'bb-agent.shell-cce-guard-test
+                     'bb-agent.tool-hints-classify-test
+                     'bb-agent.crystallizer-hygiene-test
+                     'bb-agent.tools-cli-channel-gate-test
+                     'bb-agent.session-denial-preserve-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

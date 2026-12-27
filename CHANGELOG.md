@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.101.0 - 2026-12-28
+
+### Added — Strangler Hybrid Kernel `blood-session-scan`, CLI Isolation (`--new` / `THESEUS_CLI_ISOLATE`) & Roster Closure (ADR 0303)
+
+- **Native Blood `blood-session-scan` Adapter & Task (`src/bb_agent/blood_session_scan.clj`, `test/bb_agent/blood_session_scan_test.clj`, `bb.edn`):** Wired `/Users/moe/.local/bin/blood-session-scan` (`263 KB` native `arm64`, Blood `v0.0.23`, `0` lint findings, `3/3` tests) with graceful pure-Babashka fallback (`BLOOD_SESSION_SCAN_BIN` overridable) and `bb blood:scan`. Live benchmark across `348` session files (`56.46 MB`, `34,854` tool calls): **`137.49 ms`** for all 10 markers (`2.03×` faster than Babashka scanning 1 marker).
+- **CLI Thread Isolation (`src/bb_agent/cli_agent.clj`, `test/bb_agent/cli_agent_isolate_test.clj`):** Added `--new` / `--ephemeral` and `THESEUS_CLI_ISOLATE=1` generating unique `cli-ephemeral-<12-hex>` session IDs so parallel headless CLI workers never collide in `default.edn`, while preserving explicit `--thread`/`--session` and bare `theseus PROMPT` compatibility.
+- **Test Roster (`test/bb_agent/unit_runner.clj`):** Registered all 5 `v2.100.0` Fix Swarm test suites (`bb test-roster`: `334` named / `334` required, `0` ghosts, `0` unparsed).
+
+### Verification
+
+- `bb lint` on all modified/new Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- `blood-session-scan-test` (`4`/`23`) + `cli-agent-isolate-test` + `e2e.cli-agent-test` (`29`/`163`) + 5 newly rostered `v2.100.0` suites (`46`/`313`) → **`79` tests, `499` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.100.0 - 2026-12-28
 
 ### Fixed — Session-Log Forensic Fix Swarm: 5 Runtime Defect Classes Closed (5-Worker Swarm, ADR 0302)

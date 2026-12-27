@@ -592,6 +592,14 @@
                         (println (watch/format-alerts result))
                         (println (str "summary: " (:summary result)))
                         (when-not (:ok? result) (System/exit 1)))}
+   blood:scan {:doc "Scan Theseus session EDN logs for forensic error/denial/halt counts using native Blood blood-session-scan (graceful Babashka fallback). Usage: bb blood:scan [dir-or-file.edn]"
+               :requires ([bb-agent.blood-session-scan :as bscan]
+                          [bb-agent.config :as config])
+               :task (let [target (or (first (remove #{"--"} *command-line-args*))
+                                      (str (config/home) "/state/sessions"))
+                           r (bscan/scan! target)]
+                       (println (bscan/format-summary r))
+                       (when-not (:ok? r) (System/exit 1)))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]
