@@ -247,3 +247,95 @@
   "Prune abandoned CLI thread locks under `<home>/state/sessions`."
   ([home] (prune-stale-home-session-locks! home {}))
   ([home opts] (prune-stale-session-locks! (sessions-dir home) opts)))
+
+;; ---------------------------------------------------------------------------
+;; Stale ephemeral CLI sessions
+;;
+;; `theseus --new` / `--ephemeral` / THESEUS_CLI_ISOLATE=1 mints a throwaway
+;; session at `state/sessions/cli-ephemeral-<12 hex>.edn` (see cli_agent.clj).
+;; They are disposable by design, but nothing deletes them, so a busy day of
+;; parallel workers leaves a trail of one-shot session logs forever.
+;;
+;; The pruner touches ONE shape and only when every guard agrees:
+;;   - the name matches `cli-ephemeral-*.edn` (default.edn and cli-thread-*
+;;     can never match, so durable sessions are out of reach by construction)
+;;   - it is a plain file, not a symlink (never follow a link out of the dir,
+;;     never delete a directory)
+;;   - its last-modified time is strictly older than the TTL (7 days default)
+;; ---------------------------------------------------------------------------
+
+(def default-stale-ephemeral-ttl-ms
+  "Age past which an abandoned ephemeral CLI session file is prunable.
+   Seven days: far longer than any single worker run, short enough that the
+   ephemeral trail drains on its own."
+  (* 7 86400 1000))
+
+(def ^:private cli-ephemeral-name-re
+  #"^cli-ephemeral-.+\.edn$")
+
+(defn cli-ephemeral-session-file?
+  "True when `path` names a `cli-ephemeral-*.edn` ephemeral session file."
+  [path]
+  (boolean (re-matches cli-ephemeral-name-re (fs/file-name path))))
+
+(defn prune-stale-ephemeral-sessions!
+  "Delete stale ephemeral CLI session files from a sessions directory.
+
+   Only plain `cli-ephemeral-*.edn` files whose last-modified time is
+   strictly older than `ttl-ms` are removed. `default.edn`, `cli-thread-*`
+   sessions, symlinks, directories and recent ephemeral sessions are never
+   touched — the name gate alone excludes the durable files.
+
+   Options:
+     :ttl-ms long    stale threshold (default: 604800000 = 7 days)
+     :dry-run? bool  report what would go without deleting (default false)
+     :now-ms long    reference time (default: System/currentTimeMillis)
+
+   Returns {:scanned int :pruned [file-name ...] :kept [file-name ...]
+            :dry-run? bool :reasons {file-name keyword}}, where `scanned`
+   counts the candidate ephemeral files examined, so
+   `scanned = (count pruned) + (count kept)`."
+  ([sessions-dir] (prune-stale-ephemeral-sessions! sessions-dir {}))
+  ([sessions-dir {:keys [dry-run? now-ms ttl-ms]
+                  :or {dry-run? false
+                       now-ms (System/currentTimeMillis)
+                       ttl-ms default-stale-ephemeral-ttl-ms}}]
+   (if-not (fs/directory? sessions-dir)
+     {:scanned 0 :pruned [] :kept [] :reasons {} :dry-run? (boolean dry-run?)}
+     (let [candidates (->> (fs/list-dir sessions-dir)
+                           (filter cli-ephemeral-session-file?)
+                           (sort-by str))
+           result
+           (reduce
+            (fn [acc p]
+              (let [nm (fs/file-name p)
+                    st (stat-of p)
+                    keep (fn [acc reason]
+                           (-> acc
+                               (update :kept conj nm)
+                               (update :reasons assoc nm reason)))]
+                (cond
+                  (fs/sym-link? p)
+                  (keep acc :symlink)
+
+                  (not (fs/regular-file? p))
+                  (keep acc :not-a-file)
+
+                  (= ::unreadable st)
+                  (keep acc :vanished)
+
+                  (<= (- (long now-ms) (long (:mtime st))) (long ttl-ms))
+                  (keep acc :recent)
+
+                  dry-run?
+                  (update acc :pruned conj nm)
+
+                  :else
+                  (if (try (fs/delete p) true (catch Exception _ false))
+                    (update acc :pruned conj nm)
+                    (keep acc :delete-failed)))))
+            {:pruned [] :kept [] :reasons {}}
+            candidates)]
+       (-> result
+           (assoc :scanned (+ (count (:pruned result)) (count (:kept result))))
+           (assoc :dry-run? (boolean dry-run?)))))))

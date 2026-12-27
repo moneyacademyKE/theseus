@@ -200,3 +200,41 @@
         {:ok? false
          :error (str tool-name " action " action " requires :" (name (first missing)))}
         {:ok? true :error nil}))))
+
+;; --- session scan tool ------------------------------------------------------
+
+(def session-scan-tool-name
+  "The name of the session-scan tool this module describes."
+  "blood_session_scan")
+
+(def session-scan-definition
+  "OpenAI-compatible tool schema for `blood_session_scan`.
+
+  Both arguments are optional: `path` defaults to the Theseus session-log
+  directory, and `no-fallback` (false by default) makes the scan FAIL rather
+  than silently degrade to the pure Babashka reader when the native
+  `blood-session-scan` kernel is absent.
+
+  It sits beside `definitions` rather than inside it on purpose: `definitions`
+  is the advertised set for the two store tools, whose schema is gated
+  end-to-end against the dispatcher. The session-scan tool is advertised by
+  the tool table in a separate step; until then this schema is the seam that
+  step wires to."
+  {:type "function"
+   :function
+   {:name session-scan-tool-name
+    :description (str "Scan Theseus session .edn logs for forensic counts: turns, "
+                      "halted turns, tool results, errors, denials, and defect-class "
+                      "markers. Uses the native Blood session-scan kernel when it is "
+                      "installed, and falls back to a pure Babashka scan otherwise.")
+    :parameters
+    {:type "object"
+     :properties
+     {"path" {:type "string"
+              :description "Path to a session .edn file, or a directory of them. Defaults to the Theseus session log directory."}
+      "no-fallback" {:type "boolean"
+                     :description "Fail instead of falling back to the pure Babashka scanner when the native blood-session-scan binary is absent."}
+      "bin" {:type "string"
+              :description "Path to the blood-session-scan binary. Defaults to $BLOOD_SESSION_SCAN_BIN, then the native install."}
+      "timeout" {:type "integer"
+                 :description "Timeout in milliseconds for the native scan call."}}}}})

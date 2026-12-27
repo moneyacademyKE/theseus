@@ -37,6 +37,23 @@
   (let [s (str/lower-case (str (or path "")))]
     (boolean (some #(str/ends-with? s %) clojure-exts))))
 
+(def ^:private test-path-re
+  "Clojure/Babashka source paths that live under a `test/` directory segment."
+  #"(?:^|/)test/.*\.(?:clj|cljc|cljs|bb)$")
+
+(defn test-clojure-file?
+  "True when `path` is a Clojure/Babashka source file under a `test/` directory
+   (matching `(^|/)test/.*\\.clj[cxs]?$`).
+
+   Test files are exempt from `:repl-gate`: a `repl_eval` in a production
+   namespace tells you nothing about a test file being authored, so gating them
+   only burns round-trips."
+  [path]
+  (let [s (str (or path ""))]
+    (boolean (and (clojure-file? s)
+                  (re-find test-path-re (str/lower-case (str/replace s "\\" "/")))))))
+
+
 (defn parse-check-clojure
   "Parse all Clojure forms in `source` using Babashka's built-in Edamame reader.
    Returns {:ok? true :forms n} or {:ok? false :error msg}."
@@ -176,7 +193,8 @@
 
 (defn repl-gate-blocked?
   "True when `:repl/enforce` is enabled, `tool-name` is a mutating file tool
-   targeting a Clojure source file (excluding read-only `clj_edit` `list_forms`),
+   targeting a production Clojure source file (excluding read-only `clj_edit`
+   `list_forms`/`read_form` and files under `test/`, see `test-clojure-file?`),
    and no successful `repl_eval` has run yet in this turn."
   ([cfg tool-name path] (repl-gate-blocked? cfg tool-name path nil))
   ([cfg tool-name path args]
@@ -188,6 +206,7 @@
            (contains? gated-tools tool-name)
            (not read-only-clj?)
            (clojure-file? path)
+           (not (test-clojure-file? path))
            (let [evals (:repl/evals cfg)]
              (or (nil? evals) (zero? (long @evals)))))))))
 

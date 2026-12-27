@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.103.0 - 2026-12-28
+
+### Added — Wave 13: Test-Tree `:repl-gate` Exemption, Ephemeral Pruner, `blood_session_scan` Tool & CLI Flags (6-Worker `--new` Swarm, ADR 0305)
+
+Built via a 6-worker max-parallel **`theseus v2.102.0 --new`** swarm (100% disjoint file ownership):
+
+- **Test-Tree `:repl-gate` Exemption (`src/bb_agent/repl.clj`, `test/bb_agent/repl_gate_test_exempt_test.clj`):** Exempted `(^|/)test/.*\.(clj|cljc|cljs|bb)$` from `:repl-gate` while keeping `src/**/*.clj` and lookalike paths gated (`15` tests / `151` assertions with `repl-test`).
+- **Ephemeral Session Pruner (`src/bb_agent/state_hygiene.clj`, `test/bb_agent/state_hygiene_ephemeral_test.clj`):** Added `prune-stale-ephemeral-sessions!` (7-day default TTL, strict `^cli-ephemeral-.+\.edn$` regex, symlink/regular-file/age guards, dry-run; `default.edn` & `cli-thread-*.edn` untouchable by construction; `26` tests / `112` assertions).
+- **CLI Flags (`bb.edn`, `test/bb_agent/blood_scan_flags_test.clj`):** Added `--include-scan` and `--baseline` to `bb blood:doctor` and `--include-scan` to `bb blood:bench` (`6` tests / `17` assertions; live `bb blood:doctor --include-scan` → `4/4 OK`).
+- **`blood_session_scan` Tool Schema & Handler (`src/bb_agent/tool/blood_schema.clj`, `src/bb_agent/tool/blood.clj`, `test/bb_agent/tool_blood_scan_test.clj`):** Added `session-scan-definition` + `run-blood-session-scan-tool` / `session-scan-handlers` (`35` tests / `480` assertions across all 3 tool-blood suites).
+- **Test Roster (`test/bb_agent/unit_runner.clj`):** Registered all 4 Wave 12 unit suites (`bb test-roster`: `342` named / `342` required, `0` ghosts, `0` unparsed).
+- **Docs (`docs/BLOOD_HYBRID.md`):** Updated through `v2.102.0` / ADR `0304` (`+112/-15` lines).
+
+### Verification
+
+- `bb lint` on all 9 modified/new Wave 13 Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- All 9 Wave 13 + E2E suites → **`99` tests, `998` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.102.0 - 2026-12-28
 
 ### Added — Wave 12: Full `blood-session-scan` Surface Wiring, Roster & Docs (6-Worker `--new` Swarm, ADR 0304)

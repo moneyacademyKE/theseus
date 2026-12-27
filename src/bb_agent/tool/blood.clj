@@ -8,9 +8,15 @@
 
   Every failure is a value: an unknown action, a missing required arg, an absent
   binary (`:error :binary-missing`) and a non-zero exit all come back as
-  `common/error-result` rather than an exception"
+  `common/error-result` rather than an exception.
+
+  `blood_session_scan` is the odd one out: it has no action enum — both of its
+  arguments are optional — and it delegates to the session-scan adapter rather
+  than to a native binary argv."
   (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.config :as config]
             [bb-agent.tool.blood-schema :as blood-schema]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
@@ -211,3 +217,94 @@
   "Registry entry shape used by the tool table: tool name -> handler var."
   {"blood_bankai" #'run-blood-bankai-tool
    "blood_unison" #'run-blood-unison-tool})
+
+;; --- blood_session_scan -----------------------------------------------------
+
+(def scan-tool-name
+  "The name of the session-scan tool."
+  blood-schema/session-scan-tool-name)
+
+(defn default-scan-path
+  "The session-log directory the scanner reads when the request names no
+  `:path`: the Theseus data home's `state/sessions`."
+  []
+  (str (config/home) "/state/sessions"))
+
+(defn- flag-on?
+  "True when an argument carries a POSITIVE boolean flag.
+
+  A model that spells the flag as text (`\"true\"`, `\"1\"`) means yes; one
+  that spells it `\"false\"` means NO — even though every non-nil string is
+  truthy in Clojure. Reading `\"false\"` as yes would INVERT the flag, which
+  is the exact trap the argument heal in `bb-agent.tool.common` exists to
+  close; this seam is not advertised yet, so the heal does not reach it."
+  [v]
+  (cond
+    (true? v) true
+    (string? v) (contains? #{"true" "1" "yes" "on"} (str/lower-case (str/trim v)))
+    (number? v) (not (zero? v))
+    :else false))
+
+(defn- no-fallback?
+  "True when the request asks the scan NOT to fall back to the pure Babashka
+  scanner. The flag is read under every spelling a model may send."
+  [args]
+  (some (fn [k] (flag-on? (get args k)))
+        [:no-fallback :no_fallback :no-fallback?]))
+
+(defn- scan-opts
+  "The adapter options the tool args carry: the binary, the timeout (the
+  adapter calls it `:timeout-ms`; the tools' own spelling is `:timeout`), and
+  the no-fallback flag — present only when it is on, so the adapter's own
+  default holds."
+  [args]
+  (let [bin (:bin args)
+        timeout (or (:timeout-ms args) (:timeout args))]
+    (cond-> {}
+      (some? bin) (assoc :bin bin)
+      (some? timeout) (assoc :timeout-ms timeout)
+      (no-fallback? args) (assoc :no-fallback? true))))
+
+(defn- scan-error
+  "A failed scan receipt as a `common/error-result`."
+  [path r]
+  (let [error (:error r)]
+    (common/error-result scan-tool-name
+                         (str "blood_session_scan failed: "
+                              (or (:err r) (some-> error name) "unknown error"))
+                         (cond-> {:path path
+                                  :engine (:engine r)
+                                  :error error}
+                           (= :binary-missing error) (assoc :executed? false)))))
+
+(defn run-blood-session-scan-tool
+  "Tool handler for `blood_session_scan`. Delegates to
+  `bb-agent.blood-session-scan/scan!`.
+
+  Args: optional `:path` (a session `.edn` file or a directory of them;
+  defaults to the Theseus session-log directory), optional `:no-fallback`
+  (fail instead of degrading to the pure Babashka scanner), and the run opts
+  the sibling tools take (`:bin`, `:timeout`). Always returns a
+  `common/ok-result` or `common/error-result` — never throws."
+  [args]
+  (let [args (or args {})
+        path (or (first-present args [:path]) (default-scan-path))]
+    (try
+      (let [r (session-scan/scan! path (scan-opts args))]
+        (if (:ok? r)
+          (common/ok-result scan-tool-name
+                            {:path path
+                             :engine (:engine r)
+                             :data (:data r)
+                             :summary (session-scan/format-summary r)})
+          (scan-error path r)))
+      (catch Exception e
+        (common/error-result scan-tool-name
+                             (str "blood_session_scan failed: " (or (ex-message e) (str e)))
+                             {:executed? false :path path})))))
+
+(def session-scan-handlers
+  "Registry entry shape for the session-scan tool. It sits beside `handlers`
+  rather than inside it, so the store tools' registry stays exactly the set
+  their schemas advertise."
+  {"blood_session_scan" #'run-blood-session-scan-tool})

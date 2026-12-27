@@ -1,12 +1,12 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.101.0 (ADR 0293 – ADR 0303; 0293–0299 on 2026-12-27,
-0300–0303 on 2026-12-28).
+**Shipped:** v2.91.0 → v2.102.0 (ADR 0293 – ADR 0304; 0293–0299 on 2026-12-27,
+0300–0304 on 2026-12-28).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> ADR files `0293`–`0303` live under `docs/adr/`.
+> ADR files `0293`–`0304` live under `docs/adr/`.
 
 ---
 
@@ -65,8 +65,9 @@ The `bloodbankai` store keys off the working directory
 
 ## 2. Module table
 
-Fourteen source modules, twenty-three test suites. Names are exact public API,
-read from source.
+Fifteen source modules, thirty-one test suites. Names are exact public API,
+read from source. (Suite counts are as shipped; the four Wave 12 scan suites
+were measured on this machine in this pass.)
 
 ### Adapters (native bridge)
 
@@ -89,8 +90,8 @@ read from source.
 
 | Module | Namespace | Public API |
 |---|---|---|
-| `src/bb_agent/blood_doctor.clj` | `bb-agent.blood-doctor` | `measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail` |
-| `src/bb_agent/blood_bench.clj` | `bb-agent.blood-bench` | `summarize`, `sample-call`, `resolve-bin`, `available?`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan` |
+| `src/bb_agent/blood_doctor.clj` | `bb-agent.blood-doctor` | `measure-call`, `check-binary!`, `default-probes`, `doctor!`, `format-report`, `bankai-identity-args`, `missing-detail`; baseline seam `baseline-status`, `resolve-baseline-path`, `default-baseline-path`, `baseline-env-var`, `baseline-relative-path`; opt-in `:include-scan?` fourth probe |
+| `src/bb_agent/blood_bench.clj` | `bb-agent.blood-bench` | `summarize`, `sample-call`, `resolve-bin`, `available?`, `bench-binary!`, `compare-hybrid!`, `format-comparison`, `default-plan`; `bench-session-scan!`, `bench-session-scan-bin`, `default-scan-args`, opt-in `:include-scan?` fourth row |
 | `src/bb_agent/blood_health_watch.clj` | `bb-agent.blood-health-watch` | `compare-reports`, `save-baseline!`, `load-baseline`, `check!`, `format-alerts`; `default-regression-pct`; the single baseline-path seam `resolve-baseline-path`, `default-baseline-path`, `baseline-env-var`, `baseline-relative-path` |
 | `src/bb_agent/blood_session_scan.clj` | `bb-agent.blood-session-scan` | `resolve-bin`, `available?`, `scan-text-fallback`, `scan!`, `format-summary`; `bin-env-var`, `default-timeout-ms`, `default-bin` |
 
@@ -99,7 +100,7 @@ read from source.
 | Module | Namespace | Public API |
 |---|---|---|
 | `src/bb_agent/blood_chat.clj` | `bb-agent.blood-chat` | `parse-command`, `usage-text`, `handle-command!` |
-| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `watch!`, `helpers-doc`, `bindings-map` |
+| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `watch!`, `scan-sessions!`, `helpers-doc`, `bindings-map` |
 | `src/bb_agent/tool/blood.clj` | `bb-agent.tool.blood` | `run-blood-bankai-tool`, `run-blood-unison-tool`, `handlers`, `bankai-actions`, `unison-actions` |
 | `src/bb_agent/tool/blood_schema.clj` | `bb-agent.tool.blood-schema` | `definitions`, `tool-names`, `validate-args` |
 
@@ -134,23 +135,42 @@ read from source.
 | `bb-agent.blood-chat-repl-cmd-test` | `test/bb_agent/blood_chat_repl_cmd_test.clj` | 7 / 65 |
 | `bb-agent.blood-watch-live-test` | `test/bb_agent/blood_watch_live_test.clj` | 3 / 24 |
 | `bb-agent.blood-sync-live-test` | `test/bb_agent/blood_sync_live_test.clj` | 6 / 19 |
+| `bb-agent.blood-chat-scan-test` | `test/bb_agent/blood_chat_scan_test.clj` | 13 / 29 |
+| `bb-agent.blood-codemode-scan-test` | `test/bb_agent/blood_codemode_scan_test.clj` | 7 / 31 |
+| `bb-agent.blood-doctor-scan-test` | `test/bb_agent/blood_doctor_scan_test.clj` | 4 / 12 |
+| `bb-agent.blood-bench-scan-test` | `test/bb_agent/blood_bench_scan_test.clj` | 19 / 54 |
 
 All twenty-three Wave 1–8 suites were run together on this machine: **360 tests, 1 993
 assertions, 0 failures, 0 errors.** (That total is the v2.97.0 receipt; the
-Wave 9–11 rows added above were each receipted on their own runs — see the
-ADR map — and are not re-summed into one figure here.) `bb-agent.blood-hybrid-e2e-test` is the
+Wave 9–12 rows added above were each receipted on their own runs — see the
+ADR map — and are not re-summed into one figure here.) The Wave 12 receipt is
+**162 tests, 794 assertions, 0 failures, 0 errors** across the ten Wave 12 and
+E2E namespaces (ADR 0304). `bb-agent.blood-hybrid-e2e-test` is the
 cross-module suite — it exercises the wiring end to end (schema ↔ dispatcher ↔
 chat ↔ Code Mode ↔ CLI) rather than one namespace in isolation.
 
-**All twenty-three of those suites are named by `test/bb_agent/unit_runner.clj`**,
-so `bb test:bb-agent` actually runs them instead of leaving them green only on
-demand. `bb test-roster` is the machine that proves it: a static read of
+**Every Blood suite in that table except the two live-binary ones is named by
+`test/bb_agent/unit_runner.clj`**, so `bb test:bb-agent` actually runs them
+instead of leaving them green only on demand. `blood-sync-live-test` and
+`blood-watch-live-test` are on disk but deliberately unrostered — they shell
+out to the real binaries — and `bb test-roster` lists them under NEVER-RUN,
+which is exactly what that report is for. `bb test-roster` is the machine that
+proves it: a static read of
 `bb.edn` and the runner files reports the named/required suite counts, ghosts,
 unparsed and run-but-not-required calls. The three Wave 8 suites
 (`blood-chat-watch-test`, `blood-codemode-watch-test`, `blood-tasks-wire-test`)
 joined the roster in v2.98.0 (ADR 0300, `329` named / `329` required), the five
 v2.100.0 fix-swarm suites joined in v2.101.0 (ADR 0303), and the roster then
 read **`334` named / `334` required, `0` ghosts, `0` unparsed**.
+
+The four Wave 12 scan suites joined the roster in v2.102.0 (ADR 0304) —
+`blood-chat-scan-test`, `blood-codemode-scan-test`, `blood-doctor-scan-test`
+and `blood-bench-scan-test` — alongside `blood-session-scan-test`,
+`cli-agent-isolate-test`, `blood-chat-repl-cmd-test` and
+`blood-doctor-baseline-test`, and the roster then read **`338` named /
+`338` required, `0` ghosts, `0` unparsed`.** (A later static read of the same
+machine reads `342` / `342` as the Wave 13 suites land; the roster grows, the
+shape does not.)
 
 Three of the Wave 9 additions are live-binary suites —
 `blood-chat-repl-cmd-test`, `blood-sync-live-test` and `blood-watch-live-test`
@@ -194,6 +214,21 @@ bb blood:bench 20       # more samples
 bb blood:doctor         # per-binary health + one-shot latency
 ```
 
+### Opting the scanner into the benchmark
+
+`bench-session-scan!` cold-starts the native `blood-session-scan` binary on
+its own and returns one `bench-binary!` map labelled `blood-session-scan`.
+Its opts are `:n` / `:samples` (the sample count, default 5), `:scan-bin`
+(an explicit binary path, overriding `$BLOOD_SESSION_SCAN_BIN` and the
+`~/.local/bin` default) and `:scan-args` (the argv, default `["--version"]`).
+A missing binary is a value (`:error :binary-missing`), never a throw.
+
+`compare-hybrid!` grows a **fourth row** when `:include-scan? true` is passed,
+honouring `:scan-bin` / `:scan-args`. Without the flag the trio is unchanged —
+the default benchmark stays a three-row measurement of what it always was. The
+label column is widened to `%-18s` precisely so `blood-session-scan` fits
+without truncating.
+
 ---
 
 ## 4. `/blood` chat surface and CLI usage
@@ -212,6 +247,7 @@ not a `/blood` command at all.
 /blood repl <expr>        evaluate a Blood expression; the session persists
 /blood sync [--apply]     sync Beads tasks into the BloodBankai store
 /blood watch [--save]     latency-drift watch against the saved baseline
+/blood scan [path]        forensic counts over session .edn logs
 /blood help               show this message
 ```
 
@@ -219,6 +255,14 @@ The prefix is `@bot`-tolerant (`/blood@somebot doctor` parses the same).
 `repl` keeps its raw remainder — `assert triple(4) == 12` is one expression,
 not three tokens — while `bankai`/`unison` args split on whitespace, because
 those are argv.
+
+`scan` takes one optional path. The explicit path wins, then the caller's
+`:scan-path` option, then the default `<theseus home>/state/sessions` — a blank
+path is not a path. The reply is the scanner's own one-line summary
+(`blood-session-scan [blood]: 348 files (… B) | turns=… halted=… | tools=…
+errors=… denied=… | cce=…`), rendered inside the same `safe` wrapper every
+other `/blood` subcommand uses, so a throwing scanner comes back as a
+sentence and never as a stack trace.
 
 Examples:
 
@@ -231,6 +275,8 @@ Examples:
 /blood sync --apply
 /blood watch
 /blood watch --save
+/blood scan
+/blood scan /path/to/session.edn
 ```
 
 ### Tool surface (provider-facing)
@@ -257,6 +303,7 @@ bb blood:repl "assert 1u64 == 1u64"
 bb blood:repl            # reads REPL lines from stdin, session persists
 bb blood:sync [--beads-file PATH] [--apply] [--limit N]
 bb blood:watch [--save] [--n N]
+bb blood:scan [dir-or-file.edn]
 ```
 
 `bb blood:repl` exits 1 when the evaluation is not `:ok?`. Its history and
@@ -477,10 +524,12 @@ underneath it — still takes effect in a script that captured the map earlier.
 | `brepl-eval!` | Evaluate a Blood expression in a REPL session. | `blood-repl/eval!` |
 | `doctor!` | Health and latency report for the Blood toolchain. | `blood-doctor/doctor!` |
 | `watch!` | Check the hybrid toolchain against a saved latency baseline. | `blood-health-watch/check!` |
+| `scan-sessions!` | Scan Theseus session logs for forensic counts. | `blood-session-scan/scan!` |
 | `helpers-doc` | This description of every helper. | — |
 
 `helpers-doc` and `bindings-map` both read from one private `helper-entries`
-list, so the two cannot drift apart.
+list, so the two cannot drift apart. That list now carries **16 helpers** —
+`scan-sessions!` is the sixteenth — and `helpers-doc` prints every one of them.
 
 Notes:
 
@@ -503,6 +552,13 @@ Notes:
   returns `{:ok? bool :name str :out str :err str}`; `bu-lsp` returns the raw
   receipt plus `:diagnostics` (vector of `{:line :col :message :raw}`) and
   `:clean?`.
+- `scan-sessions!` takes `[path]` or `[path opts]`. `path` is one `.edn`
+  session file or a directory of them; the opts carry `:bin`, `:timeout-ms`
+  and `:no-fallback?`. The receipt is the scanner's own:
+  `{:ok? bool :engine :blood|:babashka :data {...}}` — the `:engine` says
+  which muscle ran, the `:data` says what it counted, and `:no-fallback? true`
+  turns a missing binary into a loud `:binary-missing` instead of a quiet
+  Babashka scan.
 
 Example splice:
 
@@ -604,6 +660,8 @@ binary, with the Babashka path kept as the fallback rather than deleted.
 | Override | `$BLOOD_SESSION_SCAN_BIN`, or `:bin` in opts (`resolve-bin`) |
 | Adapter | `src/bb_agent/blood_session_scan.clj` (`bb-agent.blood-session-scan`) |
 | CLI task | `bb blood:scan [dir-or-file.edn]` (defaults to `<theseus-home>/state/sessions`) |
+| Chat | `/blood scan [path]` — explicit path > `:scan-path` > `<theseus-home>/state/sessions` |
+| Code Mode | `scan-sessions!` — the same kernel, one helper |
 
 **Measured, live:** one pass over **56.46 MB** — `348` session files,
 `34,854` tool results — returned all ten markers in **137.49 ms**. The pure
@@ -628,6 +686,13 @@ with — the scanner and the fix swarm are two halves of one loop.
   `default-timeout-ms` is **15 000**.
 - `format-summary` renders one operator line — engine, file/byte counts, turns,
   halted/`progress_halted`, tools, errors, denials, and each marker count.
+- **Doctor and bench can see the scanner, but only when asked.**
+  `:include-scan? true` adds one opt-in fourth probe to `doctor!`
+  (`blood-session-scan version`, bounded at a 5 s timeout) and one opt-in
+  fourth row to `compare-hybrid!` (the `--version` cold start). Both stay
+  off by default: a machine without the native binary must still get the
+  report it always got, and the default benchmark must still be the three-row
+  measurement it always was.
 
 ---
 
@@ -649,6 +714,36 @@ closed that in `src/bb_agent/cli_agent.clj`:
 
 ---
 
+## 12. Wave 12 — the scan on every surface (v2.102.0, ADR 0304)
+
+The native scanner landed in v2.101.0 as a kernel plus one CLI task. Wave 12
+gave it a *surface* everywhere an operator or a script already is, without
+changing what it measures.
+
+| Surface | Entry point | What it does |
+|---|---|---|
+| Chat | `/blood scan [path]` | Parses `:scan`, resolves explicit path > `:scan-path` > `<theseus home>/state/sessions`, renders `blood-session-scan/format-summary` inside the same `safe` wrapper every other `/blood` subcommand uses — a throwing scanner is a sentence, never a stack trace. |
+| Code Mode | `scan-sessions!` | Wrapped in `safely`, so a missing binary or a throwing adapter comes back as `{:ok? false :error :exception :err "…"}`. Exposed through the single-source `helper-entries` list, now **16 helpers**. |
+| Doctor | `:include-scan? true` | Adds one opt-in fourth probe (`blood-session-scan version`) under a bounded 5 s timeout. The default three-probe report is unchanged. |
+| Bench | `bench-session-scan!`, `:include-scan? true` | Cold-starts `blood-session-scan --version` on its own, or appends it as a fourth row in `compare-hybrid!`. |
+| CLI | `bb blood:scan [dir-or-file.edn]` | Shipped in v2.101.0; unchanged here. |
+
+The rule is the one the rest of the layer obeys: **the scanner is opt-in
+everywhere, and absence is a value.** `:include-scan?` is false by default
+because a machine without the native binary must still get the report it
+always got; `:no-fallback? true` turns the Babashka fallback into a loud
+`:binary-missing` for callers that want the native path or nothing at all.
+
+Wave 12 also closed the roster gap. `blood-session-scan-test`,
+`cli-agent-isolate-test`, `blood-chat-repl-cmd-test` and
+`blood-doctor-baseline-test` joined `test/bb_agent/unit_runner.clj`, and the
+four new scan suites — `blood-chat-scan-test`, `blood-codemode-scan-test`,
+`blood-doctor-scan-test`, `blood-bench-scan-test` — landed with the wave.
+`bb test-roster` read **`338` named / `338` required, `0` ghosts, `0`
+unparsed** (ADR 0304).
+
+---
+
 ## Appendix — ADR map
 
 | Release | ADR | What it added |
@@ -665,4 +760,6 @@ closed that in `src/bb_agent/cli_agent.clj`:
 | v2.100.0 | ADR 0302 | Session-log forensic fix swarm — 5 runtime defect classes: `shell` `ClassCastException` guards on 9 string seams, `tool_hints` classification (`:not-found` over `:timeout`, syntax refusals not `:permission-denied`), crystallizer hint hygiene (out-of-workspace paths, generic no-op hints), CLI channel gate (`telegram_send_file` omitted with no `:telegram/chat-id`), denial/error preservation across slimming and compaction |
 | v2.101.0 | ADR 0303 | Strangler hybrid kernel: native Blood `blood-session-scan` (`263 KB` arm64, `137.49 ms` over `56.46 MB` / `348` files / `34,854` tool calls, graceful Babashka fallback, `bb blood:scan`); CLI isolation `--new` / `--ephemeral` / `THESEUS_CLI_ISOLATE=1` (`cli-ephemeral-<12 hex>`); 5 v2.100.0 suites rostered (`334` named / `334` required) |
 
-All ADR files `0293`–`0303` live under `docs/adr/`.
+| v2.102.0 | ADR 0304 | Wave 12 scan surface wiring: `/blood scan [path]` (`blood_chat.clj`), Code Mode `scan-sessions!` (16 helpers), doctor `:include-scan?` fourth probe (5 s bounded), bench `bench-session-scan!` + `:include-scan?` fourth row, 8 suites rostered (`338` named / `338` required) |
+
+All ADR files `0293`–`0304` live under `docs/adr/`.

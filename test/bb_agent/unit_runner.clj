@@ -271,7 +271,11 @@
             [bb-agent.blood-session-scan-test]
             [bb-agent.cli-agent-isolate-test]
             [bb-agent.blood-chat-repl-cmd-test]
-            [bb-agent.blood-doctor-baseline-test]))
+            [bb-agent.blood-doctor-baseline-test]
+            [bb-agent.blood-chat-scan-test]
+            [bb-agent.blood-codemode-scan-test]
+            [bb-agent.blood-doctor-scan-test]
+            [bb-agent.blood-bench-scan-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -545,5 +549,9 @@
                      'bb-agent.blood-session-scan-test
                      'bb-agent.cli-agent-isolate-test
                      'bb-agent.blood-chat-repl-cmd-test
-                     'bb-agent.blood-doctor-baseline-test)]
+                     'bb-agent.blood-doctor-baseline-test
+                     'bb-agent.blood-chat-scan-test
+                     'bb-agent.blood-codemode-scan-test
+                     'bb-agent.blood-doctor-scan-test
+                     'bb-agent.blood-bench-scan-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

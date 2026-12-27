@@ -325,6 +325,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0302 — Session-Log Forensic Fix Swarm: 5 Runtime Defect Classes Closed (`v2.100.0`)](adr/0302-v2-100-0-session-log-forensic-five-bug-fix-swarm.md)
 - [ADR 0303 — Strangler Hybrid Kernel `blood-session-scan`, CLI Thread Isolation (`--new` / `THESEUS_CLI_ISOLATE`), & Roster Closure (`v2.101.0`)](adr/0303-v2-101-0-native-blood-session-scan-cli-isolation-and-roster.md)
 - [ADR 0304 — Wave 12: Full `blood-session-scan` Surface Wiring (`/blood scan`, Code Mode, Doctor, Bench), Roster & Docs (`v2.102.0`)](adr/0304-v2-102-0-wave-12-scan-chat-codemode-doctor-bench-roster-and-docs.md)
+- [ADR 0305 — Wave 13: Test-Tree `:repl-gate` Exemption, Ephemeral Session Pruner, `blood_session_scan` Tool & CLI Flags (`v2.103.0`)](adr/0305-v2-103-0-wave-13-repl-gate-ephemeral-prune-scan-tool-and-flags.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

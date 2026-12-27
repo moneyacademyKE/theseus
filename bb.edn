@@ -481,15 +481,23 @@
    archetypes {:doc "List talk-grounded agent archetypes, read-only flags, and primary lineages."
                :requires ([bb-agent.archetypes :as arch])
                :task (doseq [line (arch/summary-lines)] (println line))}
-   blood:doctor {:doc "Blood hybrid health report: are the native binaries here, and what does one round trip cost? Usage: bb blood:doctor"
+   blood:doctor {:doc "Blood hybrid health report: are the native binaries here, and what does one round trip cost? Usage: bb blood:doctor [--include-scan] [--baseline]"
                  :requires ([bb-agent.blood-doctor :as doctor])
-                 :task (println (doctor/format-report (doctor/doctor!)))}
-   blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples]"
+                 :task (let [args (remove #{"--"} *command-line-args*)
+                             opts {:include-scan? (boolean (some #{"--include-scan"} args))
+                                   :baseline? (boolean (some #{"--baseline"} args))}
+                             report (doctor/doctor! opts)
+                             text (doctor/format-report report)]
+                         (println text))}
+   blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples] [--include-scan]"
                 :requires ([bb-agent.blood-bench :as bench])
-                :task (let [n (or (try (parse-long (first (remove #{"--"} *command-line-args*)))
+                :task (let [args (remove #{"--"} *command-line-args*)
+                            n (or (try (parse-long (first (remove #{"--include-scan"} args)))
                                   (catch Exception _ nil))
-                            5)]
-                        (println (bench/format-comparison (bench/compare-hybrid! {:n n}))))}
+                            5)
+                            opts (cond-> {:n n}
+                                   (some #{"--include-scan"} args) (assoc :include-scan? true))]
+                        (println (bench/format-comparison (bench/compare-hybrid! opts))))}
    blood:repl {:doc "Blood REPL: evaluate one expression, or read REPL lines from stdin. History and session persist under ~/.theseus (override with BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION). Usage: bb blood:repl \"assert 1u64 == 1u64\""
                :requires ([bb-agent.blood-repl :as repl]
                           [bb-agent.blood-repl-history :as hist]
