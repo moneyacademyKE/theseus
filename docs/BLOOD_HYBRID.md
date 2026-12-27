@@ -1,12 +1,12 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.103.0 (ADR 0293 – ADR 0305; 0293–0299 on 2026-12-27,
-0300–0305 on 2026-12-28).
+**Shipped:** v2.91.0 → v2.104.0 (ADR 0293 – ADR 0306; 0293–0299 on 2026-12-27,
+0300–0306 on 2026-12-28).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> ADR files `0293`–`0305` live under `docs/adr/`.
+> ADR files `0293`–`0306` live under `docs/adr/`.
 
 ---
 
@@ -50,13 +50,17 @@ Three rules hold across every module:
 | `bloodunison`  | `/Users/moe/.local/bin/bloodunison`  | `$BLOODUNISON_BIN`  | 15 000 ms |
 | `blood`        | `/Users/moe/.blood/bin/blood`        | `$BLOOD_BIN`        | 60 000 ms |
 | `blood-session-scan` | `/Users/moe/.local/bin/blood-session-scan` | `$BLOOD_SESSION_SCAN_BIN` | 15 000 ms |
+| `blood-brain-search` | `/Users/moe/.local/bin/blood-brain-search` | `$BLOOD_BRAIN_SEARCH_BIN` | 15 000 ms |
 
 Precedence is uniform: `opts :bin` > env var > default path. `blood_bench.clj`
 resolves differently — a value containing `/` is used verbatim, a bare name is
 looked up on `PATH`. `blood_session_scan.clj` follows the uniform triple
 (`resolve-bin`), and unlike the other three it has a **fallback**: an absent
 binary degrades to a pure-Babashka scan of the same markers instead of failing
-(§10).
+(§10). `blood_brain_search.clj` (Wave 14) follows the same uniform triple
+(`resolve-bin`, `$BLOOD_BRAIN_SEARCH_BIN`, the `~/.local/bin` default) and
+also carries a fallback — an absent kernel degrades to a pure-Babashka ranked
+scan of the same corpus instead of failing (§14).
 
 The `bloodbankai` store keys off the working directory
 (`<cwd>/.bankai/tasks.bdb`); `init!` is what creates the `.bankai` directory.
@@ -65,10 +69,10 @@ The `bloodbankai` store keys off the working directory
 
 ## 2. Module table
 
-Fifteen Blood source modules, thirty-two Blood test suites. Names are exact
+Sixteen Blood source modules, thirty-four Blood test suites. Names are exact
 public API, read from source. (Suite counts are as shipped; the four Wave 12
-scan suites and the Wave 13 `tool_blood_scan_test` were measured on this
-machine in this pass.)
+scan suites, the Wave 13 `tool_blood_scan_test` and the two Wave 14 suites
+were measured on this machine in this pass.)
 
 ### Adapters (native bridge)
 
@@ -78,6 +82,7 @@ machine in this pass.)
 | `src/bb_agent/blood_unison.clj` | `bb-agent.blood-unison` | `resolve-bin`, `available?`, `run-cmd!`, `version`, `eval-expr`, `type-expr`, `hash-expr`, `format-expr`, `lsp-diag`, `verify`, `metrics`, `out-trim`; argv builders `version-args`, `eval-args`, `type-args`, `hash-args`, `format-args`, `lsp-diag-args`, `verify-args`, `metrics-args` |
 | `src/bb_agent/blood_repl.clj` | `bb-agent.blood-repl` | `new-session`, `add-def`, `reset-session`, `list-defs`, `set-engine`, `definition?`, `render-package`, `render-snippet`, `blood-args`, `eval!`, `handle-command!`, `help-text` |
 | `src/bb_agent/blood_verify.clj` | `bb-agent.blood-verify` | `parse-diag-lines`, `content-hash`, `lsp-check-file!`, `verify-snippet!` |
+| `src/bb_agent/blood_brain_search.clj` | `bb-agent.blood-brain-search` | `resolve-bin`, `available?`, `search!`, `format-results`; `bin-env-var`, `default-timeout-ms`, `default-bin` |
 
 ### Sync and persistence
 
@@ -140,6 +145,8 @@ machine in this pass.)
 | `bb-agent.blood-codemode-scan-test` | `test/bb_agent/blood_codemode_scan_test.clj` | 7 / 31 |
 | `bb-agent.blood-doctor-scan-test` | `test/bb_agent/blood_doctor_scan_test.clj` | 4 / 12 |
 | `bb-agent.blood-bench-scan-test` | `test/bb_agent/blood_bench_scan_test.clj` | 19 / 54 |
+| `bb-agent.blood-brain-search-test` | `test/bb_agent/blood_brain_search_test.clj` | 4 / 18 |
+| `bb-agent.blood-scan-tool-wiring-test` | `test/bb_agent/blood_scan_tool_wiring_test.clj` | 8 / 34 |
 
 All twenty-three Wave 1–8 suites were run together on this machine: **360 tests, 1 993
 assertions, 0 failures, 0 errors.** (That total is the v2.97.0 receipt; the
@@ -176,6 +183,12 @@ The Wave 13 registration (ADR 0305) put the four Wave 12 unit suites into
 `342` required, `0` ghosts, `0` unparsed`** — the Wave 12 suites had landed on
 disk in v2.102.0 but only joined the machine-run set here. The roster grows;
 the shape does not.
+
+Wave 14 (ADR 0306) registered the four remaining Wave 13 unit suites and the
+roster then read **`346` named / `346` required, `0` ghosts, `0` unparsed`.
+It also shipped three suites of its own — `blood-brain-search-test`,
+`blood-scan-tool-wiring-test` and the self-heal wiring suite
+`self-heal-ephemeral-test` (§14).
 
 Three of the Wave 9 additions are live-binary suites —
 `blood-chat-repl-cmd-test`, `blood-sync-live-test` and `blood-watch-live-test`
@@ -289,24 +302,30 @@ Examples:
 
 ### Tool surface (provider-facing)
 
-Two tools advertised in `src/bb_agent/tool.clj`; schemas and pure validation
-live in `bb-agent.tool.blood-schema`.
+The Blood schemas live in `bb-agent.tool.blood-schema`; the provider-facing
+registry is `src/bb_agent/tools.clj` (`definitions`, `optional-tools`) and the
+dispatcher is `src/bb_agent/tool.clj` (`handlers`).
 
 - `blood_bankai` actions: `prime`, `list`, `ready`, `show`, `create`,
   `pipeline`, `formula-presets`, `snapshot`, `branch-list`
 - `blood_unison` actions: `version`, `eval`, `type`, `hash`, `format`,
   `lsp-diag`, `verify`, `metrics`
 
-The Wave 13 scanner tool ships as a **definition plus a handler, not yet in the
-advertised set** (§13):
+`blood_session_scan` — **no action enum**: both arguments are optional.
+`path` defaults to `<theseus home>/state/sessions`, and `no-fallback` (plus
+the run opts `bin` and `timeout`) forwards to the scanner adapter. It sits in
+`session-scan-definition` / `session-scan-handlers`, deliberately *beside*
+`definitions` and `handlers`: the two store tools' schema is gated end-to-end
+against the dispatcher, and the scan tool joins the advertised registry on
+its own seam.
 
-- `blood_session_scan` — **no action enum**: both arguments are optional.
-  `path` defaults to `<theseus home>/state/sessions`, and `no-fallback` (plus
-  the run opts `bin` and `timeout`) forwards to the scanner adapter. It sits in
-  `session-scan-definition` / `session-scan-handlers`, deliberately *beside*
-  `definitions` and `handlers`: the two store tools are gated end-to-end
-  against the dispatcher, and this one becomes a third advertised tool only
-  when the tool table wires it in.
+**Wave 14 made that seam live** (§14): `blood_session_scan` is now wired into
+`tools/definitions` and `tools/optional-tools` in `src/bb_agent/tools.clj`,
+and `blood/session-scan-handlers` is merged into the handler map in
+`src/bb_agent/tool.clj`, so `discover_tools` finds the schema and
+`tool/handle-tool-request` can run the tool. It still ships dormant by
+default — it lives in `optional-tools`, so a deployment has to opt in through
+`:tools/enable-optional` before it reaches a prompt.
 
 The action enums in the advertised schema are **read from the dispatcher**, not
 restated, so a new action cannot appear on one side only. `validate-args` is a
@@ -323,6 +342,7 @@ bb blood:repl            # reads REPL lines from stdin, session persists
 bb blood:sync [--beads-file PATH] [--apply] [--limit N]
 bb blood:watch [--save] [--n N]
 bb blood:scan [dir-or-file.edn]
+bb blood:brain <query>           # ranked search over the brain markdown corpus
 ```
 
 `bb blood:repl` exits 1 when the evaluation is not `:ok?`. Its history and
@@ -355,6 +375,18 @@ a new baseline, and the task exits 1 when the watch reports drift:
 bb blood:watch
 bb blood:watch --save
 bb blood:watch --n 20
+```
+
+`bb blood:brain <query>` (Wave 14) runs the native `blood-brain-search`
+kernel over `<theseus home>/brain` with a limit of 10 hits, prints the
+adapter's own ranked lines through `format-results`, exits 1 when the search
+fails and exits 2 on a blank query. A missing native binary is not a failure:
+the adapter falls back to the pure-Babashka scan, and the header line says
+which engine answered (`[blood]` or `[babashka]`).
+
+```bash
+bb blood:brain class of defect
+bb blood:brain "session pruning"
 ```
 
 ---
@@ -659,6 +691,7 @@ degraded state is distinguishable from a working one.**
 | `blood-repl-history/load-session` | `nil` | a missing or corrupt session file reads as no session, never as a wrong one |
 | `blood-health-watch/compare-reports` | `{:ok? true :summary "no baseline - nothing to compare"}` | no baseline is a state, not an error |
 | `blood-session-scan/scan!` | `{:ok? true :engine :babashka :data {…}}` (pure-Babashka fallback); with `:no-fallback? true` → `{:ok? false :engine :blood :error :binary-missing :bin <bin> :err "binary not found: <bin>"}` | the fallback counts the identical marker set, so a missing binary changes the `:engine`, not the verdict |
+| `blood-brain-search/search!` | `{:ok? true :engine :babashka :data {:files_scanned n :total_hits n :hits [...]}}` (pure-Babashka ranked fallback); with `:no-fallback? true` → `{:ok? false :engine :blood :error :binary-missing :bin <bin> :err "binary not found: <bin>"}` | the fallback ranks the same corpus, so a missing kernel changes the `:engine`, not the verdict |
 | `tool/blood.clj` handlers | `common/error-result` with `:executed? false :error :binary-missing` | plus the install hint naming `$BLOODBANKAI_BIN`/`$BLOODUNISON_BIN` |
 | `tool/blood-schema/validate-args` | `{:ok? false :error "..."}` | pure; never runs a binary |
 | `blood-codemode` helpers | `{:ok? false :error :exception :err "<message>"}` | `safely` wraps every helper — no adapter throw escapes into a workflow script |
@@ -883,6 +916,118 @@ All three tool suites together — `tool-blood-test`, `tool-blood-schema-test`,
 
 ---
 
+## 14. Wave 14 — Strangler Hybrid Kernel #2, live scan wiring, and the heal that prunes litter (v2.104.0, ADR 0306)
+
+Wave 13 put the scanner on the provider surface but left the wire unconnected.
+Wave 14 made it live, added the **second Strangler Hybrid kernel**
+(`blood-brain-search`), and handed the ephemeral-session litter to `bb heal`.
+
+| Lane | Files | What it did |
+|---|---|---|
+| Kernel | `src/bb_agent/blood_brain_search.clj`, `bb.edn` | `blood-brain-search` (295 KB, arm64) + `bb blood:brain <query>` |
+| Wiring | `src/bb_agent/tools.clj`, `src/bb_agent/tool.clj` | `blood_session_scan` live in `definitions` / `optional-tools` / `handlers` |
+| Hygiene | `src/bb_agent/self_heal.clj` | `bb heal` prunes stale `cli-ephemeral-*.edn` sessions |
+| Roster | `test/bb_agent/unit_runner.clj` | four Wave 13 unit suites registered → `346` / `346` |
+
+### Kernel #2 — `blood-brain-search`
+
+The second native Blood kernel (the first was `blood-session-scan`, §10): a
+ranked full-text search over the Theseus brain corpus, where the corpus is
+markdown-heavy and a naive Babashka walk is exactly the shape that belongs in
+the muscle.
+
+| | |
+|---|---|
+| Binary | `/Users/moe/.local/bin/blood-brain-search` (`295 KB`, `arm64`, Mach-O) |
+| Source project | `/Users/moe/blood-brain-search` |
+| Override | `$BLOOD_BRAIN_SEARCH_BIN`, or `:bin` in opts (`resolve-bin`) |
+| Adapter | `src/bb_agent/blood_brain_search.clj` (`bb-agent.blood-brain-search`) |
+| CLI | `bb blood:brain <query>` — searches `<theseus home>/brain`, limit 10 |
+
+**Measured, live:** one pass over the **22 MB** brain corpus — **307**
+markdown files — with full term-frequency counting, path-match boost,
+multi-term bonus, best-line snippet extraction and the final sort took
+**66.47 ms**. That is **2.00×** faster than Babashka doing bare
+`str/includes?` over the same corpus. The kernel's own receipts:
+`blood test 2/2`, `blood check`, and `blood lint` with 0 findings.
+
+`search!` takes a directory and a query and returns
+`{:ok? true :engine :blood :bin … :data {:files_scanned n :total_hits n :hits
+[...]}}`, where each hit carries `:path :score :matched_terms :line :snippet`.
+
+- **The fallback is a first-class result, not an error.** With no binary
+  present, `search!` walks `**.md` / `**.txt` in pure Babashka, counts
+  occurrences per term, boosts path matches and returns the same `:data`
+  shape with `:engine :babashka`. The parity test
+  (`blood-brain-search-test`: 4 tests / 18 assertions) asserts that the
+  native and fallback paths agree on the **top hit and the score** — not
+  merely that both return something.
+- `:no-fallback? true` makes a missing binary loud (`:error :binary-missing`)
+  for callers that want the native path or nothing.
+- A hung search is destroyed (`p/destroy-tree`) and returns
+  `{:ok? false :engine :blood :error :timeout :bin … :err "timed out"}`;
+  `default-timeout-ms` is **15 000**.
+- `format-results` renders one operator block — engine, files scanned, total
+  hits, and one `[score] path:line — snippet` line per hit.
+
+### `blood_session_scan`, live
+
+Wave 13 shipped the schema and the handler and left the wire unconnected:
+`tools/definitions` never carried the scan schema, so no provider could see
+it, and `tool/handlers` never merged the scan handlers, so a discovered tool
+could not be run. Wave 14 closed both halves:
+
+| Seam | File | What it now does |
+|---|---|---|
+| Schema | `src/bb_agent/tools.clj` | `blood-session-scan-definition` joins `definitions`; `blood-session-scan-tool-name` joins `optional-tools` |
+| Dispatch | `src/bb_agent/tool.clj` | `blood/session-scan-handlers` merges into the handler map |
+| Contract | `test/bb_agent/blood_scan_tool_wiring_test.clj` | 8 tests / 34 assertions over the wiring |
+
+The load-cycle workaround is why `tools.clj` resolves the schema with a late
+`require` instead of the `:require` form: `bb-agent.tool.blood-schema` pulls
+`bb-agent.tool.blood` → `bb-agent.tool.common` → `bb-agent.tools`, and a load
+cycle is an error, not a warning. The schema still lands in `definitions`
+eagerly, so the registry stays one source of truth.
+
+The tool stays **dormant by default** — it is in `optional-tools`, so a
+deployment must opt in through `:tools/enable-optional` before it appears in a
+prompt, and the dispatcher refuses it until then.
+
+### `bb heal` prunes the ephemeral litter
+
+Wave 13 wrote the pruner (`state-hygiene/prune-stale-ephemeral-sessions!`)
+and gave it a home in the hygiene module, but nothing ran it. Wave 14 wired
+it into `src/bb_agent/self_heal.clj`, the engine behind `bb heal`:
+
+- `stale-ephemeral-session-files` is the **report seam** and is always a dry
+  run: it calls the pruner with `:dry-run? true` and returns the names
+  `bb heal` would delete, so the report is produced by the same code that
+  decides what is deletable.
+- `diagnose` carries them as `:stale-ephemeral-sessions`, and
+  `plan-fs-directives` turns each name into a `:fs/delete` directive tagged
+  `:stale-ephemeral-session` — the plan is pure data, the directive executor
+  is what touches disk.
+- `heal!` under `:apply? true` runs those directives and counts the
+  **observed deletions** into `:pruned-ephemeral-sessions`; the applied line
+  reads `pruned-ephemeral-sessions=2`, and the dry-run line reads
+  `stale-ephemeral-sessions=2` and still advertises `--apply`.
+- `self-heal-ephemeral-test` (9 tests / 20 assertions) covers the whole arc
+  against a throwaway temp home: diagnosis does not delete, a stale name
+  becomes exactly one delete directive, `--apply` deletes the stale file and
+  keeps both a fresh ephemeral session and `default.edn`, a missing sessions
+  directory is a no-op, and an explicit `:ttl-ms` overrides the 7-day default.
+
+### Wave 14 receipts
+
+- `bb lint` over all eight modified/new Wave 14 Clojure files →
+  `errors: 0, warnings: 0`, exit `0`.
+- All six Wave 14 suites plus the cross-module E2E suite → **48 tests, 354
+  assertions, 0 failures, 0 errors**.
+- `bb test-roster` → **`346` named / `346` required, `0` ghosts, `0`
+  unparsed**.
+
+---
+
 ## Appendix — ADR map
 
 | Release | ADR | What it added |
@@ -898,8 +1043,8 @@ All three tool suites together — `tool-blood-test`, `tool-blood-schema-test`,
 | v2.99.0 | ADR 0301 | Single-seam `BLOOD_BENCH_BASELINE` resolution moved into `blood_health_watch.clj` (`resolve-baseline-path`: `:baseline-path`/`:baseline` > env > `~/.theseus/blood_bench_baseline.edn`, blank = unset), delegated by `blood_doctor.clj`, `blood_chat.clj` and `bb.edn` |
 | v2.100.0 | ADR 0302 | Session-log forensic fix swarm — 5 runtime defect classes: `shell` `ClassCastException` guards on 9 string seams, `tool_hints` classification (`:not-found` over `:timeout`, syntax refusals not `:permission-denied`), crystallizer hint hygiene (out-of-workspace paths, generic no-op hints), CLI channel gate (`telegram_send_file` omitted with no `:telegram/chat-id`), denial/error preservation across slimming and compaction |
 | v2.101.0 | ADR 0303 | Strangler hybrid kernel: native Blood `blood-session-scan` (`263 KB` arm64, `137.49 ms` over `56.46 MB` / `348` files / `34,854` tool calls, graceful Babashka fallback, `bb blood:scan`); CLI isolation `--new` / `--ephemeral` / `THESEUS_CLI_ISOLATE=1` (`cli-ephemeral-<12 hex>`); 5 v2.100.0 suites rostered (`334` named / `334` required) |
-
 | v2.102.0 | ADR 0304 | Wave 12 scan surface wiring: `/blood scan [path]` (`blood_chat.clj`), Code Mode `scan-sessions!` (16 helpers), doctor `:include-scan?` fourth probe (5 s bounded), bench `bench-session-scan!` + `:include-scan?` fourth row, 8 suites rostered (`338` named / `338` required) |
 | v2.103.0 | ADR 0305 | Wave 13: test-tree `:repl-gate` exemption (`repl.clj`), `prune-stale-ephemeral-sessions!` (`state_hygiene.clj`, 7-day TTL), `blood_session_scan` tool schema + handler with `flag-on?` string-boolean safety, `bb blood:doctor --include-scan --baseline` / `bb blood:bench --include-scan`, four Wave 12 suites rostered (`342` named / `342` required), docs |
+| v2.104.0 | ADR 0306 | Wave 14: native Blood `blood-brain-search` kernel #2 (`295 KB` arm64, `66.47 ms` over `22 MB` / `307` brain markdown files, graceful Babashka fallback, `bb blood:brain <query>`); live `blood_session_scan` wiring (`tools.clj` definitions + optional-tools, `tool.clj` handlers); `bb heal` ephemeral session pruning (`self_heal.clj` — dry-run report, `:fs/delete` under `--apply`); four Wave 13 unit suites rostered (`346` named / `346` required) |
 
-All ADR files `0293`–`0305` live under `docs/adr/`.
+All ADR files `0293`–`0306` live under `docs/adr/`.

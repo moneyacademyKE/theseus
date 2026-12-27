@@ -35,6 +35,16 @@
   "The tool name the session-scan schema describes."
   blood-schema/session-scan-tool-name)
 
+(def ^:private blood-brain-search-definition
+  "The `blood_brain_search` tool schema, owned by
+  `bb-agent.tool.blood-schema`. It joins the advertised registry on its own
+  seam, beside the session-scan schema."
+  blood-schema/brain-search-definition)
+
+(def ^:private blood-brain-search-tool-name
+  "The tool name the brain-search schema describes."
+  blood-schema/brain-search-tool-name)
+
 (def ^:private base-definitions
   "Every tool definition except the ones owned by a schema module."
   (into workspace/definitions
@@ -377,9 +387,10 @@
   "Every tool definition advertised to the provider: the workspace and
    Theseus-specific tools, plus the Blood tool schemas owned by
    `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`), plus the
-   session-scan schema (`blood_session_scan`)."
+   session-scan schema (`blood_session_scan`) and the brain-search schema
+   (`blood_brain_search`)."
   (into (into base-definitions blood-schema-definitions)
-        [blood-session-scan-definition]))
+        [blood-session-scan-definition blood-brain-search-definition]))
 
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per
@@ -388,7 +399,8 @@
    prompt and refused at dispatch until config.edn opts in:
 
      :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\" \"blood_bankai\" \"blood_unison\" \"blood_session_scan\"]"
-  (into #{"web_search" "browser_read" "a2a_task" blood-session-scan-tool-name}
+  (into #{"web_search" "browser_read" "a2a_task"
+          blood-session-scan-tool-name blood-brain-search-tool-name}
         blood-schema-tool-names))
 
 (def chat-bound-tools

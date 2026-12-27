@@ -18,6 +18,7 @@
   line names the tool. bloodunison version does exist and is used verbatim."
   (:require [babashka.process :as p]
             [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-brain-search :as brain-search]
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-unison :as unison]
@@ -133,17 +134,35 @@
        :err (:err res)
        :exit (:exit res)})))
 
+(defn- probe-brain-search-version
+  "Run `blood-brain-search --version` under a bounded timeout."
+  [bro]
+  (let [bin (brain-search/resolve-bin (or bro {}))
+        timeout-ms (long (or (:timeout-ms bro) 5000))
+        proc (p/process {:out :string :err :string} bin "--version")
+        res (deref proc timeout-ms ::timeout)]
+    (if (= ::timeout res)
+      (do (p/destroy-tree proc)
+          {:ok? false :error :timeout :err "timed out"})
+      {:ok? (zero? (long (or (:exit res) 1)))
+       :out (:out res)
+       :err (:err res)
+       :exit (:exit res)})))
+
 (defn default-probes
   "The checks doctor! runs when :probes is not supplied: an identity ping per
   binary plus one real feature verb, formula presets, on the store. Each row is
-  {:label :available :probe}; :bankai, :unison, and :scan in opts are forwarded
-  as run opts. When :include-scan? is truthy, appends a fourth probe for the
-  native `blood-session-scan` forensic kernel."
+  {:label :available :probe}; :bankai, :unison, :scan and :brain in opts are
+  forwarded as run opts. When :include-scan? is truthy, appends a fourth probe
+  for the native `blood-session-scan` forensic kernel; when :include-brain? is
+  truthy, appends one for the native `blood-brain-search` ranked search
+  kernel. Both are opt-in, so the default set stays the three probes above."
   [opts]
   (let [opts (or opts {})
         bo (:bankai opts)
         uo (:unison opts)
         so (:scan opts)
+        bro (:brain opts)
         base [{:label "bloodbankai help"
                :available #(bankai/available? bo)
                :probe #(bankai/run-cmd! bankai-identity-args bo)}
@@ -153,11 +172,16 @@
               {:label "bloodunison version"
                :available #(unison/available? uo)
                :probe #(unison/version uo)}]]
-    (if (:include-scan? opts)
-      (conj base {:label "blood-session-scan version"
-                  :available #(session-scan/available? so)
-                  :probe #(probe-session-scan-version so)})
-      base)))
+    (cond-> base
+      (:include-scan? opts)
+      (conj {:label "blood-session-scan version"
+             :available #(session-scan/available? so)
+             :probe #(probe-session-scan-version so)})
+
+      (:include-brain? opts)
+      (conj {:label "blood-brain-search version"
+             :available #(brain-search/available? bro)
+             :probe #(probe-brain-search-version bro)}))))
 
 ;; --- baseline presence (informational, never a check) -----------------------
 

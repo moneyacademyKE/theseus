@@ -238,3 +238,43 @@
               :description "Path to the blood-session-scan binary. Defaults to $BLOOD_SESSION_SCAN_BIN, then the native install."}
       "timeout" {:type "integer"
                  :description "Timeout in milliseconds for the native scan call."}}}}})
+
+;; --- brain search tool ------------------------------------------------------
+
+(def brain-search-tool-name
+  "The name of the brain-search tool this module describes."
+  "blood_brain_search")
+
+(def brain-search-definition
+  "OpenAI-compatible tool schema for `blood_brain_search`.
+
+  `query` is required; `dir` defaults to the Theseus brain directory, `limit`
+  to the adapter's own default, and `no_fallback` (false by default) makes the
+  search FAIL rather than silently degrade to the pure Babashka scan when the
+  native `blood-brain-search` kernel is absent.
+
+  Like the session-scan schema it sits beside `definitions`, not inside it:
+  `definitions` stays exactly the two store tools the wiring gate covers."
+  {:type "function"
+   :function
+   {:name brain-search-tool-name
+    :description (str "Ranked full-text search over the Theseus brain markdown corpus. "
+                      "Uses the native Blood blood-brain-search kernel when it is "
+                      "installed and falls back to a pure Babashka scan otherwise. "
+                      "Returns ranked hits with path, score, line, and snippet.")
+    :parameters
+    {:type "object"
+     :properties
+     {"query" {:type "string"
+               :description "Search query. Terms match case-insensitively and hits are ranked by match count, with path matches weighted."}
+      "dir" {:type "string"
+             :description "Directory of markdown/text files to search. Defaults to the Theseus brain directory."}
+      "limit" {:type "integer"
+               :description "Maximum number of ranked hits to return (default 10)."}
+      "no_fallback" {:type "boolean"
+                     :description "Fail instead of falling back to the pure Babashka scanner when the native blood-brain-search binary is absent."}
+      "bin" {:type "string"
+             :description "Path to the blood-brain-search binary. Defaults to $BLOOD_BRAIN_SEARCH_BIN, then the native install."}
+      "timeout" {:type "integer"
+                 :description "Timeout in milliseconds for the native search call."}}
+     :required ["query"]}}})

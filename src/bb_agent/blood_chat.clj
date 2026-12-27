@@ -12,6 +12,7 @@
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-bankai-sync :as sync]
             [bb-agent.blood-bench :as bench]
+            [bb-agent.blood-brain-search :as bbs]
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-repl :as repl]
@@ -61,6 +62,8 @@
     :scan      `/blood scan [path]`      (:path is the target, nil when the
                                          operator gave none; :args holds the
                                          remaining tokens)
+    :brain     `/blood brain <query>`    (:query holds the whole remainder,
+                                         spaces included)
     :unknown   a subcommand we do not own (:subcommand holds it)
     :not-blood the line is not a /blood command at all
 
@@ -93,6 +96,8 @@
           (= "scan" sub) {:command :scan
                           :path (first more)
                           :args (vec (rest more))}
+          (= "brain" sub) {:command :brain
+                           :query (str/trim (subs tail (count raw-sub)))}
           :else {:command :unknown :subcommand sub :args (vec more)})))))
 
 ;; ---------------------------------------------------------------------------
@@ -115,6 +120,8 @@
     "  /blood watch [--save]     latency-drift watch against the saved baseline"
     "  /blood scan [path]        forensic counts over session .edn logs"
     "                          (default: <theseus home>/state/sessions)"
+    "  /blood brain <query>      ranked full-text search over the brain corpus"
+    "                          (default: <theseus home>/brain)"
     "  /blood help               show this message"
     ""
     "Examples:"
@@ -128,7 +135,8 @@
     "  /blood watch"
     "  /blood watch --save"
     "  /blood scan"
-    "  /blood scan /path/to/session.edn"]))
+    "  /blood scan /path/to/session.edn"
+    "  /blood brain task plane"]))
 
 ;; ---------------------------------------------------------------------------
 ;; Rendering (total)
@@ -356,6 +364,24 @@
         (fn []
           (bscan/format-summary (bscan/scan! (scan-target parsed opts))))))
 
+(defn- brain-dir
+  "Where /blood brain reads: the caller's :brain-dir, else <theseus home>/brain."
+  [opts]
+  (let [d (:brain-dir opts)]
+    (if (and (string? d) (not (str/blank? d)))
+      d
+      (str (config/home) "/brain"))))
+
+(defn- brain-text [parsed opts]
+  (let [query (str (:query parsed))]
+    (if (str/blank? query)
+      (str "Usage: /blood brain <query>\n\n" (usage-text))
+      (safe "blood brain"
+            (fn []
+              (bbs/format-results
+               (bbs/search! (brain-dir opts) query
+                            {:limit (or (:brain-limit opts) 10)})))))))
+
 (defn- unknown-text [parsed]
   (str "Unknown /blood subcommand: " (:subcommand parsed)
        "\n\n" (usage-text)))
@@ -382,6 +408,9 @@
     :watch         run opts forwarded to bb-agent.blood-health-watch
     :scan-path     the directory or .edn file /blood scan reads
                   (default: <theseus home>/state/sessions)
+    :brain-dir     the corpus directory /blood brain searches
+                  (default: <theseus home>/brain)
+    :brain-limit   how many hits /blood brain returns (default: 10)
 
   Returns a string, always. A missing binary, an unknown subcommand and a
   delegate that throws all come back as prose, never as a stack trace. An
@@ -401,4 +430,5 @@
                (watch-save-text opts)
                (watch-check-text opts))
       :scan (scan-text parsed opts)
+      :brain (brain-text parsed opts)
       (unknown-text parsed))))

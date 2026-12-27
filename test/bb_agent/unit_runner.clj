@@ -279,7 +279,20 @@
             [bb-agent.repl-gate-test-exempt-test]
             [bb-agent.blood-scan-flags-test]
             [bb-agent.tool-blood-scan-test]
-            [bb-agent.state-hygiene-ephemeral-test]))
+            [bb-agent.state-hygiene-ephemeral-test]
+            [bb-agent.blood-brain-search-test]
+            [bb-agent.blood-scan-tool-wiring-test]
+            [bb-agent.self-heal-ephemeral-test]
+            [bb-agent.file-edit-swarm-fixes-test]
+            [bb-agent.hybrid-batch-test]
+            [bb-agent.session-journal-test]
+            [bb-agent.session-ops-test]
+            [bb-agent.state-hygiene-lock-test]
+            [bb-agent.swarm-parallel-test]
+            [bb-agent.blood-chat-brain-test]
+            [bb-agent.blood-codemode-brain-test]
+            [bb-agent.tool-blood-brain-test]
+            [bb-agent.blood-brain-ops-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -561,5 +574,18 @@
                      'bb-agent.repl-gate-test-exempt-test
                      'bb-agent.blood-scan-flags-test
                      'bb-agent.tool-blood-scan-test
-                     'bb-agent.state-hygiene-ephemeral-test)]
+                     'bb-agent.state-hygiene-ephemeral-test
+                     'bb-agent.blood-brain-search-test
+                     'bb-agent.blood-scan-tool-wiring-test
+                     'bb-agent.self-heal-ephemeral-test
+                     'bb-agent.file-edit-swarm-fixes-test
+                     'bb-agent.hybrid-batch-test
+                     'bb-agent.session-journal-test
+                     'bb-agent.session-ops-test
+                     'bb-agent.state-hygiene-lock-test
+                     'bb-agent.swarm-parallel-test
+                     'bb-agent.blood-chat-brain-test
+                     'bb-agent.blood-codemode-brain-test
+                     'bb-agent.tool-blood-brain-test
+                     'bb-agent.blood-brain-ops-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

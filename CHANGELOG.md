@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.105.0 - 2026-12-28
+
+### Added — Wave 15: Full `blood-brain-search` Surface Parity, 100% Fast-Unit Roster Closure & Cleanup (6-Worker `--new` Swarm, ADR 0307)
+
+Built via a 6-worker max-parallel **`theseus v2.104.0 --new`** swarm (100% disjoint file ownership):
+
+- **`/blood brain <query>` (`src/bb_agent/blood_chat.clj`, `test/bb_agent/blood_chat_brain_test.clj`):** Chat command delegating to `blood-brain-search/search!` + `format-results` inside `safe` (`39` tests / `101` assertions across chat suites).
+- **Code Mode `search-brain!` (`src/bb_agent/blood_codemode.clj`, `test/bb_agent/blood_codemode_brain_test.clj`, `test/bb_agent/blood_codemode_test.clj`):** 1/2/3-arity helper wrapped in `safely` (`17` helpers; `13` tests / `106` assertions; `17`/`240` E2E; `21766ad`).
+- **Live `blood_brain_search` Optional Tool (`src/bb_agent/tool/blood_schema.clj`, `src/bb_agent/tool/blood.clj`, `src/bb_agent/tools.clj`, `src/bb_agent/tool.clj`, `test/bb_agent/tool_blood_brain_test.clj`):** Wired into `tools/definitions`, `tools/optional-tools`, and `tool/handlers` (`33` tests / `171` assertions across brain + wiring + `e2e.tool-advertisement-test`).
+- **Doctor & Bench `:include-brain?` (`src/bb_agent/blood_doctor.clj`, `src/bb_agent/blood_bench.clj`, `test/bb_agent/blood_brain_ops_test.clj`):** Opt-in probe & benchmark row keeping default 3-row outputs unchanged (`75` tests / `275` assertions).
+- **100% Fast-Unit Roster Closure (`test/bb_agent/unit_runner.clj`):** Registered all 13 remaining fast unit suites (`bb test-roster`: `359` named / `359` required out of `361` — leaving only the 2 live subprocess suites `blood-sync-live-test` and `blood-watch-live-test`; `0` ghosts, `0` unparsed).
+- **Docs & Housekeeping (`docs/BLOOD_HYBRID.md`):** Updated through `v2.104.0` / ADR `0306`; removed 0-byte stray root files `bb` and `ls`; git-initialized `/Users/moe/blood-session-scan` (`999ed69`) and `/Users/moe/blood-brain-search` (`788878d`).
+
+### Verification
+
+- `bb lint` on all Wave 15 Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- `bb test-roster` → **`359` named / `359` required**, `0` ghosts, `0` unparsed.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.104.0 - 2026-12-28
 
 ### Added — Wave 14: Strangler Hybrid Kernel #2 `blood-brain-search`, Live `blood_session_scan` Tool, `bb heal` Ephemeral Pruning & Roster (ADR 0306)

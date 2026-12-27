@@ -13,9 +13,11 @@
     bench-binary!     time n cold invocations of a real binary
     compare-hybrid!   the fixed three-binary comparison
     bench-session-scan! cold-start of the native blood-session-scan binary
+    bench-brain-search! cold-start of the native blood-brain-search binary
     format-comparison plain-text table with speedup vs theseus"
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
+            [bb-agent.blood-brain-search :as bbrain]
             [bb-agent.blood-session-scan :as bscan]
             [clojure.string :as str]))
 
@@ -163,6 +165,38 @@
                 default-scan-args)]
      (bench-binary! "blood-session-scan" bin args n))))
 
+;; --- brain-search benchmark ------------------------------------------------
+
+(def default-brain-args
+  "Cold-start probe for the native Blood brain search kernel."
+  ["--version"])
+
+(defn bench-brain-search-bin
+  "Resolve the blood-brain-search binary: (:brain-bin opts) when non-blank, else
+  blood-brain-search/resolve-bin ($BLOOD_BRAIN_SEARCH_BIN >
+  ~/.local/bin/blood-brain-search)."
+  [opts]
+  (or (non-blank (:brain-bin (when (map? opts) opts)))
+      (bbrain/resolve-bin (select-keys (when (map? opts) opts) [:bin]))))
+
+(defn bench-brain-search!
+  "Cold-start benchmark of the native Blood `blood-brain-search` binary.
+
+  Opts: :n / :samples (sample count, default 5), :brain-bin (explicit binary
+  path, overriding $BLOOD_BRAIN_SEARCH_BIN and the ~/.local/bin default),
+  :brain-args (arguments to invoke, default [\"--version\"]). Returns one
+  bench-binary! map labelled \"blood-brain-search\"; a missing binary is a
+  value (:error :binary-missing), never a throw."
+  ([] (bench-brain-search! {}))
+  ([opts]
+   (let [opts (or opts {})
+         n (max 1 (long (or (:n opts) (:samples opts) 5)))
+         bin (bench-brain-search-bin opts)
+         args (if (contains? opts :brain-args)
+                (vec (:brain-args opts))
+                default-brain-args)]
+     (bench-binary! "blood-brain-search" bin args n))))
+
 ;; --- comparison -------------------------------------------------------------
 
 (defn compare-hybrid!
@@ -172,8 +206,10 @@
   Opts: :n (sample count, default 5), :plan (label -> {:bin :args}, replaces
   the default plan wholesale), :bins (label -> {:bin :args} overrides for
   individual labels), :include-scan? (when true, append the blood-session-scan
-  row, honouring :scan-bin / :scan-args). Returns a vector of bench-binary!
-  maps in plan order."
+  row, honouring :scan-bin / :scan-args), :include-brain? (when true, append
+  the blood-brain-search row, honouring :brain-bin / :brain-args). Both are
+  opt-in, so the default plan stays the three rows above. Returns a vector of
+  bench-binary! maps in plan order."
   ([] (compare-hybrid! {}))
   ([opts]
    (let [n (max 1 (long (or (:n opts) (:samples opts) 5)))
@@ -185,9 +221,9 @@
                             args (if (contains? o :args) (vec (:args o)) (vec (:args spec)))]
                         (bench-binary! label bin args n)))
                     plan)]
-     (if (:include-scan? opts)
-       (conj rows (bench-session-scan! (assoc opts :n n)))
-       rows))))
+     (cond-> rows
+       (:include-scan? opts) (conj (bench-session-scan! (assoc opts :n n)))
+       (:include-brain? opts) (conj (bench-brain-search! (assoc opts :n n)))))))
 
 (defn- fmt-ms [d]
   (if (number? d) (format "%.2f" (double d)) "-"))

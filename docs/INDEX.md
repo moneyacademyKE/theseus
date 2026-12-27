@@ -327,6 +327,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0304 — Wave 12: Full `blood-session-scan` Surface Wiring (`/blood scan`, Code Mode, Doctor, Bench), Roster & Docs (`v2.102.0`)](adr/0304-v2-102-0-wave-12-scan-chat-codemode-doctor-bench-roster-and-docs.md)
 - [ADR 0305 — Wave 13: Test-Tree `:repl-gate` Exemption, Ephemeral Session Pruner, `blood_session_scan` Tool & CLI Flags (`v2.103.0`)](adr/0305-v2-103-0-wave-13-repl-gate-ephemeral-prune-scan-tool-and-flags.md)
 - [ADR 0306 — Wave 14: Strangler Hybrid Kernel #2 `blood-brain-search`, `blood_session_scan` Live Wiring, `bb heal` Ephemeral Pruning & Roster (`v2.104.0`)](adr/0306-v2-104-0-wave-14-blood-brain-search-scan-wiring-heal-ephemeral.md)
+- [ADR 0307 — Wave 15: Full `blood-brain-search` Surface Parity, 100% Fast-Unit Roster Closure & Cleanup (`v2.105.0`)](adr/0307-v2-105-0-wave-15-brain-search-full-parity-and-100pct-unit-roster.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

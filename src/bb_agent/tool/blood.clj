@@ -10,10 +10,11 @@
   binary (`:error :binary-missing`) and a non-zero exit all come back as
   `common/error-result` rather than an exception.
 
-  `blood_session_scan` is the odd one out: it has no action enum — both of its
-  arguments are optional — and it delegates to the session-scan adapter rather
-  than to a native binary argv."
+  `blood_session_scan` and `blood_brain_search` are the odd ones out: neither
+  has an action enum, and both delegate to an adapter rather than to a native
+  binary argv."
   (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-brain-search :as brain-search]
             [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-unison :as unison]
             [bb-agent.config :as config]
@@ -308,3 +309,91 @@
   rather than inside it, so the store tools' registry stays exactly the set
   their schemas advertise."
   {"blood_session_scan" #'run-blood-session-scan-tool})
+
+;; --- blood_brain_search -----------------------------------------------------
+
+(def brain-search-tool-name
+  "The name of the brain-search tool."
+  blood-schema/brain-search-tool-name)
+
+(defn default-brain-dir
+  "The directory the search reads when the request names no `:dir`: the
+  Theseus data home's `brain`."
+  []
+  (str (config/home) "/brain"))
+
+(defn- parse-limit
+  "A positive integer `:limit` (number or numeric string), or nil."
+  [v]
+  (let [n (cond
+            (number? v) (long v)
+            (string? v) (try (Long/parseLong (str/trim v)) (catch Exception _ nil))
+            :else nil)]
+    (when (and n (pos? n)) n)))
+
+(defn- brain-search-opts
+  "The adapter options the tool args carry: the binary, the timeout (the
+  adapter calls it `:timeout-ms`; the tools' own spelling is `:timeout`), the
+  hit limit, and the no-fallback flag — each present only when the request
+  named it, so the adapter's own defaults hold."
+  [args]
+  (let [bin (:bin args)
+        timeout (or (:timeout-ms args) (:timeout args))
+        limit (parse-limit (:limit args))]
+    (cond-> {}
+      (some? bin) (assoc :bin bin)
+      (some? timeout) (assoc :timeout-ms timeout)
+      (some? limit) (assoc :limit limit)
+      (no-fallback? args) (assoc :no-fallback? true))))
+
+(defn- brain-search-error
+  "A failed search receipt as a `common/error-result`."
+  [dir query r]
+  (let [error (:error r)]
+    (common/error-result brain-search-tool-name
+                         (str "blood_brain_search failed: "
+                              (or (:err r) (some-> error name) "unknown error"))
+                         (cond-> {:dir dir
+                                  :query query
+                                  :engine (:engine r)
+                                  :error error}
+                           (= :binary-missing error) (assoc :executed? false)))))
+
+(defn run-blood-brain-search-tool
+  "Tool handler for `blood_brain_search`. Delegates to
+  `bb-agent.blood-brain-search/search!`.
+
+  Args: required `:query` (the terms to search for), optional `:dir` (a
+  directory of markdown/text files; defaults to the Theseus brain directory),
+  optional `:limit` (max ranked hits), optional `:no_fallback` (fail instead
+  of degrading to the pure Babashka scan), and the run opts the sibling tools
+  take (`:bin`, `:timeout`). Always returns a `common/ok-result` or
+  `common/error-result` — never throws."
+  [args]
+  (let [args (or args {})
+        query (first-present args [:query])
+        dir (or (first-present args [:dir]) (default-brain-dir))]
+    (try
+      (if-not query
+        (common/error-result brain-search-tool-name
+                             "blood_brain_search requires :query"
+                             {:executed? false :missing :query})
+        (let [r (brain-search/search! dir query (brain-search-opts args))]
+          (if (:ok? r)
+            (common/ok-result brain-search-tool-name
+                              {:query query
+                               :dir dir
+                               :engine (:engine r)
+                               :data (:data r)
+                               :summary (brain-search/format-results r)})
+            (brain-search-error dir query r))))
+      (catch Exception e
+        (common/error-result brain-search-tool-name
+                             (str "blood_brain_search failed: " (or (ex-message e) (str e)))
+                             {:executed? false :dir dir :query query})))))
+
+(def brain-search-handlers
+  "Registry entry shape for the brain-search tool. Like the session-scan
+  registry it sits beside `handlers` rather than inside it, so the store
+  tools' registry stays exactly the set their schemas advertise."
+  {"blood_brain_search" #'run-blood-brain-search-tool})
