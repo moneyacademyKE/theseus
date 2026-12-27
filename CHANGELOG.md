@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.78.0 - 2026-12-27
+
+### Fixed — Enable SSE Streaming in Headless CLI Mode (ADR 0280)
+
+- **Headless CLI SSE Streaming (`src/bb_agent/core.clj`, `src/bb_agent/cli_agent.clj`):** Previously `core.clj` only attached `:stream/on-delta` when both `:stream/enabled?` AND `:status/emit` were present, forcing every CLI turn onto non-streaming `http/post` with a hard 120s timeout (`3 × 120s = 360s` retries on long file-generation rounds). `cli_agent.clj` now defaults `:stream/enabled? true` and `core.clj` attaches a no-op delta sink when `:status/emit` is nil, activating SSE streaming and `stream-request-timeout-ms` in CLI mode too.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `hybrid-batch-test`: `{:tests 6, :assertions 43, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 268 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.77.0 - 2026-12-26
 
 ### Fixed — Turn-0 Prefetch `write_file` Seeding, `edit_file :files` `:text` Alias, & CLI Provider Failure Details (ADR 0279)

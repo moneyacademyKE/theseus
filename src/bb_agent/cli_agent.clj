@@ -118,6 +118,7 @@
               cfg (cond-> base
                     id (assoc :session/id id)
                     saved-cwd (assoc :cwd saved-cwd)
+                    (not (contains? base :stream/enabled?)) (assoc :stream/enabled? true)
                     ask? (assoc :approval/ask (approval/interactive-approver)))]
           (if (and saved-cwd (not (core/resolve-turn-cwd {} {:cwd saved-cwd})))
             (usage! "Saved thread workspace is unavailable; restore it or choose a new thread." 1)

@@ -300,6 +300,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0277 — Turn-0 Skill Auto-Activation, Flat-Repo/Polyglot Prefetch, Anti-Amnesia Tool Window, & CLI Flag Guard (`v2.75.0`)](adr/0277-v2-75-0-turn0-skill-activation-flat-repo-prefetch-and-cli-flag-guard.md)
 - [ADR 0278 — Recon-Paralysis Guard & Edit-First Hybrid Rule (`v2.76.0`)](adr/0278-v2-76-0-recon-paralysis-guard-and-edit-first-rule.md)
 - [ADR 0279 — Turn-0 Prefetch Read-State Seeding, `edit_file :files` `:text` Alias, & CLI Failure Details (`v2.77.0`)](adr/0279-v2-77-0-prefetch-read-state-seeding-and-batch-text-alias.md)
+- [ADR 0280 — Enable SSE Streaming in Headless CLI Mode (`v2.78.0`)](adr/0280-v2-78-0-headless-cli-sse-streaming.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.

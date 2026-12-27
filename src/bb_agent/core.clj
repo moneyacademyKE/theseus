@@ -846,9 +846,15 @@
                              @infered-tier (assoc :infered/tier @infered-tier))
                    request (cond-> request
                              (seq user-images) (assoc :images user-images)
-                             (and (:stream/enabled? active-cfg) (:status/emit active-cfg))
-                             (assoc :stream/on-delta #(safe-emit active-cfg {:status :text/delta :delta %})
-                                    :stream/on-reasoning #(safe-emit active-cfg {:status :reasoning/delta :delta %})))
+                             (:stream/enabled? active-cfg)
+                             (assoc :stream/on-delta
+                                    (if (:status/emit active-cfg)
+                                      #(safe-emit active-cfg {:status :text/delta :delta %})
+                                      (fn [_] nil))
+                                    :stream/on-reasoning
+                                    (if (:status/emit active-cfg)
+                                      #(safe-emit active-cfg {:status :reasoning/delta :delta %})
+                                      (fn [_] nil))))
                    response (try
                               (complete-chain active-cfg request)
                               (catch Exception e
