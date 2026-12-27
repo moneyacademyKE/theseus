@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.92.0 - 2026-12-27
+
+### Added — Full Babashka + Blood Hybrid Layer & Option A `blood-repl` (4-Worker Parallel Swarm, ADR 0294)
+
+Built via a 4-worker parallel **`theseus v2.91.0`** swarm with 100% disjoint file ownership and zero collisions:
+
+- **`tool/blood.clj` (`src/bb_agent/tool/blood.clj`, wired into `src/bb_agent/tool.clj`):** Registers `blood_bankai` (`prime`, `list`, `ready`, `show`, `create`, `pipeline`, `formula-presets`, `snapshot`, `branch-list`) and `blood_unison` (`version`, `eval`, `type`, `hash`, `format`, `lsp-diag`, `verify`, `metrics`) tool handlers with string/keyword action normalization and graceful `:binary-missing` / `:timeout` handling.
+- **`blood_repl.clj` (`src/bb_agent/blood_repl.clj`):** Option A Blood REPL wrapping `blood test --engine vm|native` with pure session state (`new-session`, `add-def`, `reset-session`, `set-engine`, `list-defs`), `render-snippet` (`provide { Host|MemFs }`, `assert 1u64 == 1u64` fallback), bounded timeout cleanup, and `handle-command!` (`:help`, `:defs`, `:reset`, `:vm`, `:native`, eval).
+- **`blood_doctor.clj` (`src/bb_agent/blood_doctor.clj`):** Hybrid health & latency diagnostics (`measure-call`, `check-binary!`, `doctor!`, `format-report`). Measured live: `bloodunison version` **`3.42 ms`**, `bloodbankai presets` **`5.15 ms`**, `bloodbankai help` **`6.15 ms`**.
+- **`blood_verify.clj` (`src/bb_agent/blood_verify.clj`):** Structured `parse-diag-lines`, `content-hash`, `lsp-check-file!`, and `verify-snippet!` — catches `bloodunison`'s exit-0-on-error cases by parsing stdout directly.
+
+### Verification
+
+- `bb-agent.tool-blood-test` (`10` tests, `203` assertions) + `bb-agent.blood-repl-test` (`21` tests, `102` assertions) + `bb-agent.blood-doctor-test` (`28` tests, `120` assertions) + `bb-agent.blood-verify-test` (`8` tests, `64` assertions) → **`67` tests, `489` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.91.0 - 2026-12-27
 
 ### Added — Babashka + Blood Hybrid Adapters (`blood_bankai.clj` & `blood_unison.clj`, ADR 0293)

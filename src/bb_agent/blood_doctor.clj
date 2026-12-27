@@ -1,0 +1,226 @@
+(ns bb-agent.blood-doctor
+  "Operator health and latency diagnostics for the Babashka x Blood hybrid.
+
+  Two native binaries sit underneath the Blood tooling: bloodbankai, the task
+  store, and bloodunison, the compiler bridge. Before anyone blames a wrapper,
+  two questions need answering: is the binary actually there, and what does one
+  round trip cost? This namespace answers both, as data.
+
+  The seam is deliberate. check-binary! takes two thunks - an availability
+  predicate and a probe - so every path in the report is exercisable with no
+  binary on disk, and doctor! accepts :probes to replace the real set wholesale.
+  A missing binary is a :missing row, never an exception; a probe that throws is
+  a :fail row, because a doctor that dies on the patient cannot finish the
+  report.
+
+  One measured quirk: bloodbankai has no version verb - both --version and
+  version exit 1 with a usage blob - so its identity ping is help, whose first
+  line names the tool. bloodunison version does exist and is used verbatim."
+  (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-unison :as unison]
+            [clojure.string :as str]))
+
+(def ^:private ns-per-ms 1e6)
+
+(def bankai-identity-args
+  "argv for the bloodbankai identity ping. Chosen over a version verb because
+  the binary rejects --version and version with exit 1; help exits 0 and names
+  the tool on its first line."
+  ["help"])
+
+(defn measure-call
+  "Time exactly one zero-arg call. Returns {:ms double :result val}.
+
+  The clock wraps only f, so :ms is that call's wall-clock latency and nothing
+  else - no clock priming, no report formatting. Exceptions propagate: timing is
+  one idea, error policy belongs to the caller."
+  [f]
+  (let [t0 (System/nanoTime)
+        v (f)
+        t1 (System/nanoTime)]
+    {:ms (double (/ (- t1 t0) ns-per-ms))
+     :result v}))
+
+(defn- non-blank
+  "A string worth printing, else nil."
+  [x]
+  (when (and (string? x) (not (str/blank? x))) x))
+
+(defn- first-line
+  "First non-blank trimmed line of a string, else nil."
+  [s]
+  (when-let [s (non-blank s)]
+    (some non-blank (map str/trim (str/split s #"\r?\n")))))
+
+(defn- ok-for
+  "Did the probe succeed? Receipt maps carry :ok?; any other value counts as
+  present-and-usable, nil as a failure."
+  [result]
+  (if (map? result)
+    (boolean (:ok? result))
+    (some? result)))
+
+(defn- detail-for
+  "One line of human-legible detail from a probe result. A probe may state its
+  own :detail; otherwise stdout wins, then stderr, then the machine :error key,
+  then a shape of the parsed payload, then the exit code. Total by construction:
+  there is always exactly one line."
+  [result]
+  (if-not (map? result)
+    (str/trim (str result))
+    (or (first-line (:detail result))
+        (first-line (:out result))
+        (first-line (:err result))
+        (when-let [e (:error result)] (str "error " e))
+        (when (coll? (:data result)) (str (count (:data result)) " items"))
+        (when (some? (:data result)) (str (:data result)))
+        (when (some? (:exit result)) (str "exit " (:exit result)))
+        "no detail")))
+
+(def missing-detail
+  "Report copy for a binary that is not installed where we looked."
+  "binary not found - install it or point :bin / BLOODBANKAI_BIN / BLOODUNISON_BIN at it")
+
+(defn check-binary!
+  "Run one labelled health probe.
+
+  available-fn is a zero-arg predicate answering 'is the binary here'; probe-fn
+  is a zero-arg thunk returning the probe result, an adapter receipt map or any
+  value. Returns a map with :label str, :ok? bool, :status kw, :latency-ms
+  double-or-nil and :detail str.
+
+  :status is :missing - nothing to call, so the probe never runs and latency is
+  nil - else :ok or :fail. An availability check that itself throws counts as
+  :missing rather than poisoning the report."
+  [label available-fn probe-fn]
+  (let [label (str label)]
+    (if-not (try (boolean (available-fn)) (catch Throwable _ false))
+      {:label label
+       :ok? false
+       :status :missing
+       :latency-ms nil
+       :detail missing-detail}
+      (try
+        (let [{:keys [ms result]} (measure-call probe-fn)
+              ok? (ok-for result)]
+          {:label label
+           :ok? ok?
+           :status (if ok? :ok :fail)
+           :latency-ms ms
+           :detail (detail-for result)})
+        (catch Throwable t
+          {:label label
+           :ok? false
+           :status :fail
+           :latency-ms nil
+           :detail (str "probe threw: " (or (ex-message t) (str t)))})))))
+
+(defn default-probes
+  "The checks doctor! runs when :probes is not supplied: an identity ping per
+  binary plus one real feature verb, formula presets, on the store. Each row is
+  {:label :available :probe}; :bankai and :unison in opts are forwarded to those
+  adapters as run opts, namely :bin and :timeout plus :cwd and :extra-env for
+  bankai."
+  [opts]
+  (let [opts (or opts {})
+        bo (:bankai opts)
+        uo (:unison opts)]
+    [{:label "bloodbankai help"
+      :available #(bankai/available? bo)
+      :probe #(bankai/run-cmd! bankai-identity-args bo)}
+     {:label "bloodbankai presets"
+      :available #(bankai/available? bo)
+      :probe #(bankai/formula-presets bo)}
+     {:label "bloodunison version"
+      :available #(unison/available? uo)
+      :probe #(unison/version uo)}]))
+
+(defn- summarize
+  "Counts and worst-case latency derived from the rows themselves, so a report
+  cannot disagree with its own evidence."
+  [checks]
+  (let [statuses (frequencies (map :status checks))
+        latencies (keep :latency-ms checks)]
+    {:checks checks
+     :total (count checks)
+     :ok (get statuses :ok 0)
+     :missing (get statuses :missing 0)
+     :fail (get statuses :fail 0)
+     :slowest-ms (when (seq latencies) (double (apply max latencies)))}))
+
+(defn doctor!
+  "The operator health report for the Babashka x Blood hybrid.
+
+  Opts: :bankai and :unison, run opts forwarded to each adapter; :probes, a seq
+  of {:label :available :probe} replacing default-probes entirely - that is the
+  test seam and the extension point for another binary. Returns the summarize
+  map with :checks, :total, :ok, :missing, :fail and :slowest-ms. Never throws
+  for an absent or misbehaving binary."
+  ([] (doctor! {}))
+  ([opts]
+   (let [opts (or opts {})
+         probes (or (:probes opts) (default-probes opts))
+         checks (mapv (fn [{:keys [label available probe]}]
+                        (check-binary! label available probe))
+                      probes)]
+     (summarize checks))))
+
+(defn- fmt-ms
+  "Latency to two decimals; nil renders as a dash because nothing was timed."
+  [ms]
+  (if (nil? ms) "-" (format "%.2f" (double ms))))
+
+(defn- dashes
+  "A run of n dashes, for the header rule."
+  [n]
+  (apply str (repeat (max 0 (int n)) "-")))
+
+(defn- status-cell
+  "Upper-case verdict for one row. :missing and :fail are deliberately distinct:
+  absent, versus present and answering badly, are different errands."
+  [row]
+  (case (:status row)
+    :missing "MISSING"
+    :fail "FAIL"
+    :ok "OK"
+    (if (:ok? row) "OK" "FAIL")))
+
+(def ^:private label-w-min 22)
+(def ^:private status-w 7)
+(def ^:private latency-w 8)
+
+(defn- checks-of
+  "Rows from either a doctor! report map or a bare seq of rows."
+  [report]
+  (cond (map? report) (:checks report)
+        (sequential? report) report
+        :else []))
+
+(defn format-report
+  "Compact plain-text status table: label, OK/FAIL/MISSING, latency in ms, one
+  line of detail, then a summary footer. Accepts a doctor! report map or a bare
+  seq of rows, and recomputes the totals from those rows so the footer cannot
+  drift from the table above it. Total on empty or junk input."
+  [report]
+  (let [checks (vec (checks-of report))
+        label-w (max label-w-min (reduce max 0 (map (comp count :label) checks)))
+        row-fmt (str "%-" label-w "s  %-" status-w "s  %-" latency-w "s  %s")
+        verdict (if (every? :ok? checks) "OK" "DEGRADED")
+        counts (frequencies (map :status checks))
+        latencies (keep :latency-ms checks)
+        slowest (when (seq latencies) (fmt-ms (apply max latencies)))]
+    (str/join "\n"
+              (concat
+                [(str "blood-doctor report (Babashka x Blood hybrid)  ->  " verdict)]
+                [(format row-fmt "LABEL" "STATUS" "MS" "DETAIL")
+                 (format row-fmt (dashes label-w) (dashes status-w)
+                         (dashes latency-w) (dashes 6))]
+                (map (fn [row]
+                       (format row-fmt (str (:label row)) (status-cell row)
+                               (fmt-ms (:latency-ms row)) (str (:detail row))))
+                     checks)
+                [(str "total " (count checks)
+                      "  ok " (get counts :ok 0)
+                      "  fail " (get counts :fail 0)
+                      "  missing " (get counts :missing 0)
+                      "  slowest " (or slowest "-") " ms")]))))

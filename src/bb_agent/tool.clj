@@ -25,6 +25,7 @@
             [bb-agent.tool.common :as common]
             [bb-agent.tool.bb-eval :as bb-eval]
             [bb-agent.tool.beads :as beads]
+            [bb-agent.tool.blood :as blood]
             [bb-agent.tool-efficiency :as tool-efficiency]
             [bb-agent.tool-hints :as hints]
             [bb-agent.tool-name-heal :as name-heal]
@@ -47,7 +48,7 @@
   (merge file/handlers process/handlers telegram/handlers goal/handlers
          web/handlers net-search/handlers browser-tool/handlers
          a2a-tool/handlers datalog/handlers repl/handlers clj-edit/handlers beads/handlers
-         bb-eval/handlers
+         bb-eval/handlers blood/handlers
          (repo-map/handlers-map) (aw/tool-handlers)))
 
 (def ^:private handler-symbols
