@@ -135,6 +135,65 @@
       :available #(unison/available? uo)
       :probe #(unison/version uo)}]))
 
+;; --- baseline presence (informational, never a check) -----------------------
+
+(def baseline-env-var
+  "Environment override consulted for the saved latency baseline path."
+  "BLOOD_BENCH_BASELINE")
+
+(def baseline-relative-path
+  "Where the baseline lives under the user's home directory, used when neither
+  :baseline-path nor $BLOOD_BENCH_BASELINE is supplied. This is the file
+  bb-agent.blood-health-watch/save-baseline! writes and check! reads, so the
+  doctor and the watcher point at the same artefact by construction."
+  ".theseus/blood_bench_baseline.edn")
+
+(defn default-baseline-path
+  "The configured baseline location on this machine: ~/.theseus/blood_bench_baseline.edn.
+  Resolved at call time, not at load time, so a relocated home is honoured."
+  []
+  (str (System/getProperty "user.home") "/" baseline-relative-path))
+
+(defn resolve-baseline-path
+  "Resolve the baseline path. Precedence: (:baseline-path opts) >
+  $BLOOD_BENCH_BASELINE > (default-baseline-path).
+
+  Blank overrides count as absent rather than as a path, because an empty
+  environment value means 'unset' to every other tool on this machine. The env
+  map is injectable so the precedence is testable without mutating process
+  state - the same convention bb-agent.blood-bankai/resolve-bin uses."
+  ([opts] (resolve-baseline-path opts (System/getenv)))
+  ([opts env]
+   (or (non-blank (:baseline-path (when (map? opts) opts)))
+       (non-blank (get env baseline-env-var))
+       (default-baseline-path))))
+
+(defn- stat-file
+  "Existence and size of `path` as a regular file, returned as [present? bytes].
+  Never throws: an unreadable or bizarre path reads as absent. Stats only - the
+  file is never parsed, so a corrupt baseline still reports present with its
+  byte count, which is the honest answer to 'is there something to compare'."
+  [path]
+  (try
+    (let [f (java.io.File. ^String (str path))]
+      (if (and (.exists f) (.isFile f))
+        [true (long (.length f))]
+        [false nil]))
+    (catch Throwable _ [false nil])))
+
+(defn baseline-status
+  "Is there a saved latency baseline where we are configured to look?
+
+  Returns {:path string :present? bool :bytes int-or-nil}. This is a stat, not a
+  probe: it joins no check row, counts toward no total, and cannot make a doctor
+  report fail. A machine nobody has baselined yet is a normal state, described
+  rather than diagnosed."
+  ([opts] (baseline-status opts (System/getenv)))
+  ([opts env]
+   (let [path (try (resolve-baseline-path opts env) (catch Throwable _ nil))
+         [present? bytes] (stat-file path)]
+     {:path path :present? present? :bytes bytes})))
+
 (defn- summarize
   "Counts and worst-case latency derived from the rows themselves, so a report
   cannot disagree with its own evidence."
@@ -153,9 +212,15 @@
 
   Opts: :bankai and :unison, run opts forwarded to each adapter; :probes, a seq
   of {:label :available :probe} replacing default-probes entirely - that is the
-  test seam and the extension point for another binary. Returns the summarize
-  map with :checks, :total, :ok, :missing, :fail and :slowest-ms. Never throws
-  for an absent or misbehaving binary."
+  test seam and the extension point for another binary; :baseline?, when true,
+  attaches a :baseline presence map (also honouring :baseline-path and
+  $BLOOD_BENCH_BASELINE) that format-report renders as one extra line. The
+  baseline is informational: absent it stays silent, present or not it changes
+  no count and no verdict.
+
+  Returns the summarize map with :checks, :total, :ok, :missing, :fail and
+  :slowest-ms, plus :baseline when asked for. Never throws for an absent or
+  misbehaving binary, and never throws for an absent baseline."
   ([] (doctor! {}))
   ([opts]
    (let [opts (or opts {})
@@ -163,7 +228,8 @@
          checks (mapv (fn [{:keys [label available probe]}]
                         (check-binary! label available probe))
                       probes)]
-     (summarize checks))))
+     (cond-> (summarize checks)
+       (:baseline? opts) (assoc :baseline (baseline-status opts))))))
 
 (defn- fmt-ms
   "Latency to two decimals; nil renders as a dash because nothing was timed."
@@ -196,13 +262,44 @@
         (sequential? report) report
         :else []))
 
+(defn- baseline-for
+  "The baseline data to render, or nil when there is nothing to render.
+
+  opts :baseline? is the explicit switch - true stats the configured path even
+  for a bare row seq, false suppresses a :baseline the report already carries.
+  With no switch, presence of a :baseline key in the report is what decides, so
+  a report that never asked for one prints exactly the table it always printed."
+  [report opts]
+  (let [switch (:baseline? opts)
+        carried (when (map? report) (:baseline report))]
+    (if (some? switch)
+      (when switch (or carried (baseline-status opts)))
+      carried)))
+
+(defn- baseline-line
+  "One legible line about the baseline. :present? false says 'absent', never
+  'MISSING', because the table above reserves MISSING for a binary that should
+  have answered and did not - two different errands must not share one word."
+  [b]
+  (if (:present? b)
+    (format "baseline      %s  present  %s bytes" (or (:path b) "?") (or (:bytes b) "-"))
+    (format "baseline      %s  absent  nothing saved yet - record one with /blood watch --save"
+            (or (:path b) "?"))))
+
 (defn format-report
   "Compact plain-text status table: label, OK/FAIL/MISSING, latency in ms, one
-  line of detail, then a summary footer. Accepts a doctor! report map or a bare
-  seq of rows, and recomputes the totals from those rows so the footer cannot
-  drift from the table above it. Total on empty or junk input."
-  [report]
-  (let [checks (vec (checks-of report))
+  line of detail, then a summary footer, then - only when baseline data is
+  available or asked for - one baseline presence line. Accepts a doctor! report
+  map or a bare seq of rows, and recomputes the totals from those rows so the
+  footer cannot drift from the table above it. Total on empty or junk input.
+
+  opts: :baseline? true|false and :baseline-path, forwarded to baseline-status
+  when the report itself carries no :baseline. The extra line is appended below
+  the footer and alters neither the verdict nor any count."
+  ([report] (format-report report {}))
+  ([report opts]
+   (let [opts (or opts {})
+         checks (vec (checks-of report))
         label-w (max label-w-min (reduce max 0 (map (comp count :label) checks)))
         row-fmt (str "%-" label-w "s  %-" status-w "s  %-" latency-w "s  %s")
         verdict (if (every? :ok? checks) "OK" "DEGRADED")
@@ -223,4 +320,6 @@
                       "  ok " (get counts :ok 0)
                       "  fail " (get counts :fail 0)
                       "  missing " (get counts :missing 0)
-                      "  slowest " (or slowest "-") " ms")]))))
+                      "  slowest " (or slowest "-") " ms")]
+                (when-let [b (baseline-for report opts)]
+                  [(baseline-line b)]))))))

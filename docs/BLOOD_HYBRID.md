@@ -1,13 +1,11 @@
 # BLOOD_HYBRID — Babashka + Blood hybrid stack
 
-**Shipped:** v2.91.0 → v2.96.0 (ADR 0293 – ADR 0298, all 2026-12-27).
+**Shipped:** v2.91.0 → v2.97.0 (ADR 0293 – ADR 0299, all 2026-12-27).
 **Shape:** Babashka is the brain, native Blood binaries are the muscle.
 
 > Empirical reference. Every number below was measured on this machine against
 > the real binaries; every public name was read out of the shipped source.
-> ADR files `0293`–`0298` live under `docs/adr/`. ADR `0291` and `0292` are
-> being backfilled separately — until those files land they are cited here by
-> number only, never by a link that would dangle.
+> ADR files `0291`–`0299` live under `docs/adr/`.
 
 ---
 
@@ -62,8 +60,8 @@ The `bloodbankai` store keys off the working directory
 
 ## 2. Module table
 
-Fourteen source modules, eighteen test suites. Names are exact public API, read
-from source.
+Fourteen source modules, twenty-three test suites. Names are exact public API,
+read from source.
 
 ### Adapters (native bridge)
 
@@ -95,7 +93,7 @@ from source.
 | Module | Namespace | Public API |
 |---|---|---|
 | `src/bb_agent/blood_chat.clj` | `bb-agent.blood-chat` | `parse-command`, `usage-text`, `handle-command!` |
-| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `helpers-doc`, `bindings-map` |
+| `src/bb_agent/blood_codemode.clj` | `bb-agent.blood-codemode` | `bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bbk-sync-plan`, `bbk-sync!`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`, `watch!`, `helpers-doc`, `bindings-map` |
 | `src/bb_agent/tool/blood.clj` | `bb-agent.tool.blood` | `run-blood-bankai-tool`, `run-blood-unison-tool`, `handlers`, `bankai-actions`, `unison-actions` |
 | `src/bb_agent/tool/blood_schema.clj` | `bb-agent.tool.blood-schema` | `definitions`, `tool-names`, `validate-args` |
 
@@ -112,20 +110,40 @@ from source.
 | `bb-agent.tool-blood-schema-test` | `test/bb_agent/tool_blood_schema_test.clj` | 11 / 205 |
 | `bb-agent.blood-chat-test` | `test/bb_agent/blood_chat_test.clj` | 26 / 68 |
 | `bb-agent.blood-bench-test` | `test/bb_agent/blood_bench_test.clj` | 17 / 65 |
-| `bb-agent.blood-codemode-test` | `test/bb_agent/blood_codemode_test.clj` | 9 / 76 |
+| `bb-agent.blood-codemode-test` | `test/bb_agent/blood_codemode_test.clj` | 9 / 79 |
 | `bb-agent.blood-bankai-sync-test` | `test/bb_agent/blood_bankai_sync_test.clj` | 22 / 112 |
 | `bb-agent.blood-repl-history-test` | `test/bb_agent/blood_repl_history_test.clj` | 31 / 68 |
 | `bb-agent.blood-sync-cli-test` | `test/bb_agent/blood_sync_cli_test.clj` | 37 / 104 |
 | `bb-agent.blood-health-watch-test` | `test/bb_agent/blood_health_watch_test.clj` | 32 / 132 |
-| `bb-agent.blood-hybrid-e2e-test` | `test/bb_agent/blood_hybrid_e2e_test.clj` | 17 / 234 |
+| `bb-agent.blood-hybrid-e2e-test` | `test/bb_agent/blood_hybrid_e2e_test.clj` | 17 / 236 |
 | `bb-agent.blood-chat-sync-test` | `test/bb_agent/blood_chat_sync_test.clj` | 10 / 38 |
 | `bb-agent.blood-codemode-sync-test` | `test/bb_agent/blood_codemode_sync_test.clj` | 10 / 44 |
 | `bb-agent.blood-repl-cli-test` | `test/bb_agent/blood_repl_cli_test.clj` | 10 / 32 |
+| `bb-agent.blood-chat-watch-test` | `test/bb_agent/blood_chat_watch_test.clj` | 13 / 37 |
+| `bb-agent.blood-codemode-watch-test` | `test/bb_agent/blood_codemode_watch_test.clj` | 7 / 32 |
+| `bb-agent.blood-tasks-wire-test` | `test/bb_agent/blood_tasks_wire_test.clj` | 13 / 39 |
+| `bb-agent.blood-telegram-wiring-test` | `test/bb_agent/blood_telegram_wiring_test.clj` | 7 / 29 |
 
-All eighteen suites were run together on this machine: **314 tests, 1 834
+All twenty-three suites were run together on this machine: **360 tests, 1 993
 assertions, 0 failures, 0 errors.** `bb-agent.blood-hybrid-e2e-test` is the
 cross-module suite — it exercises the wiring end to end (schema ↔ dispatcher ↔
 chat ↔ Code Mode ↔ CLI) rather than one namespace in isolation.
+
+**All twenty-three of those suites are named by `test/bb_agent/unit_runner.clj`**,
+so `bb test:bb-agent` actually runs them instead of leaving them green only on
+demand. `bb test-roster` is the machine that proves it: a static read of
+`bb.edn` and the runner files reports `329` suites named by a `run-tests`
+call, `0` ghosts, `0` unparsed, and `0` run-but-not-required. The three
+Wave 8 suites (`blood-chat-watch-test`, `blood-codemode-watch-test`,
+`blood-tasks-wire-test`) joined the roster after ADR 0299 was written, which is
+why the roster line in that ADR reads `326/332` and this table reads 23.
+
+Three further Blood suites exist on disk but are named by no runner, so they
+assert nothing in any gate: `blood-chat-repl-cmd-test`, `blood-sync-live-test`
+and `blood-watch-live-test`. They are live-binary suites — they shell out to
+the real `bloodbankai` / `bloodunison` — which is presumably why the roster
+leaves them out of the unit runner. Naming them is the roster owner's call,
+not this document's.
 
 Each release cut also carried `bb certify` → 100/100 (Grade A+), all six gates
 PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`,
@@ -180,6 +198,7 @@ not a `/blood` command at all.
 /blood unison <args...>   run the bloodunison compiler bridge
 /blood repl <expr>        evaluate a Blood expression; the session persists
 /blood sync [--apply]     sync Beads tasks into the BloodBankai store
+/blood watch [--save]     latency-drift watch against the saved baseline
 /blood help               show this message
 ```
 
@@ -197,6 +216,8 @@ Examples:
 /blood repl assert triple(4) == 12
 /blood sync
 /blood sync --apply
+/blood watch
+/blood watch --save
 ```
 
 ### Tool surface (provider-facing)
@@ -221,20 +242,34 @@ bb blood:doctor
 bb blood:bench [n-samples]
 bb blood:repl "assert 1u64 == 1u64"
 bb blood:repl            # reads REPL lines from stdin, session persists
+bb blood:sync [--beads-file PATH] [--apply] [--limit N]
+bb blood:watch [--save] [--n N]
 ```
 
 `bb blood:repl` exits 1 when the evaluation is not `:ok?`. Its history and
 session files can be relocated with `BLOOD_REPL_HISTORY` and
 `BLOOD_REPL_SESSION` — see §5.
 
-`bb-agent.blood-sync-cli` is a namespace, **not yet a registered `bb` task**;
-call it directly:
+`bb blood:sync` is the registered task wrapping `bb-agent.blood-sync-cli`. A
+dry run is the default and `--apply` is the flag an operator has to type, so a
+mistyped command line cannot create tasks:
 
 ```bash
-bb -cp src -m bb-agent.blood-sync-cli --help
-bb -cp src -m bb-agent.blood-sync-cli --beads-file .beads/tasks.edn            # dry run
-bb -cp src -m bb-agent.blood-sync-cli --beads-file .beads/tasks.edn --apply    # write
-bb -cp src -m bb-agent.blood-sync-cli --beads-file .beads/tasks.edn --limit 10
+bb blood:sync --help
+bb blood:sync --beads-file .beads/tasks.edn            # dry run
+bb blood:sync --beads-file .beads/tasks.edn --apply    # write
+bb blood:sync --beads-file .beads/tasks.edn --limit 10
+```
+
+`bb blood:watch` reads or records the latency baseline. The baseline path
+comes from `BLOOD_BENCH_BASELINE`, defaulting to
+`~/.theseus/blood_bench_baseline.edn`; `--save` benchmarks the trio and writes
+a new baseline, and the task exits 1 when the watch reports drift:
+
+```bash
+bb blood:watch
+bb blood:watch --save
+bb blood:watch --n 20
 ```
 
 ---
@@ -428,6 +463,7 @@ underneath it — still takes effect in a script that captured the map earlier.
 | `bu-verify` | Verify one named snippet inside source. | `blood-verify/verify-snippet!` |
 | `brepl-eval!` | Evaluate a Blood expression in a REPL session. | `blood-repl/eval!` |
 | `doctor!` | Health and latency report for the Blood toolchain. | `blood-doctor/doctor!` |
+| `watch!` | Check the hybrid toolchain against a saved latency baseline. | `blood-health-watch/check!` |
 | `helpers-doc` | This description of every helper. | — |
 
 `helpers-doc` and `bindings-map` both read from one private `helper-entries`
@@ -446,6 +482,10 @@ Notes:
 - `bbk-sync!` takes `[beads]` or `[beads opts]`; the opts carry `:dry-run?`
   `:cwd` `:bin` `:existing-tasks` plus anything `blood-bankai` accepts
   (`:timeout` `:extra-env`). One argument means an empty opts map.
+- `watch!` takes `[baseline-path]` or `[baseline-path opts]`; the opts carry
+  `:n`, `:plan`, `:bins`, `:max-regression-pct` and `:update-baseline?`. With
+  no baseline on disk the check reads healthy — a machine nobody has
+  baselined yet has nothing to have drifted from.
 - `bu-hash` returns `{:ok? bool :hash str-or-nil :err str}`; `bu-verify`
   returns `{:ok? bool :name str :out str :err str}`; `bu-lsp` returns the raw
   receipt plus `:diagnostics` (vector of `{:line :col :message :raw}`) and

@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.98.0 - 2026-12-28
+
+### Added — Wave 9: 23/23 Blood Roster, Live Subprocess Smoke Tests, Doctor Baseline Status & Docs (6-Worker Max Swarm, ADR 0300)
+
+Built via a 6-worker max-parallel **`theseus v2.97.0`** swarm with 100% disjoint file ownership:
+
+- **Test Roster Closure (`test/bb_agent/unit_runner.clj`):** Registered `blood-tasks-wire-test`, `blood-chat-watch-test`, and `blood-codemode-watch-test` (all **23/23** prior Blood suites now rostered; `bb test-roster`: `329` named / `329` required, `0` ghosts, `0` unparsed).
+- **Docs Sync (`docs/BLOOD_HYBRID.md`, `docs/INDEX.md`):** Added `watch!` row, `/blood watch [--save]`, `bb blood:sync`, `bb blood:watch`, updated live suite table (`23` suites / `360` tests / `1,993` assertions), and indexed ADR `0291`–`0300`.
+- **Live Subprocess Smoke Tests (`test/bb_agent/blood_watch_live_test.clj`, `test/bb_agent/blood_sync_live_test.clj`):** Verified `bb blood:watch --save --n 2` + check (baseline immutability, EDN shape; `3` tests / `24` assertions) and `bb blood:sync` dry-run (byte-identity, `list`-only invariant, graceful missing-binary; `6` tests / `19` assertions).
+- **Chat `/blood repl` Meta-Commands (`src/bb_agent/blood_chat.clj`, `test/bb_agent/blood_chat_repl_cmd_test.clj`):** Documented `:defs :reset :vm :native :help` in `usage-text` and verified forwarding + session atom mutation (`7` new tests / `65` assertions; `56` / `208` across all 4 chat suites).
+- **Doctor Baseline Status (`src/bb_agent/blood_doctor.clj`, `test/bb_agent/blood_doctor_baseline_test.clj`):** Opt-in non-failing `:baseline?` / `baseline-status` (`stat` only, never enters `:checks`) honoring `:baseline-path` > `BLOOD_BENCH_BASELINE` > `~/.theseus/blood_bench_baseline.edn` (`22` new tests / `95` assertions; `50` / `215` across both doctor suites).
+
+### Verification
+
+- `bb lint` on all modified/new Wave 9 Clojure files → **`errors: 0, warnings: 0`**, exit `0`.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.97.0 - 2026-12-27
 
 ### Added — Wave 8: ADRs `0291`–`0292`, `blood:sync`/`blood:watch`, Test Roster, Watch Surfaces & Docs (6-Worker Max Swarm, ADR 0299)

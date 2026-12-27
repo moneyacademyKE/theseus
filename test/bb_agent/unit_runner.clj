@@ -244,8 +244,10 @@
             [bb-agent.blood-bench-test]
             [bb-agent.blood-chat-sync-test]
             [bb-agent.blood-chat-test]
+            [bb-agent.blood-chat-watch-test]
             [bb-agent.blood-codemode-sync-test]
             [bb-agent.blood-codemode-test]
+            [bb-agent.blood-codemode-watch-test]
             [bb-agent.blood-doctor-test]
             [bb-agent.blood-health-watch-test]
             [bb-agent.blood-hybrid-e2e-test]
@@ -253,6 +255,7 @@
             [bb-agent.blood-repl-history-test]
             [bb-agent.blood-repl-test]
             [bb-agent.blood-sync-cli-test]
+            [bb-agent.blood-tasks-wire-test]
             [bb-agent.blood-telegram-wiring-test]
             [bb-agent.blood-unison-test]
             [bb-agent.blood-verify-test]
@@ -506,8 +509,10 @@
                      'bb-agent.blood-bench-test
                      'bb-agent.blood-chat-sync-test
                      'bb-agent.blood-chat-test
+                     'bb-agent.blood-chat-watch-test
                      'bb-agent.blood-codemode-sync-test
                      'bb-agent.blood-codemode-test
+                     'bb-agent.blood-codemode-watch-test
                      'bb-agent.blood-doctor-test
                      'bb-agent.blood-health-watch-test
                      'bb-agent.blood-hybrid-e2e-test
@@ -515,6 +520,7 @@
                      'bb-agent.blood-repl-history-test
                      'bb-agent.blood-repl-test
                      'bb-agent.blood-sync-cli-test
+                     'bb-agent.blood-tasks-wire-test
                      'bb-agent.blood-telegram-wiring-test
                      'bb-agent.blood-unison-test
                      'bb-agent.blood-verify-test

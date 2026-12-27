@@ -320,6 +320,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0297 — Wave 6: Backfilled ADRs, Beads-to-Bankai Sync, REPL History & Hybrid E2E Suite (`v2.95.0`)](adr/0297-v2-95-0-wave-6-adrs-bankai-sync-repl-history-and-e2e.md)
 - [ADR 0298 — Wave 7: REPL History CLI Wiring, Sync Surfaces, Latency Watch & `docs/INDEX.md` (`v2.96.0`)](adr/0298-v2-96-0-wave-7-repl-history-cli-sync-surfaces-health-watch-and-index.md)
 - [ADR 0299 — Wave 8: ADRs `0291`–`0292`, `blood:sync`/`blood:watch`, Test Roster, Watch Surfaces & Docs (`v2.97.0`)](adr/0299-v2-97-0-wave-8-adrs-0291-0292-tasks-roster-watch-and-docs.md)
+- [ADR 0300 — Wave 9: 23/23 Blood Roster, Live Subprocess Smoke Tests, Doctor Baseline Status & Docs (`v2.98.0`)](adr/0300-v2-98-0-wave-9-roster-live-smoke-tests-doctor-baseline-and-docs.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).
