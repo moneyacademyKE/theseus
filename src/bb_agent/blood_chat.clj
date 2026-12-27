@@ -1,0 +1,233 @@
+(ns bb-agent.blood-chat
+  "Chat-facing `/blood` command surface for Telegram and the CLI.
+
+  One concern: turn one chat line into plain text. The heavy lifting stays in
+  bb-agent.blood-doctor, bb-agent.blood-bankai, bb-agent.blood-unison and
+  bb-agent.blood-repl; this namespace only parses the line, picks the
+  delegate, and renders the receipt as something a human can read on a phone.
+
+  Parsing is pure (parse-command), rendering is total (handle-command! never
+  throws), and every delegate is reached through a plain var so tests can
+  with-redefs it instead of shelling out to a real binary."
+  (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-doctor :as doctor]
+            [bb-agent.blood-repl :as repl]
+            [bb-agent.blood-unison :as unison]
+            [clojure.string :as str]))
+
+;; ---------------------------------------------------------------------------
+;; Parsing (pure)
+;; ---------------------------------------------------------------------------
+
+(def ^:private blood-line
+  "A /blood command line: the literal prefix, an optional @bot suffix, and an
+  optional remainder."
+  #"^/blood(?:@[A-Za-z0-9_]+)?(?:\s+(.*))?$")
+
+(defn- tokens
+  "Whitespace-separated tokens of a command tail; empty for a blank tail."
+  [s]
+  (if (str/blank? (str s))
+    []
+    (vec (remove str/blank? (str/split (str s) #"\s+")))))
+
+(defn parse-command
+  "Parse one chat line into a plain map. Never throws, never calls out.
+
+  :command is one of
+
+    :help      bare `/blood`, `/blood help`, or `/blood` plus whitespace only
+    :doctor    `/blood doctor`
+    :bankai    `/blood bankai <args...>`  (:args holds the argv)
+    :unison    `/blood unison <args...>`  (:args holds the argv)
+    :repl      `/blood repl <expr>`       (:expr holds the whole remainder)
+    :unknown   a subcommand we do not own (:subcommand holds it)
+    :not-blood the line is not a /blood command at all
+
+  The expression after `repl` keeps its spaces - `assert triple(4) == 12` is
+  one expression, not three tokens. Args after bankai/unison are split on
+  whitespace, because they are argv."
+  [text]
+  (let [s (str/trim (str (or text "")))
+        m (re-matches blood-line s)]
+    (if-not m
+      {:command :not-blood :text s}
+      (let [tail (str/trim (or (nth m 1 nil) ""))
+            [sub & more] (tokens tail)
+            raw-sub (str sub)
+            sub (some-> sub str/lower-case)]
+        (cond
+          (str/blank? (str sub)) {:command :help :args []}
+          (= "help" sub) {:command :help :args []}
+          (= "doctor" sub) {:command :doctor :args []}
+          (= "bankai" sub) {:command :bankai :args (vec more)}
+          (= "unison" sub) {:command :unison :args (vec more)}
+          (= "repl" sub) {:command :repl
+                         :expr (str/trim (subs tail (count raw-sub)))}
+          :else {:command :unknown :subcommand sub :args (vec more)})))))
+
+;; ---------------------------------------------------------------------------
+;; Usage
+;; ---------------------------------------------------------------------------
+
+(defn usage-text
+  "The `/blood` usage block, as plain text."
+  []
+  (str/join
+   "\n"
+   ["/blood - Blood toolchain from chat"
+    ""
+    "  /blood doctor             health + latency report for the Blood toolchain"
+    "  /blood bankai <args...>   run the bloodbankai task-store binary"
+    "  /blood unison <args...>   run the bloodunison compiler bridge"
+    "  /blood repl <expr>        evaluate a Blood expression; the session persists"
+    "  /blood help               show this message"
+    ""
+    "Examples:"
+    "  /blood doctor"
+    "  /blood bankai list --human"
+    "  /blood unison version"
+    "  /blood repl assert triple(4) == 12"]))
+
+;; ---------------------------------------------------------------------------
+;; Rendering (total)
+;; ---------------------------------------------------------------------------
+
+(defn- safe
+  "Run f and turn any throw into a one-line message. Never throws."
+  [label f]
+  (try
+    (f)
+    (catch Throwable t
+      (str label " failed: " (or (ex-message t) (str t))))))
+
+(defn- render-receipt
+  "Render one adapter receipt as plain text.
+
+  A missing binary is a graceful sentence, not a stack trace. A failed run
+  shows its stderr and exit code; a successful run shows stdout."
+  [receipt binary]
+  (let [bin (str (:bin receipt))
+        err (str/trim (str (:err receipt)))
+        out (str/trim (str (:out receipt)))]
+    (cond
+      (= :binary-missing (:error receipt))
+      (str binary " binary not found"
+           (when-not (str/blank? bin) (str " at " bin))
+           ". Install it, or point the environment at it.")
+
+      (:ok? receipt)
+      (cond
+        (not (str/blank? out)) out
+        (some? (:data receipt)) (pr-str (:data receipt))
+        :else "(no output)")
+
+      :else
+      (let [lines (cond-> []
+                    (not (str/blank? err)) (conj err)
+                    (some? (:exit receipt)) (conj (str "exit " (:exit receipt))))]
+        (if (seq lines)
+          (str/join "\n" lines)
+          (str binary " command failed"))))))
+
+(defn- doctor-opts
+  "Doctor shares the binary run opts with the adapters it probes."
+  [opts]
+  (merge (select-keys opts [:bankai :unison :probes]) (:doctor opts)))
+
+(defn- doctor-text [opts]
+  (safe "blood doctor"
+        (fn []
+          (doctor/format-report (doctor/doctor! (doctor-opts opts))))))
+
+(defn- bankai-text [parsed opts]
+  (let [args (vec (:args parsed))]
+    (if (empty? args)
+      (str "Usage: /blood bankai <args...>\n\n" (usage-text))
+      (safe "blood bankai"
+            (fn []
+              (render-receipt (bankai/run-cmd! args (or (:bankai opts) {}))
+                              "bloodbankai"))))))
+
+(defn- unison-text [parsed opts]
+  (let [args (vec (:args parsed))]
+    (if (empty? args)
+      (str "Usage: /blood unison <args...>\n\n" (usage-text))
+      (safe "blood unison"
+            (fn []
+              (render-receipt (unison/run-cmd! args (or (:unison opts) {}))
+                              "bloodunison"))))))
+
+(defn- repl-session
+  "Resolve the REPL session.
+
+  An atom is dereferenced (and written back after a run, so definitions
+  persist), a map is used as it stands, and nothing at all means a fresh
+  session."
+  [opts]
+  (let [rs (:repl-session opts)]
+    (cond
+      (instance? clojure.lang.Atom rs)
+      {:atom rs :session (or @rs (repl/new-session {}))}
+
+      (map? rs)
+      {:atom nil :session rs}
+
+      :else
+      {:atom nil :session (repl/new-session {})})))
+
+(defn- repl-text [parsed opts]
+  (let [expr (str (:expr parsed))]
+    (if (str/blank? expr)
+      (str "Usage: /blood repl <expr>\n"
+           "Example: /blood repl assert triple(4) == 12")
+      (safe "blood repl"
+            (fn []
+              (let [{:keys [atom session]} (repl-session opts)
+                    receipt (repl/handle-command! session expr (or (:repl opts) {}))]
+                (when (and atom (some? (:session receipt)))
+                  (reset! atom (:session receipt)))
+                (let [out (str/trim (str (:out receipt)))
+                      err (str/trim (str (:err receipt)))]
+                  (cond
+                    (:ok? receipt) (if (str/blank? out) "(no output)" out)
+                    (= :binary-missing (:error receipt))
+                    (str "blood binary not found"
+                         (when-not (str/blank? err) (str ": " err))
+                         ". Install it, or point the environment at it.")
+                    (not (str/blank? err)) err
+                    :else "blood repl failed"))))))))
+
+(defn- unknown-text [parsed]
+  (str "Unknown /blood subcommand: " (:subcommand parsed)
+       "\n\n" (usage-text)))
+
+;; ---------------------------------------------------------------------------
+;; Entry point
+;; ---------------------------------------------------------------------------
+
+(defn handle-command!
+  "Run one `/blood` line and return the text to show the operator.
+
+  opts:
+
+    :repl-session  an atom holding a Blood REPL session, or a session map
+    :bankai        run opts forwarded to bb-agent.blood-bankai
+    :unison        run opts forwarded to bb-agent.blood-unison
+    :repl          run opts forwarded to bb-agent.blood-repl
+    :doctor        run opts forwarded to bb-agent.blood-doctor
+
+  Returns a string, always. A missing binary, an unknown subcommand and a
+  delegate that throws all come back as prose, never as a stack trace. An
+  empty string means the line was not a /blood command at all."
+  [text opts]
+  (let [opts (or opts {})
+        parsed (parse-command text)]
+    (case (:command parsed)
+      :not-blood ""
+      :help (usage-text)
+      :doctor (doctor-text opts)
+      :bankai (bankai-text parsed opts)
+      :unison (unison-text parsed opts)
+      :repl (repl-text parsed opts)
+      (unknown-text parsed))))

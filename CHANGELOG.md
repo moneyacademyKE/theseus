@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.93.0 - 2026-12-27
+
+### Added — Hybrid Schemas, `/blood` Chat Router, Latency Benchmark Harness & Code Mode Helpers (4-Worker Parallel Swarm, ADR 0295)
+
+Built via a 4-worker parallel **`theseus v2.92.0`** swarm (100% disjoint new files, zero collisions, all 4 workers completed in under 5 min):
+
+- **`tool/blood_schema.clj` (`src/bb_agent/tool/blood_schema.clj`):** OpenAI-compatible schemas (`definitions`) reading action enums directly from `bb-agent.tool.blood` (zero drift by construction), `tool-names`, and pure `validate-args`.
+- **`blood_chat.clj` (`src/bb_agent/blood_chat.clj`):** `/blood` Telegram/CLI router (`doctor`, `bankai <args...>`, `unison <args...>`, `repl <expr>`, `help`), `@bot`-tolerant, preserving raw expr text and graceful error rendering.
+- **`blood_bench.clj` (`src/bb_agent/blood_bench.clj`):** Cold-startup latency benchmark harness (`summarize`, `sample-call`, `bench-binary!`, `compare-hybrid!`, `format-comparison`). Live `n=5` measurement: `theseus` **`31.97 ms` p50** (`1.00×`), `bloodbankai` **`5.26 ms` p50** (**`6.08×`**), `bloodunison` **`3.46 ms` p50** (**`9.24×`**).
+- **`blood_codemode.clj` (`src/bb_agent/blood_codemode.clj`):** Concise workflow helpers (`bbk-prime`, `bbk-ready`, `bbk-create!`, `bbk-presets`, `bu-eval`, `bu-type`, `bu-hash`, `bu-lsp`, `bu-verify`, `brepl-eval!`, `doctor!`), single-source `helpers-doc`, and call-time-resolved `bindings-map`.
+
+### Verification
+
+- `bb-agent.tool-blood-schema-test` (`11` tests, `205` assertions) + `bb-agent.blood-chat-test` (`26` tests, `68` assertions) + `bb-agent.blood-bench-test` (`17` tests, `65` assertions) + `bb-agent.blood-codemode-test` (`9` tests, `70` assertions) → **`63` tests, `408` assertions, `0` failures, `0` errors**.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.92.0 - 2026-12-27
 
 ### Added — Full Babashka + Blood Hybrid Layer & Option A `blood-repl` (4-Worker Parallel Swarm, ADR 0294)

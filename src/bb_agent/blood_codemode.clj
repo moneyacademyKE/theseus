@@ -1,0 +1,162 @@
+(ns bb-agent.blood-codemode
+  "Ergonomic helpers for Code Mode / run_workflow scripts over the Blood
+  adapters.
+
+  One concern: give a workflow script short, memorable verbs instead of
+  adapter-qualified names. Every helper delegates to exactly one underlying
+  adapter call and hands back that call's receipt unchanged.
+
+  Two rules hold across the whole surface:
+    * A missing binary, a timeout, or a throwing adapter is a value, never an
+      exception. A helper whose adapter throws returns
+      {:ok? false :error :exception :err \"<message>\"}.
+    * Helpers invent no state. `brepl-eval!` is the only stateful one, and it
+      hands the session back inside its receipt.
+
+  `bindings-map` is the injection point: a symbol -> fn map a SCI or
+  run_workflow script can splice into its environment."
+  (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-verify :as bv]
+            [bb-agent.blood-repl :as brepl]
+            [bb-agent.blood-doctor :as doctor]
+            [clojure.string :as str]))
+
+(defn- safely
+  "Run `thunk` and turn a thrown exception into a uniform failure receipt, so
+  no adapter throw escapes into a workflow script."
+  [thunk]
+  (try
+    (thunk)
+    (catch Throwable t
+      {:ok? false
+       :error :exception
+       :err (str (or (ex-message t) t))})))
+
+;; ---------------------------------------------------------------------------
+;; bloodbankai - the task store
+;; ---------------------------------------------------------------------------
+
+(defn bbk-prime
+  "Read the bloodbankai briefing - the one-screen primer an agent reads
+  before it writes to the store."
+  ([] (bbk-prime {}))
+  ([opts] (safely #(bankai/prime opts))))
+
+(defn bbk-ready
+  "List the tasks an agent may start now, in policy order."
+  ([] (bbk-ready {}))
+  ([opts] (safely #(bankai/ready opts))))
+
+(defn bbk-create!
+  "File a new task in the bloodbankai store. `m` carries the task fields
+  (:title :description :priority :kind :parent :labels) and the run opts
+  (:bin :timeout :cwd :extra-env) in one map."
+  [m]
+  (safely #(bankai/create! m)))
+
+(defn bbk-presets
+  "List the built-in formula preset names."
+  ([] (bbk-presets {}))
+  ([opts] (safely #(bankai/formula-presets opts))))
+
+;; ---------------------------------------------------------------------------
+;; bloodunison / blood-verify - the compiler bridge
+;; ---------------------------------------------------------------------------
+
+(defn bu-eval
+  "Evaluate one expression with bloodunison."
+  ([expr] (bu-eval expr {}))
+  ([expr opts] (safely #(unison/eval-expr expr opts))))
+
+(defn bu-type
+  "Report the inferred type of one expression."
+  ([expr] (bu-type expr {}))
+  ([expr opts] (safely #(unison/type-expr expr opts))))
+
+(defn bu-hash
+  "Content hash of one expression: {:ok? bool :hash str-or-nil :err str}."
+  ([expr] (bu-hash expr {}))
+  ([expr opts] (safely #(bv/content-hash expr opts))))
+
+(defn bu-lsp
+  "LSP diagnostics for one file, parsed into {:line :col :message :raw} maps
+  with a :clean? verdict."
+  ([file] (bu-lsp file {}))
+  ([file opts] (safely #(bv/lsp-check-file! file opts))))
+
+(defn bu-verify
+  "Verify one named snippet inside `source`:
+  {:ok? bool :name str :out str :err str}."
+  ([name source] (bu-verify name source {}))
+  ([name source opts] (safely #(bv/verify-snippet! name source opts))))
+
+;; ---------------------------------------------------------------------------
+;; blood-repl - the Blood REPL session
+;; ---------------------------------------------------------------------------
+
+(defn brepl-eval!
+  "Evaluate a Blood expression in a REPL session; the receipt carries the
+  session back. With one argument the session starts fresh, with two it is
+  the session to continue."
+  ([expr] (brepl-eval! (brepl/new-session) expr))
+  ([session expr] (brepl-eval! session expr {}))
+  ([session expr opts] (safely #(brepl/eval! session expr opts))))
+
+;; ---------------------------------------------------------------------------
+;; blood-doctor - operator health
+;; ---------------------------------------------------------------------------
+
+(defn doctor!
+  "Operator health and latency report for the Babashka x Blood hybrid."
+  ([] (doctor! {}))
+  ([opts] (safely #(doctor/doctor! opts))))
+
+;; ---------------------------------------------------------------------------
+;; The helper list, the doc, and the injection map
+;; ---------------------------------------------------------------------------
+
+(def ^:private helper-entries
+  "The one list of helpers: [symbol one-line-description]. `helpers-doc` and
+  `bindings-map` both read from here, so the two cannot drift apart."
+  [['bbk-prime "Read the bloodbankai briefing - the store's one-screen primer."]
+   ['bbk-ready "List the tasks an agent may start now, in policy order."]
+   ['bbk-create! "File a new task in the bloodbankai store."]
+   ['bbk-presets "List the built-in formula preset names."]
+   ['bu-eval "Evaluate one expression with bloodunison."]
+   ['bu-type "Report the inferred type of one expression."]
+   ['bu-hash "Content hash of one expression."]
+   ['bu-lsp "LSP diagnostics for one file, parsed."]
+   ['bu-verify "Verify one named snippet inside source."]
+   ['brepl-eval! "Evaluate a Blood expression in a REPL session."]
+   ['doctor! "Health and latency report for the Blood toolchain."]
+   ['helpers-doc "This description of every helper."]])
+
+(def helpers-doc
+  "Every helper in this namespace, one line each: the symbol, then what it
+  does. Meant to be pasted into a workflow prompt or read from a script."
+  (str "bb-agent.blood-codemode helpers (Code Mode / run_workflow):\n\n"
+       (str/join "\n"
+                 (map (fn [[sym desc]]
+                        (format "  %-13s %s" (name sym) desc))
+                      helper-entries))))
+
+(def ^:private this-ns
+  "The namespace the helpers live in, captured at compile time. `*ns*` cannot
+  be used here: it is rebound to the caller's namespace, so resolving against
+  it would look the helpers up in the wrong place."
+  'bb-agent.blood-codemode)
+
+(defn bindings-map
+  "A symbol -> fn map for SCI / run_workflow injection.
+
+  Every value is a thin lambda over its helper var, so a redefined helper
+  (or a redefined adapter underneath it) still takes effect in a script that
+  captured this map earlier."
+  []
+  (into {}
+        (map (fn [[sym _]]
+               [sym (if (= sym 'helpers-doc)
+                      (fn [] helpers-doc)
+                      (fn [& args] (apply (ns-resolve this-ns sym) args)))]))
+        helper-entries))

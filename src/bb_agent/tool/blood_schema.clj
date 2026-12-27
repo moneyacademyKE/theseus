@@ -1,0 +1,195 @@
+(ns bb-agent.tool.blood-schema
+  "Provider schemas and pure argument validation for the two Blood tools.
+
+  Two jobs, one file:
+
+  1. `definitions` — the OpenAI function-calling schema the provider is
+     advertised for `blood_bankai` and `blood_unison`. The action enums are
+     READ from `bb-agent.tool.blood` (the dispatcher that owns the action
+     names), never restated here, so a new action cannot appear on one side
+     only.
+
+  2. `validate-args` — a pure check of a request's arguments against the same
+     rules the dispatcher enforces: the action must be one the tool accepts,
+     and the arguments that action requires must be present. It never touches
+     the filesystem and never runs a binary; it answers only \"would the
+     dispatcher reject this?\".
+
+  The per-action required arguments ARE stated here (the dispatcher spells
+  them inline at its call site), and `test/bb_agent/tool_blood_schema_test.clj`
+  gates them against the dispatcher's real behaviour — including the accepted
+  aliases — so the advertised schema and the handler cannot drift apart."
+  (:require [bb-agent.tool.blood :as blood]
+            [clojure.string :as str]))
+
+(def tool-names
+  "The tool names these schemas describe."
+  #{"blood_bankai" "blood_unison"})
+
+;; --- required arguments, per action ----------------------------------------
+;; Mirrors the `missing-arg` calls in the dispatcher. Each entry is
+;; [canonical-key alias-keys]; the aliases are the spellings the dispatcher's
+;; `first-present` accepts for the same value.
+
+(def ^:private bankai-required
+  {"show" [[:id [:id :task :task/id]]]
+   "create" [[:title [:title]]]
+   "snapshot" [[:name [:name :snapshot]]]})
+
+(def ^:private unison-required
+  {"eval" [[:expr [:expr :expression :code]]]
+   "type" [[:expr [:expr :expression :code]]]
+   "hash" [[:expr [:expr :expression :code]]]
+   "format" [[:expr [:expr :expression :code]]]
+   "lsp-diag" [[:file [:file :path]]]
+   "verify" [[:name [:name :item]]
+              [:source [:source :src]]]})
+
+;; --- schemas ----------------------------------------------------------------
+
+(def definitions
+  "OpenAI-compatible tool schemas for `blood_bankai` and `blood_unison`.
+
+  `action` is always required; the arguments each action needs are named in
+  the property descriptions, because a flat JSON Schema cannot express
+  \"required only for some actions\". The enum values come from the
+  dispatcher, so the advertised actions and the executable ones are the same
+  set by construction."
+  [{:type "function"
+    :function
+    {:name "blood_bankai"
+     :description (str "Drive the BloodBankAI task store: prime the store, list and "
+                       "ready its tasks, show one task, create a task, inspect the "
+                       "pipeline and formula presets, take a snapshot, and list branches.")
+     :parameters
+     {:type "object"
+      :properties
+      {"action" {:type "string"
+                 :enum (vec (sort blood/bankai-actions))
+                 :description "The bloodbankai action to run: branch-list, create, formula-presets, list, pipeline, prime, ready, show, snapshot."}
+       "title" {:type "string"
+                :description "Title of the task to create. Required for action `create`."}
+       "id" {:type "string"
+             :description "Id of the task to show. Required for action `show`."}
+       "name" {:type "string"
+               :description "Name of the snapshot to create. Required for action `snapshot`."}
+       "label" {:type "string"
+                :description "Label filter for actions `list` and `ready`."}
+       "human?" {:type "boolean"
+                 :description "Render the `list` output as human-readable text instead of JSON."}
+       "bin" {:type "string"
+               :description "Path to the bloodbankai binary. Defaults to $BLOODBANKAI_BIN, then the native install."}
+       "timeout" {:type "integer"
+                  :description "Timeout in milliseconds for the native call."}
+       "cwd" {:type "string"
+              :description "Working directory for the native call."}
+       "extra-env" {:type "object"
+                    :description "Extra environment variables for the native call."}}
+      :required ["action"]}}}
+   {:type "function"
+    :function
+    {:name "blood_unison"
+     :description (str "Work with the BloodUnison toolchain: report the version, "
+                       "evaluate an expression, infer its type, hash it, format it, "
+                       "diagnose a file over LSP, verify a named item against source, "
+                       "and read or record metrics.")
+     :parameters
+     {:type "object"
+      :properties
+      {"action" {:type "string"
+                 :enum (vec (sort blood/unison-actions))
+                 :description "The bloodunison action to run: eval, format, hash, lsp-diag, metrics, type, verify, version."}
+       "expr" {:type "string"
+               :description "Expression to work on. Required for actions `eval`, `type`, `hash`, `format`."}
+       "file" {:type "string"
+               :description "Path of the file to diagnose. Required for action `lsp-diag`."}
+       "source" {:type "string"
+                 :description "Source text the item is checked against. Required for action `verify`."}
+       "name" {:type "string"
+               :description "Name of the item to verify. Required for action `verify`; optional for action `metrics`."}
+       "value" {:type "string"
+                :description "Value to record for action `metrics`."}
+       "bin" {:type "string"
+               :description "Path to the bloodunison binary. Defaults to $BLOODUNISON_BIN, then the native install."}
+       "timeout" {:type "integer"
+                  :description "Timeout in milliseconds for the native call."}
+       "cwd" {:type "string"
+              :description "Working directory for the native call."}
+       "extra-env" {:type "object"
+                    :description "Extra environment variables for the native call."}}
+      :required ["action"]}}}])
+
+;; --- validation -------------------------------------------------------------
+
+(defn- action-of
+  "The action a request names, mirroring `bb-agent.tool.blood/action-of`:
+  `:action`, else `:command`, else the string key \"action\"; a keyword is
+  named, a string is trimmed, and a blank value means no action at all."
+  [args]
+  (let [a (or (:action args) (:command args) (get args "action"))]
+    (cond
+      (nil? a) nil
+      (keyword? a) (name a)
+      (string? a) (let [t (str/trim a)] (when (seq t) t))
+      :else nil)))
+
+(defn- present?
+  "True when one of `ks` carries a usable value — the dispatcher's
+  `first-present` rule: not nil, and not a blank string."
+  [args ks]
+  (boolean
+   (some (fn [k]
+           (let [v (get args k)]
+             (and (some? v) (not (and (string? v) (str/blank? v))))))
+         ks)))
+
+(defn- actions-for
+  "The actions a tool accepts, or an empty set for an unknown tool."
+  [tool-name]
+  (case tool-name
+    "blood_bankai" blood/bankai-actions
+    "blood_unison" blood/unison-actions
+    #{}))
+
+(defn- required-for
+  "The [canonical-key alias-keys] entries an action requires, in the order the
+  dispatcher checks them."
+  [tool-name action]
+  (case tool-name
+    "blood_bankai" (get bankai-required action)
+    "blood_unison" (get unison-required action)
+    nil))
+
+(defn validate-args
+  "Pure check of a Blood tool request's arguments.
+
+  Returns `{:ok? true :error nil}` when the request names a known tool, a
+  known action, and supplies every argument that action requires (in any of
+  the spellings the dispatcher accepts); otherwise `{:ok? false :error
+  \"...\"}` naming what is wrong. It inspects nothing else: optional
+  arguments are never judged, and no binary is ever run."
+  [tool-name args]
+  (let [args (if (map? args) args {})
+        action (action-of args)]
+    (cond
+      (not (contains? tool-names tool-name))
+      {:ok? false
+       :error (str "Unknown tool " (pr-str tool-name) ". Supported: "
+                   (str/join ", " (sort tool-names)))}
+
+      (nil? action)
+      {:ok? false
+       :error (str tool-name " requires :action. Supported: "
+                   (str/join ", " (sort (actions-for tool-name))))}
+
+      (not (contains? (actions-for tool-name) action))
+      {:ok? false
+       :error (str "Unknown action " (pr-str action) " for " tool-name ". Supported: "
+                   (str/join ", " (sort (actions-for tool-name))))}
+
+      :else
+      (if-let [missing (first (filter (fn [[_ aliases]] (not (present? args aliases)))
+                                     (required-for tool-name action)))]
+        {:ok? false
+         :error (str tool-name " action " action " requires :" (name (first missing)))}
+        {:ok? true :error nil}))))
