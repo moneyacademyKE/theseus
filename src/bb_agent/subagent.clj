@@ -145,20 +145,61 @@
     (try (platform/delete-tree-safe! wt-dir) (catch Exception e (recovered/report! :bb-agent.subagent/remove-worktree! e)))))
 
 (def ^:private max-worktree-diff-chars 8000)
+(def ^:private max-untracked-preview-chars 1500)
+
+(defn- parse-status-line
+  "Parse a `git status --short` line into {:code :path}, handling renames (`R  old -> new`)."
+  [line]
+  (when (> (count line) 3)
+    (let [code (subs line 0 2)
+          rest-s (str/trim (subs line 3))
+          path (if (and (str/starts-with? code "R") (str/includes? rest-s " -> "))
+                 (last (str/split rest-s #" -> "))
+                 rest-s)
+          unquoted (if (and (str/starts-with? path "\"") (str/ends-with? path "\"") (>= (count path) 2))
+                     (subs path 1 (dec (count path)))
+                     path)]
+      {:code code :path unquoted})))
+
+(defn- untracked-diff-snippet
+  "Render a bounded unified-style preview for a newly created untracked file."
+  [wt-dir rel-path]
+  (try
+    (let [f (fs/path wt-dir rel-path)]
+      (when (fs/regular-file? f)
+        (let [raw (slurp (str f))
+              clipped (if (> (count raw) max-untracked-preview-chars)
+                        (str (subs raw 0 max-untracked-preview-chars) "\n... [file truncated]")
+                        raw)
+              lines (str/split-lines clipped)]
+          (str "diff --git a/" rel-path " b/" rel-path "\n"
+               "new file\n"
+               "--- /dev/null\n"
+               "+++ b/" rel-path "\n"
+               (str/join "\n" (map #(str "+" %) lines))))))
+    (catch Exception _ nil)))
 
 (defn capture-worktree-diff
-  "Inspect `wt-dir` via git status/diff and return bounded {:worktree/changed-files :worktree/diff-stat :worktree/diff}."
+  "Inspect `wt-dir` via git status/diff and return bounded {:worktree/changed-files :worktree/diff-stat :worktree/diff},
+   including bounded previews for newly created untracked files."
   [wt-dir]
   (try
     (let [st (p/sh {:dir wt-dir} "git" "status" "--short")
-          changed (->> (str/split-lines (str (:out st)))
+          entries (->> (str/split-lines (str (:out st)))
                        (remove str/blank?)
-                       (mapv #(str/trim (if (> (count %) 3) (subs % 3) %))))
+                       (keep parse-status-line)
+                       vec)
+          changed (mapv :path entries)
+          untracked (mapv :path (filter #(= "??" (:code %)) entries))
           stat-out (str/trim (str (:out (p/sh {:dir wt-dir} "git" "diff" "--stat"))))
-          raw-diff (str (:out (p/sh {:dir wt-dir} "git" "diff")))
-          clipped (if (> (count raw-diff) max-worktree-diff-chars)
-                    (str (subs raw-diff 0 max-worktree-diff-chars) "\n... [diff truncated]")
-                    raw-diff)]
+          tracked-diff (str (:out (p/sh {:dir wt-dir} "git" "diff")))
+          untracked-diffs (->> untracked
+                               (keep #(untracked-diff-snippet wt-dir %))
+                               (str/join "\n"))
+          combined (str/trim (str/join "\n" (remove str/blank? [tracked-diff untracked-diffs])))
+          clipped (if (> (count combined) max-worktree-diff-chars)
+                    (str (subs combined 0 max-worktree-diff-chars) "\n... [diff truncated]")
+                    combined)]
       (cond-> {:worktree/changed-files changed}
         (not (str/blank? stat-out)) (assoc :worktree/diff-stat stat-out)
         (not (str/blank? clipped)) (assoc :worktree/diff clipped)))
@@ -177,6 +218,7 @@
        {:ok? (zero? (:exit res)) :removed (count (or remove-paths []))}))))
 
 (def default-max-depth 3)
+(def default-max-concurrent 6)
 
 (def role-presets
   "Typed subagent role presets (ADRs 0117, 0124): delegates to `bb-agent.archetypes`
@@ -190,6 +232,27 @@
 
 (defn- resolve-role [role]
   (archetypes/resolve-archetype role))
+
+(defn parallel-safe?
+  "True when a `spawn_subagent` args map is isolated enough for concurrent execution:
+   either explicitly `:read_only`, using a read-only role preset, or isolated in a
+   git `:worktree`."
+  [args]
+  (let [m (if (map? args) args {})
+        ro? (or (true? (:read_only m)) (true? (get m "read_only")))
+        wt? (or (true? (:worktree m)) (true? (get m "worktree")))
+        role-spec (resolve-role (or (:role m) (get m "role")))]
+    (boolean (or ro? wt? (:read-only? role-spec)))))
+
+(defn lease-spec
+  "Compute {:resource :mode} for a subagent run so non-worktree writers actually
+   contend on a shared workspace lease instead of a self-unique key."
+  [{:keys [id parent-cwd child-cwd read-only? use-wt? explicit-resource]}]
+  (cond
+    explicit-resource {:resource (str explicit-resource) :mode :exclusive}
+    read-only?        {:resource (str "workspace:" parent-cwd) :mode :shared}
+    use-wt?           {:resource (str "worktree:" id ":" child-cwd) :mode :exclusive}
+    :else             {:resource (str "workspace:" parent-cwd) :mode :exclusive}))
 
 (defn- parent-handoff-text
   "Build a bounded parent-session handoff string from the parent session's
@@ -234,7 +297,7 @@
         allow-nesting? (boolean (:subagent/allow-nesting cfg))
         max-depth (max 1 (long (or (:subagent/max-depth cfg) default-max-depth)))
         read-only? (boolean (or read_only (:read-only? role-spec)))
-        cap (long (or (:subagent/max-concurrent cfg) 2))]
+        cap (long (or (:subagent/max-concurrent cfg) default-max-concurrent))]
     (cond
       (str/blank? prompt-s)
       {:tool/name "spawn_subagent" :status :error :executed? false
@@ -301,9 +364,14 @@
                                 read-only? (assoc :mode :plan)
                                 (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
                                 parent-exp (assoc :security/exposure parent-exp))
-                    lease-res (or (:lease/resource cfg) (str "subagent:" id ":" child-cwd))]
-                (reset! lease-res-a lease-res)
-                (try (blackboard/acquire-lease! lease-res owner-id {:mode :exclusive :ttl-ms 300000})
+                    {:keys [resource mode]} (lease-spec {:id id
+                                                         :parent-cwd parent-cwd
+                                                         :child-cwd child-cwd
+                                                         :read-only? read-only?
+                                                         :use-wt? use-wt?
+                                                         :explicit-resource (:lease/resource cfg)})]
+                (reset! lease-res-a resource)
+                (try (blackboard/acquire-lease! resource owner-id {:mode mode :ttl-ms 300000})
                      (catch Exception e
                        (binding [*out* *err*] (println (str "[subagent] lease acquire: " (.getMessage e))))))
                 (let [turn (runner child-cfg prompt-s)

@@ -27,6 +27,7 @@
             [bb-agent.session-journal :as journal]
             [bb-agent.session-ops :as session-ops]
             [bb-agent.skill :as skill]
+            [bb-agent.subagent :as subagent]
             [bb-agent.tool :as tool]
             [bb-agent.tool-repeat :as tool-repeat]
             [bb-agent.tools :as tools]
@@ -989,48 +990,66 @@
                                     (assoc turn :turn/ok false)
                                     (loop-break/chain-exhausted-message r-tool threshold pending tried-n)
                                     (:usage response)))))
-                 (let [can-parallel-read?
-                       (and (>= (count tool-requests) 2)
-                            (every? (fn [req]
-                                      (let [tname (:tool/name req)
-                                            k [tname (canonical-args (:tool/args req))]
-                                            decision-req (if (and (nil? (:approval/policy req))
+                 (let [decision-ok? (fn [req]
+                                      (let [decision-req (if (and (nil? (:approval/policy req))
                                                                   (:approval/mode round-cfg))
                                                            (assoc req :approval/policy (:approval/mode round-cfg))
                                                            req)]
+                                        (= :approved (tool/approval-decision decision-req))))
+                       can-parallel-read?
+                       (and (>= (count tool-requests) 2)
+                            (every? (fn [req]
+                                      (let [tname (:tool/name req)
+                                            k [tname (canonical-args (:tool/args req))]]
                                         (and (contains? cacheable-read-tools tname)
                                              (not (contains? read-cache k))
                                              (not (and (pos? (get seen-calls k 0))
                                                        (>= (get seen-calls k 0) (dec nudge-threshold))))
-                                             (= :approved (tool/approval-decision decision-req)))))
+                                             (decision-ok? req))))
                                     tool-requests))
+                       can-parallel-swarm?
+                       (and (>= (count tool-requests) 2)
+                            (every? (fn [req]
+                                      (and (= "spawn_subagent" (:tool/name req))
+                                           (subagent/parallel-safe? (:tool/args req))
+                                           (decision-ok? req)))
+                                    tool-requests))
+                       swarm-cap (max 1 (long (or (:subagent/max-concurrent active-cfg)
+                                                  subagent/default-max-concurrent)))
                        {:keys [results cache exp]}
                        (cond
-                         can-parallel-read?
-                         (let [futs (mapv (fn [req]
-                                            (let [tname (:tool/name req)]
-                                              (safe-emit active-cfg {:status :tool/call :tool tname :args (:tool/args req)})
-                                              (future
-                                                (try
-                                                  (tool/handle-tool-request req (assoc round-cfg :security/exposure exposure))
-                                                  (catch Exception e
-                                                    {:tool/name tname
-                                                     :status :error
-                                                     :executed? false
-                                                     :error/message (or (ex-message e) (.getName (class e)))})))))
-                                          tool-requests)
-                               par-results (mapv deref futs)]
+                         (or can-parallel-read? can-parallel-swarm?)
+                         (let [chunk-size (if can-parallel-swarm? swarm-cap (count tool-requests))
+                               par-results
+                               (vec
+                                (mapcat
+                                 (fn [wave]
+                                   (let [futs (mapv (fn [req]
+                                                      (let [tname (:tool/name req)]
+                                                        (safe-emit active-cfg {:status :tool/call :tool tname :args (:tool/args req)})
+                                                        (future
+                                                          (try
+                                                            (tool/handle-tool-request req (assoc round-cfg :security/exposure exposure))
+                                                            (catch Exception e
+                                                              {:tool/name tname
+                                                               :status :error
+                                                               :executed? false
+                                                               :error/message (or (ex-message e) (.getName (class e)))})))))
+                                                    wave)]
+                                     (mapv deref futs)))
+                                 (partition-all chunk-size tool-requests)))]
                            (reset! heartbeat (System/currentTimeMillis))
                            (reduce
                             (fn [{:keys [results cache exp]} [req result]]
                               (let [tname (:tool/name req)
                                     k [tname (canonical-args (:tool/args req))]
+                                    cacheable? (contains? cacheable-read-tools tname)
                                     [exp* _scan] (sec/note-exposure exp tname result)]
                                 (safe-emit active-cfg {:status :tool/done
                                                        :tool tname
                                                        :args {:ok? (= :ok (:status result))}})
                                 {:results (conj results result)
-                                 :cache (if (= :ok (:status result))
+                                 :cache (if (and cacheable? (= :ok (:status result)))
                                           (assoc cache k result)
                                           cache)
                                  :exp exp*}))

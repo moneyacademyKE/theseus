@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.89.0 - 2026-12-27
+
+### Improved — Parallel Swarm Fan-Out, Untracked Worktree Diffs, Workspace Leases & Schema Parity (ADR 0291)
+
+- **Bounded Parallel `spawn_subagent` Fan-Out (`src/bb_agent/core.clj`, `src/bb_agent/subagent.clj`):** Added `subagent/parallel-safe?` and extended `core.clj`'s parallel execution seam so turns emitting multiple isolated `spawn_subagent` calls (`:read_only true`, read-only `:role`, or `:worktree true`) execute concurrently in bounded waves up to `:subagent/max-concurrent` instead of serializing one-by-one. Guarded `read-cache` writes so `spawn_subagent` results are never cached as read-tool responses.
+- **Raised Default Concurrency (`src/bb_agent/subagent.clj`):** Added `default-max-concurrent` (`2` → `6`) to unblock real multi-worker waves without hitting premature capacity refusals.
+- **Complete Worktree Diffs (`src/bb_agent/subagent.clj`):** `capture-worktree-diff` now includes bounded previews for newly created untracked files (`??`) and parses `git status --short` renames (`R  old -> new`) and quoted paths cleanly.
+- **Real Workspace Lease Contention (`src/bb_agent/subagent.clj`):** Added `subagent/lease-spec` so non-worktree writers contend on a shared `workspace:<parent-cwd>` exclusive lease (instead of a self-unique `subagent:<id>:<cwd>` key that never conflicted); read-only calls take a `:shared` lease, and worktree calls stay isolated.
+- **Tool Schema Parity (`src/bb_agent/tools.clj`):** Exposed `read_only` on the `spawn_subagent` JSON schema and corrected `max_rounds` documentation (`1-12, default 8` → `1-36, default 24`) to match runtime behavior.
+
+### Verification
+
+- `bb -e ...`: `bb-agent.swarm-parallel-test`, `bb-agent.plan-and-subagent-test`, `bb-agent.v154-git-control-write-guard-and-subagent-bounds-test` → `13` tests, `97` assertions, `0` failures, `0` errors (including a 3-way `CountDownLatch` concurrency proof).
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.88.0 - 2026-12-27
 
 ### Improved — Polyglot Smart Shell Timeouts, Append Seam Echo, & Taste Log Hygiene (ADR 0290)
