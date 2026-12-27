@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.94.0 - 2026-12-27
+
+### Added — End-to-End Hybrid Wiring: `discover_tools`, `bb blood:*`, Telegram `/blood`, & `docs/BLOOD_HYBRID.md` (4-Worker Swarm, ADR 0296)
+
+- **`discover_tools` Schema Wiring (`src/bb_agent/tools.clj`, `src/bb_agent/tool/blood_schema.clj`, `src/bb_agent/tool/blood.clj`):** Wired `blood_bankai` and `blood_unison` schemas into `tools/definitions` + `tools/optional-tools`. Moved `bankai-actions` and `unison-actions` into the pure leaf `blood_schema.clj` (re-exported by `tool/blood.clj`), eliminating the `tool.common → tools → blood-schema → blood → tool.common` require cycle caught by Worker 3.
+- **Babashka Tasks (`bb.edn`):** Added `blood:doctor`, `blood:bench` (`-- N`), and `blood:repl` (single-shot or stateful stdin loop).
+- **Telegram `/blood` Command (`src/bb_agent/telegram_intake.clj`):** Wired `/blood` (including `/blood@theseus_bot`) to `blood-chat/handle-command!` with `/beads`-equivalent operator gating (`doctor`/`help` open; `repl`/`bankai`/`unison` operator-only) and per-session REPL state.
+- **Reference Docs (`docs/BLOOD_HYBRID.md`):** Complete 366-line empirical reference covering architecture, all 10 modules, measured cold-startup benchmarks, `/blood` usage, `blood-repl`, Code Mode `bindings-map`, and zero-dep degradation.
+
+### Verification
+
+- `bb-agent.tool-blood-schema-wiring-test` + `tool-blood-schema-test` + `tool-blood-test` + `blood-telegram-wiring-test` + `blood-chat-test` → **`60` tests, `522` assertions, `0` failures, `0` errors**.
+- Live `bb blood:doctor`, `bb blood:bench -- 2`, and `bb blood:repl "assert 1u64 == 1u64"` → all exit `0`.
+- `bb certify` → `100/100 (Grade A+)`, all 6 gates PASS (`zero-new-deps`, `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
+
 ## v2.93.0 - 2026-12-27
 
 ### Added — Hybrid Schemas, `/blood` Chat Router, Latency Benchmark Harness & Code Mode Helpers (4-Worker Parallel Swarm, ADR 0295)

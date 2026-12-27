@@ -19,8 +19,15 @@
   them inline at its call site), and `test/bb_agent/tool_blood_schema_test.clj`
   gates them against the dispatcher's real behaviour — including the accepted
   aliases — so the advertised schema and the handler cannot drift apart."
-  (:require [bb-agent.tool.blood :as blood]
-            [clojure.string :as str]))
+  (:require [clojure.string :as str]))
+
+(def bankai-actions
+  "Actions `blood_bankai` accepts; each maps to one bloodbankai verb group."
+  #{"prime" "list" "ready" "show" "create" "pipeline" "formula-presets" "snapshot" "branch-list"})
+
+(def unison-actions
+  "Actions `blood_unison` accepts; each maps to one bloodunison subcommand."
+  #{"version" "eval" "type" "hash" "format" "lsp-diag" "verify" "metrics"})
 
 (def tool-names
   "The tool names these schemas describe."
@@ -65,7 +72,7 @@
      {:type "object"
       :properties
       {"action" {:type "string"
-                 :enum (vec (sort blood/bankai-actions))
+                 :enum (vec (sort bankai-actions))
                  :description "The bloodbankai action to run: branch-list, create, formula-presets, list, pipeline, prime, ready, show, snapshot."}
        "title" {:type "string"
                 :description "Title of the task to create. Required for action `create`."}
@@ -97,7 +104,7 @@
      {:type "object"
       :properties
       {"action" {:type "string"
-                 :enum (vec (sort blood/unison-actions))
+                 :enum (vec (sort unison-actions))
                  :description "The bloodunison action to run: eval, format, hash, lsp-diag, metrics, type, verify, version."}
        "expr" {:type "string"
                :description "Expression to work on. Required for actions `eval`, `type`, `hash`, `format`."}
@@ -147,8 +154,8 @@
   "The actions a tool accepts, or an empty set for an unknown tool."
   [tool-name]
   (case tool-name
-    "blood_bankai" blood/bankai-actions
-    "blood_unison" blood/unison-actions
+    "blood_bankai" bankai-actions
+    "blood_unison" unison-actions
     #{}))
 
 (defn- required-for

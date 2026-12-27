@@ -481,6 +481,31 @@
    archetypes {:doc "List talk-grounded agent archetypes, read-only flags, and primary lineages."
                :requires ([bb-agent.archetypes :as arch])
                :task (doseq [line (arch/summary-lines)] (println line))}
+   blood:doctor {:doc "Blood hybrid health report: are the native binaries here, and what does one round trip cost? Usage: bb blood:doctor"
+                 :requires ([bb-agent.blood-doctor :as doctor])
+                 :task (println (doctor/format-report (doctor/doctor!)))}
+   blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples]"
+                :requires ([bb-agent.blood-bench :as bench])
+                :task (let [n (or (try (parse-long (first (remove #{"--"} *command-line-args*)))
+                                  (catch Exception _ nil))
+                            5)]
+                        (println (bench/format-comparison (bench/compare-hybrid! {:n n}))))}
+   blood:repl {:doc "Blood REPL: evaluate one expression, or read REPL lines from stdin. Usage: bb blood:repl \"assert 1u64 == 1u64\""
+               :requires ([bb-agent.blood-repl :as repl] [clojure.string :as str])
+               :task (let [args (remove #{"--"} *command-line-args*)
+                           show (fn [r]
+                                  (print (:out r))
+                                  (when-not (str/blank? (:err r))
+                                    (binding [*out* *err*] (println (:err r)))))]
+                       (if (seq args)
+                         (let [r (repl/handle-command! (repl/new-session) (str/join " " args))]
+                           (show r)
+                           (when-not (:ok? r) (System/exit 1)))
+                         (loop [session (repl/new-session)]
+                           (when-let [line (read-line)]
+                             (let [r (repl/handle-command! session line)]
+                               (show r)
+                               (recur (:session r)))))))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]

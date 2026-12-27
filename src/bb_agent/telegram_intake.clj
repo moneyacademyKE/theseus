@@ -11,6 +11,7 @@
             [bb-agent.autonomy :as autonomy]
             [bb-agent.beads :as beads]
             [bb-agent.blackboard :as blackboard]
+            [bb-agent.blood-chat :as blood-chat]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.config :as config]
             [bb-agent.context-budget :as cb]
@@ -258,6 +259,12 @@
                     (str/starts-with? t "/beads "))))
     :beads
 
+    ;; /blood is routed by the chat parser itself, so the router and the
+    ;; handler accept exactly the same lines - one seam, no drift.
+    (and text
+         (not= :not-blood (:command (blood-chat/parse-command text))))
+    :blood
+
     (and text (let [t (str/trim text)]
                 (= "/modes" t)))
     :modes
@@ -425,10 +432,33 @@
 (def ^:private read-only-chat-commands
   "Commands safe for non-operator group participants. All other commands
    (including /model, /mode, /policy, /undo, /orchestrate, /heal, /breakers,
-   /outbox, /new, /remember, /forget) require `:operator? true`. `:beads`
-   enforces `:operator?` internally for mutating subcommands."
+   /outbox, /new, /remember, /forget) require `:operator? true`. `:beads` and
+   `:blood` enforce `:operator?` internally for mutating subcommands."
   #{:doctor :deck :what-changed :anti-slop :modes :checkpoints :diff
-    :budget :stats :usage :plan :goal-retired :codemode :zine :skills :autonomy :help :beads})
+    :budget :stats :usage :plan :goal-retired :codemode :zine :skills :autonomy :help
+    :beads :blood})
+
+;; One Blood REPL atom per chat session, so `/blood repl` keeps its
+;; definitions between messages.
+(defonce ^:private blood-repl-sessions (atom {}))
+
+(def ^:private blood-code-subcommands
+  "Blood subcommands that run code or write to a store. Everyone else gets
+   help and a health report."
+  #{:bankai :unison :repl})
+
+(defn- blood-repl-session
+  "The Blood REPL session atom for one chat session, or nil when the
+   session has no id to key it by."
+  [session-id]
+  (when (and (string? session-id) (not (str/blank? session-id)))
+    (or (get @blood-repl-sessions session-id)
+        (get (swap! blood-repl-sessions
+                    (fn [m]
+                      (if (contains? m session-id)
+                        m
+                        (assoc m session-id (atom nil)))))
+             session-id))))
 
 (defn handle-chat-command
   "Answer a chat command without an LLM turn. Public: shared verbatim
@@ -466,6 +496,17 @@
                      targets (if (str/blank? arg) ["src" "test"] (str/split arg #"\s+"))]
                  (anti-slop/format-report (anti-slop/scan-paths targets)))
     :beads (beads/handle-command! text (beads/repo-root) opts)
+    :blood (let [parsed (blood-chat/parse-command text)
+                 ;; Same gate as /beads: a mutating blood subcommand needs
+                 ;; :operator? true, and a missing operator flag is no
+                 ;; operator (fail closed).
+                 operator? (boolean (:operator? opts))]
+             (if (and (not operator?)
+                      (contains? blood-code-subcommands (:command parsed)))
+               "🔒 Operator only: this command modifies state or configuration."
+               (blood-chat/handle-command! text
+                                          {:operator? operator?
+                                           :repl-session (blood-repl-session session-id)})))
     :modes (modes/format-modes-list session-id)
     :mode (let [arg (str/trim (str/replace (str (or text "")) #"^/mode(?:@\S+)?\s*" ""))]
             (if (str/blank? arg)

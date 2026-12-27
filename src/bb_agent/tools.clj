@@ -7,7 +7,24 @@
             [bb-agent.workflow-helpers :as wf-helpers]
             [bb-agent.workspace-tool-schemas :as workspace]))
 
-(def definitions
+;; The Blood tool schemas (`blood_bankai`, `blood_unison`) live in
+;; `bb-agent.tool.blood-schema`. They cannot come in through the `:require`
+;; form above: that module pulls `bb-agent.tool.blood` -> `bb-agent.tool.common`
+;; -> `bb-agent.tools`, and a load cycle is an error, not a warning. Resolve it
+;; here instead — after this namespace exists, so the schemas still land in
+;; `definitions` eagerly and the registry stays one source of truth.
+(require '[bb-agent.tool.blood-schema :as blood-schema])
+
+(def ^:private blood-schema-definitions
+  "The Blood tool schemas, owned by `bb-agent.tool.blood-schema`."
+  blood-schema/definitions)
+
+(def ^:private blood-schema-tool-names
+  "The tool names the Blood schemas describe."
+  blood-schema/tool-names)
+
+(def ^:private base-definitions
+  "Every tool definition except the ones owned by a schema module."
   (into workspace/definitions
    [{:type "function"
     :function
@@ -344,14 +361,20 @@
       :required ["action"]}}}
    ]))
 
+(def definitions
+  "Every tool definition advertised to the provider: the workspace and
+   Theseus-specific tools, plus the Blood tool schemas owned by
+   `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`)."
+  (into base-definitions blood-schema-definitions))
+
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per
    deployment (owner directive 2026-11-12 — \"these new capabilities are low
    priority. they should be optional\"). They are absent from every provider
    prompt and refused at dispatch until config.edn opts in:
 
-     :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\"]"
-  #{"web_search" "browser_read" "a2a_task"})
+     :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\" \"blood_bankai\" \"blood_unison\"]"
+  (into #{"web_search" "browser_read" "a2a_task"} blood-schema-tool-names))
 
 (defn- enabled-set
   "Names cfg opted into. Strings and keywords both work (:web_search ==

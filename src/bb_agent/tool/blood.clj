@@ -11,16 +11,17 @@
   `common/error-result` rather than an exception"
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.tool.blood-schema :as blood-schema]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
 
 (def bankai-actions
   "Actions `blood_bankai` accepts; each maps to one bloodbankai verb group."
-  #{"prime" "list" "ready" "show" "create" "pipeline" "formula-presets" "snapshot" "branch-list"})
+  blood-schema/bankai-actions)
 
 (def unison-actions
   "Actions `blood_unison` accepts; each maps to one bloodunison subcommand."
-  #{"version" "eval" "type" "hash" "format" "lsp-diag" "verify" "metrics"})
+  blood-schema/unison-actions)
 
 ;; --- arg plumbing -----------------------------------------------------------
 
