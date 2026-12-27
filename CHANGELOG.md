@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.86.0 - 2026-12-27
+
+### Fixed — Self-Heal Nudge on Phantom XML/DSML Tool Markup & Honest Exhaustion Message (ADR 0288)
+
+- **2-Strike Self-Heal Nudge (`src/bb_agent/core.clj`):** When `:phantom-xml` fires on a single-provider session (no fallback chain), nudge the model up to twice to re-emit via structured `tool_calls` instead of terminating the turn on strike 1.
+- **Honest Exhaustion Message (`src/bb_agent/loop_break.clj`):** `chain-exhausted-message` no longer renders empty backticks (`` `` ``) or an empty `dropped call:` when `tool-name` is nil (phantom-XML exhaustion); it reports the raw XML/DSML pseudo-tool failure accurately.
+
+### Verification
+
+- `bb lint`: `{:errors 0, :warnings 0, :exit 0}`
+- `v286-phantom-xml-self-heal-nudge-and-honest-exhaustion`: `{:tests 1, :assertions 4, :failures 0, :errors 0, :exit 0}`
+- `bb doctor`: `{:checks 20, :docs-drift "All 276 ADRs indexed; what-changed clean", :exit 0}`
+- `bb certify`: `{:score 100, :grade "A+", :certified true, :exit 0}`
+
 ## v2.85.0 - 2026-12-27
 
 ### Fixed — DeepSeek/DSML Phantom Tool-Call Detection & Safe Synthesis Guard (ADR 0287)

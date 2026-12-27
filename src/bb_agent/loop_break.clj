@@ -23,11 +23,18 @@
 (defn chain-exhausted-message
   "User-facing message once the loop guard has exhausted every fallback provider."
   [tool-name count pending providers-tried]
-  (str "⚠️ Loop guard: `" tool-name "` repeated " count "x with identical arguments; "
-       "dropped call: " pending
-       (when (and providers-tried (> (long providers-tried) 1))
-         (str "; every provider in the fallback chain (" providers-tried " providers tried) hit the same loop"))
-       ". Nothing is queued — say the word to resume or narrow the request."))
+  (let [tname (not-empty (str/trim (str (or tool-name ""))))
+        pend (not-empty (str/trim (str (or pending ""))))]
+    (if tname
+      (str "⚠️ Loop guard: `" tname "` repeated " count "x with identical arguments"
+           (when pend (str "; dropped call: " pend))
+           (when (and providers-tried (> (long providers-tried) 1))
+             (str "; every provider in the fallback chain (" providers-tried " providers tried) hit the same loop"))
+           ". Nothing is queued — say the word to resume or narrow the request.")
+      (str "⚠️ Provider emitted raw XML/DSML pseudo-tool markup instead of structured tool calls"
+           (when (and providers-tried (> (long providers-tried) 1))
+             (str " across " providers-tried " providers"))
+           ". Nothing is queued — say the word to resume or switch models."))))
 
 (defn promote-next-fallback
   "Given `cfg` and a set of `tried-providers`, return `[next-cfg next-step]` for the

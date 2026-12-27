@@ -6,6 +6,7 @@
             [bb-agent.doctor :as doctor]
             [bb-agent.eval-harness :as eval-harness]
             [bb-agent.graph-changes :as graph-changes]
+            [bb-agent.loop-break :as loop-break]
             [bb-agent.plan :as plan]
             [bb-agent.progress-guard :as pg]
             [bb-agent.provider :as provider]
@@ -587,3 +588,13 @@
     (is (= "fallback-summary" (trunc/safe-synthesis-text dsml "fallback-summary"))
         "safe-synthesis-text must reject raw DSML markup in favor of fallback")
     (is (= "Clean summary." (trunc/safe-synthesis-text "  Clean summary.  " "fallback-summary")))))
+
+(deftest v286-phantom-xml-self-heal-nudge-and-honest-exhaustion
+  (let [nil-msg (loop-break/chain-exhausted-message nil 3 "" 1)
+        tool-msg (loop-break/chain-exhausted-message "shell" 3 "shell {:cmd \"ls\"}" 1)]
+    (is (str/includes? nil-msg "raw XML/DSML pseudo-tool markup")
+        "nil tool-name must report phantom XML/DSML instead of empty backticks")
+    (is (not (str/includes? nil-msg "``"))
+        "never render empty backticks")
+    (is (str/includes? tool-msg "`shell` repeated 3x"))
+    (is (str/includes? tool-msg "dropped call: shell"))))

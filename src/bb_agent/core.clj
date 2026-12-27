@@ -961,13 +961,34 @@
                             (conj loop-tried-providers (:provider next-step))
                             eos-attempts
                             nil))
-                   (let [[r-tool _] repeated
-                         pending (loop-break/describe-pending-calls tool-requests)
-                         tried-n (count loop-tried-providers)]
-                     (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                                  (assoc turn :turn/ok false)
-                                  (loop-break/chain-exhausted-message r-tool threshold pending tried-n)
-                                  (:usage response))))
+                   (if (and (nil? repeated)
+                            (= :phantom-xml (:kind phantom-sig))
+                            (< truncation-nudges 2))
+                     (recur (conj messages
+                                  {:role :user
+                                   :content "[System: Your previous response emitted raw XML/DSML tool markup in plain text instead of calling the structured tool_calls API. Re-emit your intended tool call using the real structured tool_calls mechanism now — never print XML/DSML tool tags.]"})
+                            turn
+                            (dec rounds-left)
+                            seen-calls
+                            read-cache
+                            exposure
+                            discovered-tools
+                            final-nudge-used?
+                            0
+                            0
+                            (inc truncation-nudges)
+                            execute-nudges
+                            active-cfg
+                            loop-tried-providers
+                            eos-attempts
+                            nil)
+                     (let [[r-tool _] repeated
+                           pending (loop-break/describe-pending-calls tool-requests)
+                           tried-n (count loop-tried-providers)]
+                       (finish-turn id active-cfg prompt memory-matches semantic-ctx
+                                    (assoc turn :turn/ok false)
+                                    (loop-break/chain-exhausted-message r-tool threshold pending tried-n)
+                                    (:usage response)))))
                  (let [can-parallel-read?
                        (and (>= (count tool-requests) 2)
                             (every? (fn [req]

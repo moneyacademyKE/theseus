@@ -308,6 +308,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0285 — Credit Inline `:verify_cmd`, `shell` `check|build`, & Batch `edit_file :files` in `progress_guard` (`v2.83.0`)](adr/0285-v2-83-0-progress-guard-inline-verify-and-batch-edit-credit.md)
 - [ADR 0286 — Actionable Split Guidance on Truncated Large-Payload Tool JSON (`v2.84.0`)](adr/0286-v2-84-0-truncated-tool-args-split-guidance.md)
 - [ADR 0287 — DeepSeek/DSML Phantom Tool-Call Detection & Safe Synthesis Guard (`v2.85.0`)](adr/0287-v2-85-0-dsml-phantom-tool-detection-and-safe-synthesis-guard.md)
+- [ADR 0288 — Self-Heal Nudge on Phantom XML/DSML Tool Markup & Honest Exhaustion Message (`v2.86.0`)](adr/0288-v2-86-0-phantom-xml-self-heal-nudge-and-honest-exhaustion.md)
 
 ## Active Subsystems & Audits
 - [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
