@@ -638,6 +638,52 @@
                             r (bcg/scan! dirs (cond-> {} callers (assoc :callers callers)))]
                         (println (bcg/format-summary r))
                         (when-not (:ok? r) (System/exit 1)))}
+   blood:coords {:doc "Audit brain markdown path:LINE coordinate refs against repo using native Blood blood-coords (graceful Babashka fallback). Usage: bb blood:coords [brain-dir] [repo-root]"
+                 :requires ([bb-agent.blood-coords :as bc]
+                            [bb-agent.config :as config])
+                 :task (let [args (vec (remove #{"--"} *command-line-args*))
+                             brain-dir (or (first args) (str (config/home) "/brain"))
+                             repo-root (or (second args) (System/getProperty "user.dir"))
+                             r (bc/audit! brain-dir repo-root)]
+                         (println (bc/format-report r))
+                         (when-not (:ok? r) (System/exit 1)))}
+   blood:search {:doc "Binary-safe recursive literal workspace search using native Blood blood-file-search (graceful Babashka fallback). Usage: bb blood:search [-i] [--ext EXT] [--limit N] <dir> <pattern>"
+                 :requires ([bb-agent.blood-file-search :as bfs]
+                            [clojure.string :as str])
+                 :task (let [args (vec (remove #{"--"} *command-line-args*))
+                             {:keys [opts pos]}
+                             (loop [i 0 opts {} pos []]
+                               (if (>= i (count args))
+                                 {:opts opts :pos pos}
+                                 (let [a (nth args i)]
+                                   (cond
+                                     (or (= a "-i") (= a "--ignore-case")) (recur (inc i) (assoc opts :ignore-case? true) pos)
+                                     (and (= a "--ext") (< (inc i) (count args))) (recur (+ i 2) (assoc opts :ext (nth args (inc i))) pos)
+                                     (and (= a "--limit") (< (inc i) (count args))) (recur (+ i 2) (assoc opts :limit (parse-long (nth args (inc i)))) pos)
+                                     :else (recur (inc i) opts (conj pos a))))))]
+                         (if (< (count pos) 2)
+                           (do (println "Usage: bb blood:search [-i] [--ext EXT] [--limit N] <dir> <pattern>") (System/exit 2))
+                           (let [[dir pat] pos
+                                 r (bfs/search! dir pat opts)]
+                             (println (bfs/format-results r))
+                             (when-not (:ok? r) (System/exit 1)))))}
+   blood:stats {:doc "Single-pass usage.edn telemetry aggregator using native Blood blood-usage-stats (graceful Babashka fallback). Usage: bb blood:stats [usage.edn-path]"
+                :requires ([bb-agent.blood-usage-stats :as bus]
+                           [bb-agent.config :as config])
+                :task (let [path (or (first (remove #{"--"} *command-line-args*))
+                                     (str (config/home) "/state/usage.edn"))
+                            r (bus/aggregate! path)]
+                        (println (bus/format-summary r))
+                        (when-not (:ok? r) (System/exit 1)))}
+   blood:lex {:doc "Shell command lexical tokenizer, segmenter & safety flagger using native Blood blood-shell-lexer (graceful Babashka fallback). Usage: bb blood:lex <command-string>"
+              :requires ([bb-agent.blood-shell-lexer :as bsl]
+                         [clojure.string :as str])
+              :task (let [cmd (str/join " " (remove #{"--"} *command-line-args*))]
+                      (if (str/blank? cmd)
+                        (do (println "Usage: bb blood:lex <command-string>") (System/exit 2))
+                        (let [r (bsl/lex! cmd)]
+                          (println (bsl/format-summary r))
+                          (when-not (:ok? r) (System/exit 1)))))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]

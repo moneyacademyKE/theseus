@@ -295,7 +295,11 @@
             [bb-agent.blood-brain-ops-test]
             [bb-agent.blood-codegraph-test]
             [bb-agent.blood-health-watch-kernels-test]
-            [bb-agent.blood-telegram-read-only-test]))
+            [bb-agent.blood-telegram-read-only-test]
+            [bb-agent.blood-coords-test]
+            [bb-agent.blood-file-search-test]
+            [bb-agent.blood-usage-stats-test]
+            [bb-agent.blood-shell-lexer-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -595,5 +599,9 @@
                      'bb-agent.blood-health-watch-kernels-test
                      'bb-agent.blood-telegram-read-only-test
                      'bb-agent.reliability-sla-test
-                     'bb-agent.bloodbender-wire-test)]
+                     'bb-agent.bloodbender-wire-test
+                     'bb-agent.blood-coords-test
+                     'bb-agent.blood-file-search-test
+                     'bb-agent.blood-usage-stats-test
+                     'bb-agent.blood-shell-lexer-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

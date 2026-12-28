@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.116.0 - 2026-12-28
+
+### Added — Four Tier-1 Native Blood Kernels: `blood-coords`, `blood-file-search`, `blood-usage-stats` & `blood-shell-lexer` (ADR 0318)
+
+- **`blood-coords` (`src/bb_agent/blood_coords.clj`, `bb blood:coords`, `/Users/moe/blood-coords` `1b5e282`):** Native Blood markdown `path:LINE` coordinate auditor with in-memory file line-count cache and pure-Babashka fallback. Audited `308` brain files / `406` refs in **`30.72 ms`** (vs ~`35s` in Babashka, **`~1,100×` faster**) with exact native-vs-fallback parity.
+- **`blood-usage-stats` (`src/bb_agent/blood_usage_stats.clj`, `bb blood:stats`, `/Users/moe/blood-usage-stats` `6662f4e`):** Single-pass EDN telemetry aggregator over `usage.edn` (`2.07 MB`, `7,341` records) in **`14.06 ms`** bare / **`14.97 ms`** adapter vs `165.43 ms` Babashka (**`11.1×` faster**), `exact_match = true`.
+- **`blood-file-search` (`src/bb_agent/blood_file_search.clj`, `bb blood:search`, `/Users/moe/blood-file-search` `8c0eb2f`):** Binary-safe recursive literal/case-insensitive workspace search (`--ext`, `--limit`, `-i`) scanning `257` files / `235` matches in **`15.88 ms`** vs `33.24 ms` Babashka (**`2.1×` faster**), 100% native-vs-fallback parity.
+- **`blood-shell-lexer` (`src/bb_agent/blood_shell_lexer.clj`, `bb blood:lex`, `/Users/moe/blood-shell-lexer` `e4ea1e3`):** Single-pass shell tokenizer, command segmenter, and safety flagger (`has_pipe`, `has_redirect`, `has_subshell`, `has_background`, `unterminated_quote`) in **`3.40 ms`** on a 9-segment chained pipeline, with graceful fallback to `bb-agent.shell-lexer`.
+- **Tests (`test/bb_agent/blood_{coords,file_search,usage_stats,shell_lexer}_test.clj`, `test/bb_agent/unit_runner.clj`):** Added and rostered `25` Babashka tests (`156` assertions) + `21` Blood VM tests (`blood test --engine vm`) across all 4 kernels.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.115.0 - 2026-12-28
 
 ### Added — Delegate `bb blood:repl` to `bloodbender` with Graceful Built-In Fallback (ADR 0317)
