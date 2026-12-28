@@ -117,7 +117,10 @@
                            (not batched-shell?)
                            (not (or (:background args) (get args "background"))))]
     (cond
-      (or (= "run_workflow" tname) batched-shell?)
+      (or (= "run_workflow" tname)
+          batched-shell?
+          (and (= :ok (:status result))
+               (contains? #{"edit_file" "write_file" "clj_edit" "patch_file"} tname)))
       (reset-single-shell! sid)
 
       (and single-shell? (not (false? (:executed? result))))

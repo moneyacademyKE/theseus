@@ -156,8 +156,9 @@
                                 (>= elapsed-ms (long pacing-nudge-ms)))
          outcomes* (let [batch (->> (or tool-results [])
                                     (remove #(or (= :denied (:status %))
+                                                 (= :running (:status %))
                                                  (some? (:loop-guard %))))
-                                    (mapv (fn [r] (if (= :ok (:status r)) :ok :err))))
+                                    (mapv (fn [r] (if (= :error (:status r)) :err :ok))))
                          combined (into (vec (:recent-outcomes tracker)) batch)]
                      (if (> (count combined) error-window)
                        (subvec combined (- (count combined) error-window))

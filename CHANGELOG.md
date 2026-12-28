@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.109.0 - 2026-12-28
+
+### Fixed — Live Session Forensic Fixes: Background-Job Progress Guard, Edit-Reset Shell-Batch Gate & Batch `edit_file` Path Inheritance (ADR 0311)
+
+- **Background-Job Statuses No Longer Poison `progress_guard` (`src/bb_agent/progress_guard.clj`):** Ignored `:running` (background job polls) alongside `:denied`/`:loop-guard` and classified only `(= :error (:status r))` as `:err` so `:ok`, `:done`, and `:finished-no-exit-code` never trigger false `:error-thrash` `:progress-halted` kills (caught live in `telegram-1608111860.edn`).
+- **`:shell-batch-gate` Resets on Successful File Mutations (`src/bb_agent/tool_efficiency.clj`):** Reset `single-shell-counts` on successful `edit_file`, `write_file`, `clj_edit`, and `patch_file` calls so healthy `edit → verify` cycles are not denied while unbatched recon shell loops remain gated (caught live 4× in `telegram--1004253270604-topic-2109.edn`).
+- **Batch `edit_file` Top-Level `:path` Inheritance (`src/bb_agent/tool/file_edit.clj`):** `edit-files-batch!` now inherits top-level `:path`/`:file` when a `:files` item omits `:path`/`:file` (caught live in `topic-2109.edn`).
+- **Regression Guards (`test/bb_agent/reliability_sla_test.clj`):** Added 3 regression `deftest`s covering all three live defect classes (`19` tests / `82` assertions across `reliability-sla-test`, `tool-efficiency-test`, and `file-edit-swarm-fixes-test`).
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.108.0 - 2026-12-28
 
 ### Improved — Reliability & Accuracy SLA Push (`100%` Accuracy, `0%` Tool Errors & Halts on 10-Task Benchmark; ADR 0310)

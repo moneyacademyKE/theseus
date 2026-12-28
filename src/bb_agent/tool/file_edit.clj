@@ -416,9 +416,12 @@
                               (cond-> {:batch? true :count (count acc) :files acc}
                                 verify-res (assoc :verify verify-res))))
           (let [item (first rem)
+                parent-path (or (:path args) (:file args))
                 item* (cond-> item
                         (and (map? item) (nil? (:path item)) (string? (:file item)))
                         (assoc :path (:file item))
+                        (and (map? item) (nil? (:path item)) (nil? (:file item)) (string? parent-path))
+                        (assoc :path parent-path)
                         (and (map? item) (nil? (:content item)) (string? (:text item)))
                         (assoc :content (:text item)))
                 res (cond

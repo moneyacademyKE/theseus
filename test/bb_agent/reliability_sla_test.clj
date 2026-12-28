@@ -10,7 +10,9 @@
             [bb-agent.blood-codegraph :as bcg]
             [bb-agent.blood-session-scan :as bscan]
             [bb-agent.progress-guard :as pg]
+            [bb-agent.tool-efficiency :as eff]
             [bb-agent.tool.common :as common]
+            [bb-agent.tool.file-edit :as file-edit]
             [bb-agent.workflow-helpers :as wf]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -101,3 +103,40 @@
     (is (str/includes? s "caller_hits=2"))
     (is (str/includes? s "src/a.clj"))
     (is (str/includes? s "src/b.clj"))))
+
+(deftest progress-guard-ignores-background-job-running-and-done-statuses-test
+  (testing "background job :running, :done, and :finished-no-exit-code never poison error-thrash"
+    (let [req {:tool/name "job_output" :tool/args {:id "sh-1"}}
+          running {:tool/name "job_output" :status :running}
+          done {:tool/name "job_output" :status :done}
+          no-exit {:tool/name "job_output" :status :finished-no-exit-code}
+          after-12 (nth (iterate #(pg/observe-round (:tracker %) [req req req] [running done no-exit])
+                                 {:tracker (pg/new-tracker)})
+                        12)]
+      (is (= :ok (:verdict after-12)))
+      (is (not-any? #(= :err %) (:recent-outcomes (:tracker after-12)))))))
+
+(deftest shell-batch-gate-resets-on-successful-file-mutation-test
+  (let [sid (str "eff-mut-reset-" (System/nanoTime))]
+    (dotimes [_ 3]
+      (eff/record-and-advise! sid "shell" {:cmd "bb test"} {:status :ok :executed? true}))
+    (is (nil? (eff/shell-batch-block-reason sid "shell" {:cmd "bb test"} {})))
+    ;; A successful file edit resets the unbatched single-shell streak
+    (eff/record-and-advise! sid "edit_file" {:path "src/a.clj"} {:status :ok :executed? true})
+    (dotimes [_ 3]
+      (eff/record-and-advise! sid "shell" {:cmd "bb test"} {:status :ok :executed? true}))
+    (is (nil? (eff/shell-batch-block-reason sid "shell" {:cmd "bb test"} {}))
+        "healthy edit->verify loops must not trip shell-batch-gate")))
+
+(deftest edit-file-batch-inherits-top-level-path-when-item-omits-it-test
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-batch-path-"}))
+        f (str (fs/path dir "sample.txt"))]
+    (try
+      (spit f "alpha\nbeta\n")
+      (let [r (file-edit/edit-file! {:path f
+                                     :files [{:old_text "alpha" :new_text "ALPHA"}
+                                             {:old_text "beta" :new_text "BETA"}]})]
+        (is (= :ok (:status r)))
+        (is (= "ALPHA\nBETA\n" (slurp f))))
+      (finally
+        (fs/delete-tree dir)))))
