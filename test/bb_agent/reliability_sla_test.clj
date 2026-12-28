@@ -9,10 +9,12 @@
             [bb-agent.blood-brain-search :as bbs]
             [bb-agent.blood-codegraph :as bcg]
             [bb-agent.blood-session-scan :as bscan]
+            [bb-agent.core :as core]
             [bb-agent.progress-guard :as pg]
             [bb-agent.tool-efficiency :as eff]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.file-edit :as file-edit]
+            [bb-agent.warm-eval :as warm-eval]
             [bb-agent.workflow-helpers :as wf]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -140,3 +142,26 @@
         (is (= "ALPHA\nBETA\n" (slurp f))))
       (finally
         (fs/delete-tree dir)))))
+
+(deftest warm-eval-resolves-slurp-and-spit-test
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-warm-slurp-"}))
+        f (str (fs/path dir "note.txt"))]
+    (try
+      (let [r (warm-eval/eval-warm!
+               {:session-id (str "warm-slurp-" (System/nanoTime))
+                :code (str "(spit " (pr-str f) " \"hello-warm\") (slurp " (pr-str f) ")")})]
+        (is (true? (:ok? r)))
+        (is (= "\"hello-warm\"" (:value r))))
+      (finally
+        (fs/delete-tree dir)))))
+
+(deftest safe-emit-swallows-rejected-execution-during-shutdown-test
+  (let [pool (java.util.concurrent.Executors/newSingleThreadExecutor)
+        _ (.shutdownNow pool)
+        err-out (with-out-str
+                  (binding [*err* *out*]
+                    (@#'core/safe-emit
+                     {:status/emit (fn [_]
+                                     (.submit pool ^Runnable (fn [] nil)))}
+                     {:status :tool/call :tool "shell"})))]
+    (is (str/blank? err-out) "RejectedExecutionException during shutdown must not spam stderr")))

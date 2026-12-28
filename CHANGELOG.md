@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.111.0 - 2026-12-28
+
+### Fixed — Telegram Daemon Log Hygiene: Graceful Shutdown `RejectedExecutionException`, Warm `bb_eval` `slurp`/`spit` & Daemon `PATH` (ADR 0313)
+
+- **Clean Shutdown Without `RejectedExecutionException` Storms (`src/bb_agent/telegram_flow.clj`, `src/bb_agent/core.clj`, `src/bb_agent/plan.clj`):** Swallowed `RejectedExecutionException` during graceful launchd/JVM shutdown in `upsert!`, `safe-emit`, and `emit-plan!`, resetting `:worker-running? false` cleanly instead of spamming `telegram-poll.log`.
+- **Warm `bb_eval` `slurp`/`spit` Support (`src/bb_agent/warm_eval.clj`):** Bound `clojure.core/slurp` and `clojure.core/spit` inside `warm_eval/fresh-ctx`, fixing `warm bb_eval error: Unable to resolve symbol: slurp` caught live in Telegram topic `2109`.
+- **Telegram Daemon `PATH` (`~/Library/LaunchAgents/com.theseus.telegram.plist`):** Prepended `/Users/moe/.blood/bin` to `PATH` so `blood` resolves inside Telegram `repl_eval` and `shell` turns.
+- **Regression Guards (`test/bb_agent/reliability_sla_test.clj`):** Added `warm-eval-resolves-slurp-and-spit-test` and `safe-emit-swallows-rejected-execution-during-shutdown-test` (`30` tests / `130` assertions across `reliability-sla-test` + `telegram-flow-test`, `0` failures, `0` errors).
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.110.0 - 2026-12-28
 
 ### Fixed — Restore Live & Settled Plan Beads on Telegram Flow Cards (ADR 0312)

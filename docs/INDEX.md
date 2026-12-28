@@ -333,6 +333,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0310 — Reliability & Accuracy SLA Push (`≥90%` Accuracy, `<1%` Tool Errors & Halts) (`v2.108.0`)](adr/0310-v2-108-0-reliability-accuracy-sla-and-recursive-blood-kernels.md)
 - [ADR 0311 — Live Session Forensic Fixes: Background-Job Progress Guard, Edit-Reset Shell-Batch Gate & Batch `edit_file` Path Inheritance (`v2.109.0`)](adr/0311-v2-109-0-live-session-forensic-fixes-bg-jobs-batch-gate-path-inherit.md)
 - [ADR 0312 — Restore Live & Settled Plan Beads on Telegram Flow Cards (`v2.110.0`)](adr/0312-v2-110-0-flow-card-plan-beads-live-and-settled.md)
+- [ADR 0313 — Telegram Daemon Log Hygiene: Graceful Shutdown `RejectedExecutionException`, Warm `bb_eval` `slurp`/`spit` & Daemon `PATH` (`v2.111.0`)](adr/0313-v2-111-0-telegram-log-hygiene-shutdown-warm-eval-slurp-and-path.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

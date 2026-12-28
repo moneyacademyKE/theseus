@@ -251,14 +251,16 @@
          "`deny` to refuse. The request stays open for up to 10 minutes.")))
 
 (defn- safe-emit
-  "Best-effort status event. A broken status surface must never kill the turn."
+  "Best-effort status event. A broken status surface must never kill the turn.
+   Swallows RejectedExecutionException during graceful JVM shutdown."
   [cfg event]
   (when-let [emit (:status/emit cfg)]
     (try
       (emit event)
       (catch Exception e
-        (binding [*out* *err*]
-          (println (str "status emit failed: " (.getMessage e))))))))
+        (when-not (str/includes? (.getName (class e)) "RejectedExecutionException")
+          (binding [*out* *err*]
+            (println (str "status emit failed: " (.getMessage e)))))))))
 
 (defn- memory-system-message [matches]
   {:role :system

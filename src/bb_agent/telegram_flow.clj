@@ -179,32 +179,38 @@
                  (do (vreset! should-start? true)
                      (assoc s :dirty? true :worker-running? true)))))
       (when @should-start?
-        (future
-          (try
-            (loop []
-              (let [run? (volatile! false)]
-                (swap! flow
-                       (fn [s]
-                         (if (:dirty? s)
-                           (do (vreset! run? true) (assoc s :dirty? false))
-                           (do (vreset! run? false) (assoc s :worker-running? false)))))
-                (when @run?
-                  (let [{:keys [msg-id last-edit-ms settled edit-count]} @flow
-                        interval (async-edit-interval-ms edit-count)
-                        wait-ms (when (and msg-id (not settled))
-                                  (- interval
-                                     (- (System/currentTimeMillis) (long (or last-edit-ms 0)))))]
-                    (when (and wait-ms (pos? wait-ms))
-                      (let [until (+ (System/currentTimeMillis) wait-ms)]
-                        (loop []
-                          (let [rem (- until (System/currentTimeMillis))]
-                            (when (and (pos? rem) (not (:settled @flow)))
-                              (Thread/sleep (min 20 rem))
-                              (recur)))))))
-                  (do-upsert! flow telegram-cfg chat-id thread-id)
-                  (recur))))
-            (catch Throwable _
-              (swap! flow assoc :worker-running? false))))))
+        (try
+          (future
+            (try
+              (loop []
+                (let [run? (volatile! false)]
+                  (swap! flow
+                         (fn [s]
+                           (if (:dirty? s)
+                             (do (vreset! run? true) (assoc s :dirty? false))
+                             (do (vreset! run? false) (assoc s :worker-running? false)))))
+                  (when @run?
+                    (let [{:keys [msg-id last-edit-ms settled edit-count]} @flow
+                          interval (async-edit-interval-ms edit-count)
+                          wait-ms (when (and msg-id (not settled))
+                                    (- interval
+                                       (- (System/currentTimeMillis) (long (or last-edit-ms 0)))))]
+                      (when (and wait-ms (pos? wait-ms))
+                        (let [until (+ (System/currentTimeMillis) wait-ms)]
+                          (loop []
+                            (let [rem (- until (System/currentTimeMillis))]
+                              (when (and (pos? rem) (not (:settled @flow)))
+                                (Thread/sleep (min 20 rem))
+                                (recur)))))))
+                    (do-upsert! flow telegram-cfg chat-id thread-id)
+                    (recur))))
+              (catch Throwable _
+                (swap! flow assoc :worker-running? false))))
+          (catch Exception e
+            (swap! flow assoc :worker-running? false)
+            (when-not (str/includes? (.getName (class e)) "RejectedExecutionException")
+              (binding [*out* *err*]
+                (println (str "telegram flow worker start failed: " (.getMessage e)))))))))
     (do-upsert! flow telegram-cfg chat-id thread-id)))
 
 (defonce ^:private session-plan-msg-ids (atom {}))

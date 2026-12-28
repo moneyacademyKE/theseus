@@ -383,8 +383,9 @@
   (when-let [emit (:status/emit cfg)]
     (try (emit event)
          (catch Exception e
-           (binding [*out* *err*]
-             (println "[plan] status emit failed:" (.getMessage e)))))))
+           (when-not (str/includes? (.getName (class e)) "RejectedExecutionException")
+             (binding [*out* *err*]
+               (println "[plan] status emit failed:" (.getMessage e))))))))
 
 (defn run-plan-tool
   "Execute a `plan` tool request and return a standard tool result map."

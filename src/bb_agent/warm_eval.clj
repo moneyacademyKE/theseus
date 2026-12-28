@@ -20,9 +20,10 @@
              [k @v])))
 
 (defn- fresh-ctx []
-  (let [ctx (sci/init {:namespaces (into {} (map (fn [s] [s (copy-public-ns s)])
-                                                 '[clojure.string clojure.set clojure.walk clojure.edn
-                                                   clojure.math cheshire.core babashka.fs]))})]
+  (let [base-ns (into {} (map (fn [s] [s (copy-public-ns s)])
+                              '[clojure.string clojure.set clojure.walk clojure.edn
+                                clojure.math cheshire.core babashka.fs]))
+        ctx (sci/init {:namespaces (assoc base-ns 'clojure.core {'slurp slurp 'spit spit})})]
     {:ctx ctx :ns (sci/create-ns 'warm.sandbox) :last-used-ms (System/currentTimeMillis) :evals 0}))
 
 (defn- prune-sessions [m]
