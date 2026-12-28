@@ -211,3 +211,12 @@
         "headless CLI :hybrid must still strip chat-bound telegram_send_file")
     (is (contains? tg-names "telegram_send_file")
         "live Telegram :hybrid turn must advertise telegram_send_file directly on Turn 0")))
+
+(deftest enable-optional-all-exposes-every-optional-tool-test
+  (let [cfg {:tools/mode :classic
+             :tools/enable-optional :all
+             :telegram/send-context {:chat-id -1004253270604 :thread-id 2109}}
+        names (set (map #(get-in % [:function :name]) (tools/active-definitions cfg)))]
+    (doseq [opt tools/optional-tools]
+      (is (contains? names opt) (str opt " must be advertised under :tools/enable-optional :all"))
+      (is (false? (tools/dormant? cfg opt)) (str opt " must not be dormant under :all")))))

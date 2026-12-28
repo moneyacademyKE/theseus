@@ -433,14 +433,18 @@
           (or (nil? id) (clojure.string/blank? (str id)))))))
 
 (defn- enabled-set
-  "Names cfg opted into. Strings and keywords both work (:web_search ==
+  "Names cfg opted into. Supports `:all` / `\"all\"` to enable every optional
+   tool (ADR 0316), or a collection of strings/keywords (:web_search ==
    \"web_search\"); nils and unknown names fall away — enabling is additive,
    never a source of new tools."
   [cfg]
-  (->> (get cfg :tools/enable-optional)
-       (filter identity)
-       (map (fn [x] (if (keyword? x) (name x) (str x))))
-       set))
+  (let [v (get cfg :tools/enable-optional)]
+    (if (or (= :all v) (= "all" v))
+      optional-tools
+      (->> v
+           (filter identity)
+           (map (fn [x] (if (keyword? x) (name x) (str x))))
+           set))))
 
 (def discover-tools-definition
   {:type "function"

@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.114.0 - 2026-12-28
+
+### Added — `:tools/enable-optional :all` & Full Tool Accessibility (ADR 0316)
+
+- **`:tools/enable-optional :all` (`src/bb_agent/tools.clj`):** `enabled-set` now accepts `:all` / `"all"` to enable every tool in `optional-tools` (zero dormant tools, including all native Blood tools). Live `config.edn` updated to `:tools/enable-optional :all` and `:tools/mode :classic` (all 41 tools advertised directly on Turn 0, with automatic `:codemode` promotion on 3+ round turns).
+- **Regression Guard (`test/bb_agent/reliability_sla_test.clj`):** Added `enable-optional-all-exposes-every-optional-tool-test`.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.113.0 - 2026-12-28
 
 ### Fixed — Restore Direct `telegram_send_file` Advertisement in Telegram `:hybrid` Turns (ADR 0315)
