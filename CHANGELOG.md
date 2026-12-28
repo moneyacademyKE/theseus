@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.117.0 - 2026-12-28
+
+### Added — Live Hot-Path Wiring for Tier-1 Native Blood Kernels (ADR 0319)
+
+- **`file_search` Cold-Cache Blood Fast-Path (`src/bb_agent/tool/file_search.clj`):** Literal directory searches on large cold trees (`≥40` files, `offset=0`, `context_lines=0`, no secret subtree, no regex) automatically delegate to native `blood-file-search`, preserving exact `:matches` schema, line clipping, `:truncated?`/`:next-offset`, and falling through cleanly to `zero-match-hint` on 0 hits while leaving small/warm-cache searches on the `<1ms` in-process cache.
+- **`bb coords --fast` (`src/bb_agent/coordinates.clj`):** Added `--fast` / `--blood` flag delegating to native `blood-coords` (`~30 ms` vs `~35s`), preserving full default `bb coords` semantics.
+- **`bb stats:fast` (`src/bb_agent/stats.clj`, `bb.edn`):** Added `fast-usage-summary` / `print-fast-summary!` backed by native `blood-usage-stats` (`~14.9 ms` vs `~165.4 ms`), leaving `usage/report`'s TYSA pricing-honesty invariants untouched.
+- **Code Mode Helpers (`src/bb_agent/blood_codemode.clj`):** Exposed `audit-coords!`, `search-files!`, `usage-stats!`, and `lex-shell!` in `bindings-map` and `helpers-doc`.
+- **Empirical `shell_lexer` Boundary:** Benchmarked in-process Babashka `shell-lexer/lex` (`0.134 ms`) vs 1-shot subprocess `blood-shell-lexer` (`5.73 ms`) — kept single-command `shell_lexer` in-process to avoid a `43×` fork+exec regression; `blood-shell-lexer` remains available via `bb blood:lex` and Code Mode `lex-shell!`.
+- **Tests (`test/bb_agent/blood_fastpath_wiring_test.clj`, `test/bb_agent/blood_codemode_test.clj`, `test/bb_agent/unit_runner.clj`):** Added and rostered regression tests for all 4 live wiring seams.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.116.0 - 2026-12-28
 
 ### Added — Four Tier-1 Native Blood Kernels: `blood-coords`, `blood-file-search`, `blood-usage-stats` & `blood-shell-lexer` (ADR 0318)

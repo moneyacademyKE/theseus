@@ -4,6 +4,7 @@
    one plain map. `bb stats` prints it."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-usage-stats :as blood-usage]
             [bb-agent.config :as config]
             [bb-agent.fallback :as fallback]
             [bb-agent.usage :as usage]
@@ -19,6 +20,27 @@
         dead-root (fs/path root "dead")
         dead (if (fs/exists? dead-root) (count (fs/glob (str dead-root) "*.edn")) 0)]
     {:outbox/pending pending :outbox/dead dead}))
+
+(defn fast-usage-summary
+  "Native Blood single-pass usage.edn aggregation (~14ms vs ~165ms Babashka)
+  paired with outbox counts, with graceful pure-Babashka fallback."
+  ([] (fast-usage-summary {}))
+  ([opts]
+   (let [path (str (usage/usage-file))
+         res (blood-usage/aggregate! path opts)]
+     {:usage res
+      :outbox (outbox-summary)})))
+
+(defn print-fast-summary!
+  "Print a fast native-Blood ops summary (usage.edn + outbox). Returns nil."
+  ([] (print-fast-summary! {}))
+  ([opts]
+   (let [{:keys [usage outbox]} (fast-usage-summary opts)]
+     (println "== Theseus stats (fast) ==")
+     (println (str "home:       " (config/home)))
+     (println (str "usage:      " (blood-usage/format-summary usage)))
+     (println (format "outbox:     %d pending, %d dead-lettered"
+                      (:outbox/pending outbox) (:outbox/dead outbox))))))
 
 (defn summary []
   {:usage (usage/report)

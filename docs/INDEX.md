@@ -339,6 +339,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0316 — `:tools/enable-optional :all` & Full Tool Accessibility (`v2.114.0`)](adr/0316-v2-114-0-enable-optional-all-and-full-tool-accessibility.md)
 - [ADR 0317 — Delegate `bb blood:repl` to `bloodbender` with Graceful Built-In Fallback (`v2.115.0`)](adr/0317-v2-115-0-wire-bb-blood-repl-to-bloodbender.md)
 - [ADR 0318 — Four Tier-1 Native Blood Kernels: `blood-coords`, `blood-file-search`, `blood-usage-stats` & `blood-shell-lexer` (`v2.116.0`)](adr/0318-v2-116-0-four-tier1-native-blood-kernels.md)
+- [ADR 0319 — Live Hot-Path Wiring for Tier-1 Native Blood Kernels (`v2.117.0`)](adr/0319-v2-117-0-live-hotpath-wiring-tier1-blood-kernels.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

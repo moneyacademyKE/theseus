@@ -24,6 +24,10 @@
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-brain-search :as brain-search]
+            [bb-agent.blood-coords :as blood-coords]
+            [bb-agent.blood-file-search :as blood-file-search]
+            [bb-agent.blood-usage-stats :as blood-usage-stats]
+            [bb-agent.blood-shell-lexer :as blood-shell-lexer]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -197,6 +201,36 @@
   ([dir query opts] (safely #(brain-search/search! dir query opts))))
 
 ;; ---------------------------------------------------------------------------
+;; Tier-1 native kernels: coords, file-search, usage-stats, shell-lexer
+;; ---------------------------------------------------------------------------
+
+(defn audit-coords!
+  "Audit brain markdown `path:LINE` citations against `repo-root` using
+  native Blood `blood-coords` (graceful Babashka fallback)."
+  ([] (audit-coords! (default-brain-dir) (System/getProperty "user.dir")))
+  ([brain-dir repo-root] (audit-coords! brain-dir repo-root {}))
+  ([brain-dir repo-root opts] (safely #(blood-coords/audit! brain-dir repo-root opts))))
+
+(defn search-files!
+  "Binary-safe recursive literal workspace search using native Blood
+  `blood-file-search` (graceful Babashka fallback)."
+  ([dir pattern] (search-files! dir pattern {}))
+  ([dir pattern opts] (safely #(blood-file-search/search! dir pattern opts))))
+
+(defn usage-stats!
+  "Single-pass `usage.edn` telemetry aggregation using native Blood
+  `blood-usage-stats` (graceful Babashka fallback)."
+  ([] (usage-stats! (str (config/home) "/state/usage.edn")))
+  ([path] (usage-stats! path {}))
+  ([path opts] (safely #(blood-usage-stats/aggregate! path opts))))
+
+(defn lex-shell!
+  "Lex a shell command string into tokens, segments, and safety flags using
+  native Blood `blood-shell-lexer` (graceful Babashka fallback)."
+  ([cmd] (lex-shell! cmd {}))
+  ([cmd opts] (safely #(blood-shell-lexer/lex! cmd opts))))
+
+;; ---------------------------------------------------------------------------
 ;; The helper list, the doc, and the injection map
 ;; ---------------------------------------------------------------------------
 
@@ -219,6 +253,10 @@
    ['watch! "Check the hybrid toolchain against a saved latency baseline."]
    ['scan-sessions! "Scan Theseus session logs for forensic counts."]
    ['search-brain! "Search the brain corpus for a query, ranked."]
+   ['audit-coords! "Audit brain markdown path:LINE citations via native blood-coords."]
+   ['search-files! "Binary-safe recursive literal search via native blood-file-search."]
+   ['usage-stats! "Single-pass usage.edn telemetry aggregation via native blood-usage-stats."]
+   ['lex-shell! "Lex a shell command into tokens, segments, and safety flags via native blood-shell-lexer."]
    ['helpers-doc "This description of every helper."]])
 
 (def helpers-doc

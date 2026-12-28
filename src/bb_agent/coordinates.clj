@@ -64,7 +64,8 @@
    candidate for it.
 
    Report-only by construction: nothing here writes, archives or rewrites."
-  (:require [bb-agent.recovered-failure :as recovered]
+  (:require [bb-agent.blood-coords :as blood-coords]
+            [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
             [babashka.http-client :as http]
             [bb-agent.platform :as platform]
@@ -854,31 +855,23 @@
                 "Report only — nothing was edited.")))
 
 (defn -main
-  "Usage: bb coords [brain-dir] [--index dir]...
+  "Usage: bb coords [--fast|--blood] [brain-dir] [--index dir]...
          bb coords externals [brain-dir] [--fetch]
    Defaults: $THESEUS_HOME/brain, indexed against $THESEUS_HOME and
-   $THESEUS_HOME/theseus. Exit 0 = report printed, 2 = usage or a missing
-   path. Never mutates."
+   $THESEUS_HOME/theseus. `--fast` / `--blood` runs the native Blood
+   `blood-coords` kernel (~30ms vs ~35s). Exit 0 = report printed, 2 = usage
+   or a missing path. Never mutates."
   [args]
   (let [home (or (System/getenv "THESEUS_HOME")
                  (str (fs/path (System/getProperty "user.home") "theseus")))
-        ;; bare `bb coords` means "audit the default brain" — a tool that
-        ;; demands its own name as the first argument is a tool nobody runs.
-        ;; And a first argument that IS a directory means the same thing with a
-        ;; named corpus: the usage line has always advertised
-        ;; `bb coords [brain-dir]`, but reading argv[0] as the subcommand made
-        ;; the one invocation a human would type print usage and exit 2. Found by
-        ;; proven-check on 2026-10-19 (pointing the audit at an empty dir to
-        ;; prove the UNVERIFIED line prints), not by review.
-        args* (if (and (seq args) (fs/directory? (fs/path (first args))))
-                (cons "coords" args)
-                args)
+        fast? (boolean (some #{"--fast" "--blood"} args))
+        raw-args (vec (remove #{"--fast" "--blood"} args))
+        args* (if (and (seq raw-args) (fs/directory? (fs/path (first raw-args))))
+                (cons "coords" raw-args)
+                raw-args)
         [cmd & rest-args] (if (empty? args*) ["coords"] args*)
         idx-flag? #(= "--index" %)
-        ;; split: everything before the first --index is the brain dir(s);
-        ;; everything after each --index is an index dir.
         positional (take-while (complement idx-flag?) rest-args)
-        ;; every token that follows an --index flag, so the flag may repeat.
         index-dirs (->> (partition 2 1 rest-args)
                         (filter #(idx-flag? (first %)))
                         (mapv second))
@@ -886,9 +879,6 @@
         indexes (or (seq index-dirs) [home (str (fs/path home "theseus"))])
         missing (first (remove #(fs/exists? (fs/path (str %))) (cons dir indexes)))]
     (cond
-      ;; 2026-11-04: the second report. `audit` counts external coordinates and
-      ;; then declines to look at them; this lists them with `not-checked` as
-      ;; the default state, and --fetch as the only path that spends network.
       (= cmd "externals")
       (let [fetch? (some #{"--fetch"} rest-args)
             pos (vec (remove #{"--fetch"} positional))
@@ -903,10 +893,16 @@
               0)))
 
       (not= cmd "coords")
-      (do (println "usage: bb coords [brain-dir] [--index dir]... | bb coords externals [brain-dir] [--fetch]") 2)
+      (do (println "usage: bb coords [--fast] [brain-dir] [--index dir]... | bb coords externals [brain-dir] [--fetch]") 2)
 
       missing
       (do (println "coords: no such path —" missing) 2)
+
+      fast?
+      (let [repo-root (or (first index-dirs) (str (fs/path home "theseus")))
+            r (blood-coords/audit! dir repo-root)]
+        (println (blood-coords/format-report r))
+        (if (:ok? r) 0 1))
 
       :else
       (do (report! (audit dir indexes {:root (str home)})) 0))))

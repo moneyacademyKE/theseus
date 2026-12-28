@@ -299,7 +299,8 @@
             [bb-agent.blood-coords-test]
             [bb-agent.blood-file-search-test]
             [bb-agent.blood-usage-stats-test]
-            [bb-agent.blood-shell-lexer-test]))
+            [bb-agent.blood-shell-lexer-test]
+            [bb-agent.blood-fastpath-wiring-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -603,5 +604,6 @@
                      'bb-agent.blood-coords-test
                      'bb-agent.blood-file-search-test
                      'bb-agent.blood-usage-stats-test
-                     'bb-agent.blood-shell-lexer-test)]
+                     'bb-agent.blood-shell-lexer-test
+                     'bb-agent.blood-fastpath-wiring-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

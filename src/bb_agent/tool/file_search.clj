@@ -1,5 +1,6 @@
 (ns bb-agent.tool.file-search
   (:require [babashka.fs :as fs]
+            [bb-agent.blood-file-search :as blood-search]
             [bb-agent.platform :as platform]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
@@ -314,8 +315,53 @@
                :hint (str "0 exact matches for \"" query "\", but \"" alt "\" matches in "
                           (str/join ", " hits))}))))))
 
+(def ^:private blood-search-min-files
+  "Minimum file count before cold-cache literal directory search delegates to
+  native `blood-file-search` (below this threshold in-process Babashka is <1ms
+  and warms the bounded search-text-cache)."
+  40)
+
+(defn- simple-ext-from-glob
+  "Extract a plain extension from `*.ext` or `**/*.ext` globs, else nil."
+  [glob]
+  (when (string? glob)
+    (second (re-matches #"(?:\*\*/)?\*\.([A-Za-z0-9]+)" (str/trim glob)))))
+
+(defn- try-blood-search-fastpath
+  "Run native `blood-file-search` for cold-cache literal directory searches
+  when eligible. Returns a `common/ok-result` map on a hit, or nil to fall
+  through to the Babashka path (e.g., on 0 matches so `zero-match-hint` runs)."
+  [base query ci? glob limit]
+  (let [ext (when glob (simple-ext-from-glob glob))]
+    (when (and (or (nil? glob) ext)
+               (blood-search/available?))
+      (let [res (blood-search/search!
+                 (str base) query
+                 (cond-> {:limit (inc limit)
+                          :ignore-case? ci?
+                          :no-fallback? true}
+                   ext (assoc :ext ext)))]
+        (when (and (:ok? res) (seq (get-in res [:data :matches])))
+          (let [raw-matches (get-in res [:data :matches])
+                truncated? (or (> (count raw-matches) limit)
+                               (boolean (get-in res [:data :truncated])))
+                kept (if (> (count raw-matches) limit)
+                       (subvec (vec raw-matches) 0 limit)
+                       (vec raw-matches))
+                formatted (mapv (fn [{:keys [path line text]}]
+                                  (assoc (grep-line query nil (long line) (str text))
+                                         :path (str path)))
+                                kept)
+                page (cond-> {:matches formatted}
+                       truncated? (assoc :truncated? true :next-offset limit))]
+            (common/ok-result
+             "search"
+             (cond-> (assoc page :path (str base) :query query :engine :blood)
+               ci? (assoc :case-insensitive true)
+               glob (assoc :glob glob)))))))))
+
 (defn search! [{:keys [path query regex glob context_lines case_insensitive files_only
-                       offset max_results]}]
+                       offset max_results engine]}]
   (let [base (path/checked-read-path "search" path)
         query (or query "")
         ci? (boolean case_insensitive)
@@ -367,28 +413,40 @@
                     (if (searchable-file? nil base)
                       [{:file base :mtime nil :size nil}]
                       []))
-            matching-paths (fn [q q-lower compiled-re matcher]
-                             (keep (fn [{:keys [file mtime size]}]
-                                     (when (file-matches? file mtime size q q-lower compiled-re matcher)
-                                       (str file)))
-                                   files))
-            page (if fo?
-                   (assoc (search-page (matching-paths query q-lower compiled-re matcher) offset limit :files)
-                          :files-only true)
-                   (search-page (mapcat (fn [{:keys [file mtime size]}]
-                                          (map #(assoc % :path (str file))
-                                               (search-file file mtime size query q-lower compiled-re matcher ctx-lines)))
-                                        files)
-                                offset limit :matches))
-            empty-page? (empty? (if fo? (:files page) (:matches page)))
-            zm-hint (when (and (zero? offset) empty-page?)
-                      (zero-match-hint query ci? regex matching-paths))]
-        (common/ok-result "search" (cond-> (assoc page :path (str base) :query query)
-                                    regex (assoc :regex true)
-                                    ci? (assoc :case-insensitive true)
-                                    (and (not fo?) (pos? ctx-lines)) (assoc :context-lines ctx-lines)
-                                    glob (assoc :glob glob)
-                                    zm-hint (merge zm-hint)))))))
+            blood-eligible? (and (fs/directory? base)
+                                 (nil? compiled-re)
+                                 (not fo?)
+                                 (zero? offset)
+                                 (zero? ctx-lines)
+                                 (not (path/subtree-may-contain-secrets? (fs/path base)))
+                                 (or (= engine :blood)
+                                     (and (zero? (:entries (search-text-cache-stats)))
+                                          (>= (count files) blood-search-min-files))))
+            blood-hit (when blood-eligible?
+                        (try-blood-search-fastpath base query ci? glob limit))]
+        (or blood-hit
+            (let [matching-paths (fn [q q-lower compiled-re matcher]
+                                   (keep (fn [{:keys [file mtime size]}]
+                                           (when (file-matches? file mtime size q q-lower compiled-re matcher)
+                                             (str file)))
+                                         files))
+                  page (if fo?
+                         (assoc (search-page (matching-paths query q-lower compiled-re matcher) offset limit :files)
+                                :files-only true)
+                         (search-page (mapcat (fn [{:keys [file mtime size]}]
+                                                (map #(assoc % :path (str file))
+                                                     (search-file file mtime size query q-lower compiled-re matcher ctx-lines)))
+                                              files)
+                                      offset limit :matches))
+                  empty-page? (empty? (if fo? (:files page) (:matches page)))
+                  zm-hint (when (and (zero? offset) empty-page?)
+                            (zero-match-hint query ci? regex matching-paths))]
+              (common/ok-result "search" (cond-> (assoc page :path (str base) :query query)
+                                           regex (assoc :regex true)
+                                           ci? (assoc :case-insensitive true)
+                                           (and (not fo?) (pos? ctx-lines)) (assoc :context-lines ctx-lines)
+                                           glob (assoc :glob glob)
+                                           zm-hint (merge zm-hint)))))))))
 
 ;; ---------- list_files (depth/glob/ignore-pruned discovery) ----------
 

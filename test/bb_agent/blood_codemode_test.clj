@@ -15,6 +15,7 @@
      bu-eval bu-type bu-hash bu-lsp bu-verify
      brepl-eval! doctor! watch!
      scan-sessions! search-brain!
+     audit-coords! search-files! usage-stats! lex-shell!
      helpers-doc})
 
 ;; ---------------------------------------------------------------------------

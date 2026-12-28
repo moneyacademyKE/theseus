@@ -213,6 +213,9 @@
      stats {:doc "One-screen ops summary: usage and outbox depth (audit F5)."
             :requires ([bb-agent.stats :as stats])
             :task (stats/print-summary!)}
+     stats:fast {:doc "Fast native-Blood ops summary (usage.edn via blood-usage-stats + outbox)."
+                 :requires ([bb-agent.stats :as stats])
+                 :task (stats/print-fast-summary!)}
      stats:speed {:doc "Turn speed & Code Mode efficiency scorecard over recent Telegram sessions."
                   :requires ([bb-agent.stats :as stats])
                   :task (stats/print-speed-summary!)}
