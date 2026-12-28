@@ -281,13 +281,19 @@
           {:status :error :check :social-video :message "One or more social-video state files failed to parse"}
           (let [creator-n (if (map? creators) (count creators) 0)
                 ig-seen (if (map? ig) (count (:seen-ids ig)) 0)
-                job-vals (if (map? jobs) (vals jobs) [])
-                pending-n (count (filter #(#{:pending :queued :downloading} (:status %)) job-vals))
-                failed-n (count (filter #(= :failed (:status %)) job-vals))]
-            {:status (if (> pending-n 25) :warning :ok)
+                job-vals (cond
+                           (map? jobs) (vals jobs)
+                           (sequential? jobs) jobs
+                           :else [])
+                statuses (frequencies (keep #(when (map? %) (:status %)) job-vals))
+                queued-n (get statuses :queued 0)
+                sending-n (get statuses :sending 0)
+                unconfirmed-n (get statuses :unconfirmed 0)
+                failed-n (get statuses :failed 0)]
+            {:status (if (or (pos? sending-n) (pos? queued-n)) :warning :ok)
              :check :social-video
-             :message (format "TikTok/creators=%d, IG seen=%d, jobs pending=%d failed=%d"
-                              creator-n ig-seen pending-n failed-n)}))))))
+             :message (format "TikTok/creators=%d, IG seen=%d, jobs queued=%d sending=%d unconfirmed=%d failed=%d"
+                              creator-n ig-seen queued-n sending-n unconfirmed-n failed-n)}))))))
 
 (defn check-session-bloat
   "Warn when any hot Telegram session file exceeds 2 MB (indicates uncompacted bloat)."

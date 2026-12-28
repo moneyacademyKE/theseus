@@ -1,24 +1,35 @@
 (ns bb-agent.blood-bench
-  "Cold-startup latency benchmarking for the hybrid runtime trio.
+  "Cold-startup latency benchmarking for the hybrid runtime trio and native
+  Blood kernels.
 
   `theseus` is a Babashka-hosted binary: every invocation pays the bb/JVM
-  startup tax. `bloodbankai` and `bloodunison` are native Blood binaries and
-  do not. This namespace measures that difference as wall-clock samples on one
-  machine - a number, not a claim.
+  startup tax. `bloodbankai`, `bloodunison`, and the seven native Blood kernels
+  are compiled native binaries and do not. This namespace measures that
+  difference as wall-clock samples on one machine - a number, not a claim.
 
   Layered so the interesting parts stay pure and testable:
 
-    summarize         pure stats over a vector of elapsed-ms samples
-    sample-call       time n invocations of a thunk
-    bench-binary!     time n cold invocations of a real binary
-    compare-hybrid!   the fixed three-binary comparison
-    bench-session-scan! cold-start of the native blood-session-scan binary
-    bench-brain-search! cold-start of the native blood-brain-search binary
-    format-comparison plain-text table with speedup vs theseus"
+    summarize          pure stats over a vector of elapsed-ms samples
+    sample-call        time n invocations of a thunk
+    bench-binary!      time n cold invocations of a real binary
+    compare-hybrid!    the fixed three-binary comparison (+ opt-in native kernels)
+    bench-session-scan!  cold-start of blood-session-scan
+    bench-brain-search!  cold-start of blood-brain-search
+    bench-codegraph!     cold-start of blood-codegraph
+    bench-coords!        cold-start of blood-coords
+    bench-file-search!   cold-start of blood-file-search
+    bench-usage-stats!   cold-start of blood-usage-stats
+    bench-shell-lexer!   cold-start of blood-shell-lexer
+    format-comparison  plain-text table with speedup vs theseus"
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.blood-brain-search :as bbrain]
+            [bb-agent.blood-codegraph :as bgraph]
+            [bb-agent.blood-coords :as bcoords]
+            [bb-agent.blood-file-search :as bsearch]
             [bb-agent.blood-session-scan :as bscan]
+            [bb-agent.blood-shell-lexer :as blex]
+            [bb-agent.blood-usage-stats :as bstats]
             [clojure.string :as str]))
 
 (def default-timeout-ms
@@ -130,42 +141,40 @@
                     (some #{:spawn-failed} exits) :spawn-failed
                     :else :nonzero-exit))}))))
 
-;; --- session-scan benchmark ------------------------------------------------
+;; --- native kernel benchmarks ----------------------------------------------
+
+(defn- non-blank [s]
+  (when (and (string? s) (not (str/blank? s))) s))
+
+(defn- resolve-kernel-bin [opts bin-key adapter-resolve]
+  (or (non-blank (get (when (map? opts) opts) bin-key))
+      (adapter-resolve (select-keys (when (map? opts) opts) [:bin]))))
+
+(defn- bench-kernel! [label bin-fn args-key default-args opts]
+  (let [opts (or opts {})
+        n (max 1 (long (or (:n opts) (:samples opts) 5)))
+        bin (bin-fn opts)
+        args (if (contains? opts args-key)
+               (vec (get opts args-key))
+               default-args)]
+    (bench-binary! label bin args n)))
 
 (def default-scan-args
   "Cold-start probe for the native Blood session scanner."
   ["--version"])
-
-(defn- non-blank [s]
-  (when (and (string? s) (not (str/blank? s))) s))
 
 (defn bench-session-scan-bin
   "Resolve the blood-session-scan binary: (:scan-bin opts) when non-blank, else
   blood-session-scan/resolve-bin ($BLOOD_SESSION_SCAN_BIN >
   ~/.local/bin/blood-session-scan)."
   [opts]
-  (or (non-blank (:scan-bin (when (map? opts) opts)))
-      (bscan/resolve-bin (select-keys (when (map? opts) opts) [:bin]))))
+  (resolve-kernel-bin opts :scan-bin bscan/resolve-bin))
 
 (defn bench-session-scan!
-  "Cold-start benchmark of the native Blood `blood-session-scan` binary.
-
-  Opts: :n / :samples (sample count, default 5), :scan-bin (explicit binary
-  path, overriding $BLOOD_SESSION_SCAN_BIN and the ~/.local/bin default),
-  :scan-args (arguments to invoke, default [\"--version\"]). Returns one
-  bench-binary! map labelled \"blood-session-scan\"; a missing binary is a
-  value (:error :binary-missing), never a throw."
+  "Cold-start benchmark of the native Blood `blood-session-scan` binary."
   ([] (bench-session-scan! {}))
   ([opts]
-   (let [opts (or opts {})
-         n (max 1 (long (or (:n opts) (:samples opts) 5)))
-         bin (bench-session-scan-bin opts)
-         args (if (contains? opts :scan-args)
-                (vec (:scan-args opts))
-                default-scan-args)]
-     (bench-binary! "blood-session-scan" bin args n))))
-
-;; --- brain-search benchmark ------------------------------------------------
+   (bench-kernel! "blood-session-scan" bench-session-scan-bin :scan-args default-scan-args opts)))
 
 (def default-brain-args
   "Cold-start probe for the native Blood brain search kernel."
@@ -176,26 +185,93 @@
   blood-brain-search/resolve-bin ($BLOOD_BRAIN_SEARCH_BIN >
   ~/.local/bin/blood-brain-search)."
   [opts]
-  (or (non-blank (:brain-bin (when (map? opts) opts)))
-      (bbrain/resolve-bin (select-keys (when (map? opts) opts) [:bin]))))
+  (resolve-kernel-bin opts :brain-bin bbrain/resolve-bin))
 
 (defn bench-brain-search!
-  "Cold-start benchmark of the native Blood `blood-brain-search` binary.
-
-  Opts: :n / :samples (sample count, default 5), :brain-bin (explicit binary
-  path, overriding $BLOOD_BRAIN_SEARCH_BIN and the ~/.local/bin default),
-  :brain-args (arguments to invoke, default [\"--version\"]). Returns one
-  bench-binary! map labelled \"blood-brain-search\"; a missing binary is a
-  value (:error :binary-missing), never a throw."
+  "Cold-start benchmark of the native Blood `blood-brain-search` binary."
   ([] (bench-brain-search! {}))
   ([opts]
-   (let [opts (or opts {})
-         n (max 1 (long (or (:n opts) (:samples opts) 5)))
-         bin (bench-brain-search-bin opts)
-         args (if (contains? opts :brain-args)
-                (vec (:brain-args opts))
-                default-brain-args)]
-     (bench-binary! "blood-brain-search" bin args n))))
+   (bench-kernel! "blood-brain-search" bench-brain-search-bin :brain-args default-brain-args opts)))
+
+(def default-codegraph-args
+  "Cold-start probe for the native Blood codegraph kernel."
+  ["--version"])
+
+(defn bench-codegraph-bin
+  "Resolve the blood-codegraph binary: (:codegraph-bin opts) when non-blank, else
+  blood-codegraph/resolve-bin ($BLOOD_CODEGRAPH_BIN > ~/.local/bin/blood-codegraph)."
+  [opts]
+  (resolve-kernel-bin opts :codegraph-bin bgraph/resolve-bin))
+
+(defn bench-codegraph!
+  "Cold-start benchmark of the native Blood `blood-codegraph` binary."
+  ([] (bench-codegraph! {}))
+  ([opts]
+   (bench-kernel! "blood-codegraph" bench-codegraph-bin :codegraph-args default-codegraph-args opts)))
+
+(def default-coords-args
+  "Cold-start probe for the native Blood coordinate auditor kernel."
+  ["--version"])
+
+(defn bench-coords-bin
+  "Resolve the blood-coords binary: (:coords-bin opts) when non-blank, else
+  blood-coords/resolve-bin ($BLOOD_COORDS_BIN > ~/.local/bin/blood-coords)."
+  [opts]
+  (resolve-kernel-bin opts :coords-bin bcoords/resolve-bin))
+
+(defn bench-coords!
+  "Cold-start benchmark of the native Blood `blood-coords` binary."
+  ([] (bench-coords! {}))
+  ([opts]
+   (bench-kernel! "blood-coords" bench-coords-bin :coords-args default-coords-args opts)))
+
+(def default-file-search-args
+  "Cold-start probe for the native Blood file search kernel."
+  ["--version"])
+
+(defn bench-file-search-bin
+  "Resolve the blood-file-search binary: (:file-search-bin opts) when non-blank, else
+  blood-file-search/resolve-bin ($BLOOD_FILE_SEARCH_BIN > ~/.local/bin/blood-file-search)."
+  [opts]
+  (resolve-kernel-bin opts :file-search-bin bsearch/resolve-bin))
+
+(defn bench-file-search!
+  "Cold-start benchmark of the native Blood `blood-file-search` binary."
+  ([] (bench-file-search! {}))
+  ([opts]
+   (bench-kernel! "blood-file-search" bench-file-search-bin :file-search-args default-file-search-args opts)))
+
+(def default-usage-stats-args
+  "Cold-start probe for the native Blood usage stats aggregator kernel."
+  ["--version"])
+
+(defn bench-usage-stats-bin
+  "Resolve the blood-usage-stats binary: (:usage-stats-bin opts) when non-blank, else
+  blood-usage-stats/resolve-bin ($BLOOD_USAGE_STATS_BIN > ~/.local/bin/blood-usage-stats)."
+  [opts]
+  (resolve-kernel-bin opts :usage-stats-bin bstats/resolve-bin))
+
+(defn bench-usage-stats!
+  "Cold-start benchmark of the native Blood `blood-usage-stats` binary."
+  ([] (bench-usage-stats! {}))
+  ([opts]
+   (bench-kernel! "blood-usage-stats" bench-usage-stats-bin :usage-stats-args default-usage-stats-args opts)))
+
+(def default-shell-lexer-args
+  "Cold-start probe for the native Blood shell lexer kernel."
+  ["--version"])
+
+(defn bench-shell-lexer-bin
+  "Resolve the blood-shell-lexer binary: (:shell-lexer-bin opts) when non-blank, else
+  blood-shell-lexer/resolve-bin ($BLOOD_SHELL_LEXER_BIN > ~/.local/bin/blood-shell-lexer)."
+  [opts]
+  (resolve-kernel-bin opts :shell-lexer-bin blex/resolve-bin))
+
+(defn bench-shell-lexer!
+  "Cold-start benchmark of the native Blood `blood-shell-lexer` binary."
+  ([] (bench-shell-lexer! {}))
+  ([opts]
+   (bench-kernel! "blood-shell-lexer" bench-shell-lexer-bin :shell-lexer-args default-shell-lexer-args opts)))
 
 ;; --- comparison -------------------------------------------------------------
 
@@ -205,14 +281,23 @@
 
   Opts: :n (sample count, default 5), :plan (label -> {:bin :args}, replaces
   the default plan wholesale), :bins (label -> {:bin :args} overrides for
-  individual labels), :include-scan? (when true, append the blood-session-scan
-  row, honouring :scan-bin / :scan-args), :include-brain? (when true, append
-  the blood-brain-search row, honouring :brain-bin / :brain-args). Both are
-  opt-in, so the default plan stays the three rows above. Returns a vector of
-  bench-binary! maps in plan order."
+  individual labels), plus opt-in native kernel flags:
+    :include-scan?        (honouring :scan-bin / :scan-args)
+    :include-brain?       (honouring :brain-bin / :brain-args)
+    :include-codegraph?   (honouring :codegraph-bin / :codegraph-args)
+    :include-coords?      (honouring :coords-bin / :coords-args)
+    :include-file-search? (honouring :file-search-bin / :file-search-args)
+    :include-usage-stats? (honouring :usage-stats-bin / :usage-stats-args)
+    :include-shell-lexer? (honouring :shell-lexer-bin / :shell-lexer-args)
+    :include-all-kernels? (enables all seven native kernels -> 10 rows total)
+
+  All kernel rows are opt-in, so the default plan stays the three rows above.
+  Returns a vector of bench-binary! maps in plan order."
   ([] (compare-hybrid! {}))
   ([opts]
-   (let [n (max 1 (long (or (:n opts) (:samples opts) 5)))
+   (let [opts (or opts {})
+         all? (boolean (:include-all-kernels? opts))
+         n (max 1 (long (or (:n opts) (:samples opts) 5)))
          plan (or (:plan opts) default-plan)
          overrides (or (:bins opts) {})
          rows (mapv (fn [[label spec]]
@@ -220,10 +305,16 @@
                             bin (or (:bin o) (:bin spec))
                             args (if (contains? o :args) (vec (:args o)) (vec (:args spec)))]
                         (bench-binary! label bin args n)))
-                    plan)]
+                    plan)
+         kopts (assoc opts :n n)]
      (cond-> rows
-       (:include-scan? opts) (conj (bench-session-scan! (assoc opts :n n)))
-       (:include-brain? opts) (conj (bench-brain-search! (assoc opts :n n)))))))
+       (or all? (:include-scan? opts)) (conj (bench-session-scan! kopts))
+       (or all? (:include-brain? opts)) (conj (bench-brain-search! kopts))
+       (or all? (:include-codegraph? opts)) (conj (bench-codegraph! kopts))
+       (or all? (:include-coords? opts)) (conj (bench-coords! kopts))
+       (or all? (:include-file-search? opts)) (conj (bench-file-search! kopts))
+       (or all? (:include-usage-stats? opts)) (conj (bench-usage-stats! kopts))
+       (or all? (:include-shell-lexer? opts)) (conj (bench-shell-lexer! kopts))))))
 
 (defn- fmt-ms [d]
   (if (number? d) (format "%.2f" (double d)) "-"))

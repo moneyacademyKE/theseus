@@ -80,7 +80,14 @@
 (def ^:private extractors "youtube,instagram,twitter,tiktok,vm\\.tiktok")
 (def ^:private max-bytes 1950000000)
 (def ^:private max-duration 10800)
-(def ^:private download-ms (* 15 60 1000))
+(def download-ms (* 15 60 1000))
+(def ^:dynamic *download-timeout-ms* nil)
+
+(defn effective-download-ms
+  "Active download/normalize subprocess budget in milliseconds."
+  []
+  (let [ms *download-timeout-ms*]
+    (if (and (integer? ms) (pos? ms)) ms download-ms)))
 
 (defn- failure [reason message]
   (ex-info message {:reason reason}))
@@ -141,7 +148,7 @@
 
 (defn download! [tools url dir]
   (loop [fallback? false]
-    (let [{:keys [exit out] :as result} (run-command! (download-argv tools url dir fallback?) download-ms)]
+    (let [{:keys [exit out] :as result} (run-command! (download-argv tools url dir fallback?) (effective-download-ms))]
       (if (zero? exit)
         (let [{:keys [filepath title]} (try (json/parse-string (str/trim out) true)
                                            (catch Exception e (recovered/report! :bb-agent.social-video/download! e)))]
@@ -224,7 +231,7 @@
         argv (if (fits? (:width input) (:height input))
                (mapv #(if (str/starts-with? % "scale=") "scale=trunc(iw/2)*2:trunc(ih/2)*2:reset_sar=1" %) argv)
                argv)
-        result (run-command! (into [ffmpeg] argv) download-ms)]
+        result (run-command! (into [ffmpeg] argv) (effective-download-ms))]
     (when-not (zero? (:exit result))
       (throw (failure :encode "FFmpeg could not produce a playable MP4 from this source.")))
     (when-not (<= 1 (fs/size target) max-bytes)

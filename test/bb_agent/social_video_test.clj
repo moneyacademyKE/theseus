@@ -87,7 +87,18 @@
   (testing "unsupported inputs are rejected before starting any subprocess"
     (with-redefs [video/run-command! (fn [& _] (throw (AssertionError. "must not run")))]
       (is (= :unsupported (try (video/with-video! "https://example.org/foo.mp4" identity)
-                               (catch Exception e (:reason (ex-data e)))))))))
+                               (catch Exception e (:reason (ex-data e))))))))
+  (testing "dynamic *download-timeout-ms* overrides the default 15m subprocess timeout"
+    (let [seen-timeout (atom nil)]
+      (with-redefs [video/run-command! (fn [_ timeout-ms]
+                                         (reset! seen-timeout timeout-ms)
+                                         {:exit 124 :err "Process timed out"})]
+        (binding [video/*download-timeout-ms* 45000]
+          (is (= 45000 (video/effective-download-ms)))
+          (is (= :timeout (try (video/download! {:yt-dlp "yt-dlp" :ffmpeg "ffmpeg" :ffprobe "ffprobe"}
+                                                "https://x.com/clip/status/1234" "unused")
+                               (catch Exception e (:reason (ex-data e)))))))
+        (is (= 45000 @seen-timeout))))))
 
 (deftest actual-ffmpeg-remux-and-transcode
   (when (and (video/find-executable "ffmpeg") (video/find-executable "ffprobe"))

@@ -300,7 +300,12 @@
             [bb-agent.blood-file-search-test]
             [bb-agent.blood-usage-stats-test]
             [bb-agent.blood-shell-lexer-test]
-            [bb-agent.blood-fastpath-wiring-test]))
+            [bb-agent.blood-fastpath-wiring-test]
+            [bb-agent.reliability-sla-test]
+            [bb-agent.bloodbender-wire-test]
+            [bb-agent.blood-nine-kernel-parity-test]
+            [bb-agent.doctor-social-video-test]
+            [bb-agent.tool-blood-tier1-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -605,5 +610,8 @@
                      'bb-agent.blood-file-search-test
                      'bb-agent.blood-usage-stats-test
                      'bb-agent.blood-shell-lexer-test
-                     'bb-agent.blood-fastpath-wiring-test)]
+                     'bb-agent.blood-fastpath-wiring-test
+                     'bb-agent.blood-nine-kernel-parity-test
+                     'bb-agent.doctor-social-video-test
+                     'bb-agent.tool-blood-tier1-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

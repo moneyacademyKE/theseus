@@ -45,6 +45,16 @@
   "The tool name the brain-search schema describes."
   blood-schema/brain-search-tool-name)
 
+(def ^:private blood-tier1-definitions
+  "The four Tier-1 native Blood kernel tool schemas (`blood_coords`,
+  `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer`), owned by
+  `bb-agent.tool.blood-schema`."
+  blood-schema/tier1-definitions)
+
+(def ^:private blood-tier1-tool-names
+  "The tool names the four Tier-1 Blood kernel schemas describe."
+  blood-schema/tier1-tool-names)
+
 (def ^:private base-definitions
   "Every tool definition except the ones owned by a schema module."
   (into workspace/definitions
@@ -387,10 +397,13 @@
   "Every tool definition advertised to the provider: the workspace and
    Theseus-specific tools, plus the Blood tool schemas owned by
    `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`), plus the
-   session-scan schema (`blood_session_scan`) and the brain-search schema
-   (`blood_brain_search`)."
-  (into (into base-definitions blood-schema-definitions)
-        [blood-session-scan-definition blood-brain-search-definition]))
+   session-scan schema (`blood_session_scan`), the brain-search schema
+   (`blood_brain_search`), and the four Tier-1 kernel schemas (`blood_coords`,
+   `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer`)."
+  (-> base-definitions
+      (into blood-schema-definitions)
+      (into [blood-session-scan-definition blood-brain-search-definition])
+      (into blood-tier1-definitions)))
 
 (def optional-tools
   "Capabilities that ship dormant: low-priority extras the owner opts into per
@@ -399,9 +412,10 @@
    prompt and refused at dispatch until config.edn opts in:
 
      :tools/enable-optional [\"web_search\" \"browser_read\" \"a2a_task\" \"blood_bankai\" \"blood_unison\" \"blood_session_scan\"]"
-  (into #{"web_search" "browser_read" "a2a_task"
-          blood-session-scan-tool-name blood-brain-search-tool-name}
-        blood-schema-tool-names))
+  (-> #{"web_search" "browser_read" "a2a_task"
+        blood-session-scan-tool-name blood-brain-search-tool-name}
+      (into blood-schema-tool-names)
+      (into blood-tier1-tool-names)))
 
 (def chat-bound-tools
   "Tools that only exist inside a specific chat binding. A headless CLI turn

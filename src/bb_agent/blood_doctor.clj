@@ -19,9 +19,14 @@
   (:require [babashka.process :as p]
             [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-brain-search :as brain-search]
+            [bb-agent.blood-codegraph :as codegraph]
+            [bb-agent.blood-coords :as coords]
+            [bb-agent.blood-file-search :as file-search]
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-session-scan :as session-scan]
+            [bb-agent.blood-shell-lexer :as shell-lexer]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-usage-stats :as usage-stats]
             [clojure.string :as str]))
 
 (def ^:private ns-per-ms 1e6)
@@ -119,11 +124,10 @@
            :latency-ms nil
            :detail (str "probe threw: " (or (ex-message t) (str t)))})))))
 
-(defn- probe-session-scan-version
-  "Run `blood-session-scan --version` under a bounded timeout."
-  [so]
-  (let [bin (session-scan/resolve-bin (or so {}))
-        timeout-ms (long (or (:timeout-ms so) 5000))
+(defn- probe-version-bin
+  "Run `<bin> --version` under a bounded timeout."
+  [bin opts]
+  (let [timeout-ms (long (or (:timeout-ms opts) 5000))
         proc (p/process {:out :string :err :string} bin "--version")
         res (deref proc timeout-ms ::timeout)]
     (if (= ::timeout res)
@@ -134,35 +138,36 @@
        :err (:err res)
        :exit (:exit res)})))
 
-(defn- probe-brain-search-version
-  "Run `blood-brain-search --version` under a bounded timeout."
-  [bro]
-  (let [bin (brain-search/resolve-bin (or bro {}))
-        timeout-ms (long (or (:timeout-ms bro) 5000))
-        proc (p/process {:out :string :err :string} bin "--version")
-        res (deref proc timeout-ms ::timeout)]
-    (if (= ::timeout res)
-      (do (p/destroy-tree proc)
-          {:ok? false :error :timeout :err "timed out"})
-      {:ok? (zero? (long (or (:exit res) 1)))
-       :out (:out res)
-       :err (:err res)
-       :exit (:exit res)})))
+(defn- kernel-probe
+  "Build one version-probe entry for a native Blood kernel adapter."
+  [label available-fn resolve-fn kopts]
+  {:label label
+   :available #(available-fn (or kopts {}))
+   :probe #(probe-version-bin (resolve-fn (or kopts {})) (or kopts {}))})
 
 (defn default-probes
   "The checks doctor! runs when :probes is not supplied: an identity ping per
   binary plus one real feature verb, formula presets, on the store. Each row is
-  {:label :available :probe}; :bankai, :unison, :scan and :brain in opts are
-  forwarded as run opts. When :include-scan? is truthy, appends a fourth probe
-  for the native `blood-session-scan` forensic kernel; when :include-brain? is
-  truthy, appends one for the native `blood-brain-search` ranked search
-  kernel. Both are opt-in, so the default set stays the three probes above."
+  {:label :available :probe}; :bankai, :unison, :scan, :brain, :codegraph,
+  :coords, :file-search, :usage-stats, and :shell-lexer in opts are forwarded as
+  run opts.
+
+  Opt-in kernel probes:
+    :include-scan?        blood-session-scan
+    :include-brain?       blood-brain-search
+    :include-codegraph?   blood-codegraph
+    :include-coords?      blood-coords
+    :include-file-search? blood-file-search
+    :include-usage-stats? blood-usage-stats
+    :include-shell-lexer? blood-shell-lexer
+    :include-all-kernels? enables all seven native kernel probes (9 binaries total)
+
+  All kernel probes are opt-in, so the default set stays the three probes above."
   [opts]
   (let [opts (or opts {})
+        all? (boolean (:include-all-kernels? opts))
         bo (:bankai opts)
         uo (:unison opts)
-        so (:scan opts)
-        bro (:brain opts)
         base [{:label "bloodbankai help"
                :available #(bankai/available? bo)
                :probe #(bankai/run-cmd! bankai-identity-args bo)}
@@ -173,15 +178,33 @@
                :available #(unison/available? uo)
                :probe #(unison/version uo)}]]
     (cond-> base
-      (:include-scan? opts)
-      (conj {:label "blood-session-scan version"
-             :available #(session-scan/available? so)
-             :probe #(probe-session-scan-version so)})
+      (or all? (:include-scan? opts))
+      (conj (kernel-probe "blood-session-scan version"
+                          session-scan/available? session-scan/resolve-bin (:scan opts)))
 
-      (:include-brain? opts)
-      (conj {:label "blood-brain-search version"
-             :available #(brain-search/available? bro)
-             :probe #(probe-brain-search-version bro)}))))
+      (or all? (:include-brain? opts))
+      (conj (kernel-probe "blood-brain-search version"
+                          brain-search/available? brain-search/resolve-bin (:brain opts)))
+
+      (or all? (:include-codegraph? opts))
+      (conj (kernel-probe "blood-codegraph version"
+                          codegraph/available? codegraph/resolve-bin (:codegraph opts)))
+
+      (or all? (:include-coords? opts))
+      (conj (kernel-probe "blood-coords version"
+                          coords/available? coords/resolve-bin (:coords opts)))
+
+      (or all? (:include-file-search? opts))
+      (conj (kernel-probe "blood-file-search version"
+                          file-search/available? file-search/resolve-bin (:file-search opts)))
+
+      (or all? (:include-usage-stats? opts))
+      (conj (kernel-probe "blood-usage-stats version"
+                          usage-stats/available? usage-stats/resolve-bin (:usage-stats opts)))
+
+      (or all? (:include-shell-lexer? opts))
+      (conj (kernel-probe "blood-shell-lexer version"
+                          shell-lexer/available? shell-lexer/resolve-bin (:shell-lexer opts))))))
 
 ;; --- baseline presence (informational, never a check) -----------------------
 
@@ -249,10 +272,12 @@
 (defn doctor!
   "The operator health report for the Babashka x Blood hybrid.
 
-  Opts: :bankai and :unison, run opts forwarded to each adapter; :probes, a seq
-  of {:label :available :probe} replacing default-probes entirely - that is the
-  test seam and the extension point for another binary; :baseline?, when true,
-  attaches a :baseline presence map (also honouring :baseline-path and
+  Opts: :bankai and :unison (plus per-kernel opts :scan, :brain, :codegraph,
+  :coords, :file-search, :usage-stats, :shell-lexer and their :include-*? /
+  :include-all-kernels? flags), run opts forwarded to each adapter; :probes, a
+  seq of {:label :available :probe} replacing default-probes entirely - that is
+  the test seam and the extension point for another binary; :baseline?, when
+  true, attaches a :baseline presence map (also honouring :baseline-path and
   $BLOOD_BENCH_BASELINE) that format-report renders as one extra line. The
   baseline is informational: absent it stays silent, present or not it changes
   no count and no verdict.
@@ -339,14 +364,14 @@
   ([report opts]
    (let [opts (or opts {})
          checks (vec (checks-of report))
-        label-w (max label-w-min (reduce max 0 (map (comp count :label) checks)))
-        row-fmt (str "%-" label-w "s  %-" status-w "s  %-" latency-w "s  %s")
-        verdict (if (every? :ok? checks) "OK" "DEGRADED")
-        counts (frequencies (map :status checks))
-        latencies (keep :latency-ms checks)
-        slowest (when (seq latencies) (fmt-ms (apply max latencies)))]
-    (str/join "\n"
-              (concat
+         label-w (max label-w-min (reduce max 0 (map (comp count :label) checks)))
+         row-fmt (str "%-" label-w "s  %-" status-w "s  %-" latency-w "s  %s")
+         verdict (if (every? :ok? checks) "OK" "DEGRADED")
+         counts (frequencies (map :status checks))
+         latencies (keep :latency-ms checks)
+         slowest (when (seq latencies) (fmt-ms (apply max latencies)))]
+     (str/join "\n"
+               (concat
                 [(str "blood-doctor report (Babashka x Blood hybrid)  ->  " verdict)]
                 [(format row-fmt "LABEL" "STATUS" "MS" "DETAIL")
                  (format row-fmt (dashes label-w) (dashes status-w)

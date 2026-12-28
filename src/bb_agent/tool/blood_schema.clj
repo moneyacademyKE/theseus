@@ -278,3 +278,149 @@
       "timeout" {:type "integer"
                  :description "Timeout in milliseconds for the native search call."}}
      :required ["query"]}}})
+
+;; --- Tier-1 native Blood kernel tools ---------------------------------------
+
+(def coords-tool-name
+  "The name of the coordinate-auditor tool this module describes."
+  "blood_coords")
+
+(def coords-definition
+  "OpenAI-compatible tool schema for `blood_coords`.
+
+  Audits markdown coordinate citations (`path/file.clj:L42`) under `brain_dir`
+  against `repo_root` using the native `blood-coords` kernel with a pure
+  Babashka fallback."
+  {:type "function"
+   :function
+   {:name coords-tool-name
+    :description (str "Audit markdown coordinate citations (file:line references) "
+                      "under a brain or docs directory against a repository root. "
+                      "Uses the native Blood blood-coords kernel when installed "
+                      "and falls back to a pure Babashka audit otherwise.")
+    :parameters
+    {:type "object"
+     :properties
+     {"brain_dir" {:type "string"
+                   :description "Directory of markdown files containing coordinate citations to audit."}
+      "repo_root" {:type "string"
+                   :description "Repository root directory against which cited files and line numbers are verified."}
+      "no_fallback" {:type "boolean"
+                     :description "Fail instead of falling back to the pure Babashka auditor when the native blood-coords binary is absent."}
+      "bin" {:type "string"
+             :description "Path to the blood-coords binary. Defaults to $BLOOD_COORDS_BIN, then the native install."}
+      "timeout" {:type "integer"
+                 :description "Timeout in milliseconds for the native audit call."}}
+     :required ["brain_dir" "repo_root"]}}})
+
+(def file-search-tool-name
+  "The name of the fast file-search tool this module describes."
+  "blood_file_search")
+
+(def file-search-definition
+  "OpenAI-compatible tool schema for `blood_file_search`.
+
+  Recursively searches `dir` for literal `pattern` using the native
+  `blood-file-search` kernel with a pure Babashka fallback."
+  {:type "function"
+   :function
+   {:name file-search-tool-name
+    :description (str "Fast recursive literal file search over a workspace directory. "
+                      "Uses the native Blood blood-file-search kernel when installed "
+                      "and falls back to a pure Babashka scan otherwise. Returns "
+                      "matching file paths, 1-based line and column numbers, and line text.")
+    :parameters
+    {:type "object"
+     :properties
+     {"dir" {:type "string"
+             :description "Root directory to search recursively."}
+      "pattern" {:type "string"
+                 :description "Literal text pattern to search for."}
+      "ignore_case" {:type "boolean"
+                     :description "Perform case-insensitive matching (default false)."}
+      "ext" {:type "string"
+             :description "Optional file extension filter (e.g. \"clj\" or \".clj\")."}
+      "limit" {:type "integer"
+               :description "Maximum number of matches to return (default 50)."}
+      "no_fallback" {:type "boolean"
+                     :description "Fail instead of falling back to the pure Babashka scanner when the native blood-file-search binary is absent."}
+      "bin" {:type "string"
+             :description "Path to the blood-file-search binary. Defaults to $BLOOD_FILE_SEARCH_BIN, then the native install."}
+      "timeout" {:type "integer"
+                 :description "Timeout in milliseconds for the native search call."}}
+     :required ["dir" "pattern"]}}})
+
+(def usage-stats-tool-name
+  "The name of the usage-stats aggregation tool this module describes."
+  "blood_usage_stats")
+
+(def usage-stats-definition
+  "OpenAI-compatible tool schema for `blood_usage_stats`.
+
+  Aggregates `usage.edn` records into token, cost, elapsed-ms, and
+  per-provider/per-model summaries using the native `blood-usage-stats`
+  kernel with a pure Babashka fallback."
+  {:type "function"
+   :function
+   {:name usage-stats-tool-name
+    :description (str "Aggregate Theseus usage.edn records into token counts, "
+                      "estimated USD cost, elapsed milliseconds, and per-provider / "
+                      "per-model breakdowns. Uses the native Blood blood-usage-stats "
+                      "kernel when installed and falls back to pure Babashka otherwise.")
+    :parameters
+    {:type "object"
+     :properties
+     {"path" {:type "string"
+              :description "Path to a usage.edn file. Defaults to the Theseus state/usage.edn file."}
+      "no_fallback" {:type "boolean"
+                     :description "Fail instead of falling back to the pure Babashka aggregator when the native blood-usage-stats binary is absent."}
+      "bin" {:type "string"
+             :description "Path to the blood-usage-stats binary. Defaults to $BLOOD_USAGE_STATS_BIN, then the native install."}
+      "timeout" {:type "integer"
+                 :description "Timeout in milliseconds for the native aggregation call."}}
+     :required []}}})
+
+(def shell-lexer-tool-name
+  "The name of the shell-lexer tool this module describes."
+  "blood_shell_lexer")
+
+(def shell-lexer-definition
+  "OpenAI-compatible tool schema for `blood_shell_lexer`.
+
+  Lexes a shell command string into tokens, segments, and safety/syntax flags
+  using the native `blood-shell-lexer` kernel with a pure Babashka fallback."
+  {:type "function"
+   :function
+   {:name shell-lexer-tool-name
+    :description (str "Lex a shell command string into tokens, command segments, "
+                      "and syntax flags (pipes, redirects, subshells, backgrounding, "
+                      "unterminated quotes). Uses the native Blood blood-shell-lexer "
+                      "kernel when installed and falls back to pure Babashka otherwise.")
+    :parameters
+    {:type "object"
+     :properties
+     {"command" {:type "string"
+                 :description "Shell command string to lex."}
+      "no_fallback" {:type "boolean"
+                     :description "Fail instead of falling back to the pure Babashka lexer when the native blood-shell-lexer binary is absent."}
+      "bin" {:type "string"
+             :description "Path to the blood-shell-lexer binary. Defaults to $BLOOD_SHELL_LEXER_BIN, then the native install."}
+      "timeout" {:type "integer"
+                 :description "Timeout in milliseconds for the native lexer call."}}
+     :required ["command"]}}})
+
+(def tier1-definitions
+  "OpenAI-compatible tool schemas for the four Tier-1 native Blood kernels:
+  `blood_coords`, `blood_file_search`, `blood_usage_stats`, and
+  `blood_shell_lexer`."
+  [coords-definition
+   file-search-definition
+   usage-stats-definition
+   shell-lexer-definition])
+
+(def tier1-tool-names
+  "The tool names the four Tier-1 Blood kernel schemas describe."
+  #{coords-tool-name
+    file-search-tool-name
+    usage-stats-tool-name
+    shell-lexer-tool-name})

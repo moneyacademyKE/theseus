@@ -5,6 +5,7 @@
             [bb-agent.config :as config]
             [bb-agent.session-lane :as lane]
             [bb-agent.social-video :as video]
+            [bb-agent.social-video-claim :as claim]
             [bb-agent.instagram-media :as instagram]
             [bb-agent.telegram-social-upload :as upload]
             [bb-agent.instagram-subscriptions :as subscriptions]
@@ -14,17 +15,11 @@
             [cheshire.core :as json]
             [clojure.string :as str]))
 
-(defn- state-path [name]
-  (str (fs/path (config/home) "state" "social-video" name)))
-
+(defn- state-path [name] (str (fs/path (config/home) "state" "social-video" name)))
 (defn route-path [] (state-path "route.edn"))
-
 (defn channel-route-path [] (state-path "channel-route.edn"))
-
 (defn instagram-channel-route-path [] (state-path "instagram-channel-route.edn"))
-
 (defn creators-path [] (state-path "creators.edn"))
-
 (defn creator-seen-path [] (state-path "creator-seen.edn"))
 
 (def ^:private tiktok-video-url-re
@@ -110,12 +105,8 @@
 (defn- persist-channel-route! [path saved]
   (aio/write-private-file! path (pr-str saved))
   (target-route saved))
-
-(defn- route []
-  (some-> (aio/read-edn-safe (route-path) nil) target-route))
-
-(defn- channel-route [cfg]
-  (channel-route-for cfg (channel-route-path)))
+(defn- route [] (some-> (aio/read-edn-safe (route-path) nil) target-route))
+(defn- channel-route [cfg] (channel-route-for cfg (channel-route-path)))
 
 (defn instagram-channel-route
   "Read the separately registered Instagram channel; never fall back to the shared channel."
@@ -365,62 +356,78 @@
               (= (:publisher-id rule) (:publisher-id job)))
          true)))
 
+(defn- deliver-tiktok-channel! [cfg rule url opts]
+  (let [job {:chat-id (:chat-id rule) :message-id 0 :destination-kind :channel
+             :platform :tiktok :user-id (:publisher-id rule)
+             :publisher-id (:publisher-id rule) :url url}
+        key (job-key job)
+        now-fn (claim/resolve-now-fn opts)
+        stale-ms (or (:claim-stale-ms opts) (claim/stale-ms-for-timeout (:timeout-ms opts)))
+        decision* (volatile! nil)]
+    (change-ledger!
+     (fn [state]
+       (let [d (claim/evaluate-claim
+                {:existing (get state key)
+                 :already-delivered-elsewhere? (already-delivered-tiktok? (dissoc state key) job)
+                 :job job :now-instant (now-fn) :stale-ms stale-ms})]
+         (vreset! decision* d)
+         (if (#{:claim :expire} (:action d)) (assoc state key (:entry d)) state))))
+    (if (not= :claim (:action @decision*))
+      (:outcome @decision*)
+      (let [send-started? (volatile! false)]
+        (try
+          (binding [video/*download-timeout-ms* (or (:timeout-ms opts) video/*download-timeout-ms*)]
+            (video/with-video!
+             url
+             (fn [media]
+               (change-ledger! #(update % key claim/mark-uploading (str (now-fn))))
+               (vreset! send-started? true)
+               (let [res (upload/send-via-bot-api! cfg job media)
+                     msg-id (get-in res [:data :message_id])]
+                 (when-not (and (= :ok (:status res)) (pos-int? msg-id))
+                   (change-ledger! #(update % key claim/mark-unconfirmed (str (now-fn))))
+                   (throw (ex-info "Channel video send was not confirmed"
+                                   {:reason :upload-unconfirmed :result res})))
+                 (record-watched-creator! url)
+                 (change-ledger! #(update % key claim/mark-sent msg-id (str (now-fn))))
+                 {:outcome :delivered :message-id msg-id}))))
+          (catch Exception e
+            (let [{:keys [update-fn outcome]} (claim/exception-outcome @send-started? e (str (now-fn)))]
+              (change-ledger! #(update % key update-fn))
+              outcome)))))))
+
+(defn deliver-channel-video-outcome!
+  "Download and upload a supported channel post once per TikTok video ID.
+   Returns {:outcome :delivered|:suppressed|:in-flight|:failed ...}."
+  ([cfg chat-id url] (deliver-channel-video-outcome! cfg chat-id url {}))
+  ([cfg chat-id url opts]
+   (let [url (first (video/links url))
+         rule (some #(when (and (= :channel (:destination-kind %)) (= chat-id (:chat-id %))) %)
+                    (active-routes cfg))]
+     (when-not (and rule url (accepts-url? rule url))
+       (throw (ex-info "No authorized channel route for this post" {:chat-id chat-id})))
+     (if (= :instagram (:platform rule))
+       (let [post (instagram/fetch-post! url)
+             job {:chat-id chat-id :destination-kind :channel :platform :instagram
+                  :user-id (:publisher-id rule) :publisher-id (:publisher-id rule)}
+             result (upload/send-instagram-post! cfg job post)]
+         (when-not (and (= :ok (:status result))
+                        (pos-int? (get-in result [:data :message_id]))
+                        (seq (get-in result [:data :message_ids])))
+           (throw (ex-info "Instagram channel post was not confirmed" {:result result})))
+         (subscriptions/record-delivery! post chat-id)
+         {:outcome :delivered :message-id (get-in result [:data :message_id])})
+       (deliver-tiktok-channel! cfg rule url opts)))))
+
 (defn deliver-channel-video!
   "Download and upload a supported channel post once per TikTok video ID."
-  [cfg chat-id url]
-  (let [url (first (video/links url))
-        rule (some #(when (and (= :channel (:destination-kind %)) (= chat-id (:chat-id %))) %)
-                   (active-routes cfg))]
-    (when-not (and rule url (accepts-url? rule url))
-      (throw (ex-info "No authorized channel route for this post" {:chat-id chat-id})))
-    (if (= :instagram (:platform rule))
-      (let [post (instagram/fetch-post! url)
-            job {:chat-id chat-id :destination-kind :channel :platform :instagram
-                 :user-id (:publisher-id rule) :publisher-id (:publisher-id rule)}
-            result (upload/send-instagram-post! cfg job post)]
-        (when-not (and (= :ok (:status result))
-                       (pos-int? (get-in result [:data :message_id]))
-                       (seq (get-in result [:data :message_ids])))
-          (throw (ex-info "Instagram channel post was not confirmed" {:result result})))
-        (subscriptions/record-delivery! post chat-id)
-        (get-in result [:data :message_id]))
-      (let [job {:chat-id chat-id :message-id 0 :destination-kind :channel
-                 :platform :tiktok :user-id (:publisher-id rule)
-                 :publisher-id (:publisher-id rule) :url url}
-            key (job-key job)
-            claimed? (volatile! false)]
-        ;; Claim under the ledger lock: two callers cannot both pass the
-        ;; duplicate check and race into Telegram with the same video.
-        (change-ledger!
-         (fn [state]
-           (if (or (contains? state key)
-                   (already-delivered-tiktok? state job))
-             state
-             (do
-               (vreset! claimed? true)
-               (assoc state key (assoc job :status :sending
-                                        :sent-at (str (java.time.Instant/now))))))))
-        (when @claimed?
-          (let [send-started? (volatile! false)]
-            (try
-              (video/with-video!
-               url
-               (fn [media]
-                 (vreset! send-started? true)
-                 (let [res (upload/send-via-bot-api! cfg job media)]
-                   (when-not (and (= :ok (:status res))
-                                  (pos-int? (get-in res [:data :message_id])))
-                     (change-ledger! (fn [state] (assoc-in state [key :status] :unconfirmed)))
-                     (throw (ex-info "Channel video send was not confirmed" {:result res})))
-                   (record-watched-creator! url)
-                   (change-ledger! #(update % key assoc :status :sent
-                                                   :sent-id (get-in res [:data :message_id])))
-                   (get-in res [:data :message_id]))))
-              (catch Exception e
-                (if @send-started?
-                  (change-ledger! (fn [state] (assoc-in state [key :status] :unconfirmed)))
-                  (change-ledger! (fn [state] (dissoc state key))))
-                (throw e)))))))))
+  ([cfg chat-id url] (deliver-channel-video! cfg chat-id url {}))
+  ([cfg chat-id url opts]
+   (let [{:keys [outcome message-id exception]} (deliver-channel-video-outcome! cfg chat-id url opts)]
+     (cond
+       (= :delivered outcome) message-id
+       exception (throw exception)
+       :else nil))))
 
 (defn- process-job! [cfg entry-key job]
   (let [started-send? (volatile! false)]
@@ -433,7 +440,7 @@
            (if-not (and rule (authorized-route? live-cfg rule))
              (finish! entry-key job :cancelled {})
              (do
-               (finish! entry-key job :sending {})
+               (finish! entry-key job :sending {:phase :uploading :phase-at (str (java.time.Instant/now))})
                (vreset! started-send? true)
                (let [{:keys [status data lock-busy?]} (if-let [post (when-not (:path media) (:instagram-post media))]
                                                       (upload/send-instagram-post! live-cfg job post)
@@ -447,7 +454,7 @@
                          (if (= :instagram (:platform job))
                            (subscriptions/record-delivery! (:instagram-post media) (:chat-id job))
                            (record-watched-creator! (:url job))))
-                       (finish! entry-key job :sent {:sent-id (:message_id data) :sent-ids (:message_ids data)}))
+                       (finish! entry-key job :sent {:phase :sent :sent-id (:message_id data) :sent-ids (:message_ids data)}))
                    lock-busy? (fail! cfg entry-key job :failed :userbot-busy)
                    :else (fail! cfg entry-key job :unconfirmed :upload-unconfirmed))))))))
       (catch Exception e

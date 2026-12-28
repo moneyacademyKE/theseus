@@ -15,8 +15,12 @@
   binary argv."
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-brain-search :as brain-search]
+            [bb-agent.blood-coords :as blood-coords]
+            [bb-agent.blood-file-search :as blood-file-search]
             [bb-agent.blood-session-scan :as session-scan]
+            [bb-agent.blood-shell-lexer :as blood-shell-lexer]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-usage-stats :as blood-usage-stats]
             [bb-agent.config :as config]
             [bb-agent.tool.blood-schema :as blood-schema]
             [bb-agent.tool.common :as common]
@@ -397,3 +401,229 @@
   registry it sits beside `handlers` rather than inside it, so the store
   tools' registry stays exactly the set their schemas advertise."
   {"blood_brain_search" #'run-blood-brain-search-tool})
+
+;; --- blood_coords -----------------------------------------------------------
+
+(def coords-tool-name
+  "The name of the coordinate-auditor tool."
+  blood-schema/coords-tool-name)
+
+(defn- coords-error
+  [brain-dir repo-root r]
+  (let [error (:error r)]
+    (common/error-result coords-tool-name
+                         (str "blood_coords failed: "
+                              (or (:err r) (some-> error name) "unknown error"))
+                         (cond-> {:brain-dir brain-dir
+                                  :repo-root repo-root
+                                  :engine (:engine r)
+                                  :error error}
+                           (= :binary-missing error) (assoc :executed? false)))))
+
+(defn run-blood-coords-tool
+  "Tool handler for `blood_coords`. Delegates to `bb-agent.blood-coords/audit!`.
+
+  Args: required `:brain_dir` (or `:brain-dir`) and `:repo_root` (or
+  `:repo-root`), plus optional `:no_fallback`, `:bin`, and `:timeout`.
+  Always returns a `common/ok-result` or `common/error-result` — never throws."
+  [args]
+  (let [args (or args {})
+        brain-dir (first-present args [:brain_dir :brain-dir])
+        repo-root (first-present args [:repo_root :repo-root])]
+    (try
+      (cond
+        (nil? brain-dir)
+        (common/error-result coords-tool-name
+                             "blood_coords requires :brain_dir"
+                             {:executed? false :missing :brain_dir})
+
+        (nil? repo-root)
+        (common/error-result coords-tool-name
+                             "blood_coords requires :repo_root"
+                             {:executed? false :missing :repo_root})
+
+        :else
+        (let [r (blood-coords/audit! brain-dir repo-root (scan-opts args))]
+          (if (:ok? r)
+            (common/ok-result coords-tool-name
+                              {:brain-dir brain-dir
+                               :repo-root repo-root
+                               :engine (:engine r)
+                               :data (:data r)
+                               :summary (blood-coords/format-report r)})
+            (coords-error brain-dir repo-root r))))
+      (catch Exception e
+        (common/error-result coords-tool-name
+                             (str "blood_coords failed: " (or (ex-message e) (str e)))
+                             {:executed? false :brain-dir brain-dir :repo-root repo-root})))))
+
+;; --- blood_file_search ------------------------------------------------------
+
+(def file-search-tool-name
+  "The name of the fast file-search tool."
+  blood-schema/file-search-tool-name)
+
+(defn- ignore-case?
+  [args]
+  (some (fn [k] (flag-on? (get args k)))
+        [:ignore_case :ignore-case :ignore-case? :ignore_case?]))
+
+(defn- file-search-opts
+  [args]
+  (let [ext (first-present args [:ext])
+        limit (parse-limit (:limit args))]
+    (cond-> (scan-opts args)
+      (ignore-case? args) (assoc :ignore-case? true)
+      (some? ext) (assoc :ext (str ext))
+      (some? limit) (assoc :limit limit))))
+
+(defn- file-search-error
+  [dir pattern r]
+  (let [error (:error r)]
+    (common/error-result file-search-tool-name
+                         (str "blood_file_search failed: "
+                              (or (:err r) (some-> error name) "unknown error"))
+                         (cond-> {:dir dir
+                                  :pattern pattern
+                                  :engine (:engine r)
+                                  :error error}
+                           (= :binary-missing error) (assoc :executed? false)))))
+
+(defn run-blood-file-search-tool
+  "Tool handler for `blood_file_search`. Delegates to
+  `bb-agent.blood-file-search/search!`.
+
+  Args: required `:dir` and `:pattern`, optional `:ignore_case`, `:ext`,
+  `:limit`, `:no_fallback`, `:bin`, and `:timeout`. Always returns a
+  `common/ok-result` or `common/error-result` — never throws."
+  [args]
+  (let [args (or args {})
+        dir (first-present args [:dir])
+        pattern (first-present args [:pattern])]
+    (try
+      (cond
+        (nil? dir)
+        (common/error-result file-search-tool-name
+                             "blood_file_search requires :dir"
+                             {:executed? false :missing :dir})
+
+        (nil? pattern)
+        (common/error-result file-search-tool-name
+                             "blood_file_search requires :pattern"
+                             {:executed? false :missing :pattern})
+
+        :else
+        (let [r (blood-file-search/search! dir pattern (file-search-opts args))]
+          (if (:ok? r)
+            (common/ok-result file-search-tool-name
+                              {:dir dir
+                               :pattern pattern
+                               :engine (:engine r)
+                               :data (:data r)
+                               :summary (blood-file-search/format-results r)})
+            (file-search-error dir pattern r))))
+      (catch Exception e
+        (common/error-result file-search-tool-name
+                             (str "blood_file_search failed: " (or (ex-message e) (str e)))
+                             {:executed? false :dir dir :pattern pattern})))))
+
+;; --- blood_usage_stats ------------------------------------------------------
+
+(def usage-stats-tool-name
+  "The name of the usage-stats aggregation tool."
+  blood-schema/usage-stats-tool-name)
+
+(defn default-usage-path
+  "The `usage.edn` file read when the request names no `:path`: the Theseus
+  data home's `state/usage.edn`."
+  []
+  (str (config/home) "/state/usage.edn"))
+
+(defn- usage-stats-error
+  [path r]
+  (let [error (:error r)]
+    (common/error-result usage-stats-tool-name
+                         (str "blood_usage_stats failed: "
+                              (or (:err r) (some-> error name) "unknown error"))
+                         (cond-> {:path path
+                                  :engine (:engine r)
+                                  :error error}
+                           (= :binary-missing error) (assoc :executed? false)))))
+
+(defn run-blood-usage-stats-tool
+  "Tool handler for `blood_usage_stats`. Delegates to
+  `bb-agent.blood-usage-stats/aggregate!`.
+
+  Args: optional `:path` (defaults to Theseus `state/usage.edn`), optional
+  `:no_fallback`, `:bin`, and `:timeout`. Always returns a `common/ok-result`
+  or `common/error-result` — never throws."
+  [args]
+  (let [args (or args {})
+        path (or (first-present args [:path]) (default-usage-path))]
+    (try
+      (let [r (blood-usage-stats/aggregate! path (scan-opts args))]
+        (if (:ok? r)
+          (common/ok-result usage-stats-tool-name
+                            {:path path
+                             :engine (:engine r)
+                             :data (:data r)
+                             :summary (blood-usage-stats/format-summary r)})
+          (usage-stats-error path r)))
+      (catch Exception e
+        (common/error-result usage-stats-tool-name
+                             (str "blood_usage_stats failed: " (or (ex-message e) (str e)))
+                             {:executed? false :path path})))))
+
+;; --- blood_shell_lexer ------------------------------------------------------
+
+(def shell-lexer-tool-name
+  "The name of the shell-lexer tool."
+  blood-schema/shell-lexer-tool-name)
+
+(defn- shell-lexer-error
+  [command r]
+  (let [error (:error r)]
+    (common/error-result shell-lexer-tool-name
+                         (str "blood_shell_lexer failed: "
+                              (or (:err r) (some-> error name) "unknown error"))
+                         (cond-> {:command command
+                                  :engine (:engine r)
+                                  :error error}
+                           (= :binary-missing error) (assoc :executed? false)))))
+
+(defn run-blood-shell-lexer-tool
+  "Tool handler for `blood_shell_lexer`. Delegates to
+  `bb-agent.blood-shell-lexer/lex!`.
+
+  Args: required `:command` (or `:cmd`), plus optional `:no_fallback`, `:bin`,
+  and `:timeout`. Always returns a `common/ok-result` or `common/error-result`
+  — never throws."
+  [args]
+  (let [args (or args {})
+        command (first-present args [:command :cmd])]
+    (try
+      (if-not command
+        (common/error-result shell-lexer-tool-name
+                             "blood_shell_lexer requires :command"
+                             {:executed? false :missing :command})
+        (let [r (blood-shell-lexer/lex! command (scan-opts args))]
+          (if (:ok? r)
+            (common/ok-result shell-lexer-tool-name
+                              {:command command
+                               :engine (:engine r)
+                               :data (:data r)
+                               :summary (blood-shell-lexer/format-summary r)})
+            (shell-lexer-error command r))))
+      (catch Exception e
+        (common/error-result shell-lexer-tool-name
+                             (str "blood_shell_lexer failed: " (or (ex-message e) (str e)))
+                             {:executed? false :command command})))))
+
+(def tier1-handlers
+  "Registry entries for the four Tier-1 native Blood kernel tools. Sits beside
+  `handlers` so the store tools' registry stays exactly `blood_bankai` and
+  `blood_unison`."
+  {"blood_coords" #'run-blood-coords-tool
+   "blood_file_search" #'run-blood-file-search-tool
+   "blood_usage_stats" #'run-blood-usage-stats-tool
+   "blood_shell_lexer" #'run-blood-shell-lexer-tool})

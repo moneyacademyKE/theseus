@@ -49,7 +49,7 @@
          web/handlers net-search/handlers browser-tool/handlers
          a2a-tool/handlers datalog/handlers repl/handlers clj-edit/handlers beads/handlers
          bb-eval/handlers blood/handlers blood/session-scan-handlers
-         blood/brain-search-handlers
+         blood/brain-search-handlers blood/tier1-handlers
          (repo-map/handlers-map) (aw/tool-handlers)))
 
 (def ^:private handler-symbols

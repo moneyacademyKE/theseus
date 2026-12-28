@@ -215,20 +215,48 @@
 
 ;; --- the live check ---------------------------------------------------------
 
+(def ^:private forwarded-bool-keys
+  [:include-scan? :include-brain? :include-codegraph? :include-coords?
+   :include-file-search? :include-usage-stats? :include-shell-lexer?
+   :include-all-kernels?])
+
+(def ^:private forwarded-val-keys
+  [:plan :bins
+   :scan-bin :brain-bin :codegraph-bin :coords-bin
+   :file-search-bin :usage-stats-bin :shell-lexer-bin
+   :scan-args :brain-args :codegraph-args :coords-args
+   :file-search-args :usage-stats-args :shell-lexer-args])
+
+(defn- build-bench-opts [opts]
+  (let [base {:n (long (or (:n opts) 5))}
+        with-bools (reduce (fn [acc k]
+                             (if (contains? opts k)
+                               (assoc acc k (boolean (get opts k)))
+                               acc))
+                           base
+                           forwarded-bool-keys)]
+    (reduce (fn [acc k]
+              (if (contains? opts k)
+                (assoc acc k (get opts k))
+                acc))
+            with-bools
+            forwarded-val-keys)))
+
 (defn check!
   "Run the hybrid benchmark and compare it against the baseline stored at
   `baseline-path`.
 
   opts: :n (sample count, default 5), :plan / :bins (forwarded to
-  blood-bench/compare-hybrid!), :include-scan? / :include-brain? (forwarded
-  opt-ins for the two native kernels, so an operator can drift-watch all five
-  hybrid binaries), :scan-bin / :brain-bin (forwarded explicit kernel binary
-  paths), :max-regression-pct (threshold, default 25.0),
-  :update-baseline? (when true and the check is healthy, the current report
-  replaces the baseline - a drifted baseline is never overwritten, or the
-  drift would be forgotten). With none of the kernel keys supplied the
-  forwarded bench opts are exactly {:n n} - the default three-binary check is
-  untouched.
+  blood-bench/compare-hybrid!), :include-scan? / :include-brain? /
+  :include-codegraph? / :include-coords? / :include-file-search? /
+  :include-usage-stats? / :include-shell-lexer? / :include-all-kernels?
+  (forwarded opt-ins for the native kernels, so an operator can drift-watch
+  all 9 native Blood binaries), plus explicit `*-bin` and `*-args` overrides,
+  :max-regression-pct (threshold, default 25.0), :update-baseline? (when true
+  and the check is healthy, the current report replaces the baseline - a drifted
+  baseline is never overwritten, or the drift would be forgotten). With none of
+  the kernel keys supplied the forwarded bench opts are exactly {:n n} - the
+  default three-binary check is untouched.
 
   Returns the compare-reports result plus :current (the fresh report) and
   :baseline-path. Never throws: a benchmark that fails outright comes back as
@@ -237,15 +265,7 @@
   ([baseline-path opts]
    (let [opts (or opts {})
          threshold (threshold-of opts)
-         bench-opts (cond-> {:n (long (or (:n opts) 5))}
-                      (contains? opts :plan) (assoc :plan (:plan opts))
-                      (contains? opts :bins) (assoc :bins (:bins opts))
-                      (contains? opts :include-scan?)
-                      (assoc :include-scan? (boolean (:include-scan? opts)))
-                      (contains? opts :include-brain?)
-                      (assoc :include-brain? (boolean (:include-brain? opts)))
-                      (contains? opts :scan-bin) (assoc :scan-bin (:scan-bin opts))
-                      (contains? opts :brain-bin) (assoc :brain-bin (:brain-bin opts)))
+         bench-opts (build-bench-opts opts)
          baseline (load-baseline baseline-path)]
      (try
        (let [current (bench/compare-hybrid! bench-opts)

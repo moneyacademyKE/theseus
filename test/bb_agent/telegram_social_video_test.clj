@@ -8,8 +8,10 @@
             [cheshire.core :as json]
             [bb-agent.telegram-delivery :as delivery]
             [bb-agent.telegram-social-video :as social]
+            [bb-agent.tiktok-watch :as tiktok-watch]
             [bb-agent.userbot :as userbot]
-            [clojure.test :refer [deftest is]]))
+            [clojure.test :refer [deftest is testing]])
+  (:import [java.time Instant]))
 
 (def ^:private route {:chat-id -100123 :topic-id 705 :user-id 33 :since 1234567890})
 (def ^:private cfg {:telegram {:allowed-user-ids [33 77]}})
@@ -440,3 +442,254 @@
            (is (= {:user-id "42" :chat-id -100456 :seen-ids ["321"]}
                   (select-keys (get (subscriptions/creators) "creator.one")
                                [:user-id :chat-id :seen-ids])))))))))
+
+(deftest channel-claim-persists-phase-progression-and-allows-transient-retry
+  (in-temp-home
+   (fn []
+     (let [chat-id -1006088420675
+           url "https://www.tiktok.com/@creator_one/video/7400000000000000101"
+           rule {:chat-id chat-id :destination-kind :channel
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33]}}
+           tmp-vid (str (fs/create-temp-file {:prefix "sv-phase-" :suffix ".mp4"}))
+           ledger-path (fs/path (config/home) "state/social-video/jobs.edn")
+           phases-observed (atom [])
+           fail-once? (atom true)]
+       (try
+         (spit tmp-vid "fake-mp4")
+         (aio/write-private-file! (social/channel-route-path) (pr-str rule))
+         (with-redefs [config/load-config (constantly bot-cfg)
+                       video/with-video! (fn [_ sink]
+                                           (swap! phases-observed conj
+                                                  (-> (aio/read-edn-safe ledger-path {}) vals first :phase))
+                                           (when @fail-once?
+                                             (reset! fail-once? false)
+                                             (throw (ex-info "timed out" {:reason :timeout})))
+                                           (sink {:path tmp-vid :width 1080 :height 1920 :duration 8.0 :title "Clip"}))
+                       delivery/post-api (fn [_ _ _ _ _]
+                                           (swap! phases-observed conj
+                                                  (-> (aio/read-edn-safe ledger-path {}) vals first :phase))
+                                           {:attempts 1 :message-id 951})]
+           (let [r1 (social/deliver-channel-video-outcome! bot-cfg chat-id url)]
+             (is (= :failed (:outcome r1)))
+             (is (= :timeout (:reason r1)))
+             (is (= :failed (-> (aio/read-edn-safe ledger-path {}) vals first :status)))
+             (is (= :failed (-> (aio/read-edn-safe ledger-path {}) vals first :phase))))
+           (let [r2 (social/deliver-channel-video-outcome! bot-cfg chat-id url)]
+             (is (= {:outcome :delivered :message-id 951} r2))
+             (is (= [:downloading :downloading :uploading] @phases-observed))
+             (let [rec (-> (aio/read-edn-safe ledger-path {}) vals first)]
+               (is (= :sent (:status rec)))
+               (is (= :sent (:phase rec)))
+               (is (= 951 (:sent-id rec))))))
+         (finally
+           (fs/delete-if-exists tmp-vid)))))))
+
+(deftest abandoned-pre-upload-claim-is-taken-over-when-stale-and-skipped-when-fresh
+  (in-temp-home
+   (fn []
+     (let [chat-id -1006088420675
+           url "https://www.tiktok.com/@creator_one/video/7400000000000000102"
+           rule {:chat-id chat-id :destination-kind :channel
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33]}}
+           tmp-vid (str (fs/create-temp-file {:prefix "sv-stale-" :suffix ".mp4"}))
+           t0 (Instant/parse "2026-12-28T10:00:00Z")
+           t-fresh (.plusSeconds t0 30)
+           t-stale (.plusSeconds t0 1200)
+           kill? (atom true)
+           sends (atom 0)]
+       (try
+         (spit tmp-vid "fake-mp4")
+         (aio/write-private-file! (social/channel-route-path) (pr-str rule))
+         (with-redefs [config/load-config (constantly bot-cfg)
+                       video/with-video! (fn [_ sink]
+                                           (when @kill?
+                                             (reset! kill? false)
+                                             (throw (AssertionError. "simulated SIGKILL mid-download")))
+                                           (sink {:path tmp-vid :width 1080 :height 1920 :duration 8.0 :title "Clip"}))
+                       delivery/post-api (fn [_ _ _ _ _]
+                                           (swap! sends inc)
+                                           {:attempts 1 :message-id 960})]
+           (is (thrown? AssertionError
+                        (social/deliver-channel-video-outcome! bot-cfg chat-id url {:now t0})))
+           (is (= :downloading (:phase (first (social/jobs)))))
+           (is (= {:outcome :in-flight :reason :downloading}
+                  (social/deliver-channel-video-outcome! bot-cfg chat-id url {:now t-fresh})))
+           (is (zero? @sends) "fresh downloading claim must not be taken over")
+           (is (= {:outcome :delivered :message-id 960}
+                  (social/deliver-channel-video-outcome! bot-cfg chat-id url {:now t-stale})))
+           (is (= 1 @sends) "stale pre-upload claim is safely taken over and delivered")
+           (is (= :sent (:phase (first (social/jobs))))))
+         (finally
+           (fs/delete-if-exists tmp-vid)))))))
+
+(deftest abandoned-post-upload-and-absent-phase-legacy-claims-expire-without-replay
+  (in-temp-home
+   (fn []
+     (let [chat-id -1006088420675
+           rule {:chat-id chat-id :destination-kind :channel
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33]}}
+           ledger-path (fs/path (config/home) "state/social-video/jobs.edn")
+           t0 (Instant/parse "2026-12-23T10:00:00Z")
+           t-later (Instant/parse "2026-12-28T10:00:00Z")
+           url-uploading "https://www.tiktok.com/@creator_one/video/7400000000000000201"
+           url-legacy "https://www.tiktok.com/@creator_one/video/7400000000000000202"
+           url-legacy-notime "https://www.tiktok.com/@creator_one/video/7400000000000000203"
+           downloads (atom 0)
+           sends (atom 0)]
+       (aio/write-private-file! (social/channel-route-path) (pr-str rule))
+       (aio/write-private-file!
+        ledger-path
+        (pr-str {[chat-id :tiktok "creator_one" "7400000000000000201"]
+                 {:chat-id chat-id :message-id 0 :destination-kind :channel :platform :tiktok
+                  :user-id 33 :publisher-id 33 :url url-uploading
+                  :status :sending :phase :uploading :claimed-at (str t0) :phase-at (str t0)}
+                 [chat-id :tiktok "creator_one" "7400000000000000202"]
+                 {:chat-id chat-id :message-id 0 :destination-kind :channel :platform :tiktok
+                  :user-id 33 :publisher-id 33 :url url-legacy
+                  :status :sending :sent-at (str t0)}
+                 [chat-id :tiktok "creator_one" "7400000000000000203"]
+                 {:chat-id chat-id :message-id 0 :destination-kind :channel :platform :tiktok
+                  :user-id 33 :publisher-id 33 :url url-legacy-notime
+                  :status :sending}}))
+       (with-redefs [config/load-config (constantly bot-cfg)
+                     video/with-video! (fn [& _] (swap! downloads inc))
+                     delivery/post-api (fn [& _] (swap! sends inc) {:attempts 1 :message-id 999})]
+         (testing "stale :uploading claim expires to :unconfirmed without replay"
+           (is (= {:outcome :suppressed :reason :expired-unconfirmed}
+                  (social/deliver-channel-video-outcome! bot-cfg chat-id url-uploading {:now t-later})))
+           (is (= :unconfirmed
+                  (get-in (aio/read-edn-safe ledger-path {})
+                          [[chat-id :tiktok "creator_one" "7400000000000000201"] :status]))))
+         (testing "absent-phase legacy :sending claim expires to :unconfirmed without replay"
+           (is (= {:outcome :suppressed :reason :expired-unconfirmed}
+                  (social/deliver-channel-video-outcome! bot-cfg chat-id url-legacy {:now t-later})))
+           (is (= :unconfirmed
+                  (get-in (aio/read-edn-safe ledger-path {})
+                          [[chat-id :tiktok "creator_one" "7400000000000000202"] :status]))))
+         (testing "absent-phase legacy :sending claim without timestamp expires via deliver-channel-video! returning nil"
+           (is (nil? (social/deliver-channel-video! bot-cfg chat-id url-legacy-notime {:now t-later})))
+           (is (= :unconfirmed
+                  (get-in (aio/read-edn-safe ledger-path {})
+                          [[chat-id :tiktok "creator_one" "7400000000000000203"] :status]))))
+         (is (zero? @downloads) "no post-upload or legacy claim may be downloaded again")
+         (is (zero? @sends) "no post-upload or legacy claim may be replayed to Telegram"))))))
+
+(deftest tiktok-watch-merges-only-terminal-outcomes-into-seen-ledger
+  (in-temp-home
+   (fn []
+     (let [chat-id -1006088420675
+           mk-post (fn [id] {:id id :url (str "https://www.tiktok.com/@creator_one/video/" id) :timestamp 100})
+           posts [(mk-post "7400000000000000304")
+                  (mk-post "7400000000000000303")
+                  (mk-post "7400000000000000302")
+                  (mk-post "7400000000000000301")]]
+       (aio/write-private-file! (social/creators-path)
+                                (pr-str {"creator_one" {:handle "creator_one"}}))
+       (aio/write-private-file! (social/creator-seen-path)
+                                (pr-str {"creator_one" {:post-ids ["7400000000000000300"]
+                                                        :checked-at "2026-12-28T09:00:00Z"}}))
+       (let [res (tiktok-watch/tick!
+                  {:chat-id chat-id
+                   :max-deliver-per-creator 5
+                   :max-deliver-per-tick 5
+                   :fetch-fn (constantly posts)
+                   :deliver-fn (fn [url]
+                                 (cond
+                                   (.endsWith ^String url "301") {:outcome :delivered :message-id 901}
+                                   (.endsWith ^String url "302") {:outcome :suppressed :reason :expired-unconfirmed}
+                                   (.endsWith ^String url "303") nil
+                                   (.endsWith ^String url "304") {:outcome :failed :reason :timeout :error "timed out"}))})
+             seen (get (aio/read-edn-safe (social/creator-seen-path) {}) "creator_one")
+             seen-set (set (:post-ids seen))]
+         (is (= 1 (:delivered res)))
+         (is (= 1 (:suppressed res)))
+         (is (= 1 (:deferred res)))
+         (is (= 1 (count (:errors res))))
+         (is (contains? seen-set "7400000000000000301") "confirmed delivery is merged")
+         (is (contains? seen-set "7400000000000000302") "terminally suppressed post is merged")
+         (is (not (contains? seen-set "7400000000000000303")) "nil/non-terminal outcome must NOT be merged")
+         (is (not (contains? seen-set "7400000000000000304")) "transient failure must NOT be merged")
+         (is (= [901] (mapv :sent-message-id (:last-posts seen)))
+             ":last-posts records only confirmed deliveries with non-nil message IDs"))))))
+
+(deftest tiktok-watch-isolates-per-candidate-failures-and-caps-deliveries-per-tick
+  (in-temp-home
+   (fn []
+     (let [mk-post (fn [h id] {:id id :url (str "https://www.tiktok.com/@" h "/video/" id) :timestamp 100})
+           by-creator {"creator_a" [(mk-post "creator_a" "7400000000000000403")
+                                    (mk-post "creator_a" "7400000000000000402")
+                                    (mk-post "creator_a" "7400000000000000401")]
+                       "creator_b" [(mk-post "creator_b" "7400000000000000503")
+                                    (mk-post "creator_b" "7400000000000000502")
+                                    (mk-post "creator_b" "7400000000000000501")]}
+           next-id (atom 1000)
+           fail-401? (atom true)]
+       (aio/write-private-file! (social/creators-path)
+                                (pr-str {"creator_a" {:handle "creator_a"}
+                                         "creator_b" {:handle "creator_b"}}))
+       (aio/write-private-file! (social/creator-seen-path)
+                                (pr-str {"creator_a" {:post-ids [] :checked-at "2026-12-28T09:00:00Z"}
+                                         "creator_b" {:post-ids [] :checked-at "2026-12-28T09:00:00Z"}}))
+       (let [deliver! (fn [url]
+                        (when (and @fail-401? (.endsWith ^String url "401"))
+                          (reset! fail-401? false)
+                          (throw (ex-info "transient network flake" {:reason :network})))
+                        {:outcome :delivered :message-id (swap! next-id inc)})
+             r1 (tiktok-watch/tick!
+                 {:max-deliver-per-creator 3
+                  :max-deliver-per-tick 3
+                  :fetch-fn #(get by-creator %)
+                  :deliver-fn deliver!})
+             seen-after-1 (aio/read-edn-safe (social/creator-seen-path) {})]
+         (is (= 2 (:delivered r1)) "401 failed, 402 & 403 succeeded within 3-attempt tick cap")
+         (is (= 1 (count (:errors r1))) "401 error recorded without aborting 402 & 403")
+         (is (= 3 (:deferred r1)) "creator_b's 3 posts are deferred by per-tick cap")
+         (is (= #{"7400000000000000402" "7400000000000000403"}
+                (set (get-in seen-after-1 ["creator_a" :post-ids]))))
+         (is (empty? (get-in seen-after-1 ["creator_b" :post-ids]))
+             "deferred posts are NOT merged into creator-seen.edn")
+         (let [r2 (tiktok-watch/tick!
+                   {:max-deliver-per-creator 3
+                    :max-deliver-per-tick 4
+                    :fetch-fn #(get by-creator %)
+                    :deliver-fn deliver!})]
+           (is (= 4 (:delivered r2)) "next tick retries 401 and delivers creator_b's 3 deferred posts")
+           (is (empty? (:errors r2)))))))))
+
+(deftest tiktok-watch-aligns-download-budget-to-slot-timeout
+  (testing "effective download timeout always fits inside slot timeout"
+    (let [dl (tiktok-watch/effective-download-timeout-ms 300000 3 video/download-ms)]
+      (is (< dl 300000))
+      (is (< (* 3 dl) 300000)))
+    (let [dl (tiktok-watch/effective-download-timeout-ms 120000 3 900000)]
+      (is (< (* 3 dl) 120000))))
+  (in-temp-home
+   (fn []
+     (let [chat-id -1006088420675
+           url "https://www.tiktok.com/@creator_one/video/7400000000000000601"
+           rule {:chat-id chat-id :destination-kind :channel
+                 :publisher-id 33 :user-id 33 :user-ids [33] :since 1234567890}
+           bot-cfg {:telegram {:token "tok" :allowed-user-ids [33]}}
+           observed-timeout (atom nil)]
+       (aio/write-private-file! (social/channel-route-path) (pr-str rule))
+       (aio/write-private-file! (social/creators-path)
+                                (pr-str {"creator_one" {:handle "creator_one"}}))
+       (aio/write-private-file! (social/creator-seen-path)
+                                (pr-str {"creator_one" {:post-ids [] :checked-at "2026-12-28T09:00:00Z"}}))
+       (with-redefs [config/load-config (constantly bot-cfg)
+                     video/with-video! (fn [_ sink]
+                                         (reset! observed-timeout (video/effective-download-ms))
+                                         (sink {:path "clip.mp4" :width 1080 :height 1920 :duration 5.0}))
+                     delivery/post-api (fn [_ _ _ _ _] {:attempts 1 :message-id 970})]
+         (let [res (tiktok-watch/tick!
+                    {:chat-id chat-id
+                     :slot-timeout-ms 300000
+                     :max-deliver-per-tick 3
+                     :fetch-fn (constantly [{:id "7400000000000000601" :url url :timestamp 100}])})]
+           (is (= 1 (:delivered res)))
+           (is (= (:download-timeout-ms res) @observed-timeout))
+           (is (< @observed-timeout (:slot-timeout-ms res)))
+           (is (< @observed-timeout video/download-ms))))))))

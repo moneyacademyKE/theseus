@@ -527,11 +527,12 @@
   ["blood_session_scan" "blood_brain_search"])
 
 (defn- all-handlers
-  "Every registered Blood tool handler, across the three registries."
+  "Every registered Blood tool handler, across the four registries."
   []
   (merge blood-tool/handlers
          blood-tool/session-scan-handlers
-         blood-tool/brain-search-handlers))
+         blood-tool/brain-search-handlers
+         blood-tool/tier1-handlers))
 
 (defn- blood-advertised-names
   "The `blood_*` tool names `tools/definitions` advertises."
@@ -541,9 +542,11 @@
 (deftest adapter-tools-are-advertised-optional-and-handled
   (let [advertised (blood-advertised-names)
         handled (all-handlers)]
-    (testing "the advertised blood tools are exactly four, one handler each"
+    (testing "the advertised blood tools are all eight, one handler each"
       (is (= #{"blood_bankai" "blood_unison"
-               "blood_session_scan" "blood_brain_search"}
+               "blood_session_scan" "blood_brain_search"
+               "blood_coords" "blood_file_search"
+               "blood_usage_stats" "blood_shell_lexer"}
              advertised))
       (is (= advertised (set (keys handled)))))
     (doseq [n adapter-tool-names]

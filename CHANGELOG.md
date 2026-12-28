@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.118.0 - 2026-12-28
+
+### Fixed & Added — Zero Open Beads (`bd-b25b`, `bd-40e6`, `bd-363e`), 9-Kernel Parity, Tier-1 LLM Tools & Roster Closure (ADR 0320)
+
+- **TikTok Channel Silent Delivery Loss (`bd-b25b`, `modules/social-video/src/bb_agent/{social_video_claim,telegram_social_video,social_video,tiktok_watch}.clj`, `ops/tiktok-watch/run.clj`):** Persisted claim phases (`:downloading` → `:uploading` → `:sent`/`:failed`/`:unconfirmed`), safe takeover of abandoned pre-upload claims, non-replaying expiry of abandoned post-upload / absent-phase legacy `:sending` claims, terminal-only `creator-seen.edn` merge, per-candidate failure isolation, per-tick cap, and slot-aligned download timeout (`bb social-video:test`: `33` tests / `237` assertions PASS, absence-gated).
+- **Doctor Social-Video Backlog Visibility (`src/bb_agent/doctor.clj`, `test/bb_agent/doctor_social_video_test.clj`):** `check-social-video-health` now reports `queued=`, `sending=`, `unconfirmed=`, and `failed=` counts and warns whenever `sending > 0` or `queued > 0` (`4` tests / `21` assertions PASS).
+- **9-Kernel Observability & Chat Parity (`src/bb_agent/blood_{doctor,bench,health_watch,chat}.clj`, `test/bb_agent/blood_nine_kernel_parity_test.clj`):** Wired all 9 native Blood binaries (`:include-all-kernels?` + per-kernel flags) into `blood_doctor`, `blood_bench`, `blood_health_watch`, and Telegram `/blood coords|search|stats|lex` (`14` new tests / `125` assertions; `241` tests / `976` assertions across all blood ops suites).
+- **Tier-1 Native Blood LLM Tools (`src/bb_agent/tool/blood{,_schema}.clj`, `src/bb_agent/tools.clj`, `src/bb_agent/tool.clj`, `test/bb_agent/tool_blood_tier1_test.clj`):** Exposed `blood_coords`, `blood_file_search`, `blood_usage_stats`, and `blood_shell_lexer` as first-class optional LLM tools under `:tools/enable-optional :all` (`120` tests / `1,278` assertions PASS).
+- **Test-Roster & Beads Closure (`test/bb_agent/unit_runner.clj`, `.beads/tasks.edn`):** Fixed 2 `RUN-BUT-NOT-REQUIRED` suites (`reliability-sla-test`, `bloodbender-wire-test`), rostered all 3 new suites (`0` ghosts, `0` run-but-not-required, `0` unparsed), and closed all remaining active beads (`bd-363e`, `bd-40e6`, `bd-b25b` → **0 open Beads**).
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb test-roster` → `0` ghosts / `0` run-but-not-required; `bb social-video:test` → `33/237` PASS; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.117.0 - 2026-12-28
 
 ### Added — Live Hot-Path Wiring for Tier-1 Native Blood Kernels (ADR 0319)
