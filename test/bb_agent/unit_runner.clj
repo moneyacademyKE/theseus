@@ -315,7 +315,8 @@
             [bb-agent.file-edit-hints-test]
             [bb-agent.subagent-workflow-caps-test]
             [bb-agent.runtime-limits-advertisement-test]
-            [bb-agent.blood-unison-repl-test]))
+            [bb-agent.blood-unison-repl-test]
+            [bb-agent.blood-unison-repl-surface-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -633,5 +634,6 @@
                      'bb-agent.file-edit-hints-test
                      'bb-agent.subagent-workflow-caps-test
                      'bb-agent.runtime-limits-advertisement-test
-                     'bb-agent.blood-unison-repl-test)]
+                     'bb-agent.blood-unison-repl-test
+                     'bb-agent.blood-unison-repl-surface-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

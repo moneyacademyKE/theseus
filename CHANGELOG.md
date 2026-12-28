@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.123.0 - 2026-12-29
+
+### Added — BloodUnison JSON/String/List Stdlib, HOFs, `:save`/`:open`/`:test`, Host `eval` & Full Theseus Surface Parity (ADR 0325)
+
+- **`bloodunison` Scripting Stdlib, HOFs & Persistence (`/Users/moe/bloodunison`, `~/.local/bin/bloodunison`):**
+  - **JSON + `str`/`list` Stdlib (`stdlib_ext.blood`):** Added `json-parse`, `json-encode`, `str-split`, `str-join`, `str-trim`, `str-contains?`, `str-replace`, `str-lower`, `str-upper`, `nth`, `list-append`, `list-concat`, `list-reverse`, and `range`.
+  - **Higher-Order Functions (`eval.blood`, `eval_host.blood`):** Added `list-map`, `list-filter`, and `list-fold` across both pure and host-effect evaluators.
+  - **Session Persistence & `:test` (`repl_persist.blood`, `repl.blood`):** Added `:save <file>`, `:open <file>`, and `:test [prefix]` (`-test`/`test-` runner) with `36/36` Blood VM tests PASS.
+  - **Host-Enabled One-Shot `eval` (`main.blood`):** `bloodunison eval "<expr>"` now runs with full maps, JSON, stdlib, and host I/O built-ins.
+- **Theseus Full Surface Parity (`blood_codemode.clj`, `blood_chat.clj`, `tool/blood{,_schema}.clj`, `tools.clj`, `test/bb_agent/blood_unison_repl_surface_test.clj`):** Exposed `bu-repl-eval!` in Code Mode, `/blood unison-repl <expr>` in Telegram, and `blood_unison_repl` as a first-class optional LLM tool under `:tools/enable-optional :all` (`78` tests / `937` assertions PASS).
+
+### Verification
+
+- `bloodunison`: `blood check` PASS, `36/36` Blood VM tests PASS, live persistent NDJSON smoke PASS.
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test-roster` → `383/383`, `0` ghosts; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.122.0 - 2026-12-29
 
 ### Added — BloodUnison Persistent REPL (`0.04–0.12 ms` Warm Eval): Maps, Host I/O Built-ins, `(require :reload)` & `:undo` (ADR 0324)

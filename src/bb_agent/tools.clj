@@ -46,13 +46,13 @@
   blood-schema/brain-search-tool-name)
 
 (def ^:private blood-tier1-definitions
-  "The four Tier-1 native Blood kernel tool schemas (`blood_coords`,
-  `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer`), owned by
+  "The Tier-1 native Blood tool schemas (`blood_coords`, `blood_file_search`,
+  `blood_usage_stats`, `blood_shell_lexer`, `blood_unison_repl`), owned by
   `bb-agent.tool.blood-schema`."
   blood-schema/tier1-definitions)
 
 (def ^:private blood-tier1-tool-names
-  "The tool names the four Tier-1 Blood kernel schemas describe."
+  "The tool names the Tier-1 Blood schemas describe."
   blood-schema/tier1-tool-names)
 
 (def ^:private base-definitions
@@ -399,8 +399,9 @@
    Theseus-specific tools, plus the Blood tool schemas owned by
    `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`), plus the
    session-scan schema (`blood_session_scan`), the brain-search schema
-   (`blood_brain_search`), and the four Tier-1 kernel schemas (`blood_coords`,
-   `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer`)."
+   (`blood_brain_search`), and the Tier-1 schemas (`blood_coords`,
+   `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer`,
+   `blood_unison_repl`)."
   (-> base-definitions
       (into blood-schema-definitions)
       (into [blood-session-scan-definition blood-brain-search-definition])

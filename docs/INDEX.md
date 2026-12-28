@@ -345,6 +345,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0322 — Six Session-Log Forensic Bottlenecks Closed (`v2.120.0`)](adr/0322-v2-120-0-six-session-log-forensic-bottlenecks.md)
 - [ADR 0323 — Advertise Enforced Runtime Limits & Caps Directly to the LLM (`v2.121.0`)](adr/0323-v2-121-0-advertise-runtime-limits-to-llm.md)
 - [ADR 0324 — BloodUnison Persistent REPL (`0.04–0.12 ms` Warm Eval): Maps, Host I/O Built-ins & `(require :reload)` (`v2.122.0`)](adr/0324-v2-122-0-bloodunison-persistent-repl-maps-host-io-reload.md)
+- [ADR 0325 — BloodUnison JSON/String/List Stdlib, HOFs, `:save`/`:open`/`:test`, Host `eval` & Full Theseus Surface Parity (`v2.123.0`)](adr/0325-v2-123-0-bloodunison-stdlib-hofs-persist-and-surface-parity.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

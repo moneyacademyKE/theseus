@@ -20,6 +20,7 @@
             [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-shell-lexer :as blood-shell-lexer]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-usage-stats :as blood-usage-stats]
             [bb-agent.config :as config]
             [bb-agent.tool.blood-schema :as blood-schema]
@@ -619,11 +620,117 @@
                              (str "blood_shell_lexer failed: " (or (ex-message e) (str e)))
                              {:executed? false :command command})))))
 
+;; --- blood_unison_repl ------------------------------------------------------
+
+(def unison-repl-tool-name
+  "The name of the BloodUnison NDJSON REPL tool."
+  blood-schema/unison-repl-tool-name)
+
+(defn- normalize-unison-repl-lines
+  [args]
+  (let [raw-lines (or (:lines args) (get args "lines"))
+        raw-code (first-present args [:code :expr])]
+    (cond
+      (and (sequential? raw-lines) (seq raw-lines))
+      (->> raw-lines (map str) (remove str/blank?) vec)
+
+      (string? raw-lines)
+      (->> (str/split-lines raw-lines) (remove str/blank?) vec)
+
+      (some? raw-code)
+      (->> (str/split-lines (str raw-code)) (remove str/blank?) vec)
+
+      :else [])))
+
+(defn- unison-repl-opts
+  [args]
+  (let [bin (:bin args)
+        timeout (or (:timeout_ms args) (:timeout-ms args) (:timeout args))
+        dir (or (:dir args) (:cwd args))]
+    (cond-> {}
+      (some? bin) (assoc :bin bin)
+      (some? timeout) (assoc :timeout-ms timeout)
+      (some? dir) (assoc :dir dir))))
+
+(defn- format-unison-repl-summary
+  [results]
+  (if (seq results)
+    (str/join "\n"
+              (map (fn [res]
+                     (if (:ok res)
+                       (let [out (str/trim (str (:output res)))
+                             typ (str/trim (str (:type res)))]
+                         (cond
+                           (and (not (str/blank? out))
+                                (= "eval" (:kind res))
+                                (not (str/blank? typ)))
+                           (str out " : " typ)
+
+                           (not (str/blank? out))
+                           out
+
+                           :else "(ok)"))
+                       (str "error: " (or (let [e (str/trim (str (:error res)))]
+                                            (when-not (str/blank? e) e))
+                                          "evaluation failed"))))
+                   results))
+    "(no output)"))
+
+(defn- unison-repl-error
+  [lines r]
+  (let [error (:error r)]
+    (common/error-result unison-repl-tool-name
+                         (str "blood_unison_repl failed: "
+                              (or (let [e (str/trim (str (:err r)))]
+                                    (when-not (str/blank? e) e))
+                                  (some-> error name)
+                                  "unknown error"))
+                         (cond-> {:lines lines
+                                  :engine (:engine r)
+                                  :exit (:exit r)
+                                  :results (or (:results r) [])
+                                  :error error}
+                           (contains? #{:binary-missing :timeout} error)
+                           (assoc :executed? false)))))
+
+(defn run-blood-unison-repl-tool
+  "Tool handler for `blood_unison_repl`. Delegates to
+  `bb-agent.blood-unison-repl/eval-session!`.
+
+  Args: `:lines` (vector of expression strings) or `:code` (single or
+  newline-separated expression string), plus optional `:timeout_ms` (or
+  `:timeout-ms`/`:timeout`) and `:bin`. Always returns a `common/ok-result` or
+  `common/error-result` — never throws."
+  [args]
+  (let [args (or args {})
+        lines (normalize-unison-repl-lines args)]
+    (try
+      (if (empty? lines)
+        (common/error-result unison-repl-tool-name
+                             "blood_unison_repl requires :lines or :code"
+                             {:executed? false :missing :lines})
+        (let [r (unison-repl/eval-session! lines (unison-repl-opts args))]
+          (if (:ok? r)
+            (common/ok-result unison-repl-tool-name
+                              {:engine (:engine r)
+                               :exit (:exit r)
+                               :bin (:bin r)
+                               :results (:results r)
+                               :output (some-> (:results r) last :output)
+                               :err (:err r)
+                               :summary (format-unison-repl-summary (:results r))})
+            (unison-repl-error lines r))))
+      (catch Exception e
+        (common/error-result unison-repl-tool-name
+                             (str "blood_unison_repl failed: " (or (ex-message e) (str e)))
+                             {:executed? false :lines lines})))))
+
 (def tier1-handlers
-  "Registry entries for the four Tier-1 native Blood kernel tools. Sits beside
-  `handlers` so the store tools' registry stays exactly `blood_bankai` and
+  "Registry entries for the Tier-1 native Blood tools. Sits beside `handlers`
+  so the store tools' registry stays exactly `blood_bankai` and
   `blood_unison`."
   {"blood_coords" #'run-blood-coords-tool
    "blood_file_search" #'run-blood-file-search-tool
    "blood_usage_stats" #'run-blood-usage-stats-tool
-   "blood_shell_lexer" #'run-blood-shell-lexer-tool})
+   "blood_shell_lexer" #'run-blood-shell-lexer-tool
+   "blood_unison_repl" #'run-blood-unison-repl-tool})

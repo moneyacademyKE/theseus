@@ -542,11 +542,12 @@
 (deftest adapter-tools-are-advertised-optional-and-handled
   (let [advertised (blood-advertised-names)
         handled (all-handlers)]
-    (testing "the advertised blood tools are all eight, one handler each"
+    (testing "the advertised blood tools are all nine, one handler each"
       (is (= #{"blood_bankai" "blood_unison"
                "blood_session_scan" "blood_brain_search"
                "blood_coords" "blood_file_search"
-               "blood_usage_stats" "blood_shell_lexer"}
+               "blood_usage_stats" "blood_shell_lexer"
+               "blood_unison_repl"}
              advertised))
       (is (= advertised (set (keys handled)))))
     (doseq [n adapter-tool-names]

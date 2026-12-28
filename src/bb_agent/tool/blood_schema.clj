@@ -412,18 +412,50 @@
                  :description "Timeout in milliseconds for the native lexer call."}}
      :required ["command"]}}})
 
+(def unison-repl-tool-name
+  "The name of the BloodUnison NDJSON REPL tool this module describes."
+  "blood_unison_repl")
+
+(def unison-repl-definition
+  "OpenAI-compatible tool schema for `blood_unison_repl`.
+
+  Evaluates one or more BloodUnison S-expression lines in a `bloodunison repl
+  --json` session, returning structured per-line NDJSON results."
+  {:type "function"
+   :function
+   {:name unison-repl-tool-name
+    :description (str "Evaluate one or more BloodUnison expressions in a `bloodunison repl --json` "
+                      "session (supports `(define ...)`, `(require ... :reload)`, maps, and host I/O). "
+                      "Supply either `lines` (array of expression strings) or `code` (a single or "
+                      "newline-separated expression string). Returns structured NDJSON results.")
+    :parameters
+    {:type "object"
+     :properties
+     {"lines" {:type "array"
+               :items {:type "string"}
+               :description "Ordered list of BloodUnison REPL lines to evaluate in one session."}
+      "code" {:type "string"
+              :description "Single or newline-separated BloodUnison expression string to evaluate (alternative to `lines`)."}
+      "timeout_ms" {:type "integer"
+                    :description "Optional timeout in milliseconds for the REPL session (default 15000)."}
+      "bin" {:type "string"
+             :description "Path to the bloodunison binary. Defaults to $BLOODUNISON_BIN, then the native install."}}
+     :required []}}})
+
 (def tier1-definitions
-  "OpenAI-compatible tool schemas for the four Tier-1 native Blood kernels:
-  `blood_coords`, `blood_file_search`, `blood_usage_stats`, and
-  `blood_shell_lexer`."
+  "OpenAI-compatible tool schemas for the Tier-1 native Blood tools:
+  `blood_coords`, `blood_file_search`, `blood_usage_stats`,
+  `blood_shell_lexer`, and `blood_unison_repl`."
   [coords-definition
    file-search-definition
    usage-stats-definition
-   shell-lexer-definition])
+   shell-lexer-definition
+   unison-repl-definition])
 
 (def tier1-tool-names
-  "The tool names the four Tier-1 Blood kernel schemas describe."
+  "The tool names the Tier-1 Blood schemas describe."
   #{coords-tool-name
     file-search-tool-name
     usage-stats-tool-name
-    shell-lexer-tool-name})
+    shell-lexer-tool-name
+    unison-repl-tool-name})

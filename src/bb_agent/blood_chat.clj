@@ -22,6 +22,7 @@
             [bb-agent.blood-session-scan :as bscan]
             [bb-agent.blood-shell-lexer :as blex]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-usage-stats :as bstats]
             [bb-agent.config :as config]
             [clojure.string :as str]))
@@ -61,6 +62,7 @@
     :doctor    `/blood doctor`
     :bankai    `/blood bankai <args...>`         (:args holds the argv)
     :unison    `/blood unison <args...>`         (:args holds the argv)
+    :unison-repl `/blood unison-repl <expr>`     (:expr holds the whole remainder)
     :repl      `/blood repl <expr>`              (:expr holds the whole remainder)
     :sync      `/blood sync [--apply]`           (:apply? is true when --apply is given)
     :watch     `/blood watch [--save]`           (:save? is true when --save is given)
@@ -90,6 +92,8 @@
           (= "doctor" sub) {:command :doctor :args []}
           (= "bankai" sub) {:command :bankai :args (vec more)}
           (= "unison" sub) {:command :unison :args (vec more)}
+          (= "unison-repl" sub) {:command :unison-repl
+                                 :expr (str/trim (subs tail (count raw-sub)))}
           (= "repl" sub) {:command :repl
                           :expr (str/trim (subs tail (count raw-sub)))}
           (= "sync" sub) {:command :sync
@@ -133,6 +137,7 @@
     "  /blood doctor                      health + latency report for the Blood toolchain"
     "  /blood bankai <args...>            run the bloodbankai task-store binary"
     "  /blood unison <args...>            run the bloodunison compiler bridge"
+    "  /blood unison-repl <expr>          evaluate expression(s) in the bloodunison NDJSON REPL"
     "  /blood repl <expr>                 evaluate a Blood expression; the session persists"
     "                                     meta: :defs :reset :vm :native :help"
     "  /blood sync [--apply]              sync Beads tasks into the BloodBankai store"
@@ -151,6 +156,7 @@
     "  /blood doctor"
     "  /blood bankai list --human"
     "  /blood unison version"
+    "  /blood unison-repl (+ 40 2)"
     "  /blood repl assert triple(4) == 12"
     "  /blood repl :defs"
     "  /blood sync"
@@ -293,6 +299,55 @@
             (fn []
               (render-receipt (unison/run-cmd! args (or (:unison opts) {}))
                               "bloodunison"))))))
+
+(defn- render-unison-repl-result [res]
+  (if (:ok res)
+    (let [out (str/trim (str (:output res)))
+          typ (str/trim (str (:type res)))]
+      (cond
+        (and (not (str/blank? out))
+             (= "eval" (:kind res))
+             (not (str/blank? typ)))
+        (str out " : " typ)
+
+        (not (str/blank? out))
+        out
+
+        :else "(ok)"))
+    (str "error: " (or (non-blank (str/trim (str (:error res))))
+                       "evaluation failed"))))
+
+(defn- unison-repl-text [parsed opts]
+  (let [expr (str (:expr parsed))]
+    (if (str/blank? expr)
+      (str "Usage: /blood unison-repl <expr>\n"
+           "Example: /blood unison-repl (+ 40 2)")
+      (safe "blood unison-repl"
+            (fn []
+              (let [lines (->> (str/split-lines expr)
+                               (remove str/blank?)
+                               vec)
+                    r (unison-repl/eval-session! lines (or (:unison-repl opts) {}))
+                    bin (str (:bin r))
+                    err (str/trim (str (:err r)))]
+                (cond
+                  (= :binary-missing (:error r))
+                  (str "bloodunison binary not found"
+                       (when-not (str/blank? bin) (str " at " bin))
+                       ". Install it, or point the environment at it.")
+
+                  (:ok? r)
+                  (let [results (:results r)]
+                    (if (seq results)
+                      (str/join "\n" (map render-unison-repl-result results))
+                      "(no output)"))
+
+                  (not (str/blank? err))
+                  (if (some? (:exit r))
+                    (str err "\nexit " (:exit r))
+                    err)
+
+                  :else "blood unison-repl failed")))))))
 
 (defn- repl-session
   "Resolve the REPL session.
@@ -518,6 +573,7 @@
       :doctor (doctor-text opts)
       :bankai (bankai-text parsed opts)
       :unison (unison-text parsed opts)
+      :unison-repl (unison-repl-text parsed opts)
       :repl (repl-text parsed opts)
       :sync (sync-text parsed opts)
       :watch (if (:save? parsed)

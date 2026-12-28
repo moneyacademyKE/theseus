@@ -17,7 +17,8 @@
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private tier1-names
-  #{"blood_coords" "blood_file_search" "blood_usage_stats" "blood_shell_lexer"})
+  #{"blood_coords" "blood_file_search" "blood_usage_stats"
+    "blood_shell_lexer" "blood_unison_repl"})
 
 (def ^:private missing-bin
   "/nonexistent/dir/definitely-not-a-blood-tier1-kernel")
@@ -39,9 +40,9 @@
   (testing "store tool schema set is untouched"
     (is (= #{"blood_bankai" "blood_unison"} schema/tool-names))
     (is (= 2 (count schema/definitions))))
-  (testing "all four tier-1 definitions are present and well-formed"
+  (testing "all five tier-1 definitions are present and well-formed"
     (is (= tier1-names schema/tier1-tool-names))
-    (is (= 4 (count schema/tier1-definitions)))
+    (is (= 5 (count schema/tier1-definitions)))
     (is (= tier1-names
            (set (map #(get-in % [:function :name]) schema/tier1-definitions))))
     (doseq [d schema/tier1-definitions]
@@ -63,17 +64,20 @@
     (is (= []
            (get-in schema/usage-stats-definition [:function :parameters :required])))
     (is (= ["command"]
-           (get-in schema/shell-lexer-definition [:function :parameters :required])))))
+           (get-in schema/shell-lexer-definition [:function :parameters :required])))
+    (is (= []
+           (get-in schema/unison-repl-definition [:function :parameters :required])))))
 
 ;; --- registry & tools.clj wiring --------------------------------------------
 
 (deftest tier1-tools-are-registered-optional-dormant-and-enabled-by-all
-  (testing "tier1-handlers registers all 4 public vars without altering blood/handlers"
+  (testing "tier1-handlers registers all 5 public vars without altering blood/handlers"
     (is (= #{"blood_bankai" "blood_unison"} (set (keys blood/handlers))))
     (is (= {"blood_coords" #'blood/run-blood-coords-tool
             "blood_file_search" #'blood/run-blood-file-search-tool
             "blood_usage_stats" #'blood/run-blood-usage-stats-tool
-            "blood_shell_lexer" #'blood/run-blood-shell-lexer-tool}
+            "blood_shell_lexer" #'blood/run-blood-shell-lexer-tool
+            "blood_unison_repl" #'blood/run-blood-unison-repl-tool}
            blood/tier1-handlers)))
   (testing "all 4 are advertised in tools/definitions and listed in tools/optional-tools"
     (doseq [n tier1-names]
@@ -250,7 +254,8 @@
     (doseq [[tname args] [["blood_coords" {:brain_dir "/tmp" :repo_root "/tmp"}]
                           ["blood_file_search" {:dir "/tmp" :pattern "x"}]
                           ["blood_usage_stats" {}]
-                          ["blood_shell_lexer" {:command "echo ok"}]]]
+                          ["blood_shell_lexer" {:command "echo ok"}]
+                          ["blood_unison_repl" {:code "(+ 40 2)"}]]]
       (let [r (tool/handle-tool-request {:tool/name tname
                                          :tool/args args
                                          :approval/policy :auto-all}

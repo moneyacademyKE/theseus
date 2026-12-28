@@ -4,6 +4,7 @@
             [bb-agent.blood-codemode :as cm]
             [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-verify :as bv]
             [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]))
@@ -12,7 +13,7 @@
   "The helper surface this namespace promises to inject."
   '#{bbk-prime bbk-ready bbk-create! bbk-presets
      bbk-sync-plan bbk-sync!
-     bu-eval bu-type bu-hash bu-lsp bu-verify
+     bu-eval bu-type bu-hash bu-lsp bu-verify bu-repl-eval!
      brepl-eval! doctor! watch!
      scan-sessions! search-brain!
      audit-coords! search-files! usage-stats! lex-shell!
@@ -93,7 +94,13 @@
       (is (= {:ok? true :out "1 + 1" :opts {}} (cm/bu-eval "1 + 1")))))
   (testing "bu-type delegates"
     (with-redefs [unison/type-expr (fn [_expr opts] {:ok? true :out "i64" :opts opts})]
-      (is (= {:ok? true :out "i64" :opts {}} (cm/bu-type "1"))))))
+      (is (= {:ok? true :out "i64" :opts {}} (cm/bu-type "1")))))
+  (testing "bu-repl-eval! delegates for both vector and string inputs"
+    (with-redefs [unison-repl/eval-session! (fn [lines opts] {:ok? true :lines lines :opts opts})]
+      (is (= {:ok? true :lines ["(+ 40 2)"] :opts {}}
+             (cm/bu-repl-eval! "(+ 40 2)")))
+      (is (= {:ok? true :lines ["(define x 40)" "(+ x 2)"] :opts {:timeout-ms 5000}}
+             (cm/bu-repl-eval! ["(define x 40)" "(+ x 2)"] {:timeout-ms 5000}))))))
 
 (deftest verify-delegation-test
   (testing "bu-hash delegates to the verification helper"
@@ -147,6 +154,11 @@
   (testing "a throwing repl adapter becomes a failure receipt"
     (with-redefs [brepl/eval! (fn [_ _ _] (throw (ex-info "boom" {})))]
       (let [r (cm/brepl-eval! "assert 1u64 == 1u64")]
+        (is (false? (:ok? r)))
+        (is (= :exception (:error r))))))
+  (testing "a throwing unison-repl adapter becomes a failure receipt"
+    (with-redefs [unison-repl/eval-session! (fn [_ _] (throw (ex-info "boom" {})))]
+      (let [r (cm/bu-repl-eval! "(+ 40 2)")]
         (is (false? (:ok? r)))
         (is (= :exception (:error r))))))
   (testing "a throwing doctor adapter becomes a failure receipt"

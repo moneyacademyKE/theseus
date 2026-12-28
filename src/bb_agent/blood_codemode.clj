@@ -18,6 +18,7 @@
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-bankai-sync :as bbsync]
             [bb-agent.blood-unison :as unison]
+            [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-verify :as bv]
             [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]
@@ -121,6 +122,23 @@
   {:ok? bool :name str :out str :err str}."
   ([name source] (bu-verify name source {}))
   ([name source opts] (safely #(bv/verify-snippet! name source opts))))
+
+(defn bu-repl-eval!
+  "Evaluate one or more expressions in the `bloodunison repl --json` NDJSON REPL.
+
+  `lines` may be a vector/seq of expression strings or a single (optionally
+  newline-separated) expression string. Delegates to
+  `bb-agent.blood-unison-repl/eval-session!`."
+  ([lines] (bu-repl-eval! lines {}))
+  ([lines opts]
+   (let [line-vec (cond
+                    (string? lines) (->> (str/split-lines lines)
+                                         (remove str/blank?)
+                                         vec)
+                    (sequential? lines) (mapv str lines)
+                    (nil? lines) []
+                    :else [(str lines)])]
+     (safely #(unison-repl/eval-session! line-vec opts)))))
 
 ;; ---------------------------------------------------------------------------
 ;; blood-repl - the Blood REPL session
@@ -248,6 +266,7 @@
    ['bu-hash "Content hash of one expression."]
    ['bu-lsp "LSP diagnostics for one file, parsed."]
    ['bu-verify "Verify one named snippet inside source."]
+   ['bu-repl-eval! "Evaluate one or more lines in the BloodUnison NDJSON REPL."]
    ['brepl-eval! "Evaluate a Blood expression in a REPL session."]
    ['doctor! "Health and latency report for the Blood toolchain."]
    ['watch! "Check the hybrid toolchain against a saved latency baseline."]
