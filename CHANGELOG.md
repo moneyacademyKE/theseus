@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.122.0 - 2026-12-29
+
+### Added — BloodUnison Persistent REPL (`0.04–0.12 ms` Warm Eval): Maps, Host I/O Built-ins, `(require :reload)` & `:undo` (ADR 0324)
+
+- **`bloodunison` Native REPL Upgrades (`/Users/moe/bloodunison`, `~/.local/bin/bloodunison`):**
+  - **First-class immutable Maps (`maps.blood`, `eval.blood`):** Added `Value.VMap` + `map-empty`, `map-assoc`, `map-get`, `map-get-or`, `map-dissoc`, `map-keys`, `map-vals`, `map-has?`, `map-merge`, and `len` on maps (`0.08–0.11 ms` warm).
+  - **Host I/O Built-ins (`host_io.blood`, `eval_host.blood`):** Added `read-file` (`0.10 ms`), `write-file`, `file-exists?`, `list-dir`, `env-get`, and `shell` (returning `VMap` with `"exit"`, `"out"`, `"err"` in `3.6 ms`) while keeping pure `eval.blood` host-free for VM tests.
+  - **`(require "path.bu" [:reload])`, `:undo`, Multi-Line & Streaming `--json` NDJSON (`repl_ext.blood`, `repl.blood`, `main.blood`):** Added live hot-reload from disk (`0.12 ms`), O(1) content-addressed `:undo` (`0.04 ms`), `:vars`, `:reset`, `:help`, `:quit`, balanced-paren multi-line reading, streaming `Stdio.read_in_max`, and fixed negative type-var `integer_overflow` in `type_pretty.blood` (`27/27` Blood VM tests PASS).
+- **Theseus Persistent REPL Adapter (`src/bb_agent/blood_unison_repl.clj`, `bb blood:unison-repl`, `test/bb_agent/blood_unison_repl_test.clj`, `test/bb_agent/unit_runner.clj`):** Added `start-repl!` / `send-line!` / `stop-repl!` + `eval-session!` over persistent `bloodunison repl --json` (`6` tests / `56` assertions PASS).
+
+### Verification
+
+- `bloodunison`: `blood check` PASS, `27/27` Blood VM tests PASS, live persistent NDJSON smoke **`0.04–0.12 ms`** warm eval.
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test-roster` → `382/382`, `0` ghosts; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.121.0 - 2026-12-28
 
 ### Added — Advertise Enforced Runtime Limits & Caps Directly to the LLM (ADR 0323)

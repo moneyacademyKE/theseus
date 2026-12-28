@@ -687,6 +687,22 @@
                         (let [r (bsl/lex! cmd)]
                           (println (bsl/format-summary r))
                           (when-not (:ok? r) (System/exit 1)))))}
+   blood:unison-repl {:doc "Interactive or batch BloodUnison persistent REPL (maps, host I/O, require :reload, :undo, 0.04-0.12ms warm eval). Usage: bb blood:unison-repl [--json] [expr...]"
+                      :requires ([bb-agent.blood-unison-repl :as bur]
+                                 [babashka.process :as p]
+                                 [clojure.string :as str])
+                      :task (let [args (vec (remove #{"--"} *command-line-args*))
+                                  json? (boolean (some #{"--json"} args))
+                                  exprs (vec (remove #{"--json"} args))
+                                  bin (bur/resolve-bin {})]
+                              (if (seq exprs)
+                                (let [r (bur/eval-session! [(str/join " " exprs)] {})]
+                                  (doseq [item (:results r)]
+                                    (println (if (:ok item) (:output item) (:error item))))
+                                  (when-not (:ok? r) (System/exit 1)))
+                                (let [cmd (cond-> [bin "repl"] json? (conj "--json"))
+                                      res (deref (apply p/process {:inherit true} cmd))]
+                                  (System/exit (long (or (:exit res) 0))))))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]
