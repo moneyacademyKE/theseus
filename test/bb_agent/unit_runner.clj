@@ -313,7 +313,8 @@
             [bb-agent.tool-telemetry-attribution-test]
             [bb-agent.repl-eval-ergonomics-test]
             [bb-agent.file-edit-hints-test]
-            [bb-agent.subagent-workflow-caps-test]))
+            [bb-agent.subagent-workflow-caps-test]
+            [bb-agent.runtime-limits-advertisement-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -629,5 +630,6 @@
                      'bb-agent.tool-telemetry-attribution-test
                      'bb-agent.repl-eval-ergonomics-test
                      'bb-agent.file-edit-hints-test
-                     'bb-agent.subagent-workflow-caps-test)]
+                     'bb-agent.subagent-workflow-caps-test
+                     'bb-agent.runtime-limits-advertisement-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

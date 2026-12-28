@@ -327,8 +327,11 @@
    {:name file-search-tool-name
     :description (str "Fast recursive literal file search over a workspace directory. "
                       "Uses the native Blood blood-file-search kernel when installed "
-                      "and falls back to a pure Babashka scan otherwise. Returns "
-                      "matching file paths, 1-based line and column numbers, and line text.")
+                      "and falls back to a pure Babashka scan otherwise. Skips files >1 MB "
+                      "(default max_bytes=1048576) and noisy runtime/archive dirs (locks, "
+                      "releases, hourly-release, .git, node_modules), and early-exits at "
+                      "limit + 1. Returns matching file paths, 1-based line and column "
+                      "numbers, and line text.")
     :parameters
     {:type "object"
      :properties

@@ -29,7 +29,7 @@
    {:type "function"
     :function
     {:name "edit_file"
-     :description "Surgically edit one file (via path + old_text/new_text, hashlines, line range, or edits array) OR batch edit/create up to 12 files in ONE call via `files: [{path, old_text, new_text} | {path, content}]`, with an optional single `verify_cmd` run in the workspace root right after writing (saves follow-up write_file and shell calls)."
+     :description "Surgically edit one file (via path + old_text/new_text, hashlines, line range, or edits array) OR batch edit/create up to 12 files in ONE call via `files: [{path, old_text, new_text} | {path, content}]`, with an optional single `verify_cmd` run in the workspace root right after writing (timed separately as :verify/ms; keep verify_cmd fast and targeted). Use clj_edit for structural Clojure/EDN edits if delimiter imbalance occurs."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Existing file path to edit (omit when using `files`)"}
@@ -100,7 +100,7 @@
    {:type "function"
     :function
     {:name "job_output"
-     :description "Read the current stdout/stderr of a background shell job started with shell {background: true}, plus its status (:running, :done with exit code, or :finished-no-exit-code). Pass wait_ms (e.g. 5000-15000) to wait for completion instead of tight-loop polling."
+     :description "Read the current stdout/stderr of a background shell job started with shell {background: true}, plus its status (:running, :done with exit code, :killed, or :finished-no-exit-code). Recently completed/killed/reaped jobs (last 64) return cached final status + output instead of No such job. Pass wait_ms (e.g. 5000-15000) to wait for completion instead of tight-loop polling."
      :parameters
      {:type "object"
       :properties {"id" {:type "string" :description "Job id returned by shell {background: true}"}

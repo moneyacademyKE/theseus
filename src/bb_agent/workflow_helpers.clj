@@ -136,6 +136,7 @@
          "7. **Edit-First, Never Scratch-Probe:** NEVER create `/tmp` scratch projects or run 3+ speculative syntax probes before editing. Make your batched `edit_file {:files [...] :verify_cmd \"...\"}` call by Round 1–2 and iterate directly on real compiler/test diagnostics.\n"
          "8. **Native Blood fast-path kernels (ONE `shell` call — trust directly, no redundant `find`/`grep` cross-checks):** `bb blood:scan [dir]` (recursive, binary-safe exact session EDN file/byte/error/denial/halt counts), `bb blood:brain <query>` (exact-phrase boosted full-text search over brain markdown), `bb blood:graph [--callers SYM] [dirs...]` (static Clojure CodeGraph: files/LOC/defs/tests/edges/caller paths).\n"
          "9. **Deliverables in Telegram:** whenever you generate a `.md` report, benchmark, or file deliverable inside a Telegram chat/topic, upload it directly with `telegram_send_file`.\n"
+         "10. **Runtime Limits (plan within them):** `spawn_subagent` cap `300s` default / `600s` max (split big tasks into parallel `<5m` worktrees); `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); round-budget cliff fires at 65% of max rounds (stop recon and run targeted tests, not 60s full suites mid-turn); `blood_file_search` skips files >1 MB and early-exits at `limit + 1`.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
     :codemode
@@ -158,8 +159,9 @@
          "- `(t/telegram-send-file {:path p :caption \"...\"})` | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
          "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
          "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
-         "Native Blood fast-path (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]`\n"
-         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task`, `blood_session_scan`, `blood_brain_search` | All: `(t/list)`.")
+         "Native Blood fast-path (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]` | `bb blood:coords` | `bb blood:stats`\n"
+         "Runtime limits: `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); `spawn_subagent` cap `300s` default / `600s` max (split large tasks into parallel `<5m` subtasks); round-budget cliff fires at 65% of max rounds (prefer fast targeted tests over 60s full suites mid-turn); `blood_file_search` caps files at `1 MB` and early-exits at `limit + 1`.\n"
+         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task`, `blood_session_scan`, `blood_brain_search`, `blood_coords`, `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer` | All: `(t/list)`.")
 
     nil))
 

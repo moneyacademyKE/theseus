@@ -158,7 +158,7 @@
    {:type "function"
     :function
     {:name "repl_eval"
-     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: verdict, bounded failure diagnostics, and rerun arguments when available), retest (zero-arg reload & re-run of last failing test vars, or last selection when green/all?), compare-tests (classify changes between two retained explicit selections without rerunning), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
+     :description "Full persistent Clojure/Babashka REPL (auto-connects to .nrepl-port or manages a sticky per-workspace `bb nrepl-server` session preserving *1/*2/*e/def/in-ns, and journals successful expressions). Actions: eval (default), reload (require :reload), test (live clojure.test: pass :ns \"my.ns-test\" for a namespace or :var \"my.ns-test/fn-name\" for one var — never ns/ns), retest (zero-arg reload & re-run of last failing test vars, or last selection when green/all?), compare-tests (classify changes between two retained explicit selections without rerunning), inspect (including live test discovery with kind=tests), taps, clear-taps, history (search saved REPL journal), status, restart."
      :parameters
      {:type "object"
       :properties {"action" {:type "string" :description "One of: eval (default), reload, test, retest, compare-tests, inspect, trace (time-travel recording/value inspector/diffs: op=trace|untrace|run|timeline|inspect|diff|clear|status), speculate (parallel virtual-thread sci/fork verifier), taps, clear-taps, history, status, restart"}
@@ -220,7 +220,7 @@
    {:type "function"
     :function
     {:name "spawn_subagent"
-     :description "Run a focused child agent turn in-process with optional detached git worktree isolation (worktree=true) and inherited security taint. Subject to approval policy."
+     :description "Run a focused child agent turn in-process with optional detached git worktree isolation (worktree=true) and inherited security taint. Wall-clock cap: default 300s (5m), hard max 600s (10m), clamped to parent turn deadline — split large tasks into parallel <5m subtasks. Subject to approval policy."
      :parameters
      {:type "object"
       :properties {"prompt" {:type "string" :description "Clear task brief for the subagent"}
@@ -229,18 +229,19 @@
                    "keep_worktree" {:type "boolean" :description "When worktree=true, retain the named branch worktree (theseus/wt-<id>) for merge/inspection (default false)"}
                    "read_only" {:type "boolean" :description "Run in read-only Explore mode (no writes). Read-only calls fan out in parallel safely (default false)."}
                    "include_handoff" {:type "boolean" :description "Attach priority-bounded parent checkpoint handoff (modified files, failed attempts, decisions) when available (default true; set false for clean-room child tasks)"}
-                   "max_rounds" {:type "integer" :description "Optional max tool rounds (1-36, default 24)"}}
+                   "max_rounds" {:type "integer" :description "Optional max tool rounds (1-36, default 24)"}
+                   "timeout_ms" {:type "integer" :description "Wall-clock timeout in ms (default 300000 = 5m, max 600000 = 10m; clamped to parent deadline)"}}
       :required ["prompt"]}}}
    {:type "function"
     :function
     {:name "run_workflow"
-     :description "Execute a sandboxed Babashka/Clojure Code Mode workflow script with injected primitives: (call-tool name args), (agent prompt opts), (make-agent sys-prompt opts), (parallel items f), (pipeline items f), (trajectory opts), (phase name), (log & xs), and args. Use for fan-out/fan-in over many files, multi-step tool chaining without flooding context, or staged multi-agent pipelines."
+     :description "Execute a sandboxed Babashka/Clojure Code Mode workflow script with injected primitives: (call-tool name args), (agent prompt opts), (make-agent sys-prompt opts), (parallel items f), (pipeline items f), (trajectory opts), (phase name), (log & xs), and args. Wall-clock cap: default 120s (2m), hard max 300s (5m), clamped to parent deadline; stdout from println/prn is captured automatically in :stdout (and :output when return value is nil). Use for fan-out/fan-in over many files, multi-step tool chaining without flooding context, or staged multi-agent pipelines."
      :parameters
      {:type "object"
       :properties {"script" {:type "string" :description "Clojure/Babashka workflow script body"}
                    "args" {:type "object" :description "Optional map exposed as `args` inside the script"}
                    "description" {:type "string" :description "Short one-line goal for the workflow"}
-                   "timeout_ms" {:type "integer" :description "Wall-clock timeout in ms (default 120000, max 600000)"}}
+                   "timeout_ms" {:type "integer" :description "Wall-clock timeout in ms (default 120000 = 2m, max 300000 = 5m; clamped to parent deadline)"}}
       :required ["script"]}}}
    {:type "function"
     :function

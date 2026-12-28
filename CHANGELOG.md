@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.121.0 - 2026-12-28
+
+### Added — Advertise Enforced Runtime Limits & Caps Directly to the LLM (ADR 0323)
+
+- **Tool Schemas (`src/bb_agent/tools.clj`, `src/bb_agent/workspace_tool_schemas.clj`, `src/bb_agent/tool/blood_schema.clj`):** Updated `spawn_subagent` (`300s` default / `600s` hard max + explicit `timeout_ms` param), `run_workflow` (`120s` default / `300s` hard max — fixed stale `600000` ceiling — + `:stdout`/`:output` capture note), `repl_eval` (`:ns` vs `:var`, never `ns/ns`), `edit_file` (`clj_edit` hint + `:verify/ms`), `job_output` (`last 64` completed-job cache), and `blood_file_search` (`1 MB` cap, noisy dir pruning, early-exit at `limit + 1`).
+- **Turn-0 Prompts (`src/bb_agent/workflow_helpers.clj`):** Added compact Runtime Limits & Budgets line to both `:hybrid` and `:codemode` prompt blocks (including the 65% round-budget cliff and all new Tier-1 Blood tools).
+- **Drift Guard (`test/bb_agent/runtime_limits_advertisement_test.clj`, `test/bb_agent/unit_runner.clj`):** Asserts advertised limits stay locked to `subagent/*` and `workflow/*` constants.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test-roster` → `381/381`, `0` ghosts, `0` run-but-not-required; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.120.0 - 2026-12-28
 
 ### Fixed — Six Session-Log Forensic Bottlenecks: `job_output` Lifecycle & Telemetry, 100% Denial Attribution, `repl_eval` Ergonomics, `edit_file` Hints/`:verify/ms` & Subagent/Workflow Caps (ADR 0322)
