@@ -11,6 +11,7 @@
             [bb-agent.blood-session-scan :as bscan]
             [bb-agent.core :as core]
             [bb-agent.progress-guard :as pg]
+            [bb-agent.provider :as provider]
             [bb-agent.tool-efficiency :as eff]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.file-edit :as file-edit]
@@ -165,3 +166,38 @@
                                      (.submit pool ^Runnable (fn [] nil)))}
                      {:status :tool/call :tool "shell"})))]
     (is (str/blank? err-out) "RejectedExecutionException during shutdown must not spam stderr")))
+
+(deftest hybrid-mode-auto-promotes-to-codemode-on-deep-turns-test
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-hybrid-promo-"}))
+        f1 (str (fs/path dir "a.txt"))
+        f2 (str (fs/path dir "b.txt"))
+        _ (spit f1 "one\n")
+        _ (spit f2 "two\n")
+        round (atom 0)
+        events (atom [])
+        tool-counts (atom [])]
+    (try
+      (with-redefs [provider/complete
+                    (fn [_ req]
+                      (swap! tool-counts conj (count (:provider/tools req)))
+                      (let [n (swap! round inc)]
+                        (case n
+                          1 {:content "" :tool/requests [{:tool/id "t1" :tool/name "read_file" :tool/args {:path f1}}]}
+                          2 {:content "" :tool/requests [{:tool/id "t2" :tool/name "read_file" :tool/args {:path f2}}]}
+                          {:content "Done."}))) ]
+        (let [turn (core/run-turn!
+                    {:provider :fake :model "m" :cwd dir :react-ack false
+                     :tools/mode :hybrid
+                     :tools/auto-hybrid-after-rounds 2
+                     :approval/mode :auto-all
+                     :status/emit #(swap! events conj %)}
+                    "inspect files")]
+          (is (true? (:turn/auto-hybrid? turn)))
+          (is (some #(and (= :codemode/auto-promoted (:status %))
+                          (= :hybrid (:from %))
+                          (= :codemode (:to %)))
+                    @events))
+          (is (= 3 (last @tool-counts))
+              "hybrid turn must drop to pure :codemode (3 tools) after threshold")))
+      (finally
+        (fs/delete-tree dir)))))

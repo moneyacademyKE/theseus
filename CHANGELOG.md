@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.112.0 - 2026-12-28
+
+### Fixed — Auto-Promote Deep `:hybrid` Turns to `:codemode` After Round 6 (ADR 0314)
+
+- **`:hybrid` → `:codemode` Auto-Promotion (`src/bb_agent/core.clj`):** Enabled `promote-hybrid?` from `#{:classic :hybrid}` (3 rounds from `:classic`, 6 rounds from `:hybrid`, overridable via `:tools/auto-hybrid-after-rounds`). Short 1–5 round tasks stay on fast direct workhorses while deep multi-step build turns automatically flip into Turbo Code Mode (`🧩 codemode`) and batch via `run_workflow`.
+- **Regression Guard (`test/bb_agent/reliability_sla_test.clj`):** Added `hybrid-mode-auto-promotes-to-codemode-on-deep-turns-test`.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.111.0 - 2026-12-28
 
 ### Fixed — Telegram Daemon Log Hygiene: Graceful Shutdown `RejectedExecutionException`, Warm `bb_eval` `slurp`/`spit` & Daemon `PATH` (ADR 0313)
