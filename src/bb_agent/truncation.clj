@@ -169,6 +169,41 @@
              "critical state, decisions, or file paths to disk/memory now so nothing is "
              "lost across the compaction boundary.]")))))
 
+;; ---------- Round-budget cliff nudge (>= 65% of max-rounds) ----------
+
+(def ^:private round-budget-cliff-ratio 0.65)
+(def ^:private round-budget-cliff-min-max-rounds 6)
+(def ^:private round-budget-cliff-min-reads 6)
+
+(defn round-budget-cliff-nudge
+  "Return a crisp behavioral nudge when a turn reaches >= 65% of `max-rounds`
+   (when `max-rounds >= 6`):
+   - Case A: 0 edits after >= 6 read/recon calls — stop recon and edit now (or report a blocker).
+   - Case B: >= 1 edit with 0 test/verify runs — run a fast targeted test now so edits don't land untested.
+   Returns nil otherwise."
+  [{:keys [round max-rounds edits-count tests-run-count read-count]}]
+  (when (and (number? round)
+             (number? max-rounds)
+             (>= (long max-rounds) round-budget-cliff-min-max-rounds))
+    (let [mr (long max-rounds)
+          r (long round)
+          threshold (long (Math/ceil (* round-budget-cliff-ratio (double mr))))
+          edits (long (or edits-count 0))
+          tests (long (or tests-run-count 0))
+          reads (long (or read-count 0))
+          remaining (max 0 (- mr r))]
+      (when (>= r threshold)
+        (cond
+          (and (zero? edits) (>= reads round-budget-cliff-min-reads))
+          (str "[System: Round budget cliff — only " remaining " of " mr
+               " tool rounds remain and you have 0 edits after " reads " recon/read calls. "
+               "Stop recon now and make the edit immediately (or report a concrete blocker).]")
+
+          (and (pos? edits) (zero? tests))
+          (str "[System: Round budget cliff — only " remaining " of " mr
+               " tool rounds remain and you have " edits " edit(s) with 0 test/verify runs. "
+               "Run a fast targeted test now (avoid slow 60s full suites mid-turn) so edits don't land untested.]"))))))
+
 ;; ---------- Phantom tool-call & broken-provider detector (ADR 0117) ----------
 
 (def ^:private phantom-xml-re

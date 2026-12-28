@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.119.0 - 2026-12-28
+
+### Fixed — Three Live-Turn Bottlenecks: `blood-file-search` 15.3s Timeout, `run_workflow` Stdout Loss & Round-Budget Cliff Nudge (ADR 0321)
+
+- **`blood-file-search` 54× Speedup on Large Trees (`/Users/moe/blood-file-search` `eb9f4dd`, `src/bb_agent/blood_file_search.clj`):** Added `1 MB` bounded file reads (`--max-bytes`, default `1048576`), noisy dir pruning (`locks`, `releases`, `hourly-release`, `code-snapshots`, `vendor`, `.blood`), and early-exit at `limit + 1` in both native Blood and pure-Babashka fallback. Searching `/Users/moe/theseus` with `--ignore-case --limit 30` dropped from a **`15.3s` timeout** to **`281 ms`** (`18` tests / `265` assertions PASS; `7/7` Blood VM tests PASS).
+- **Code Mode `run_workflow` Stdout Capture (`src/bb_agent/workflow.clj`, `test/bb_agent/workflow_stdout_capture_test.clj`):** Bound `*out*` to a thread-safe `StringWriter` inside SCI evaluation (restoring `parent-out` around callbacks), bounded at `8,000` chars, surfacing `:stdout` (and `:output` when `:result` is `nil`) so `(println ...)` inside Code Mode never prints into the void (`21` tests / `92` assertions PASS, absence-gated).
+- **Round-Budget Cliff Nudge (`src/bb_agent/truncation.clj`, `src/bb_agent/core.clj`, `test/bb_agent/round_budget_cliff_test.clj`):** Added `round-budget-cliff-nudge` firing at most once per case at `>= 65%` of `max-rounds` when a turn is stuck in recon (`0` edits after `>= 6` reads) or sitting on untested edits (`0` tests run) (`18` tests / `99` assertions PASS).
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test-roster` → `374/374`, `0` ghosts, `0` run-but-not-required; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.118.0 - 2026-12-28
 
 ### Fixed & Added — Zero Open Beads (`bd-b25b`, `bd-40e6`, `bd-363e`), 9-Kernel Parity, Tier-1 LLM Tools & Roster Closure (ADR 0320)

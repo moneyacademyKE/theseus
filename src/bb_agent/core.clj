@@ -79,6 +79,37 @@
            "STOP exploring or probing `/tmp` scratch dirs. Emit your batched `edit_file {:files [...] :verify_cmd \"...\"}` call NOW "
            "and let real compiler/test diagnostics guide any follow-up fix."))))
 
+(def ^:private budget-cliff-edit-tools
+  #{"write_file" "edit_file" "clj_edit" "apply_patch"})
+
+(def ^:private budget-cliff-read-tools
+  #{"read_file" "search" "list_files" "git_diff" "git_log" "run_workflow"})
+
+(def ^:private budget-cliff-test-cmd-re
+  #"(?i)(?:test|lint|check|verify)")
+
+(defn turn-budget-cliff-counts
+  "Count edits, reads, and test/verify runs from a turn's `:tool/requests`."
+  [tool-requests]
+  (reduce
+   (fn [acc req]
+     (let [tname (:tool/name req)
+           args (:tool/args req)]
+       (cond-> acc
+         (contains? budget-cliff-edit-tools tname)
+         (update :edits-count inc)
+
+         (contains? budget-cliff-read-tools tname)
+         (update :read-count inc)
+
+         (or (= "repl_eval" tname)
+             (and (= "shell" tname)
+                  (boolean (re-find budget-cliff-test-cmd-re
+                                    (str (or (:command args) (:cmd args) (:commands args) args ""))))))
+         (update :tests-run-count inc))))
+   {:edits-count 0 :read-count 0 :tests-run-count 0}
+   (or tool-requests [])))
+
 (def ^:private default-loop-guard-threshold 3)
 
 (defn- canonical-args
@@ -649,6 +680,7 @@
         tool-error-streak (atom 0)
         auto-hybrid-fired? (atom false)
         auto-escalated? (atom false)
+        budget-cliff-fired (atom #{})
         last-pruned-chars (atom 0)
         prefix-fps (atom [])
         sess-arch-mode (when (and (nil? (:archetype/mode cfg)) id)
@@ -834,13 +866,24 @@
                                  (tools/active-definitions round-cfg)
                                  active-tools)
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
+                   budget-cliff-nudge (let [{:keys [edits-count] :as counts}
+                                            (turn-budget-cliff-counts (:tool/requests turn))
+                                            case-key (if (zero? edits-count) :no-edits :untested-edits)]
+                                        (when-not (contains? @budget-cliff-fired case-key)
+                                          (when-let [msg (trunc/round-budget-cliff-nudge
+                                                          (assoc counts
+                                                                 :round consumed
+                                                                 :max-rounds max-rounds))]
+                                            (swap! budget-cliff-fired conj case-key)
+                                            msg)))
                    ;; Pin cm-block & pf-block into the immutable Round-1 prefix for KV-cache
                    ;; stability; only append cm-block dynamically if :tools/mode promoted mid-turn.
                    cm-block (when (nil? init-cm-block)
                               (tools/codemode-prompt-block round-cfg))
                    request-messages (cond-> messages
                                       cm-block (conj {:role :system :content cm-block})
-                                      pressure-nudge (conj {:role :system :content pressure-nudge}))
+                                      pressure-nudge (conj {:role :system :content pressure-nudge})
+                                      budget-cliff-nudge (conj {:role :system :content budget-cliff-nudge}))
                    _ (let [fp (prefix-fingerprint request-messages round-tools)]
                        (when (not= fp (peek @prefix-fps))
                          (swap! prefix-fps conj fp)))

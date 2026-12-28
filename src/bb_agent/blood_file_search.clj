@@ -9,6 +9,7 @@
 
 (def bin-env-var "BLOOD_FILE_SEARCH_BIN")
 (def default-timeout-ms 15000)
+(def default-max-bytes 1048576)
 
 (defn default-bin []
   (str (or (System/getProperty "user.home") (System/getenv "HOME"))
@@ -32,7 +33,8 @@
      (and (.exists f) (.isFile f) (.canExecute f)))))
 
 (def ^:private skipped-dirs
-  #{"node_modules" "target" "dist" "build" "venv" "__pycache__" "coverage"})
+  #{"node_modules" "target" "dist" "build" "venv" "__pycache__" "coverage"
+    "vendor" "hourly-release" "code-snapshots" "releases" "locks"})
 
 (def ^:private binary-exts
   #{".png" ".jpg" ".jpeg" ".gif" ".webp" ".ico" ".pdf"
@@ -70,36 +72,86 @@
     line
     (subs line 0 500)))
 
-(defn- walk-fallback-files [root norm-ext]
-  (let [base-p (fs/path root)
-        found (java.util.ArrayList.)]
-    (fs/walk-file-tree
-     base-p
-     {:pre-visit-dir
-      (fn [dir _attrs]
-        (let [dname (str (fs/file-name dir))]
-          (if (and (not= dir base-p) (skip-dir-name? dname))
-            :skip-subtree
-            :continue)))
-      :visit-file
-      (fn [file ^java.nio.file.attribute.BasicFileAttributes attrs]
-        (when (.isRegularFile attrs)
-          (let [fname (str (fs/file-name file))]
-            (when (and (not (str/starts-with? fname "."))
-                       (not (binary-ext? fname))
-                       (or (str/blank? norm-ext)
-                           (str/ends-with? (str/lower-case fname) norm-ext)))
-              (.add found (str file)))))
-        :continue)
-      :visit-file-failed (fn [_ _] :continue)})
-    (vec (sort found))))
+(defn- scan-file-into-state
+  [{:keys [files-scanned total matches] :as acc} f {:keys [pat pat-low ci? limit max-bytes]}]
+  (let [p (fs/path f)
+        sz (try (fs/size p) (catch Exception _ Long/MAX_VALUE))]
+    (if (> sz max-bytes)
+      acc
+      (let [bs (try (java.nio.file.Files/readAllBytes p)
+                    (catch Exception _ nil))]
+        (if (or (nil? bs) (has-null-byte? bs))
+          acc
+          (let [text (String. ^bytes bs java.nio.charset.StandardCharsets/UTF_8)
+                hit-file? (if ci?
+                            (str/includes? (str/lower-case text) pat-low)
+                            (str/includes? text pat))]
+            (if-not hit-file?
+              (assoc acc :files-scanned (inc files-scanned))
+              (let [lines (str/split-lines text)
+                    [total' matches']
+                    (reduce
+                     (fn [[tot ms] [idx ln]]
+                       (if (> tot limit)
+                         (reduced [tot ms])
+                         (let [col (if ci?
+                                     (str/index-of (str/lower-case ln) pat-low)
+                                     (str/index-of ln pat))]
+                           (if (and col (not (neg? col)))
+                             (let [tot' (inc tot)
+                                   ms' (if (< (count ms) limit)
+                                         (conj ms {:path f
+                                                   :line (inc idx)
+                                                   :col (inc col)
+                                                   :text (clip-line ln)})
+                                         ms)]
+                               (if (> tot' limit)
+                                 (reduced [tot' ms'])
+                                 [tot' ms']))
+                             [tot ms]))))
+                     [total matches]
+                     (map-indexed vector lines))]
+                {:files-scanned (inc files-scanned)
+                 :total total'
+                 :matches matches'}))))))))
 
-(defn- fallback-search! [dir pattern {:keys [limit ignore-case? ext]}]
+(defn- walk-and-search-fallback
+  [dir norm-ext q state]
+  (if (> (:total state) (:limit q))
+    state
+    (let [entries (try
+                    (sort-by #(str (fs/file-name %)) (fs/list-dir dir))
+                    (catch Exception _ nil))]
+      (reduce
+       (fn [acc entry]
+         (if (> (:total acc) (:limit q))
+           (reduced acc)
+           (let [ename (str (fs/file-name entry))]
+             (cond
+               (fs/directory? entry {:nofollow-links true})
+               (if (skip-dir-name? ename)
+                 acc
+                 (walk-and-search-fallback entry norm-ext q acc))
+
+               (fs/regular-file? entry {:nofollow-links true})
+               (if (and (not (str/starts-with? ename "."))
+                        (not (binary-ext? ename))
+                        (or (str/blank? norm-ext)
+                            (str/ends-with? (str/lower-case ename) norm-ext)))
+                 (scan-file-into-state acc (str entry) q)
+                 acc)
+
+               :else acc))))
+       state
+       entries))))
+
+(defn- fallback-search! [dir pattern {:keys [limit ignore-case? ext max-bytes]}]
   (let [root (str dir)
         pat (str pattern)
         ci? (boolean ignore-case?)
         pat-low (when ci? (str/lower-case pat))
-        norm-ext (normalize-ext ext)]
+        norm-ext (normalize-ext ext)
+        max-bytes (long (or max-bytes default-max-bytes))]
     (cond
       (not (fs/exists? root))
       {:ok? false :engine :babashka :error :not-found :err (str "path not found: " root)}
@@ -109,42 +161,9 @@
        :data {:files_scanned 0 :total_matches 0 :truncated false :matches []}}
 
       :else
-      (let [files (walk-fallback-files root norm-ext)
-            state (reduce
-                   (fn [{:keys [files-scanned total matches] :as acc} f]
-                     (let [bs (try (java.nio.file.Files/readAllBytes (fs/path f))
-                                   (catch Exception _ nil))]
-                       (if (or (nil? bs) (has-null-byte? bs))
-                         acc
-                         (let [text (String. ^bytes bs java.nio.charset.StandardCharsets/UTF_8)
-                               hit-file? (if ci?
-                                           (str/includes? (str/lower-case text) pat-low)
-                                           (str/includes? text pat))]
-                           (if-not hit-file?
-                             (assoc acc :files-scanned (inc files-scanned))
-                             (let [lines (str/split-lines text)
-                                   [total' matches']
-                                   (reduce
-                                    (fn [[tot ms] [idx ln]]
-                                      (let [col (if ci?
-                                                  (str/index-of (str/lower-case ln) pat-low)
-                                                  (str/index-of ln pat))]
-                                        (if (and col (not (neg? col)))
-                                          [(inc tot)
-                                           (if (< (count ms) limit)
-                                             (conj ms {:path f
-                                                       :line (inc idx)
-                                                       :col (inc col)
-                                                       :text (clip-line ln)})
-                                             ms)]
-                                          [tot ms])))
-                                    [total matches]
-                                    (map-indexed vector lines))]
-                               {:files-scanned (inc files-scanned)
-                                :total total'
-                                :matches matches'}))))))
-                   {:files-scanned 0 :total 0 :matches []}
-                   files)]
+      (let [q {:pat pat :pat-low pat-low :ci? ci? :limit limit :max-bytes max-bytes}
+            state (walk-and-search-fallback (fs/path root) norm-ext q
+                                            {:files-scanned 0 :total 0 :matches []})]
         {:ok? true :engine :babashka
          :data {:files_scanned (:files-scanned state)
                 :total_matches (:total state)
@@ -158,6 +177,7 @@
 
   Options:
   - `:limit`        max matches returned (default 50)
+  - `:max-bytes`    max per-file byte size to scan (default 1048576 / 1 MB)
   - `:ignore-case?` case-insensitive ASCII matching (default false)
   - `:ext`          optional file extension filter (e.g. \"clj\" or \".clj\")
   - `:bin`          override path to `blood-file-search` binary
@@ -167,6 +187,7 @@
   ([dir pattern opts]
    (let [opts (or opts {})
          limit (long (max 1 (or (:limit opts) 50)))
+         max-bytes (long (max 1 (or (:max-bytes opts) default-max-bytes)))
          ignore-case? (boolean (:ignore-case? opts))
          ext (when (and (string? (:ext opts)) (not (str/blank? (:ext opts))))
                (str/trim (:ext opts)))
@@ -176,8 +197,11 @@
        (if (:no-fallback? opts)
          {:ok? false :engine :blood :error :binary-missing :bin bin
           :err (str "binary not found: " bin)}
-         (fallback-search! dir pattern {:limit limit :ignore-case? ignore-case? :ext ext}))
-       (let [cmd (cond-> [bin "--json" "--limit" (str limit)]
+         (fallback-search! dir pattern {:limit limit
+                                        :max-bytes max-bytes
+                                        :ignore-case? ignore-case?
+                                        :ext ext}))
+       (let [cmd (cond-> [bin "--json" "--limit" (str limit) "--max-bytes" (str max-bytes)]
                    ignore-case? (conj "--ignore-case")
                    ext (conj "--ext" ext)
                    true (conj (str dir) (str pattern)))

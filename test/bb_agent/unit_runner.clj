@@ -305,7 +305,9 @@
             [bb-agent.bloodbender-wire-test]
             [bb-agent.blood-nine-kernel-parity-test]
             [bb-agent.doctor-social-video-test]
-            [bb-agent.tool-blood-tier1-test]))
+            [bb-agent.tool-blood-tier1-test]
+            [bb-agent.workflow-stdout-capture-test]
+            [bb-agent.round-budget-cliff-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -613,5 +615,7 @@
                      'bb-agent.blood-fastpath-wiring-test
                      'bb-agent.blood-nine-kernel-parity-test
                      'bb-agent.doctor-social-video-test
-                     'bb-agent.tool-blood-tier1-test)]
+                     'bb-agent.tool-blood-tier1-test
+                     'bb-agent.workflow-stdout-capture-test
+                     'bb-agent.round-budget-cliff-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

@@ -29,7 +29,8 @@
             [clojure.edn :as edn]
             [clojure.string :as str]
             [sci.core :as sci])
-  (:import (java.util.concurrent Semaphore)))
+  (:import (java.io StringWriter)
+           (java.util.concurrent Semaphore)))
 
 (def ^:private default-timeout-ms 120000)
 (def ^:private max-timeout-ms 600000)
@@ -40,6 +41,17 @@
 (def compact-map-output wf-helpers/compact-map-output)
 (def ^:private max-concurrency-cap 8)
 (def ^:private max-output-chars 16384)
+(def ^:private max-stdout-chars 8000)
+
+(defn- bound-stdout
+  "Return captured workflow stdout bounded to `max-stdout-chars`, or nil if blank."
+  [s]
+  (let [raw (str (or s ""))]
+    (when-not (str/blank? raw)
+      (if (> (count raw) max-stdout-chars)
+        (str (subs raw 0 max-stdout-chars)
+             "\n… [stdout truncated " (- (count raw) max-stdout-chars) " chars]")
+        raw))))
 
 (defn- safe-emit [cfg ev]
   (when-let [emit (:status/emit cfg)]
@@ -293,7 +305,8 @@
        :error/message "run_workflow requires a non-empty :script"}
 
       :else
-      (let [t-ms (bound-timeout (or timeout-ms timeout_ms))
+      (let [parent-out *out*
+            t-ms (bound-timeout (or timeout-ms timeout_ms))
             max-tools (max 1 (long (or (:workflow/max-tool-calls cfg) default-max-tool-calls)))
             max-agents (max 1 (long (or (:workflow/max-agents cfg) default-max-agents)))
             tool-count (atom 0)
@@ -338,18 +351,21 @@
                                         req-sid
                                         (new-child-sid cfg))
                                   _ (swap! child-sids conj sid)
-                                  raw (run-agent-impl (str prompt) (assoc (or opts {}) :session-id sid))]
+                                  raw (binding [*out* parent-out]
+                                        (run-agent-impl (str prompt) (assoc (or opts {}) :session-id sid)))]
                               (parse-agent-output raw (:format opts))))
             log-fn (fn [& xs]
                      (let [line (str (when-let [p @cur-phase] (str "[" p "] "))
                                      (str/join " " (map str xs)))]
                        (swap! logs conj line)
-                       (safe-emit cfg {:status :workflow/log :phase @cur-phase :line line})
+                       (binding [*out* parent-out]
+                         (safe-emit cfg {:status :workflow/log :phase @cur-phase :line line}))
                        nil))
             phase-fn (fn [p]
                        (let [pname (str p)]
                          (reset! cur-phase pname)
-                         (safe-emit cfg {:status :workflow/phase :phase pname :reason pname})
+                         (binding [*out* parent-out]
+                           (safe-emit cfg {:status :workflow/phase :phase pname :reason pname}))
                          pname))
             call-tool-fn (fn call-tool-fn
                            ([tname] (call-tool-fn tname {}))
@@ -361,7 +377,8 @@
                               (when (> (swap! tool-count inc) max-tools)
                                 (throw (ex-info (str "Workflow exceeded max-tool-calls (" max-tools ")") {:limit max-tools})))
                               (let [args-m (if (map? targs) targs {})
-                                    res (call-tool-impl nm args-m)]
+                                    res (binding [*out* parent-out]
+                                          (call-tool-impl nm args-m))]
                                 (swap! inner-calls conj {:tool/name nm :tool/args args-m :status (:status res)})
                                 (swap! exposure (fn [e] (first (security/note-exposure e nm res))))
                                 (cond-> res
@@ -427,11 +444,13 @@
                                    helper-bindings)})
             healed-script (heal-invalid-string-escapes (str script))
             delim-err (wf-helpers/check-delimiters healed-script)
+            stdout-buf (StringWriter.)
             fut (future
                   (if delim-err
                     {:ok false :err delim-err}
                     (try
-                      {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))]
+                      {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))
+                                               *out* stdout-buf]
                                        (sci/eval-string* ctx healed-script))}
                       (catch Throwable t
                         {:ok false :err (or (.getMessage t) (str (class t)))}))))
@@ -443,15 +462,17 @@
             (try (future-cancel child-fut) (catch Exception e (recovered/report! :bb-agent.workflow/run-workflow! e)))))
         (when-not keep-sessions?
           (cleanup-child-sessions! @child-sids))
-        (let [ms (- (System/currentTimeMillis) t0)]
+        (let [ms (- (System/currentTimeMillis) t0)
+              stdout (bound-stdout (str stdout-buf))]
           (cond
             (= ::timeout outcome)
-            {:tool/name "run_workflow"
-             :status :error
-             :executed? true
-             :ms ms
-             :logs @logs
-             :error/message (str "Workflow timed out after " t-ms "ms")}
+            (cond-> {:tool/name "run_workflow"
+                     :status :error
+                     :executed? true
+                     :ms ms
+                     :logs @logs
+                     :error/message (str "Workflow timed out after " t-ms "ms")}
+              stdout (assoc :stdout stdout))
 
             (:ok outcome)
             (let [val (:val outcome)
@@ -477,19 +498,21 @@
                        :agent-calls @agent-count
                        :workflow/inner-calls @inner-calls
                        :logs @logs
-                       :output text}
+                       :output (if (and (nil? val) stdout) stdout text)}
                 (not oversized?) (assoc :result compacted)
+                stdout (assoc :stdout stdout)
                 offload-path (assoc :offload/path offload-path)))
 
             :else
             (let [raw-err (str (or (:err outcome) ""))
                   hint (when (re-find #"(?i)\b(?:slurp|spit|babashka\.fs|clojure\.java\.io)\b" raw-err)
                          " (Hint: run_workflow is sandboxed — use (t/read-file {:path ...}), (t/list-files ...), (t/write-file ...), or (t/list) to see available SDK fns.)")]
-              {:tool/name "run_workflow"
-               :status :error
-               :executed? true
-               :ms ms
-               :tool-calls @tool-count
-               :agent-calls @agent-count
-               :logs @logs
-               :error/message (str raw-err hint)})))))))
+              (cond-> {:tool/name "run_workflow"
+                       :status :error
+                       :executed? true
+                       :ms ms
+                       :tool-calls @tool-count
+                       :agent-calls @agent-count
+                       :logs @logs
+                       :error/message (str raw-err hint)}
+                stdout (assoc :stdout stdout)))))))))
