@@ -276,11 +276,11 @@ without truncating.
 `blood-brain-search`. Opts are `:n` / `:samples` (default 5), `:brain-bin`
 (explicit path, else `$BLOOD_BRAIN_SEARCH_BIN`, else `~/.local/bin`) and
 `:brain-args` (default `["--version"]`). `:include-brain? true` appends it
-as one more row — a fourth when the scanner is not in play, a **fifth** when
-`--include-scan` is also given, because the two flags compose rather than
-replace each other. A missing binary stays a value (`:error :binary-missing`),
-never a throw, so both rows can be asked for on a machine that only has one of
-the kernels.
+as one more row on the end of the vector — a fourth when the scanner is not in
+play, a fifth when `--include-scan` is also given, because the two flags
+compose rather than replace each other. A missing binary stays a value
+(`:error :binary-missing`), never a throw, so both rows can be asked for on a
+machine that only has one of the kernels.
 
 ---
 
@@ -1171,7 +1171,11 @@ disk unwired (`blood-brain-search-test`, `blood-scan-tool-wiring-test`,
 `self-heal-ephemeral-test`) and six swarm/session suites
 (`file-edit-swarm-fixes-test`, `hybrid-batch-test`, `session-journal-test`,
 `session-ops-test`, `state-hygiene-lock-test`, `swarm-parallel-test`) — plus
-its own four. That is the whole `346 → 359` jump. The machine agrees:
+its own four. That is the whole `346 → 359` jump: `unit_runner.clj` named
+`279` namespaces at `v2.104.0` and `292` at `v2.105.0`, and the one name that
+left the file (`state-hygiene-ephemeral-test`) was replaced by
+`state-hygiene-lock-test` in the same edit, so thirteen suites crossed the
+line. The machine agrees:
 
 ```
 test roster: 361 file(s) on disk | 359 named by a run-tests call | 359 required
@@ -1188,39 +1192,31 @@ are the pair that shells out to the real binaries, and the report names them
 rather than letting them look covered.
 
 Read that block as a *receipt on the v2.105.0 cut*, not a constant. The same
-`bb test-roster` on this machine a few commits later printed **`364` file(s) on
-disk | `359` named | `359` required | `0` ghosts | `0` run-but-not-required |
-`0` unparsed**, with five names under NEVER-RUN — the two live suites plus
-three suites that landed on disk from separate in-flight work
+command run on this machine a few commits later printed **`364` file(s) on disk
+| `359` named | `359` required | `0` ghosts | `0` run-but-not-required | `0`
+unparsed**, with five names under NEVER-RUN — the two live suites plus three
+suites that landed on disk from separate in-flight work
 (`blood-codegraph-test`, `blood-health-watch-kernels-test`,
 `blood-telegram-read-only-test`). Those three are not Blood-parity suites and
-are not claimed here; the point is that the number to read is the **gap between
-"on disk" and "named"**, and the report prints exactly that gap. A suite on
-disk that no runner names still looks covered — which is why the census is a
-task, not a sentence in a doc.
-
-Read that block as a *receipt on a date*, not a constant. The file count moves
-the moment anyone lands a new suite; the number that matters is the difference
-between "on disk" and "named", and `bb test-roster` prints exactly that
-difference under NEVER-RUN. Fresh check while writing this: `364` files on
-disk, still `359` named / `359` required, `0` ghosts, `0` unparsed — the three
-extra files are in-flight suites from parallel work, and they showed up in
-NEVER-RUN the same way the two live subprocess suites do. That report is the
-honest instrument; `359` is the number it returned for the v2.105.0 cut.
+are not claimed here. The number worth reading is the **gap between "on disk"
+and "named"**, and the report prints exactly that gap — a suite on disk that no
+runner names still looks covered, which is why the census is a task and not a
+sentence in a doc.
 
 ### Wave 15 receipts
 
 - `bb lint` over every Wave 15 Clojure file → `errors: 0, warnings: 0`, exit `0`.
 - The four Wave 15 suites, run together on this machine —
   `bb-agent.blood-chat-brain-test`, `bb-agent.blood-codemode-brain-test`,
-  `bb-agent.tool-blood-brain-test`, `bb-agent.blood-brain-ops-test` →
-  **70 tests / 271 assertions, 0 failures, 0 errors.** Those four are the
+  `bb-agent.tool-blood-brain-test`, `bb-agent.blood-brain-ops-test` → **`Ran 70
+  tests containing 271 assertions. 0 failures, 0 errors.`** Those four are the
   count above the line; ADR 0307's lane receipts (chat `39` / `101`, tool +
   wiring + advertisement `33` / `171`, doctor/bench ops `75` / `275`, Code
   Mode E2E `17` / `240`) are wider groups that each re-run a neighbouring
   suite, so they are cited per lane rather than summed into one figure.
 - `bb test-roster` → **`359` named / `359` required**, `0` ghosts, `0`
-  unparsed (2 live subprocess suites intentionally excluded).
+  unparsed, `2` under NEVER-RUN (`blood-sync-live-test`, `blood-watch-live-test`)
+  — the two live subprocess suites, excluded on purpose and printed anyway.
 - `bb certify` → **100/100 (Grade A+)**, all six gates PASS (`zero-new-deps`,
   `loc-ceiling`, `anti-slop`, `chaos-probes`, `lint`, `test-roster`).
 - Housekeeping: the two 0-byte stray root files (`bb`, `ls`) removed; both

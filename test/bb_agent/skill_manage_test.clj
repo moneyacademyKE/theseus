@@ -30,3 +30,18 @@
             (is (empty? (sm/list-skills))))))
       (finally
         (fs/delete-tree home)))))
+
+(deftest save-skill-keeps-the-skill-it-replaces
+  (let [home (str (fs/create-temp-dir {:prefix "theseus-skill-snap-"}))]
+    (try
+      (with-redefs [config/home (constantly home)]
+        (let [first-save (sm/save-skill! {:name "snap-skill" :description "first" :body "1. first body"})
+              second-save (sm/save-skill! {:name "snap-skill" :description "second" :body "1. second body"})
+              snap (:snapshot second-save)]
+          (is (nil? (:snapshot first-save)) "a first save has nothing to keep")
+          (is (string? snap) "an overwrite returns the backup it made")
+          (is (str/includes? (slurp snap) "1. first body") "the replaced body survives in the backup")
+          (is (str/includes? (slurp (:path second-save)) "1. second body"))
+          (is (not (str/includes? (slurp (:path second-save)) "1. first body")))))
+      (finally
+        (fs/delete-tree home)))))

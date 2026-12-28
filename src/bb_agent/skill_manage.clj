@@ -7,6 +7,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.knowledge :as knowledge]
             [bb-agent.security :as sec]
             [bb-agent.tool.common :as common]
             [clojure.string :as str]))
@@ -85,10 +86,14 @@
            :error (str "Refused by trust gate: " (clojure.core/name (or (:reason verdict) :blocked)))}
           (let [sf (skill-file slug)
                 existed? (fs/regular-file? sf)
+                ;; An overwrite is an in-place edit of a skill the agent wrote, so
+                ;; the bytes it replaces are kept beside it (steal: paoding-skillforge,
+                ;; SnapshotStore — "每轮进化前可存快照，坏进化可回退"). First save: nil.
+                snapshot (when existed? (knowledge/snapshot-unless-same-second! (str sf)))
                 md (str "---\nname: " slug "\ndescription: " desc "\n---\n\n" content "\n")]
             (fs/create-dirs (fs/parent sf))
             (aio/write-private-file! (str sf) md)
-            {:ok? true :name slug :path (str sf) :updated? existed?}))))))
+            {:ok? true :name slug :path (str sf) :updated? existed? :snapshot snapshot}))))))
 
 (defn delete-skill! [slug]
   (if-not (valid-slug? slug)
