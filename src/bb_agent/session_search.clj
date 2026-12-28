@@ -9,6 +9,7 @@
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [bb-agent.tool.common :as common]
+            [bb-agent.topic-context :as topic-ctx]
             [clojure.edn :as edn]
             [clojure.string :as str])
   (:import (java.io FileInputStream FileOutputStream)
@@ -195,15 +196,26 @@
                                   hits))))))
 
 (defn handle-tool
-  "Native `session_search` tool handler wired into `autonomy-wiring/tool-handlers`."
+  "Native `session_search` tool handler wired into `autonomy-wiring/tool-handlers`.
+
+   A session id (injected by `tool/handle-tool-request` on every tool call) keeps
+   recall topic-scoped: a Telegram topic session searches its own topic unless
+   the caller passes :session_prefix. An explicit prefix always wins, so widening
+   the search is a decision rather than an accident."
   [args]
   (let [q (str (or (:query args) ""))]
     (if (str/blank? q)
       (common/error-result "session_search" "session_search requires a non-empty :query" {})
-      (let [res (search-sessions q {:session-prefix (:session_prefix args)
+      (let [explicit (or (:session_prefix args) (get args "session_prefix"))
+            sid (or (:session/id args) (get args "session/id"))
+            scoped (when (str/blank? (str explicit))
+                     (topic-ctx/topic-prefix (str sid)))
+            res (search-sessions q {:session-prefix (or explicit scoped)
                                     :role (:role args)
                                     :limit (:limit args)})]
-        (common/ok-result "session_search" (assoc res :output (format-hits res)))))))
+        (common/ok-result "session_search"
+                          (cond-> (assoc res :output (format-hits res))
+                            scoped (assoc :scoped/to scoped)))))))
 
 (defn- gzip-spit! [dest-path ^String content]
   (fs/create-dirs (fs/parent dest-path))

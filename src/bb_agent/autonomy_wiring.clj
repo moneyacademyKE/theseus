@@ -30,6 +30,7 @@
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as taste-loop]
             [bb-agent.time-travel :as time-travel]
+            [bb-agent.topic-context :as topic-ctx]
             [bb-agent.tool-breaker :as tool-breaker]
             [bb-agent.tool-efficiency :as tool-efficiency]
             [bb-agent.tool.beads :as beads-tool]
@@ -397,12 +398,14 @@
          taste-block (when-not (:session/shared? cfg)
                        (try (taste/pack-context prompt {:budget-chars 900})
                             (catch Throwable t (log-err "taste-pack" t) nil)))
+         topic-block (topic-ctx/topic-block sid)
          roots-block (roots-ctx/roots-block cwd)
          beads-block (beads-ctx/task-plane-block cwd)
          link-block (when (or (:link-preview/enabled? cfg) (:link-preview/fetcher cfg))
                       (try (link-preview/prefetch-block prompt {:fetcher (:link-preview/fetcher cfg)})
                            (catch Throwable t (log-err "link-preview" t) nil)))
          parts (cond-> []
+                 topic-block (conj topic-block)
                  roots-block (conj roots-block) beads-block (conj beads-block)
                  (not= :code mode) (conj mode-addendum)
                  (and rules-bundle (not (str/blank? (:text rules-bundle)))) (conj (:text rules-bundle))

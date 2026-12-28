@@ -174,7 +174,7 @@
                    (assoc-in [:tool/args :web-job-id] (get cfg :web/job-id))
                    (and (:session/id cfg)
                         (contains? #{"read_session_turns" "read_file" "write_file" "edit_file"
-                                     "repl_eval" "clj_edit"}
+                                     "repl_eval" "clj_edit" "session_search"}
                                    (:tool/name request)))
                    (assoc-in [:tool/args :session/id] (:session/id cfg))
                    (and (map? (:telegram/send-context cfg))
