@@ -332,6 +332,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0309 — Wave 16: Option 2 Strangler Hybrid Complete — Kernel #3 `blood-codegraph`, 5-Kernel Watch, Telegram Gate Fix & Expanded E2E (`v2.107.0`)](adr/0309-v2-107-0-wave-16-option2-complete-blood-codegraph-5kernel-watch-telegram-gate.md)
 - [ADR 0310 — Reliability & Accuracy SLA Push (`≥90%` Accuracy, `<1%` Tool Errors & Halts) (`v2.108.0`)](adr/0310-v2-108-0-reliability-accuracy-sla-and-recursive-blood-kernels.md)
 - [ADR 0311 — Live Session Forensic Fixes: Background-Job Progress Guard, Edit-Reset Shell-Batch Gate & Batch `edit_file` Path Inheritance (`v2.109.0`)](adr/0311-v2-109-0-live-session-forensic-fixes-bg-jobs-batch-gate-path-inherit.md)
+- [ADR 0312 — Restore Live & Settled Plan Beads on Telegram Flow Cards (`v2.110.0`)](adr/0312-v2-110-0-flow-card-plan-beads-live-and-settled.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

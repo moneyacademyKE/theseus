@@ -332,7 +332,9 @@
 
       :plan/update
       (do (swap! flow assoc :plan plan)
-          (upsert-plan-card! flow telegram-cfg chat-id thread-id plan))
+          (upsert-plan-card! flow telegram-cfg chat-id thread-id plan)
+          (when (:msg-id @flow)
+            (upsert! flow telegram-cfg chat-id thread-id)))
 
       :codemode/auto-promoted
       (do (swap! flow assoc :tools-mode :codemode)

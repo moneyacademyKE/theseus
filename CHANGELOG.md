@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.110.0 - 2026-12-28
+
+### Fixed — Restore Live & Settled Plan Beads on Telegram Flow Cards (ADR 0312)
+
+- **Live & Settled Plan Beads (`src/bb_agent/telegram_delight.clj`, `src/bb_agent/telegram_flow_render.clj`, `src/bb_agent/telegram_flow.clj`):** Extracted `plan-beads-bar` (`▰▰▱▱▱ done/total`), rendered it immediately in active Flow Card headers even on Tool Call #1 (`n = 1`), preserved it in settled Flow Card footers, and refreshed live Flow Card messages in-place on `:plan/update`.
+- **Regression Guard (`test/bb_agent/telegram_flow_test.clj`):** Added `flow-card-renders-plan-beads-live-on-update-and-when-settled` (`27` tests / `122` assertions across `telegram-flow-test` + `telegram-delight-test`, `0` failures, `0` errors).
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.109.0 - 2026-12-28
 
 ### Fixed — Live Session Forensic Fixes: Background-Job Progress Guard, Edit-Reset Shell-Batch Gate & Batch `edit_file` Path Inheritance (ADR 0311)

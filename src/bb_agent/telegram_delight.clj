@@ -155,6 +155,13 @@
                         "🎯 Landed on the dime."]
                        n))))
 
+(defn plan-beads-bar
+  "Compact visual plan progress beads (`▰▰▱▱▱ 2/5`) for `plan`, or nil when no steps."
+  [plan]
+  (when-let [steps (seq (:steps plan))]
+    (let [done (count (filter #(contains? #{:done :skipped} (:status %)) steps))]
+      (progress-bar done (count steps)))))
+
 (defn narrative-beat
   "Render a crisp 1-line Eileen narrative beat with optional archetype badge
    and visual plan progress bar (zero LLM calls)."
@@ -162,10 +169,7 @@
   (let [badge (when (or archetype archetype-label)
                 (str (get archetype-icons archetype "🎭") " "
                      (or archetype-label (name archetype))))
-        steps (:steps plan)
-        bar (when (seq steps)
-              (let [done (count (filter #(contains? #{:done :skipped} (:status %)) steps))]
-                (progress-bar done (count steps))))
+        bar (plan-beads-bar plan)
         beat (phase-line entries)]
     (str/join " · " (remove str/blank? [badge bar beat]))))
 

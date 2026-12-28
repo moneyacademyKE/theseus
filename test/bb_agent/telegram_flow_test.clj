@@ -437,3 +437,40 @@
                             :body "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: message is not modified\"}"})})]
     (is (true? (:ok res)))
     (is (true? (:not-modified? res)))))
+
+(deftest flow-card-renders-plan-beads-live-on-update-and-when-settled
+  (flow/clear-plan-card-cache!)
+  (let [edits (atom [])
+        p1 {:id "p1" :title "Ship fix"
+            :steps [{:id :s1 :title "Inspect" :status :done}
+                    {:id :s2 :title "Fix" :status :in-progress}
+                    {:id :s3 :title "Verify" :status :pending}]}
+        p2 (assoc-in p1 [:steps 1 :status] :done)]
+    (with-redefs [bb-agent.telegram-delivery/send-message!
+                  (fn [_cfg _chat text _opts]
+                    (swap! edits conj [:send text])
+                    {:message-id (if (str/includes? text "📋") 801 802)})
+                  bb-agent.telegram-delivery/edit-message-text!
+                  (fn [_cfg _chat mid text _opts]
+                    (swap! edits conj [:edit mid text])
+                    {:ok true})
+                  bb-agent.telegram-presence/typing! (fn [& _] nil)]
+      (let [f (flow/make-flow)
+            emit (flow/flow-emit f {:token "t"} 1 2)]
+        ;; Tool 1 + active plan shows plan beads immediately even when n=1
+        (emit {:status :plan/update :plan p1})
+        (emit {:status :tool/call :tool "read_file" :args {:path "src/a.clj"}})
+        (is (str/includes? (flow/render-flow @f) "1/3")
+            "active Flow Card with n=1 renders plan beads in beat header")
+        ;; :plan/update while Flow Card is live refreshes the Flow Card in-place
+        (emit {:status :plan/update :plan p2})
+        (is (some (fn [[op mid txt]] (and (= :edit op) (= 802 mid) (str/includes? txt "2/3")))
+                  @edits)
+            ":plan/update refreshes live Flow Card message with updated plan beads")
+        ;; Settled multi-tool Flow Card preserves plan beads in footer
+        (emit {:status :tool/call :tool "shell" :args {:cmd "bb test"}})
+        (flow/settle! f {:token "t"} 1 true)
+        (let [settled-html (flow/render-flow @f)]
+          (is (str/includes? settled-html "✅ Finished"))
+          (is (str/includes? settled-html "2/3")
+              "settled Flow Card preserves plan beads in footer"))))))

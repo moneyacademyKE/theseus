@@ -330,11 +330,10 @@
 
 (defn render-flow
   "Pure: flow state → final Telegram HTML. Renders rotating Eileen Narrative
-   Beat + Archetype/Effort Badges + live streaming narration (assistant text,
-   reasoning thought tail, or active workflow description) while active, with
-   the tool trace folded inside `<blockquote expandable>` and a rich whimsical
-   completion footer when settled."
-  [{:keys [entries started-ms settled archetype archetype-label stream-preview
+   Beat + Archetype/Effort Badges + visual plan beads (`▰▰▱▱▱`) + live
+   streaming narration while active, with the tool trace folded inside
+   `<blockquote expandable>` and plan beads preserved in the settled footer."
+  [{:keys [entries started-ms settled archetype archetype-label plan stream-preview
            reasoning-preview workflow-narration stream-round-break? workflow-inner-ops] :as state}]
   (let [now-ms (System/currentTimeMillis)
         deduped (dedup-exact-entries entries)
@@ -346,7 +345,8 @@
         fail-n (count (filter #(= :failed (:status %)) real-entries))
         dur (humanize-duration (- now-ms (or started-ms 0)))
         pill (effort-mode-pill state)
-        beat-hdr (when (and (not settled) (or archetype archetype-label pill (>= n 2)))
+        plan-bar (delight/plan-beads-bar plan)
+        beat-hdr (when (and (not settled) (or archetype archetype-label pill plan-bar (>= n 2)))
                    (let [beat (delight/narrative-beat state)
                          full-hdr (if pill (str beat " · " pill) beat)]
                      (str "<i>" (esc full-hdr) "</i>\n")))
@@ -381,10 +381,15 @@
       (str (or beat-hdr "") "💭 <i>" (esc thought-tail) "</i>")
 
       (<= n 1)
-      (str (or beat-hdr "") (or (first line-strs) "") (or preview-blk ""))
+      (str (or beat-hdr "")
+           (or (first line-strs) "")
+           (when (and settled plan-bar) (str "\n📋 " (esc plan-bar)))
+           (or preview-blk ""))
 
       :else
       (let [extras (cond-> []
+                     (and settled plan-bar)
+                     (conj plan-bar)
                      (and settled (:ok? settled) (pos? fail-n))
                      (conj (str fail-n " hiccup" (when (not= 1 fail-n) "s")))
                      (and settled (number? workflow-inner-ops) (pos? workflow-inner-ops))
