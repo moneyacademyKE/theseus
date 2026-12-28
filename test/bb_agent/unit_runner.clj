@@ -308,7 +308,12 @@
             [bb-agent.doctor-social-video-test]
             [bb-agent.tool-blood-tier1-test]
             [bb-agent.workflow-stdout-capture-test]
-            [bb-agent.round-budget-cliff-test]))
+            [bb-agent.round-budget-cliff-test]
+            [bb-agent.job-output-lifecycle-test]
+            [bb-agent.tool-telemetry-attribution-test]
+            [bb-agent.repl-eval-ergonomics-test]
+            [bb-agent.file-edit-hints-test]
+            [bb-agent.subagent-workflow-caps-test]))
 
 (defn run-unit! []
   (let [{:keys [fail error]}
@@ -619,5 +624,10 @@
                      'bb-agent.doctor-social-video-test
                      'bb-agent.tool-blood-tier1-test
                      'bb-agent.workflow-stdout-capture-test
-                     'bb-agent.round-budget-cliff-test)]
+                     'bb-agent.round-budget-cliff-test
+                     'bb-agent.job-output-lifecycle-test
+                     'bb-agent.tool-telemetry-attribution-test
+                     'bb-agent.repl-eval-ergonomics-test
+                     'bb-agent.file-edit-hints-test
+                     'bb-agent.subagent-workflow-caps-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

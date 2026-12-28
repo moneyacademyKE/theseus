@@ -8,6 +8,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.repl-selector :as repl-selector]
             [bb-agent.repl-session :as rs]
             [clojure.edn :as edn]
             [clojure.string :as str]
@@ -132,30 +133,11 @@
           declared
           (str declared "-test"))))))
 
-(defn selected-test-vars [vars var ns-s]
-  (cond
-    (nil? vars) nil
-    (some? var) {:error "Choose either :var or :vars, not both"}
-    (not (and (sequential? vars) (<= 1 (bounded-count 33 vars) 32)))
-    {:error ":vars requires 1–32 test names"}
-    :else
-    (let [names (mapv #(when (string? %) (str/trim %)) vars)
-          target (or ns-s (some #(when (and % (str/includes? % "/"))
-                                   (first (str/split % #"/" 2))) names))
-          parts (mapv #(when % (str/split % #"/" -1)) names)]
-      (cond
-        (or (not (valid-sym-str? target)) (str/includes? target "/"))
-        {:error ":vars needs a namespace via a qualified name, :ns, or :file"}
-        (not-every? (fn [p]
-                      (and (valid-sym-str? (peek p))
-                           (or (= 1 (count p)) (and (= 2 (count p)) (= target (first p))))))
-                    parts)
-        {:error "All :vars entries must be valid test names in the same namespace"}
-        :else
-        (let [qualified (mapv #(str target "/" (peek %)) parts)]
-          (if (= (count qualified) (count (distinct qualified)))
-            {:ns target :qualified qualified}
-            {:error ":vars contains duplicate test names"}))))))
+(def ^:private sym-str repl-selector/sym-str)
+(def ns-like-sym? repl-selector/ns-like-sym?)
+(def ^:private extract-ns-target repl-selector/extract-ns-target)
+(def ^:private fallback-ns-from-args repl-selector/fallback-ns-from-args)
+(def selected-test-vars repl-selector/selected-test-vars)
 
 (defn- report-test-form [run-form qualified]
   ;; Capture report events inside the remote session. Delegating to the original
@@ -218,13 +200,15 @@
 
 (defn- rerun-data [summary ns-s qualified full-var reload?]
   (when (integer? (:test summary))
-    (let [bad (:failing-vars summary)
+    (let [raw-bad (:failing-vars summary)
+          bad (if (sequential? raw-bad) (vec raw-bad) [])
           selected (some-> (or qualified (when full-var [full-var])) set)
           failures (+ (:fail summary) (:error summary))
           complete? (and (not (:failures-clipped? summary))
                          (= (:failure-events summary) failures)
                          (or (zero? failures) (seq bad))
-                         (every? #(and (str/starts-with? % (str ns-s "/"))
+                         (every? #(and (string? %)
+                                       (str/starts-with? % (str ns-s "/"))
                                        (valid-sym-str? %)
                                        (or (nil? selected) (contains? selected %)))
                                  bad))]
@@ -234,38 +218,42 @@
                              full-var (assoc :var full-var)
                              (not full-var) (assoc :vars bad)))))))
 
-(defn- selected-test-form [qualified]
-  (str "(let [targets '" (pr-str (mapv symbol qualified))
-       "      resolved (mapv resolve targets)"
-       "      missing (first (keep (fn [[s v]] (when-not (:test (meta v)) s))"
-       "                           (map vector targets resolved)))]"
-       " (if missing {:error (str \"Selected test not found or not a clojure.test test: \" missing)}"
-       "  (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
-       "   (clojure.test/test-vars resolved)"
-       "   @clojure.test/*report-counters*)))"))
+(def ^:private selected-test-form repl-selector/selected-test-form)
+(def ^:private ns-req-form repl-selector/ns-req-form)
 
 (defn run-test!
   "Run a single var (`:var`), same-namespace selection (`:vars`), or whole test namespace
    (`:ns` or auto-discovered from `:file`) inside the live nREPL session.
    Returns bounded assertion diagnostics separately from text output, and rerun arguments when attribution is complete.
    When reloading a `*-test` ns, also reloads its matching source ns first (ADR 0123)."
-  [{:keys [ns var vars file cwd session-id reload? timeout-ms nrepl-port]
+  [{:keys [ns var vars file code symbol cwd session-id reload? timeout-ms nrepl-port]
     :or {reload? true timeout-ms 15000}}]
-  (let [selection (selected-test-vars vars var (when (some? vars)
-                                                 (or (some-> ns str str/trim)
-                                                     (resolve-test-ns-from-file file cwd))))
+  (let [inferred-ns (or (sym-str ns)
+                        (resolve-test-ns-from-file file cwd)
+                        (fallback-ns-from-args code symbol))
+        selection (selected-test-vars vars var (when (some? vars) inferred-ns))
         qualified (:qualified selection)
-        var-s (some-> var str str/trim)
-        ns-s (or (:ns selection) (some-> ns str str/trim)
-                 (when (and var-s (str/includes? var-s "/"))
-                   (first (str/split var-s #"/" 2)))
-                 (resolve-test-ns-from-file file cwd))
-        full-var (cond
-                   (and var-s (str/includes? var-s "/")) var-s
-                   (and var-s ns-s) (str ns-s "/" var-s)
-                   :else nil)
-        src-ns (when (and reload? ns-s (str/ends-with? ns-s "-test"))
-                 (subs ns-s 0 (- (count ns-s) 5)))]
+        var-s (sym-str var)
+        base-ns (or (:ns selection)
+                    (sym-str ns)
+                    (when (and var-s (str/includes? var-s "/"))
+                      (first (str/split var-s #"/" 2)))
+                    (resolve-test-ns-from-file file cwd)
+                    (fallback-ns-from-args code symbol))
+        raw-full-var (cond
+                       (and var-s (str/includes? var-s "/")) var-s
+                       (and var-s base-ns) (str base-ns "/" var-s)
+                       :else nil)
+        var-as-ns (when (and (nil? qualified) (nil? (:ns-targets selection)))
+                    (or (when raw-full-var (extract-ns-target raw-full-var))
+                        (when (and var-s (not (str/includes? var-s "/")) (ns-like-sym? var-s))
+                          var-s)))
+        ns-targets (or (:ns-targets selection)
+                       (when var-as-ns [var-as-ns]))
+        normalized-from (or (:normalized-from selection)
+                            (when var-as-ns (or raw-full-var var-s)))
+        ns-s (or (first ns-targets) base-ns)
+        full-var (when-not var-as-ns raw-full-var)]
     (cond
       (:error selection)
       {:ok? false :action :test :error (:error selection)}
@@ -280,9 +268,9 @@
       {:ok? false :action :test :error (str "Invalid test var: " full-var)}
 
       :else
-      (let [src-reload (when (and src-ns (valid-sym-str? src-ns))
-                         (str "(try (require '" src-ns " :reload) (catch Exception _e :no-src-ns)) "))
-            req-form (str src-reload "(require 'clojure.test '" ns-s (when reload? " :reload") ")")
+      (let [req-namespaces (or (seq ns-targets) [ns-s])
+            req-form (str "(require 'clojure.test 'clojure.string) "
+                          (str/join " " (map #(ns-req-form % reload?) req-namespaces)))
             run-form (cond
                        qualified (selected-test-form qualified)
                        full-var
@@ -293,7 +281,7 @@
                             "  :else (binding [clojure.test/*report-counters* (ref clojure.test/*initial-report-counters*)]"
                             "   (clojure.test/test-var v)"
                             "   (assoc @clojure.test/*report-counters* :test 1))))")
-                       :else (str "(clojure.test/run-tests '" ns-s ")"))
+                       :else (str "(clojure.test/run-tests " (str/join " " (map #(str "'" %) req-namespaces)) ")"))
             code (str "(do " req-form " (pr-str " (report-test-form run-form qualified) "))")
             res (rs/eval-in-session! {:code code
                                       :cwd cwd
@@ -301,7 +289,10 @@
                                       :timeout-ms timeout-ms
                                       :nrepl-port nrepl-port})]
         (if-not (:ok? res)
-          (assoc res :action :test)
+          (cond-> (assoc res :action :test)
+            normalized-from
+            (update :error #(str % " (normalized from " (pr-str normalized-from)
+                                 "; pass :ns \"my.ns-test\" for a namespace or :var \"my.ns-test/my-test\" for a single test)")))
           (let [summary (try (edn/read-string (edn/read-string (:value res)))
                              (catch Exception _e nil))
                 valid-counts? (every? #(nat-int? (get summary %)) [:test :pass :fail :error])
@@ -318,6 +309,8 @@
                             valid-counts? (str "Tests failed: fail=" (:fail summary) " error=" (:error summary))
                             (string? (:error summary)) (:error summary)
                             :else "No readable test verdict returned by nREPL"))
+              normalized-from (assoc :test/normalized-from normalized-from)
+              (> (count req-namespaces) 1) (assoc :test/namespaces (vec req-namespaces))
               qualified (assoc :test/vars qualified
                                :test/selection-complete? (and (:selection-complete? summary) (= (count qualified) (:test summary))))
               valid-counts? (assoc :test/selection (cond-> {:reload? reload?}

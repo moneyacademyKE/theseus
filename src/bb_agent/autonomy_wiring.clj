@@ -483,9 +483,7 @@
     (let [res (self-heal/heal! {:apply? true :boot? true})]
       (println (str "boot self-heal: " (self-heal/format-heal-report res)))
       res)
-    (catch Throwable t
-      (log-err "boot-self-heal" t)
-      nil)))
+    (catch Throwable t (log-err "boot-self-heal" t) nil)))
 
 (defn recover-orchestrators-async!
   "Resume interrupted orchestrator runs asynchronously on daemon boot."
@@ -495,9 +493,7 @@
       (println (str "boot orchestrator auto-resume: queuing " (count interrupted) " run(s)"))
       (doseq [r interrupted]
         (future
-          (try
-            (let [res (orchestrator/resume! (:run-id r) {})]
-              (when (fn? on-complete) (on-complete res)))
-            (catch Throwable t (log-err "orch-boot-resume" t))))))
-    (catch Throwable t
-      (log-err "orch-recover" t))))
+          (try (let [res (orchestrator/resume! (:run-id r) {})]
+                 (when (fn? on-complete) (on-complete res)))
+               (catch Throwable t (log-err "orch-boot-resume" t))))))
+    (catch Throwable t (log-err "orch-recover" t))))

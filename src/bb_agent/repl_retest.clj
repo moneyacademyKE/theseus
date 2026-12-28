@@ -24,7 +24,9 @@
           selection (:test/selection entry)
           effective-reload (if (some? reload?) (boolean reload?) true)]
       (cond
-        (and (not all?) (map? rerun) (or (seq (:vars rerun)) (some? (:var rerun))))
+        (and (not all?) (map? rerun)
+             (or (and (sequential? (:vars rerun)) (seq (:vars rerun)))
+                 (some? (:var rerun))))
         {:mode :failing-vars
          :from-run-id (:test/run-id entry)
          :selector (-> (dissoc rerun :action)

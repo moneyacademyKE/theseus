@@ -402,6 +402,21 @@
         (when id (fio/mark-fully-read! id target content))
         (common/ok-result "edit_file" {:path (str target) :mode :write :chars (count content)})))))
 
+(defn- syntax-refusal-message [path syn]
+  (let [base (str "Refused: invalid " (:kind syn) " syntax after edit in " path ": " (:error syn))]
+    (if (#{"Clojure" "EDN"} (:kind syn))
+      (str base "\nTip: use clj_edit (replace_form / update_form) for structural Clojure/EDN edits to avoid delimiter imbalance.")
+      base)))
+
+(defn- run-timed-verify! [vcmd vcwd]
+  (when (and (string? vcmd) (not (str/blank? vcmd)))
+    (let [t0 (System/nanoTime)
+          res ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!)
+               vcmd vcwd default-verify-cmd-timeout-ms)
+          ms (max 0 (long (/ (- (System/nanoTime) t0) 1000000)))]
+      (when res
+        {:verify res :verify/ms ms}))))
+
 (defn- edit-files-batch! [{:keys [files preview verify_cmd cwd] :as args}]
   (let [items (vec (take 12 files))]
     (if (empty? items)
@@ -410,11 +425,10 @@
         (if (empty? rem)
           (let [vcmd (or verify_cmd (get args "verify_cmd"))
                 vcwd (or cwd (System/getProperty "user.dir"))
-                verify-res (when (and (not preview) (string? vcmd) (not (str/blank? vcmd)))
-                             ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd default-verify-cmd-timeout-ms))]
+                verify-info (when-not preview (run-timed-verify! vcmd vcwd))]
             (common/ok-result "edit_file"
                               (cond-> {:batch? true :count (count acc) :files acc}
-                                verify-res (assoc :verify verify-res))))
+                                verify-info (merge verify-info))))
           (let [item (first rem)
                 parent-path (or (:path args) (:file args))
                 item* (cond-> item
@@ -459,8 +473,10 @@
           res (write-batch-entry! (assoc args :content content :preview preview))
           vcmd (or (:verify_cmd args) (get args "verify_cmd"))
           vcwd (or (:cwd args) (System/getProperty "user.dir"))]
-      (if (and (= :ok (:status res)) (not preview) (string? vcmd) (not (str/blank? vcmd)))
-        (assoc res :verify ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd default-verify-cmd-timeout-ms))
+      (if (and (= :ok (:status res)) (not preview))
+        (if-let [verify-info (run-timed-verify! vcmd vcwd)]
+          (merge res verify-info)
+          res)
         res))
 
     :else
@@ -540,7 +556,7 @@
 
               (not (:ok? syn))
               (common/error-result "edit_file"
-                                   (str "Refused: invalid " (:kind syn) " syntax after edit in " path ": " (:error syn))
+                                   (syntax-refusal-message path syn)
                                    {:path path :executed? false})
 
               :else
@@ -577,11 +593,10 @@
                         (fio/mark-fully-read! sid target updated)))
                     (let [vcmd (or (:verify_cmd args) (get args "verify_cmd"))
                           vcwd (or (:cwd args) (str (fs/parent target)) (System/getProperty "user.dir"))
-                          verify-res (when (and (string? vcmd) (not (str/blank? vcmd)))
-                                       ((requiring-resolve 'bb-agent.tool.process/run-verify-cmd!) vcmd vcwd default-verify-cmd-timeout-ms))]
+                          verify-info (run-timed-verify! vcmd vcwd)]
                       (merge (common/ok-result "edit_file"
                                                (merge (cond-> result
-                                                        verify-res (assoc :verify verify-res))
+                                                        verify-info (merge verify-info))
                                                       (when (repl/clojure-file? target)
                                                         (repl-ops/try-reload-file-ns!
                                                          target

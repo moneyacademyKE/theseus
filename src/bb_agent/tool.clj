@@ -21,6 +21,7 @@
             [bb-agent.a2a-tool :as a2a-tool]
             [bb-agent.net-search :as net-search]
             [bb-agent.browser-tool :as browser-tool]
+            [bb-agent.tool-telemetry :as tool-telemetry]
             [bb-agent.tools :as tools]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.bb-eval :as bb-eval]
@@ -42,7 +43,17 @@
 
 (def normalize-request common/normalize-request)
 (def approval-decision common/approval-decision)
-(def deny-result common/deny-result)
+(def infer-denial-attribution tool-telemetry/infer-denial-attribution)
+
+(defn deny-result
+  "Wrap `common/deny-result` with `infer-denial-attribution` so every denied
+   tool result carries non-nil `:denial/rule` and `:denial/category`."
+  ([request] (infer-denial-attribution (common/deny-result request)))
+  ([request source] (infer-denial-attribution (common/deny-result request source)))
+  ([request source policy-decision]
+   (infer-denial-attribution (common/deny-result request source policy-decision))))
+
+(def ^:private telemetry-outcome tool-telemetry/telemetry-outcome)
 
 (def ^:private handlers
   (merge file/handlers process/handlers telegram/handlers goal/handlers
@@ -395,23 +406,24 @@
      ;; Telemetry is best-effort: a ledger failure must never fail the
      ;; tool call it measures. Attribution is required (see usage/tool-event!).
      (try
-       (let [err-str (when (= :error (:status result))
-                       (str (:error/message result)
-                            (when-let [se (:stderr result)] (str "\nSTDERR:\n" se))))
-             rec? (when (= :error (:status result))
+       (let [result* (infer-denial-attribution result)
+             {:keys [status ok]} (telemetry-outcome (:tool/name request) result*)
+             err-str (when (= :error status)
+                       (str (:error/message result*)
+                            (when-let [se (:stderr result*)] (str "\nSTDERR:\n" se))))
+             rec? (when (= :error status)
                     (bash-failure/recoverable-tool-failure? (:tool/name request) err-str))]
          (usage/tool-event! {:tool (:tool/name request)
                              :session-id (or (:session/id cfg) (:session/id request))
-                             :status (:status result)
-                             :executed? (boolean (:executed? result))
+                             :status status
+                             :executed? (boolean (:executed? result*))
                              :ms (quot (- (System/nanoTime) started-at) 1000000)
-                             :ok (boolean (and (:executed? result)
-                                               (= :ok (:status result))))
+                             :ok ok
                              :recoverable? rec?
-                             :denial-source (:denial/source result)
-                             :denial-rule (:denial/rule result)
-                             :denial-category (:denial/category result)
-                             :denial-reason (:denial/reason result)}))
+                             :denial-source (:denial/source result*)
+                             :denial-rule (:denial/rule result*)
+                             :denial-category (:denial/category result*)
+                             :denial-reason (:denial/reason result*)}))
        (catch Exception e (recovered/report! :bb-agent.tool/handle-tool-request e)))
      (aw/post-tool-pipeline request
                             (hints/attach-next-step request (rtk/apply request result cfg))

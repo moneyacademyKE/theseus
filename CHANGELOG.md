@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.120.0 - 2026-12-28
+
+### Fixed — Six Session-Log Forensic Bottlenecks: `job_output` Lifecycle & Telemetry, 100% Denial Attribution, `repl_eval` Ergonomics, `edit_file` Hints/`:verify/ms` & Subagent/Workflow Caps (ADR 0322)
+
+- **`job_output` Lifecycle Cache & POSIX Exit-Code Trap (`src/bb_agent/tool/shell_jobs.clj`, `test/bb_agent/job_output_lifecycle_test.clj`):** Added 64-entry LRU `recent-completed-jobs` cache populated on terminal poll, `kill!`, `Process.onExit`, and pre-prune snapshot so polling recently finished/reaped jobs returns cached `:job/state` + tailed output instead of `No such job`; accepted `:job_id`/`:job/id`/`:jobId` aliases; fixed `run.sh` wrapper with POSIX `trap __theseus_write_rc EXIT` (`11` tests / `151` assertions PASS).
+- **100% Denial Rule Attribution & `job_output` Telemetry Fix (`src/bb_agent/tool.clj`, `test/bb_agent/tool_telemetry_attribution_test.clj`):** Added `infer-denial-attribution` guaranteeing non-nil `:denial/rule` and `:denial/category` on every denied tool call (closing the `72/72` nil denial blindspot); added `telemetry-outcome` recording `job_output` lifecycle states (`:running`, `:done`, `:killed`, `:finished-no-exit-code`) as `:ok` in `usage.edn` (`26` tests / `201` assertions PASS, absence-gated `60`/`8` failures).
+- **`repl_eval` Selector & `:vars` Ergonomics (`src/bb_agent/repl_ops.clj`, `src/bb_agent/repl.clj`, `src/bb_agent/repl_retest.clj`, `test/bb_agent/repl_eval_ergonomics_test.clj`):** Normalized `ns/ns` & `ns-a/ns-b` test selectors, accepted bare namespace names in `:code`/`:symbol` when `:ns`/`:file` is omitted, and guarded symbol-where-seq-expected paths (`30` tests / `302` assertions PASS).
+- **`edit_file` Clojure Delimiter Hints & `:verify/ms` Split (`src/bb_agent/tool/file_edit.clj`, `test/bb_agent/file_edit_hints_test.clj`):** Appended `clj_edit` (`replace_form` / `update_form`) guidance on Clojure/EDN syntax refusals (preserving `"Refused: invalid"` classification) and timed `verify_cmd` separately as `:verify/ms` (`15` tests / `152` assertions PASS).
+- **`spawn_subagent` & `run_workflow` Wall-Clock Caps (`src/bb_agent/subagent.clj`, `src/bb_agent/workflow.clj`, `test/bb_agent/subagent_workflow_caps_test.clj`):** Hard-enforced `5m` default / `10m` max subagent cap and `2m` default / `5m` max workflow cap (clamped to parent `:turn/deadline-ms`) with structured timeout errors and split hints (`29` tests / `182` assertions PASS).
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test-roster` → `379/379`, `0` ghosts, `0` run-but-not-required; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.119.0 - 2026-12-28
 
 ### Fixed — Three Live-Turn Bottlenecks: `blood-file-search` 15.3s Timeout, `run_workflow` Stdout Loss & Round-Budget Cliff Nudge (ADR 0321)

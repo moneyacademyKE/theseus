@@ -342,6 +342,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0319 — Live Hot-Path Wiring for Tier-1 Native Blood Kernels (`v2.117.0`)](adr/0319-v2-117-0-live-hotpath-wiring-tier1-blood-kernels.md)
 - [ADR 0320 — Zero Open Beads (`bd-b25b`), 9-Kernel Parity, Tier-1 LLM Tools & Roster Closure (`v2.118.0`)](adr/0320-v2-118-0-zero-open-beads-nine-kernel-parity-and-tier1-tools.md)
 - [ADR 0321 — Live-Turn Bottleneck Fixes: `blood-file-search` Bounded Early-Exit, `run_workflow` Stdout Capture & Round-Budget Cliff Nudge (`v2.119.0`)](adr/0321-v2-119-0-live-turn-bottleneck-fixes.md)
+- [ADR 0322 — Six Session-Log Forensic Bottlenecks Closed (`v2.120.0`)](adr/0322-v2-120-0-six-session-log-forensic-bottlenecks.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

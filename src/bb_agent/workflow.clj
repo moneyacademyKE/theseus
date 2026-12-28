@@ -32,8 +32,9 @@
   (:import (java.io StringWriter)
            (java.util.concurrent Semaphore)))
 
-(def ^:private default-timeout-ms 120000)
-(def ^:private max-timeout-ms 600000)
+(def default-timeout-ms 120000)
+(def max-timeout-ms 300000)
+(def min-timeout-ms 50)
 (def ^:private default-max-tool-calls 192)
 (def ^:private default-max-agents 12)
 (def ^:private default-max-concurrency 8)
@@ -57,8 +58,25 @@
   (when-let [emit (:status/emit cfg)]
     (try (emit ev) (catch Exception e (recovered/report! :bb-agent.workflow/safe-emit e)))))
 
-(defn- bound-timeout [v]
-  (min max-timeout-ms (max 50 (long (or v default-timeout-ms)))))
+(defn effective-timeout-ms
+  "Compute the bounded wall-clock timeout (ms) for `run-workflow!`.
+   Defaults to `default-timeout-ms` (2 min), clamps explicit values into
+   `[min-timeout-ms, max-timeout-ms]` (max 5 min), and never exceeds
+   `remaining-turn-ms` when provided."
+  ([v] (effective-timeout-ms v nil))
+  ([v remaining-turn-ms]
+   (let [parsed (cond
+                  (number? v) (long v)
+                  (string? v) (parse-long (str/trim v))
+                  :else nil)
+         clamped (min max-timeout-ms (max min-timeout-ms (long (or parsed default-timeout-ms))))]
+     (if (number? remaining-turn-ms)
+       (min clamped (max min-timeout-ms (long remaining-turn-ms)))
+       clamped))))
+
+(defn- bound-timeout
+  ([v] (effective-timeout-ms v))
+  ([v remaining-turn-ms] (effective-timeout-ms v remaining-turn-ms)))
 
 (defn- parse-agent-output [raw fmt]
   (let [s (str/trim (str (or raw "")))
@@ -306,7 +324,13 @@
 
       :else
       (let [parent-out *out*
-            t-ms (bound-timeout (or timeout-ms timeout_ms))
+            parent-deadline-ms (when (number? (:turn/deadline-ms cfg))
+                                 (long (:turn/deadline-ms cfg)))
+            remaining-turn-ms (when parent-deadline-ms
+                                (max min-timeout-ms (- parent-deadline-ms t0)))
+            t-ms (bound-timeout (or timeout-ms timeout_ms (:workflow/timeout-ms cfg))
+                                remaining-turn-ms)
+            wf-deadline-ms (+ t0 t-ms)
             max-tools (max 1 (long (or (:workflow/max-tool-calls cfg) default-max-tool-calls)))
             max-agents (max 1 (long (or (:workflow/max-agents cfg) default-max-agents)))
             tool-count (atom 0)
@@ -341,7 +365,9 @@
             default-run-turn! (when-not (:workflow/run-agent cfg)
                                 (requiring-resolve 'bb-agent.core/run-turn!))
             run-agent-impl (or (:workflow/run-agent cfg)
-                               #(default-run-agent default-run-turn! cfg cancelled?-fn %1 %2))
+                               #(default-run-agent default-run-turn!
+                                                   (assoc cfg :turn/deadline-ms wf-deadline-ms)
+                                                   cancelled?-fn %1 %2))
             invoke-agent! (fn [prompt opts]
                             (check-cancel!)
                             (when (> (swap! agent-count inc) max-agents)
@@ -466,13 +492,19 @@
               stdout (bound-stdout (str stdout-buf))]
           (cond
             (= ::timeout outcome)
-            (cond-> {:tool/name "run_workflow"
-                     :status :error
-                     :executed? true
-                     :ms ms
-                     :logs @logs
-                     :error/message (str "Workflow timed out after " t-ms "ms")}
-              stdout (assoc :stdout stdout))
+            (let [hint "Split the workflow into smaller steps or pass a tighter :timeout_ms."]
+              (cond-> {:tool/name "run_workflow"
+                       :status :error
+                       :error/kind :timeout
+                       :timed-out? true
+                       :executed? true
+                       :ms ms
+                       :elapsed-ms ms
+                       :timeout-ms t-ms
+                       :hint hint
+                       :logs @logs
+                       :error/message (str "Workflow timed out after " t-ms "ms (elapsed " ms "ms). " hint)}
+                stdout (assoc :stdout stdout)))
 
             (:ok outcome)
             (let [val (:val outcome)

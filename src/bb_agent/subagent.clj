@@ -177,7 +177,9 @@
                "--- /dev/null\n"
                "+++ b/" rel-path "\n"
                (str/join "\n" (map #(str "+" %) lines))))))
-    (catch Exception _ nil)))
+    (catch Exception e
+      (recovered/report! :bb-agent.subagent/untracked-diff-snippet e)
+      nil)))
 
 (defn capture-worktree-diff
   "Inspect `wt-dir` via git status/diff and return bounded {:worktree/changed-files :worktree/diff-stat :worktree/diff},
@@ -219,6 +221,30 @@
 
 (def default-max-depth 3)
 (def default-max-concurrent 6)
+(def default-timeout-ms 300000)
+(def max-timeout-ms 600000)
+(def min-timeout-ms 50)
+
+(defn effective-timeout-ms
+  "Compute the bounded wall-clock timeout (ms) for a subagent run.
+   Accepts explicit `requested` (`:timeout-ms`/`:timeout_ms`), optional
+   `cfg-timeout-ms` (`:subagent/timeout-ms`), and optional `remaining-turn-ms`
+   derived from the parent's `:turn/deadline-ms`. Defaults to
+   `default-timeout-ms` (5 min), clamps to `[min-timeout-ms, max-timeout-ms]`
+   (max 10 min), and never exceeds `remaining-turn-ms` when provided."
+  ([requested] (effective-timeout-ms requested nil nil))
+  ([requested cfg-timeout-ms] (effective-timeout-ms requested cfg-timeout-ms nil))
+  ([requested cfg-timeout-ms remaining-turn-ms]
+   (let [parse-long* (fn [v]
+                       (cond
+                         (number? v) (long v)
+                         (string? v) (parse-long (str/trim v))
+                         :else nil))
+         raw (or (parse-long* requested) (parse-long* cfg-timeout-ms) default-timeout-ms)
+         clamped (min max-timeout-ms (max min-timeout-ms raw))]
+     (if (number? remaining-turn-ms)
+       (min clamped (max min-timeout-ms (long remaining-turn-ms)))
+       clamped))))
 
 (def role-presets
   "Typed subagent role presets (ADRs 0117, 0124): delegates to `bb-agent.archetypes`
@@ -282,7 +308,7 @@
    parent checkpoint handoff (:include_handoff, default true), inherits parent
    :security/exposure taint, and enforces :subagent/max-depth &
    :subagent/max-concurrent."
-  [{:keys [prompt worktree keep_worktree max_rounds read_only role include_handoff]} cfg]
+  [{:keys [prompt worktree keep_worktree max_rounds read_only role include_handoff timeout_ms timeout-ms]} cfg]
   (let [role-spec (resolve-role role)
         raw-prompt (str/trim (str (or prompt "")))
         include-handoff? (if (nil? include_handoff) true (boolean include_handoff))
@@ -345,22 +371,34 @@
                 owner-id (str "worker-" id)
                 lease-res-a (atom nil)]
             (try
-              (let [wt-dir (when use-wt? (let [d (create-worktree! parent-cwd id wt-branch)] (reset! wt-dir-a d) d))
+              (let [t0 (System/currentTimeMillis)
+                    wt-dir (when use-wt? (let [d (create-worktree! parent-cwd id wt-branch)] (reset! wt-dir-a d) d))
                     child-cwd (or wt-dir parent-cwd)
                     runner (or (:subagent/runner cfg)
                                (requiring-resolve 'bb-agent.core/run-turn!))
                     parent-deadline-ms (when (number? (:turn/deadline-ms cfg))
                                          (long (:turn/deadline-ms cfg)))
                     remaining-turn-ms (when parent-deadline-ms
-                                        (max 1000 (- parent-deadline-ms (System/currentTimeMillis))))
+                                        (max min-timeout-ms (- parent-deadline-ms t0)))
+                    timeout-ms-eff (effective-timeout-ms (or timeout-ms timeout_ms)
+                                                         (:subagent/timeout-ms cfg)
+                                                         remaining-turn-ms)
+                    child-deadline-ms (+ t0 timeout-ms-eff)
+                    sub-cancelled? (atom false)
+                    parent-cancelled? (:turn/cancelled? cfg)
+                    child-cancelled?-fn (fn []
+                                          (or @sub-cancelled?
+                                              (boolean (when (fn? parent-cancelled?)
+                                                         (try (parent-cancelled?) (catch Exception _ false))))))
                     child-cfg (cond-> (dissoc cfg :subagent/runner :plan/gate-after-tool-calls)
                                 true (assoc :session/id (str "subagent-" id)
                                             :cwd child-cwd
                                             :subagent/depth (inc depth)
-                                            :max-tool-rounds (min 36 (max 1 (long (or max_rounds 24)))))
-                                parent-deadline-ms (assoc :turn/deadline-ms parent-deadline-ms
-                                                          :max-turn-ms (min (long (or (:max-turn-ms cfg) remaining-turn-ms))
-                                                                            remaining-turn-ms))
+                                            :max-tool-rounds (min 36 (max 1 (long (or max_rounds 24))))
+                                            :turn/deadline-ms child-deadline-ms
+                                            :max-turn-ms (min (long (or (:max-turn-ms cfg) timeout-ms-eff))
+                                                              timeout-ms-eff)
+                                            :turn/cancelled? child-cancelled?-fn)
                                 read-only? (assoc :mode :plan)
                                 (and (not read-only?) (:mode role-spec)) (assoc :mode (:mode role-spec))
                                 parent-exp (assoc :security/exposure parent-exp))
@@ -371,30 +409,60 @@
                                                          :use-wt? use-wt?
                                                          :explicit-resource (:lease/resource cfg)})]
                 (reset! lease-res-a resource)
-                (try (blackboard/acquire-lease! resource owner-id {:mode mode :ttl-ms 300000})
+                (try (blackboard/acquire-lease! resource owner-id {:mode mode :ttl-ms (max 300000 timeout-ms-eff)})
                      (catch Exception e
                        (binding [*out* *err*] (println (str "[subagent] lease acquire: " (.getMessage e))))))
-                (let [turn (runner child-cfg prompt-s)
-                      final-text (str (or (:assistant/final turn) ""))
-                      wt-summary (when wt-dir (capture-worktree-diff wt-dir))]
-                  (complete! id final-text)
-                  (try (blackboard/post-mail! owner-id "coordinator"
-                                              (str "Subagent " id " completed: "
-                                                   (subs final-text 0 (min 120 (count final-text)))))
-                       (catch Exception e
-                         (binding [*out* *err*] (println (str "[subagent] mail: " (.getMessage e))))))
-                  (cond-> (merge {:tool/name "spawn_subagent"
-                                  :status :ok
-                                  :executed? true
-                                  :subagent/id id
-                                  :worktree? use-wt?
-                                  :subagent/handoff-attached? (boolean handoff-text)
-                                  :subagent/handoff-chars (count (or handoff-text ""))
-                                  :assistant/final final-text
-                                  :turn/ok (not (false? (:turn/ok turn)))}
-                                 wt-summary)
-                    read-only? (assoc :read-only? true)
-                    keep-wt? (assoc :worktree/path wt-dir :worktree/branch wt-branch))))
+                (let [fut (future
+                            (try
+                              {:ok true :turn (runner child-cfg prompt-s)}
+                              (catch Throwable t
+                                {:ok false :throwable t})))
+                      outcome (deref fut timeout-ms-eff ::timeout)]
+                  (cond
+                    (= ::timeout outcome)
+                    (let [elapsed-ms (- (System/currentTimeMillis) t0)
+                          hint "Split the work into smaller scoped subtasks (or narrow the prompt / lower :max_rounds)."
+                          msg (str "Subagent " id " timed out after " elapsed-ms "ms (limit " timeout-ms-eff "ms). " hint)]
+                      (reset! sub-cancelled? true)
+                      (future-cancel fut)
+                      (fail! id (str "timeout:" elapsed-ms "ms"))
+                      {:tool/name "spawn_subagent"
+                       :status :error
+                       :error/kind :timeout
+                       :timed-out? true
+                       :executed? true
+                       :subagent/id id
+                       :worktree? use-wt?
+                       :elapsed-ms elapsed-ms
+                       :timeout-ms timeout-ms-eff
+                       :hint hint
+                       :error/message msg})
+
+                    (not (:ok outcome))
+                    (throw (:throwable outcome))
+
+                    :else
+                    (let [turn (:turn outcome)
+                          final-text (str (or (:assistant/final turn) ""))
+                          wt-summary (when wt-dir (capture-worktree-diff wt-dir))]
+                      (complete! id final-text)
+                      (try (blackboard/post-mail! owner-id "coordinator"
+                                                  (str "Subagent " id " completed: "
+                                                       (subs final-text 0 (min 120 (count final-text)))))
+                           (catch Exception e
+                             (binding [*out* *err*] (println (str "[subagent] mail: " (.getMessage e))))))
+                      (cond-> (merge {:tool/name "spawn_subagent"
+                                      :status :ok
+                                      :executed? true
+                                      :subagent/id id
+                                      :worktree? use-wt?
+                                      :subagent/handoff-attached? (boolean handoff-text)
+                                      :subagent/handoff-chars (count (or handoff-text ""))
+                                      :assistant/final final-text
+                                      :turn/ok (not (false? (:turn/ok turn)))}
+                                     wt-summary)
+                        read-only? (assoc :read-only? true)
+                        keep-wt? (assoc :worktree/path wt-dir :worktree/branch wt-branch))))))
               (catch Throwable e
                 (fail! id (or (ex-message e) (str (class e))))
                 (when-not (instance? Exception e) (throw e))

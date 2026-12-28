@@ -219,10 +219,12 @@
 (defn- test-request [args scope transport]
   (let [keys* [:ns :var :vars :file :reload?]
         selectors (into {} (keep (fn [k] (when-some [v (arg args k)] [k v]))) keys*)
+        fallbacks (into {} (keep (fn [k] (when-some [v (arg args k)] [k v]))) [:code :symbol])
         id (arg args :run-id)
         run! #(repl-ops/run-test! (merge % transport))]
     (if (nil? id)
-      (run! (cond-> selectors (contains? selectors :reload?) (update :reload? boolean)))
+      (run! (cond-> (merge fallbacks selectors)
+              (contains? selectors :reload?) (update :reload? boolean)))
       (let [error #(hash-map :ok? false :action :test :error %)]
         (cond
           (seq selectors)
@@ -252,7 +254,7 @@
           (not (and before after))
           (error "Both test runs must be in this workspace and session's retained history")
 
-          (not (and (seq (:vars selection)) (= selection (:test/selection after))))
+          (not (and (sequential? (:vars selection)) (seq (:vars selection)) (= selection (:test/selection after))))
           (error "Compare identical explicit :vars selections (including order and reload mode); replay the first run by ID")
 
           (not (and (comparable? before) (comparable? after)))
