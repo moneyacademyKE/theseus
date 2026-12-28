@@ -73,12 +73,13 @@
             (is (nil? (:scoped/to res))))))
       (finally (fs/delete-tree (fs/path home))))))
 
+(def ^:private mechanism-clause
+  "Mechanically enforced: the harness injects `## TELEGRAM TOPIC (harness)` naming the topic each turn, and `session_search` defaults to this topic's own prefix (pass :session_prefix to widen).")
+
 (defn- owner-carries-topic-rule? [text]
   (let [t (str/replace text #"\s+" " ")]
     (and (str/includes? t "one topic, one concern")
-         (str/includes? t "## TELEGRAM TOPIC (harness)")
-         (str/includes? t "session_search")
-         (str/includes? t ":session_prefix"))))
+         (str/includes? t mechanism-clause))))
 
 (deftest owner-agreement-names-the-mechanism-not-just-the-rule
   (let [p (str (fs/path (config/home) "brain" "20-owner.md"))]
@@ -87,7 +88,9 @@
         (is (owner-carries-topic-rule? text))
         (testing "absence gate: dropping the mechanism clause turns the check red"
           (is (not (owner-carries-topic-rule?
-                     (str/replace text #"Mechanically enforced:[^\n]*" "")))))))))
+                     (str/replace text
+                                  #"(?s)Mechanically enforced:.*?to widen\)\."
+                                  "")))))))))
 
 (deftest topic-block-is-wired-into-the-turn-extra-system
   (testing "enrich-turn-context injects the topic block for a topic session"
