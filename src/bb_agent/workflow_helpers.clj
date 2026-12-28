@@ -134,6 +134,7 @@
          "5. **Stop immediately once `verify_cmd` passes (exit 0):** never run redundant follow-up `shell` or `read_file` calls; skip `plan`, `beads`, `git_status` on small tasks.\n"
          "6. **Reserve `run_workflow`** strictly for 5+ file programmatic fan-outs or CodeGraph queries.\n"
          "7. **Edit-First, Never Scratch-Probe:** NEVER create `/tmp` scratch projects or run 3+ speculative syntax probes before editing. Make your batched `edit_file {:files [...] :verify_cmd \"...\"}` call by Round 1–2 and iterate directly on real compiler/test diagnostics.\n"
+         "8. **Native Blood fast-path kernels (ONE `shell` call — trust directly, no redundant `find`/`grep` cross-checks):** `bb blood:scan [dir]` (recursive, binary-safe exact session EDN file/byte/error/denial/halt counts), `bb blood:brain <query>` (exact-phrase boosted full-text search over brain markdown), `bb blood:graph [--callers SYM] [dirs...]` (static Clojure CodeGraph: files/LOC/defs/tests/edges/caller paths).\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
     :codemode
@@ -156,7 +157,8 @@
          "- `(t/telegram-send-file {:path p :caption \"...\"})` | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
          "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
          "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
-         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task` | All: `(t/list)`.")
+         "Native Blood fast-path (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]`\n"
+         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task`, `blood_session_scan`, `blood_brain_search` | All: `(t/list)`.")
 
     nil))
 

@@ -64,9 +64,10 @@
   (let [p (str path)
         files (cond
                 (and (fs/regular-file? p) (str/ends-with? p ".edn")) [p]
-                (fs/directory? p) (->> (fs/list-dir p)
+                (fs/directory? p) (->> (fs/glob p "**.edn")
                                        (map str)
-                                       (filter #(and (fs/regular-file? %) (str/ends-with? % ".edn")))
+                                       (remove #(str/includes? % "/."))
+                                       (filter fs/regular-file?)
                                        sort)
                 :else nil)]
     (if (nil? files)

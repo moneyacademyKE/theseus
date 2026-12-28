@@ -462,7 +462,8 @@
                              (str/trimr content))))))
 
 (def ^:private cacheable-read-tools
-  #{"read_file" "search" "git_status" "document_read" "read_session_turns" "query_graph" "repo_map"})
+  #{"read_file" "search" "list_files" "git_status" "git_diff" "git_log"
+    "document_read" "read_session_turns" "query_graph" "repo_map"})
 
 ;; How many recent tool rounds stay verbatim in live context before older ones
 ;; collapse to breadcrumbs. 6 was tight enough that a multi-file investigation

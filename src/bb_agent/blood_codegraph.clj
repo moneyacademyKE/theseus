@@ -109,13 +109,17 @@
                 :err (str/trim (str (or (not-empty err) out)))}))))))))
 
 (defn format-summary
-  "Render a scan! receipt as one concise operator line."
+  "Render a scan! receipt as one concise operator line, plus caller paths when
+   `--callers` matched."
   [receipt]
   (if-not (:ok? receipt)
     (str "blood-codegraph (" (name (or (:engine receipt) :unknown)) ") failed: "
          (or (:err receipt) (:error receipt) "unknown error"))
-    (let [{:keys [files lines defs tests edges caller_hits]} (:data receipt)]
-      (str "blood-codegraph [" (name (:engine receipt)) "]: "
-           files " files (" lines " LOC) | defs=" defs
-           " tests=" tests " edges=" edges
-           (when (some? caller_hits) (str " | caller_hits=" caller_hits))))))
+    (let [{:keys [files lines defs tests edges caller_hits callers]} (:data receipt)
+          head (str "blood-codegraph [" (name (:engine receipt)) "]: "
+                    files " files (" lines " LOC) | defs=" defs
+                    " tests=" tests " edges=" edges
+                    (when (some? caller_hits) (str " | caller_hits=" caller_hits)))]
+      (if (seq callers)
+        (str head "\n" (str/join "\n" (map #(str "  " %) callers)))
+        head))))

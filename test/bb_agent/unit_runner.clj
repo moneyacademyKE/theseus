@@ -593,5 +593,6 @@
                      'bb-agent.blood-brain-ops-test
                      'bb-agent.blood-codegraph-test
                      'bb-agent.blood-health-watch-kernels-test
-                     'bb-agent.blood-telegram-read-only-test)]
+                     'bb-agent.blood-telegram-read-only-test
+                     'bb-agent.reliability-sla-test)]
     (when (pos? (+ fail error)) (System/exit 1))))

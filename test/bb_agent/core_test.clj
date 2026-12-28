@@ -541,7 +541,8 @@
     (let [blk (bb-agent.workflow-helpers/codemode-prompt-block {:tools/mode :codemode})]
       (doseq [needle ["(t/beads" "(t/telegram-send-file" "(t/job-output" "(t/job-kill"
                       "(t/repo-map" "(t/git-log" "(t/session-search" "(t/read-session-turns"
-                      "(t/web-search" "(t/browser-read" "(t/spawn-subagent" "tg_userbot"]]
+                      "(t/web-search" "(t/browser-read" "(t/spawn-subagent" "tg_userbot"
+                      "bb blood:scan" "bb blood:brain" "bb blood:graph"]]
         (is (str/includes? blk needle) (str "missing " needle " in codemode-prompt-block")))
       (is (< (count blk) 3200) "cheat-sheet must stay compact (<3200 chars)"))))
 

@@ -69,7 +69,7 @@
              (and (= "repl_eval" tname)
                   (= "test" (some-> (:action args) str str/lower-case)))
              (and (= "shell" tname)
-                  (boolean (re-find #"(?i)\b(test|lint|certify|chaos|verify|anti-slop|check|build)\b"
+                  (boolean (re-find #"(?i)\b(test|lint|certify|chaos|verify|anti-slop|check|build|doctor|blood:(?:scan|brain|graph|bench|watch))\b"
                                     (str (or (:cmd args) (:command args) "")))))))))
 
 (defn- plan-progressed? [req res]
@@ -154,21 +154,25 @@
                                 (number? pacing-nudge-ms)
                                 (pos? (long pacing-nudge-ms))
                                 (>= elapsed-ms (long pacing-nudge-ms)))
-         outcomes* (let [batch (mapv (fn [r] (if (= :ok (:status r)) :ok :err))
-                                     (or tool-results []))
+         outcomes* (let [batch (->> (or tool-results [])
+                                    (remove #(or (= :denied (:status %))
+                                                 (some? (:loop-guard %))))
+                                    (mapv (fn [r] (if (= :ok (:status r)) :ok :err))))
                          combined (into (vec (:recent-outcomes tracker)) batch)]
                      (if (> (count combined) error-window)
                        (subvec combined (- (count combined) error-window))
                        combined))
          syntax-streak* (reduce (fn [streak [req res]]
-                                  (if (contains? syntax-tools (:tool/name req))
+                                  (if (and (contains? syntax-tools (:tool/name req))
+                                           (not= :denied (:status res))
+                                           (nil? (:loop-guard res)))
                                     (if (= :ok (:status res)) 0 (inc streak))
                                     streak))
                                 (:syntax-err-streak tracker)
                                 pairs)
          stagnant* (cond
                      (not plan-active?) 0
-                     progressed? 0
+                     (or progressed? verified?) 0
                      :else (inc (long (:rounds-since-plan-progress tracker 0))))
          [hot-file hot-count] (when (seq file-edits*)
                                 (apply max-key val file-edits*))

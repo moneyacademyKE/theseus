@@ -99,7 +99,10 @@
     (is (str/includes? p "HYBRID MINIMAL-CALL MODE"))
     (is (str/includes? p "/tmp/my-repo"))
     (is (str/includes? p "verify_cmd"))
-    (is (str/includes? p ":files"))))
+    (is (str/includes? p ":files"))
+    (is (str/includes? p "bb blood:scan"))
+    (is (str/includes? p "bb blood:brain"))
+    (is (str/includes? p "bb blood:graph"))))
 
 (deftest prefetch-loads-external-cwd-agents-md-and-stream-timeout-decouples-test
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-agents-pf-"}))]

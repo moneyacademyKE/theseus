@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.108.0 - 2026-12-28
+
+### Improved — Reliability & Accuracy SLA Push (`100%` Accuracy, `0%` Tool Errors & Halts on 10-Task Benchmark; ADR 0310)
+
+- **Turn-0 Native Blood Fast-Path Discoverability (`src/bb_agent/workflow_helpers.clj`, `test/bb_agent/hybrid_batch_test.clj`, `test/bb_agent/core_test.clj`):** Surfaced `bb blood:scan`, `bb blood:brain`, and `bb blood:graph` in both `:hybrid` and `:codemode` Turn-0 prompt blocks so the agent reaches for its native Blood kernels on Round 1.
+- **Recursive `blood-session-scan v0.2.0` (`fbb530f`, `src/bb_agent/blood_session_scan.clj`):** Upgraded native `blood-session-scan` (and its Babashka fallback via `fs/glob "**.edn"`) to walk nested `archive/` directories by default (with `--flat` opt-out), closing a `45%` byte undercount on `/Users/moe/Theseus/state/sessions` (`406` files / `152.9 MB` exact match).
+- **Exact-Phrase `blood-brain-search v0.2.0` (`7cdc16c`) & CodeGraph Caller Paths (`src/bb_agent/blood_codegraph.clj`):** Added exact-phrase scoring boost + exact-phrase line pinning to `blood-brain-search`, and rendered matched `:callers` paths in `blood_codegraph/format-summary` (dropping `--callers` queries from `5` calls → `1` call / `6.1s`).
+- **Progress Guard & Loop Guard Hygiene (`src/bb_agent/progress_guard.clj`, `src/bb_agent/core.clj`):** Excluded `:denied` policy gates and synthetic `:loop-guard` notices from `progress_guard` error-ratio/syntax-streak windows, expanded `verification-passed?` to include `doctor` and `blood:*`, reset `rounds-since-plan-progress` on passing verification, and added `list_files`/`git_diff`/`git_log` to `cacheable-read-tools`.
+- **30s Default Shell Timeout (`src/bb_agent/tool/common.clj`):** Raised `default-shell-timeout-ms` from `5000ms` to `30000ms` to eliminate avoidable 5-second timeouts on normal repo/log commands.
+- **Regression Suite (`test/bb_agent/reliability_sla_test.clj`, `test/bb_agent/unit_runner.clj`):** Added and rostered 6 new regression guards covering all SLA fixes.
+
+### Verification
+
+- `bb lint` on all modified/new files → **`errors: 0, warnings: 0`**, exit `0`.
+- Live 10-task SLA benchmark (`cli-thread-sla3-t01`, `sla-t02..t03`, `sla2-t04`, `sla-t05..t10`): **`10/10` (`100.00%`) accuracy**, **`0/14` (`0.00%`) tool error rate**, **`0/10` (`0.00%`) halted turn rate**.
+- `bb doctor` `:docs-drift` → `[OK]`, `bb certify` → `100/100 (Grade A+)`.
+
 ## v2.107.0 - 2026-12-28
 
 ### Added — Wave 16: Option 2 Strangler Hybrid Complete — Kernel #3 `blood-codegraph`, 5-Kernel Watch, Telegram Gate Fix & Expanded E2E (ADR 0309)

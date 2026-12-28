@@ -47,7 +47,7 @@
             [bb-agent.tools :as tools]
             [clojure.string :as str]))
 
-(def default-shell-timeout-ms 5000)
+(def default-shell-timeout-ms 30000)
 (def max-read-bytes 1000000)
 (def max-write-bytes 1000000)
 (def max-search-results 50)
