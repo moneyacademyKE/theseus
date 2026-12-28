@@ -197,7 +197,8 @@
                                          :prefer-terms (vec (distinct (concat (:prefer-terms ex) p-terms)))
                                          :avoid-terms (vec (distinct (concat (:avoid-terms ex) a-terms)))
                                          :examples (merge-examples (:examples ex) examples))
-                                  (merge scope) (cond-> cues (assoc :recall-terms cues)) (update :reinforcements (fnil inc 1)))]
+                                  (merge scope) (dissoc :held? :held/at-ms :held/prior-confidence :held/reason)
+                                  (cond-> cues (assoc :recall-terms cues)) (update :reinforcements (fnil inc 1)))]
                    (vreset! out merged) (assoc-in st [:rules existing-id] merged))
                  st)
                (let [id (free-rule-id (:rules st) k)
@@ -479,6 +480,8 @@
       "backfill" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/backfill-from-sessions!)
                                    {:dry-run? (boolean (some #{"--dry-run"} more))})))
       "prune" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/prune-stale!)
+                                {:dry-run? (boolean (some #{"--dry-run"} more))})))
+      "hold" (println (pr-str ((requiring-resolve 'bb-agent.taste-loop/hold-misleading!)
                                 {:dry-run? (boolean (some #{"--dry-run"} more))})))
       "sync" (let [{:keys [path count]} ((requiring-resolve 'bb-agent.taste-loop/sync-knowledge!))]
                (println (str "Synced " count " taste rule(s) -> " path)))

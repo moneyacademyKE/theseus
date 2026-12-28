@@ -278,6 +278,103 @@
       :min-effective floor
       :dry-run? (boolean dry-run?)})))
 
+(def ^:private hold-confidence
+  "Confidence a held rule is demoted to: below `taste/default-min-confidence` (0.6) so
+   it is never packed into a prompt, high enough that `bb taste list` still shows it."
+  0.35)
+
+(defn- mutate-store!
+  "Locked read-modify-write of `state/taste.edn`, matching the atomicity of
+   `taste/record!` for the hold/release paths that live in this namespace."
+  [f]
+  (let [sp (str (fs/path (config/home) "state" "taste.edn"))]
+    (fs/create-dirs (fs/parent sp))
+    (aio/with-file-lock (str sp ".lock")
+      (fn []
+        (let [nxt (f (taste/load-store))]
+          (aio/write-private-file! sp (pr-str nxt))
+          nxt)))))
+
+(defn held?
+  "True when `rule` is on hold — recorded and inspectable, but not recall-eligible."
+  [rule]
+  (boolean (:held? rule)))
+
+(defn hold!
+  "Put a taste rule on hold: keep the record, demote `:confidence` below the packing
+   floor, and remember the prior value so `release!` restores it. Pinned rules are
+   never held; a held rule is inert, never deleted. Re-asserting the preference via
+   `taste/record!` clears the hold."
+  ([id] (hold! id {}))
+  ([id {:keys [reason]}]
+   (let [rid (str id) out (volatile! nil)]
+     (mutate-store!
+      (fn [st]
+        (if-let [r (get-in st [:rules rid])]
+          (cond
+            (:pinned? r) (do (vreset! out {:held? false :id rid :reason :pinned}) st)
+            (:held? r) (do (vreset! out {:held? false :id rid :reason :already-held}) st)
+            :else
+            (let [now (System/currentTimeMillis)
+                  prior (double (or (:confidence r) 0.0))
+                  ceiling (min prior hold-confidence)
+                  why (or reason :misleading)]
+              (vreset! out {:held? true :id rid :prior-confidence prior
+                            :confidence ceiling :reason why})
+              (assoc-in st [:rules rid]
+                        (assoc r :confidence ceiling :held? true :held/at-ms now
+                                 :held/prior-confidence prior :held/reason why
+                                 :updated/at-ms now))))
+          (do (vreset! out {:held? false :id rid :reason :not-found}) st))))
+     @out)))
+
+(defn release!
+  "Take a rule off hold, restoring the confidence it carried when it was held."
+  ([id] (release! id {}))
+  ([id _opts]
+   (let [rid (str id) out (volatile! nil)]
+     (mutate-store!
+      (fn [st]
+        (if-let [r (get-in st [:rules rid])]
+          (if (:held? r)
+            (let [restored (double (or (:held/prior-confidence r) (:confidence r)))]
+              (vreset! out {:released? true :id rid :confidence restored})
+              (assoc-in st [:rules rid]
+                        (-> r
+                            (dissoc :held? :held/at-ms :held/prior-confidence :held/reason)
+                            (assoc :confidence restored
+                                   :updated/at-ms (System/currentTimeMillis)))))
+            (do (vreset! out {:released? false :id rid :reason :not-held}) st))
+          (do (vreset! out {:released? false :id rid :reason :not-found}) st))))
+     @out)))
+
+(defn hold-misleading!
+  "Hold every active taste rule whose recorded compliance violations reached
+   `min-violations` (default 2). A rule on hold keeps its record and history but is
+   demoted below the packing floor, so a lesson that keeps failing stops being
+   injected instead of being defended. Pinned rules are never held; nothing is
+   deleted (`taste/release!` restores the pre-hold confidence). `:dry-run? true`
+   reports the targets and changes nothing."
+  ([] (hold-misleading! {}))
+  ([{:keys [min-violations dry-run?] :or {min-violations 2}}]
+   (let [floor (long min-violations)
+         report (compliance-report)
+         st (taste/load-store)
+         targets (->> (:worst-violated report)
+                      (filter #(>= (long (or (:violations %) 0)) floor))
+                      (filter (fn [{:keys [rule-id]}]
+                                (let [r (get-in st [:rules (str rule-id)])]
+                                  (and r (nil? (:superseded-by r))
+                                       (not (:pinned? r)) (not (:held? r))))))
+                      (mapv :rule-id))
+         applied (when-not dry-run?
+                   (mapv #(hold! % {:reason :compliance-violations}) targets))]
+     {:checked (count (:worst-violated report))
+      :held-count (if dry-run? 0 (count (filter :held? applied)))
+      :held-ids targets
+      :min-violations floor
+      :dry-run? (boolean dry-run?)})))
+
 (defn knowledge-path []
   (str (fs/path (config/home) "brain" "knowledge" "learned-taste-profile.md")))
 

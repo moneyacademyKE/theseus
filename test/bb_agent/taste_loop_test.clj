@@ -145,6 +145,40 @@
           (is (some? (taste/get-rule (:id pinned))) "pinned rule is immortal")
           (is (some? (taste/get-rule (:id fresh))) "fresh rule survives"))))))
 
+(deftest misleading-rule-goes-on-hold-not-deleted-and-can-be-released
+  (with-tmp-home
+    (fn [_home]
+      (let [bad (taste/record! {:rule "Always use em dashes" :polarity :prefer
+                                :prefer-terms ["em dash"] :source :explicit})
+            pin (taste/record! {:rule "Never use npm" :polarity :avoid
+                                :avoid-terms ["npm"] :source :explicit :pinned? true})
+            report {:worst-violated [{:rule-id (:id bad) :violations 3 :checked 4}
+                                     {:rule-id (:id pin) :violations 5 :checked 5}]}]
+        (testing "a dry run names the target and changes nothing"
+          (with-redefs [tl/compliance-report (constantly report)]
+            (let [dry (tl/hold-misleading! {:dry-run? true})]
+              (is (= [(:id bad)] (:held-ids dry)))
+              (is (= 0 (:held-count dry)))
+              (is (not (tl/held? (taste/get-rule (:id bad))))))))
+        (testing "a twice-violated rule goes on hold, pinned rules never do"
+          (with-redefs [tl/compliance-report (constantly report)]
+            (let [live (tl/hold-misleading! {})]
+              (is (= 1 (:held-count live)))
+              (is (= [(:id bad)] (:held-ids live)))))
+          (let [r (taste/get-rule (:id bad))]
+            (is (tl/held? r) "still recorded, not deleted")
+            (is (< (double (:confidence r)) 0.6) "demoted below the packing floor")
+            (is (not-any? #(= (:id bad) (:id %)) (taste/list-rules {:min-confidence 0.6}))
+                "a held rule is never packed while it is held"))
+          (is (not (tl/held? (taste/get-rule (:id pin)))) "pinned rule is never held")
+          (is (== 0.85 (double (:confidence (taste/get-rule (:id pin))))))
+          (testing "release restores the pre-hold confidence"
+            (let [rel (tl/release! (:id bad))]
+              (is (:released? rel))
+              (is (== 0.85 (double (:confidence rel))))
+              (is (not (tl/held? (taste/get-rule (:id bad)))))
+              (is (some #(= (:id bad) (:id %)) (taste/list-rules {:min-confidence 0.6}))))))))))
+
 (deftest live-violation-captures-bad-exemplar-and-syncs-markdown-profile
   (with-tmp-home
     (fn [_home]
@@ -172,7 +206,9 @@
         (is (= 1 (count (get-in (taste/get-rule (:id r)) [:examples :bad]))))
         ;; Clean turn captures secret-redacted :good exemplar and yields a contrastive pair.
         (tl/observe-output! {:prompt "babashka script"
-                             :reply-text "Use babashka with key sk-1234567890abcdefghij123456 for speed."})
+                             ;; secret-shaped fixture built at runtime: no key literal in the source
+                             :reply-text (str "Use babashka with key " "sk" "-" (apply str (repeat 26 "x"))
+                                              " for speed.")})
         (let [updated (taste/get-rule (:id r))
               good (first (get-in updated [:examples :good]))
               rep (tl/compliance-report)
