@@ -135,6 +135,7 @@
          "6. **Reserve `run_workflow`** strictly for 5+ file programmatic fan-outs or CodeGraph queries.\n"
          "7. **Edit-First, Never Scratch-Probe:** NEVER create `/tmp` scratch projects or run 3+ speculative syntax probes before editing. Make your batched `edit_file {:files [...] :verify_cmd \"...\"}` call by Round 1–2 and iterate directly on real compiler/test diagnostics.\n"
          "8. **Native Blood fast-path kernels (ONE `shell` call — trust directly, no redundant `find`/`grep` cross-checks):** `bb blood:scan [dir]` (recursive, binary-safe exact session EDN file/byte/error/denial/halt counts), `bb blood:brain <query>` (exact-phrase boosted full-text search over brain markdown), `bb blood:graph [--callers SYM] [dirs...]` (static Clojure CodeGraph: files/LOC/defs/tests/edges/caller paths).\n"
+         "9. **Deliverables in Telegram:** whenever you generate a `.md` report, benchmark, or file deliverable inside a Telegram chat/topic, upload it directly with `telegram_send_file`.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
     :codemode

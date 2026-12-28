@@ -465,8 +465,10 @@
     "search" "list_files" "shell" "git_status" "git_diff" "git_log"})
 
 (def core-hybrid-tools
-  "Direct 8-tool workhorse set advertised alongside `discover_tools` in `:tools/mode :hybrid` (ADRs 0140, 0269)."
-  #{"read_file" "write_file" "edit_file" "clj_edit" "search" "shell" "plan" "run_workflow"})
+  "Direct workhorse set advertised alongside `discover_tools` in `:tools/mode :hybrid`
+   (ADRs 0140, 0269, 0315). Includes `telegram_send_file`, which `chat-unbound?`
+   automatically strips on headless CLI turns while keeping it direct in Telegram topics."
+  #{"read_file" "write_file" "edit_file" "clj_edit" "search" "shell" "plan" "run_workflow" "telegram_send_file"})
 
 (def core-codemode-tools
   "Minimal 2-tool set advertised alongside `discover_tools` in `:tools/mode :codemode` (ADR 0140)."

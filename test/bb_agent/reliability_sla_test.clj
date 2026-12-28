@@ -15,6 +15,7 @@
             [bb-agent.tool-efficiency :as eff]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.file-edit :as file-edit]
+            [bb-agent.tools :as tools]
             [bb-agent.warm-eval :as warm-eval]
             [bb-agent.workflow-helpers :as wf]
             [clojure.string :as str]
@@ -201,3 +202,12 @@
               "hybrid turn must drop to pure :codemode (3 tools) after threshold")))
       (finally
         (fs/delete-tree dir)))))
+
+(deftest hybrid-mode-advertises-telegram-send-file-only-in-telegram-turns-test
+  (let [names-for (fn [cfg] (set (map #(get-in % [:function :name]) (tools/active-definitions cfg))))
+        cli-names (names-for {:tools/mode :hybrid})
+        tg-names (names-for {:tools/mode :hybrid :telegram/send-context {:chat-id -1004253270604 :thread-id 2109}})]
+    (is (not (contains? cli-names "telegram_send_file"))
+        "headless CLI :hybrid must still strip chat-bound telegram_send_file")
+    (is (contains? tg-names "telegram_send_file")
+        "live Telegram :hybrid turn must advertise telegram_send_file directly on Turn 0")))

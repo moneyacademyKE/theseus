@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.113.0 - 2026-12-28
+
+### Fixed — Restore Direct `telegram_send_file` Advertisement in Telegram `:hybrid` Turns (ADR 0315)
+
+- **Direct Document Uploads in Telegram `:hybrid` Mode (`src/bb_agent/tools.clj`, `src/bb_agent/workflow_helpers.clj`):** Added `"telegram_send_file"` to `core-hybrid-tools` and documented it in the `:hybrid` Turn-0 prompt block. `chat-unbound?` continues stripping it on headless CLI turns, while live Telegram turns advertise `telegram_send_file` directly on Turn 0 so generated `.md` reports and deliverables upload into the topic mid-turn.
+- **Regression Guard (`test/bb_agent/reliability_sla_test.clj`):** Added `hybrid-mode-advertises-telegram-send-file-only-in-telegram-turns-test`.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.112.0 - 2026-12-28
 
 ### Fixed — Auto-Promote Deep `:hybrid` Turns to `:codemode` After Round 6 (ADR 0314)
