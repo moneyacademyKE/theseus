@@ -337,6 +337,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0314 — Auto-Promote Deep `:hybrid` Turns to `:codemode` After Round 6 (`v2.112.0`)](adr/0314-v2-112-0-auto-promote-deep-hybrid-turns-to-codemode.md)
 - [ADR 0315 — Restore Direct `telegram_send_file` Advertisement in Telegram `:hybrid` Turns (`v2.113.0`)](adr/0315-v2-113-0-restore-telegram-send-file-in-hybrid-mode.md)
 - [ADR 0316 — `:tools/enable-optional :all` & Full Tool Accessibility (`v2.114.0`)](adr/0316-v2-114-0-enable-optional-all-and-full-tool-accessibility.md)
+- [ADR 0317 — Delegate `bb blood:repl` to `bloodbender` with Graceful Built-In Fallback (`v2.115.0`)](adr/0317-v2-115-0-wire-bb-blood-repl-to-bloodbender.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

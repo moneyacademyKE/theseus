@@ -500,12 +500,15 @@
                                    (some #{"--include-scan"} args) (assoc :include-scan? true)
                                    (some #{"--include-brain"} args) (assoc :include-brain? true))]
                         (println (bench/format-comparison (bench/compare-hybrid! opts))))}
-   blood:repl {:doc "Blood REPL: evaluate one expression, or read REPL lines from stdin. History and session persist under ~/.theseus (override with BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION). Usage: bb blood:repl \"assert 1u64 == 1u64\""
+   blood:repl {:doc "Blood REPL: delegates to `bloodbender` when installed (full interactive TTY, -e, :type, :break, :context), falling back to built-in Blood REPL when absent or when BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION / BLOOD_REPL_LEGACY are set. Usage: bb blood:repl [\"1 + 2\" | --version | -e EXPR]"
                :requires ([bb-agent.blood-repl :as repl]
                           [bb-agent.blood-repl-history :as hist]
+                          [bb-agent.bloodbender :as bender]
                           [clojure.string :as str])
-               :task (let [args (remove #{"--"} *command-line-args*)
-                           home (or (System/getenv "HOME") (System/getProperty "user.home"))
+               :task (let [args (remove #{"--"} *command-line-args*)]
+                       (if (bender/should-delegate?)
+                         (System/exit (bender/exec! args))
+                         (let [home (or (System/getenv "HOME") (System/getProperty "user.home"))
                            history-path (or (System/getenv "BLOOD_REPL_HISTORY")
                                             (str home "/.theseus/blood_repl.history"))
                            session-path (or (System/getenv "BLOOD_REPL_SESSION")
@@ -582,7 +585,7 @@
                                (recur session)
                                (let [[next-session ok?] (run-line session line)]
                                  (when-not ok? (System/exit 1))
-                                 (recur next-session)))))))}
+                                 (recur next-session)))))))))}
    blood:sync {:doc "Sync Beads tasks into the BloodBankai store. Dry run by default: the Beads file is read, never written. Usage: bb blood:sync [--beads-file PATH] [--apply] [--limit N] [--help]"
               :requires ([bb-agent.blood-sync-cli :as sync-cli])
               :task (System/exit (apply sync-cli/-main *command-line-args*))}

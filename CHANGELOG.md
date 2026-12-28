@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.115.0 - 2026-12-28
+
+### Added — Delegate `bb blood:repl` to `bloodbender` with Graceful Built-In Fallback (ADR 0317)
+
+- **`bb blood:repl` → `bloodbender` (`src/bb_agent/bloodbender.clj`, `bb.edn`):** Wired `bb blood:repl` to delegate directly to `~/.local/bin/bloodbender` with inherited TTY stdio (interactive mode, flag pass-through, and bare-expression `-e` evaluation), falling back seamlessly to `bb-agent.blood-repl` when `bloodbender` is absent or when `BLOOD_REPL_HISTORY` / `BLOOD_REPL_SESSION` / `BLOOD_REPL_LEGACY` are set.
+- **Tests (`test/bb_agent/bloodbender_wire_test.clj`, `test/bb_agent/unit_runner.clj`):** Added and rostered unit + live delegation tests covering argv shapes, legacy fallback gating, `bb blood:repl --version`, and `bb blood:repl "1 + 2"`.
+
+### Verification
+
+- `bb lint` → **`errors: 0, warnings: 0`**; `bb test:fast` → PASS; `bb doctor` `:docs-drift` → `[OK]`; `bb certify` → **`100/100 (Grade A+)`**.
+
 ## v2.114.0 - 2026-12-28
 
 ### Added — `:tools/enable-optional :all` & Full Tool Accessibility (ADR 0316)
