@@ -31,23 +31,37 @@
         ;; human is actually attached.
         (is (not (fs/exists? side-effect-file))
             "the safety property: an unapproved shell never runs")
-        (let [turn (first (edn/read-string (slurp (str session-file))))]
+        (let [turn (first (edn/read-string (slurp (str session-file))))
+              results (:tool/results turn)]
           (is (= [{:tool/name "shell"
                    :tool/args {:cmd denied-command}}]
                  (:tool/requests turn)))
+          ;; Contract keys only, never the whole map. A denial result is a
+          ;; deliberately growing forensic record (:denial/rule and
+          ;; :denial/category arrived in 16b1a54), and the persisted copy slims
+          ;; :error/message down to a prefix. Whole-map equality therefore
+          ;; pinned an audit column count and a prose byte-string instead of
+          ;; the refusal this test owns, so it went red on changes that never
+          ;; touched denial behaviour at all. :denial/source is the key that
+          ;; actually matters: core/awaiting-human? reads it to tell an
+          ;; approval gate (a human is pending - end the turn) from a detached
+          ;; lane (nobody to ask - continue and report the step skipped).
           (is (= [{:tool/name "shell"
                    :status :denied
                    :executed? false
                    :approval/required? true
-                   :denial/source :no-approver
-                   :error/message "Tool shell requires approval, but this session has no approver to ask (detached lane: goal, cron, eval, or a channel with no human attached). Do NOT wait and do NOT retry: continue the task without this call, or finish and report this step as skipped."}]
-                 (:tool/results turn))
-              ":denial/source is how core/awaiting-human? tells an approval
-               gate (a human is pending — end the turn) from a detached lane
-               (nobody to ask — continue and report the step skipped)"))
+                   :denial/source :no-approver}]
+                 (mapv #(select-keys % [:tool/name :status :executed?
+                                        :approval/required? :denial/source])
+                       results))
+              ":denial/source is how core/awaiting-human? tells an approval gate
+               from a detached lane")
+          (is (str/starts-with? (:error/message (first results))
+                                "Tool shell requires approval")
+              "the refusal still names itself after slimming")
           (is (str/includes? (:out result) "no approver")
-               "the recourse text reaches the model, so it can finish the task
-                without the call instead of retrying it"))
+              "the recourse text reaches the model, so it can finish the task
+               without the call instead of retrying it")))
       (finally
         (fs/delete-tree home)))))
 
