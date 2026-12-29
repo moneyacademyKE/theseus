@@ -12,17 +12,22 @@
   Pool discipline follows `bb-agent.repl-session`: one keyed atom, a hard cap with
   least-recently-used eviction, an idle TTL, and a single lock around startup.
 
-  Two hazards this ns owns, both measured against the installed binary:
-  - an unbalanced opening paren makes the REPL swallow every following line until
-    EOF and emit ONE parse error, so unbalanced input is refused with its own
-    per-line verdict instead of being sent (`:skipped?`);
-  - a timed-out or dead reply may still be queued in the pipe, which desynchronises
-    every later read, so such a session is destroyed and never reused
-    (`:poisoned?`).
+  Framing (`bloodunison` >= 0.2.3): every non-blank line goes out as
+  a JSON object carrying keys `id` (our token) and `expr` (the line), matched by that token, never
+  on pipe position. Native resync means an unbalanced line now returns
+  `kind` `incomplete` against its own id and the session survives, so the
+  client-side refusal this ns used to perform is gone.
+
+  Two hazards remain, and both end in `:poisoned?` plus a destroyed session:
+  - a reply that never arrives (timeout or EOF) may still be queued in the pipe;
+  - a reply carrying the wrong id, or none, means the pipe is no longer ours.
+  Blank lines are never sent plain: the REPL answers them with nothing, which is
+  indistinguishable from a dead pipe, so they get a `kind` `blank` receipt.
 
   Invariant: one receipt per input line, always, carrying `:n` and `:input`. No
   caller can mistake a line that never ran for a line that passed."
   (:require [bb-agent.blood-unison-repl :as ur]
+            [cheshire.core :as json]
             [clojure.string :as str])
   (:import [java.io File]))
 
@@ -34,9 +39,20 @@
   "Hard cap on warm native REPL processes held by one Theseus instance."
   4)
 
-(def lost-replies
-  "Adapter failure values that mean the pipe can no longer be trusted."
-  #{:timeout :eof})
+
+(def ^:private id-counter (atom 0))
+
+(defn request-id
+  "A token unique to this JVM for one request line. Replies are matched on it, so
+  it must never repeat - hence a counter and not a timestamp alone."
+  []
+  (str "bu-" (swap! id-counter inc) "-" (System/currentTimeMillis)))
+
+(defn frame-request
+  "Wrap a REPL line as the tagged NDJSON request `repl --json` understands from
+  v0.2.3 on. Pure, so the framing contract is testable without a binary."
+  [id line]
+  (json/generate-string {:id id :expr (str line)}))
 
 (def quote-char (char 34))
 (def backslash-char (char 92))
@@ -103,8 +119,9 @@
             :else (recur (inc i) depth :code)))))))
 
 (defn sendable?
-  "True when `line` may be sent without risking the swallowed-tail failure: no
-  unclosed opener, and no string left unterminated."
+  "True when `line` has no unclosed opener and no string left unterminated.
+  Diagnostic only since v0.2.3: `eval!` sends unbalanced lines and reads back the
+  native `incomplete` verdict rather than refusing them."
   [line]
   (let [{:keys [depth mode]} (form-depth line)]
     (and (not (pos? depth)) (not= :string mode))))
@@ -180,7 +197,7 @@
                 {:start-failure s :restarted? true}))))))))
 
 (def ^:private record-defaults
-  {:kind "" :output "" :type "" :hash "" :error ""})
+  {:kind "" :output "" :type "" :hash "" :error "" :stdout "" :stderr ""})
 
 (defn- stamp
   "Attach the caller's index and source line to a receipt."
@@ -193,18 +210,31 @@
   (let [record (merge record-defaults (dissoc parsed :result :engine :ok?))]
     (stamp i line (assoc record :ok? (boolean (:ok record))))))
 
-(defn- not-sent
-  "Receipt for a line deliberately never sent, naming the depth that refused it."
-  [i line {:keys [depth mode]}]
+(defn- blank-line
+  "Receipt for a blank input line, which is never sent. A plain blank makes the
+  REPL silent, so sending one would burn a whole timeout before saying nothing."
+  [i line]
   (stamp i line
          (merge record-defaults
                 {:ok false
                  :ok? false
-                 :kind "not-sent"
+                 :kind "blank"
                  :skipped? true
-                 :error (str "unbalanced form (depth " depth ", mode " (name mode)
-                             ") not sent: the REPL would swallow this line and "
-                             "every later one until EOF")})))
+                 :error "blank line not sent: the REPL is silent on blank input"})))
+
+(defn- desync
+  "Receipt for a reply that did not carry our request id. An answer from an older
+  binary, or a line still queued from a previous batch, means every later read is
+  untrustworthy - so the session is voided instead of guessed past."
+  [i line id why]
+  (stamp i line
+         (merge record-defaults
+                {:ok false
+                 :ok? false
+                 :kind "desync"
+                 :poisoned? true
+                 :error (str "reply did not carry request id " (pr-str id)
+                             " - " (or why "protocol desync"))})))
 
 (defn- not-run
   "Receipt for a line skipped because the session had already been destroyed."
@@ -231,34 +261,48 @@
                  :error (str "lost the REPL reply: "
                              (or (:err r) (:error r) "unknown"))})))
 
-(defn- run-line!
-  "Send one line, or explain why it was not sent. Returns
-  `{:record m :lost? bool :sent? bool}`."
-  [entry opts i line]
-  (if-not (sendable? line)
-    {:record (not-sent i line (form-depth line)) :lost? false :sent? false}
-    (let [r (ur/send-line! (:session entry) line (select-keys opts [:timeout-ms]))]
-      (if (contains? lost-replies (:error r))
-        {:record (lost-session i line r) :lost? true :sent? false}
-        {:record (received i line (:result r)) :lost? false :sent? true}))))
+(defn- index-by-id
+  "Key the replies that arrived by their id, dropping any without one or repeating
+  an id already seen. Matching is by id, never by arrival position."
+  [records]
+  (reduce (fn [m rec]
+            (let [gid (:id rec)]
+              (if (or (nil? gid) (contains? m gid))
+                m
+                (assoc m gid rec))))
+          {}
+          records))
 
-(defn- fold-line
-  "One batch step: send, record, and retire the session if the reply was lost.
-  A poisoned batch stops sending immediately; its tail gets explicit receipts."
-  [k entry opts acc [i line]]
-  (if (:poisoned? acc)
-    (update acc :results conj (not-run i line (:stopped-at acc)))
-    (let [{:keys [record lost? sent?]} (run-line! entry opts i line)]
-      (when sent?
-        (swap! pool update-in [k :forms] (fnil inc 0))
-        (swap! pool assoc-in [k :last-used] (now)))
-      (when lost?
-        (close-entry! entry)
-        (swap! pool dissoc k))
-      (-> acc
-          (update :results conj record)
-          (assoc :poisoned? lost?)
-          (assoc :stopped-at (if lost? i (:stopped-at acc)))))))
+(defn- missing-receipt
+  "Receipt for a line that got no reply of its own. A protocol breach is reported
+  as a desync against our id; anything else means the pipe stopped answering."
+  [i line id res]
+  (if (= :desync (:error res))
+    (desync i line id (:err res))
+    (lost-session i line res)))
+
+(defn- batch-step
+  "Fold one input line into the batch accumulator. A blank gets its own unsent
+  receipt, an answered line takes the native record matched by id, and the first
+  missing reply poisons the batch so its tail is named instead of guessed at."
+  [res answers a [i line id]]
+  (cond
+    (str/blank? line)
+    (update a :results conj (blank-line i line))
+
+    (contains? answers id)
+    (-> a
+        (update :results conj (received i line (get answers id)))
+        (update :sent inc))
+
+    (:poisoned? a)
+    (update a :results conj (not-run i line (:stopped-at a)))
+
+    :else
+    (-> a
+        (assoc :poisoned? true :stopped-at i)
+        (update :results conj (missing-receipt i line id res)))))
+
 
 (defn- start-failure-result
   "Uniform shape when no process could be started at all."
@@ -276,13 +320,21 @@
 
 (defn eval!
   "Evaluate `lines` in the sticky session for `(:dir opts)`, one receipt per input
-  line. Every native record gains `:n` and `:input`; unbalanced lines are refused
-  (`:skipped?`) and a lost reply destroys the session (`:poisoned?`), marking the
-  remaining lines `:not-run?`.
+  line. Non-blank lines leave as ONE tagged batch and are matched back by `id`,
+  never by arrival position; native records gain `:n` and `:input` and carry
+  `stdout`/`stderr` through. An unbalanced line returns an `incomplete` verdict
+  against its own id and the session keeps running, because the batch always ends
+  with a sentinel frame that forces the REPL to resync instead of leaving us
+  reading alone until timeout. A lost or mis-id'd reply destroys the session
+  (`:poisoned?`) and marks the rest `:not-run?`. Blank lines are never sent
+  (`:skipped?`): the REPL answers them with nothing, which is indistinguishable
+  from a dead pipe.
 
   `:ok?` means the LANE worked - a rejected form is still a real verdict. Read
-  `:all-ok?` for whether every form was accepted, and `:restarted?` before
-  trusting that an earlier `define` is still in scope."
+  `:all-ok?` for whether every form was accepted, and `:restarted?` before trusting
+  that an earlier `define` is still in scope. Needs `bloodunison` >= 0.2.3: an older
+  build answers tagged lines without an id, which this reports as a desync instead
+  of inventing a verdict."
   ([lines] (eval! lines {}))
   ([lines opts]
    (let [opts (or opts {})
@@ -291,21 +343,34 @@
        (start-failure-result start-failure)
        (let [k (:key entry)
              lines (mapv str (or lines []))
-             steps (map-indexed vector lines)
-             acc (reduce (partial fold-line k entry opts)
-                         {:results [] :poisoned? false :stopped-at nil}
-                         steps)
-             results (vec (:results acc))
-             poisoned? (boolean (:poisoned? acc))]
-         {:ok? (boolean (and (seq results) (not poisoned?)))
-          :all-ok? (boolean (and (seq results) (every? :ok results)))
-          :engine :bloodunison
-          :sticky? true
-          :restarted? restarted?
-          :poisoned? poisoned?
-          :session k
-          :bin (:bin entry)
-          :results results})))))
+             steps (map-indexed (fn [i l] [i l (request-id)]) lines)
+             reqs (mapv (fn [[_ line id]] [id line])
+                        (remove (fn [[_ line _]] (str/blank? line)) steps))
+             res (if (empty? reqs)
+                   {:ok? true :results []}
+                   (ur/send-lines! (:session entry) reqs
+                                   (select-keys opts [:timeout-ms])))
+             answers (index-by-id (:results res))
+             acc (reduce (partial batch-step res answers)
+                         {:results [] :poisoned? false :stopped-at nil :sent 0}
+                         steps)]
+         (when (pos? (:sent acc))
+           (swap! pool update-in [k :forms] (fnil + 0) (:sent acc))
+           (swap! pool assoc-in [k :last-used] (now)))
+         (when (:poisoned? acc)
+           (close-entry! entry)
+           (swap! pool dissoc k))
+         (let [results (vec (:results acc))
+               poisoned? (boolean (:poisoned? acc))]
+           {:ok? (boolean (and (seq results) (not poisoned?)))
+            :all-ok? (boolean (and (seq results) (every? :ok results)))
+            :engine :bloodunison
+            :sticky? true
+            :restarted? restarted?
+            :poisoned? poisoned?
+            :session k
+            :bin (:bin entry)
+            :results results}))))))
 
 (defn command!
   "Send one REPL meta line (`:vars`, `:reset`, `:undo`, `:test [prefix]`,

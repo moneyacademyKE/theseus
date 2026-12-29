@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added — Sticky BloodUnison REPL Pool Speaks v0.2.3 (`id` Framing + Native Resync)
+
+- **Batched tagged framing (`src/bb_agent/blood_unison_repl.clj`):** New `send-lines!` writes a whole `[id line]` batch as NDJSON frames in ONE `.write`/`.flush` under the session lock, then reads every reply back tagged by its own `:id`. A sentinel frame carrying `expr` `0` under a distinct id closes the batch, so a stranded form is forced to answer instead of leaving the reader alone until timeout. Replies are matched by `:id`, never by arrival position; an unrequested, duplicated or unparsable id is reported as `:desync` with the partial replies attached.
+- **One batch per call (`src/bb_agent/blood_unison_session.clj`):** `eval!` replaced its per-line reduce (which refused unbalanced input client-side, a claim made false by `cd57b5b`) with a single `send-lines!` call. Blank lines still get their own unsent receipts and any unsent tail is still named. `eval-session!` and `command!` are untouched, so the tier-1 batch contract holds.
+- **Native resync trusted:** an unbalanced line now returns `kind` `incomplete` against its own id, the lane stays `:ok?`, the session is not poisoned, and the next form still sees earlier `define`s. Verified live against `~/.local/bin/bloodunison` `0.2.3`: `(define qd 5)` answers `defined qd : Int`, `(+ 1` answers `incomplete`, `(+ qd 2)` answers `7`.
+- **Dead code retired:** `lost-replies`, `run-line!` and `fold-line` removed with no remaining callers; `stdout`/`stderr` pass through from the native record unchanged.
+
+### Verification
+
+- Focused gate (`bb-agent.blood-unison-session-test` + `-repl-test` + `tool-blood-tier1-test`) -> **`25` tests / `342` assertions, `0` failures, `0` errors, `EXIT=0`**.
+- `bb test:fast` -> **`EXIT=0`**; `clj-kondo` on the changed files -> **`errors: 0, warnings: 0`**.
+- Live probe against `bloodunison 0.2.3`: define -> incomplete -> next form in one session with `:poisoned?` `false`, and pool `:forms` incremented by lines actually sent.
+
 ## v2.123.0 - 2026-12-29
 
 ### Added — BloodUnison JSON/String/List Stdlib, HOFs, `:save`/`:open`/`:test`, Host `eval` & Full Theseus Surface Parity (ADR 0325)

@@ -1,18 +1,26 @@
 (ns bb-agent.blood-unison-session-test
-  "Gates the sticky-session seam: bracket resync, timeout poisoning, pool
-  lifecycle and cap. Pure checks always run; the native-protocol checks are gated
-  on an installed `bloodunison` so a fresh box skips rather than reds.
+  "Gates the sticky-session seam: id framing, native resync, blank and desync
+  handling, timeout poisoning, pool lifecycle and cap. Pure checks always run;
+  the native-protocol checks are gated on an installed `bloodunison` so a fresh
+  box skips rather than reds. Desync is gated on a stub binary, so it runs
+  everywhere.
 
   Character literals for quote and backslash are built with `char` so the test
   inputs stay readable instead of turning into escape soup."
   (:require [babashka.fs :as fs]
             [bb-agent.blood-unison-repl :as ur]
+            [cheshire.core :as json]
             [bb-agent.blood-unison-session :as ses]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]))
 
 (def ^:private dq (char 34))
 (def ^:private bs (char 92))
+
+;; Build a flat JSON object without escape soup in the test source.
+(defn- json-object [kvs]
+  (str "{" (str/join ","
+                      (map (fn [[k v]] (str dq k dq ":" dq v dq)) kvs)) "}"))
 
 (defn- sh-stub [body]
   (let [f (fs/create-temp-file {:prefix "bu-sess-stub-" :suffix ".sh"})]
@@ -69,6 +77,18 @@
   (is (true? (ses/sendable? "")))
   (is (true? (ses/sendable? ":vars"))))
 
+(deftest frame-request-test
+  (testing "a request is a tagged object carrying the caller line verbatim"
+    (is (= {:id "x1" :expr "(+ 1 2)"}
+           (json/parse-string (ses/frame-request "x1" "(+ 1 2)") true)))
+    (is (= {:id "x2" :expr "(str \"a ( b\")"}
+           (json/parse-string (ses/frame-request "x2" (str "(str " dq "a ( b" dq ")")) true))
+        "brackets and quotes inside the expr survive the framing round trip")
+    (is (= {:id "x3" :expr ":vars"}
+           (json/parse-string (ses/frame-request "x3" ":vars") true))))
+  (testing "ids never repeat within a JVM, or matching by id is meaningless"
+    (is (= 500 (count (set (repeatedly 500 ses/request-id)))))))
+
 (deftest session-key-test
   (testing "same dir gives the same key, different dirs differ"
     (let [a (workspace! "key-a")
@@ -108,6 +128,20 @@
       (is (empty? (ses/sessions)) "the poisoned session leaves the pool"))))
 
 
+(deftest desync-poisons-and-marks-unsent-test
+  (testing "a reply without our id voids the batch instead of being guessed past"
+    (let [reply (json-object [["ok" "true"] ["kind" "eval"] ["output" "7"] ["error" ""]])
+          bin (sh-stub (str "while read l; do echo '" reply "'; done" \newline))
+          r (ses/eval! ["(+ 1 2)" "(+ 3 4)"]
+                       {:dir (workspace! "desync") :bin bin :timeout-ms 2000})]
+      (is (false? (:ok? r)))
+      (is (true? (:poisoned? r)))
+      (is (= 2 (count (:results r))))
+      (is (= "desync" (:kind (first (:results r)))))
+      (is (str/includes? (:error (first (:results r))) "request id"))
+      (is (true? (:not-run? (second (:results r)))))
+      (is (empty? (ses/sessions)) "a desynced session leaves the pool"))))
+
 (deftest live-sticky-test
   (when (ur/available?)
     (testing "one define per line, and bindings survive across separate calls"
@@ -125,13 +159,24 @@
         (is (= "41" (:output (first (:results r2))))
             "bindings must survive across calls")
         (is (false? (:all-ok? r1)) "one rejected form is not an accepted batch")
-        (testing "the resync guard returns one receipt per line, never a swallow"
+        (testing "native resync answers an unbalanced line and keeps the session alive"
           (is (= 2 (count (:results r3))))
-          (is (true? (:skipped? (first (:results r3)))))
-          (is (= "(+ 9" (:input (first (:results r3)))))
-          (is (str/includes? (:error (first (:results r3))) "unbalanced"))
+          (is (= "(+ 9" (:input (first (:results r3)))) "the receipt names its own line")
+          (is (= "incomplete" (:kind (first (:results r3)))) "native verdict, not a client-side refusal")
+          (is (nil? (:skipped? (first (:results r3)))) "the line was actually sent")
+          (is (false? (:poisoned? r3)) "an unbalanced form must not void the session")
+          (is (true? (:ok? r3)) (str "lane failed: " (pr-str r3)))
+          (is (false? (:all-ok? r3)) "an incomplete form is not an accepted batch")
           (is (= "5" (:output (second (:results r3))))
-              "the next line must actually run"))))))
+              "the next line must actually run")
+          (is (= "42" (:stdout (second (:results r1)))) "the native stdout channel passes through")
+          (let [r4 (ses/eval! ["(define qd 5)" "(+ 1" "(+ qd 2)"] opts)]
+            (is (= "incomplete" (:kind (second (:results r4)))))
+            (is (false? (:poisoned? r4)) "resync leaves the pooled process warm")
+            (is (true? (:ok? r4)) (str "lane failed: " (pr-str r4)))
+            (is (false? (:all-ok? r4)) "the stranded form is still a failure")
+            (is (= "7" (:output (nth (:results r4) 2)))
+                "a define made before an incomplete form stays in scope")))))))
 
 (deftest live-verbs-test
   (when (ur/available?)
