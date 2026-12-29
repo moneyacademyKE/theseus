@@ -1,0 +1,56 @@
+# Project-local Ralph verification gate (#947): wins over the machine-wide
+# ~/.opencrabs/safety/ralph_loop.toml fallback when the session cwd is this repo.
+#
+# `bb test:fast` is this repo's own fast gate: clj-kondo (src + test) plus the
+# restart-checkpoint and operator-surface unit tests in an isolated home.
+# ~9s, deterministic, and actually asserts something (8 tests / 85 assertions).
+# A full `bb test:bb-agent` is deliberately NOT used here: it exceeds the
+# per-command gate budget and has a macOS temp-dir cleanup flake.
+
+[verification]
+enabled = true
+require_all_pass = true
+criteria_policy = "downgrade"
+spec_checks = "off"
+spec_check_generation = false
+scope = "each"
+
+[[verification.task_type_commands]]
+task_type = "research"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "edit"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "create"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "delete"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "refactor"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "configuration"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "build"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "test"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "documentation"
+commands = ["bb test:fast"]
+
+[[verification.task_type_commands]]
+task_type = "other"
+commands = ["bb test:fast"]
