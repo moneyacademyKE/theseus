@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.126.0 - 2026-12-29
 
 ### Fixed - a truncated tool call now reports its own size, and the schemas stop advertising doors the wire cannot carry (`src/bb_agent/provider.clj`, `src/bb_agent/tool.clj`, `src/bb_agent/tools.clj`, `src/bb_agent/workspace_tool_schemas.clj`)
 
