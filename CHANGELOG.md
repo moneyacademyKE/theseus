@@ -1,7 +1,7 @@
 # Changelog
 
 
-## Unreleased
+## v2.128.0 - 2026-12-29
 
 ### Fixed
 - Recon-only stalls (edit-intent prompt, 0 successful file writes) now run the 1-shot closing-summary
