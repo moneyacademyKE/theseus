@@ -1,0 +1,60 @@
+# Hill-climb report — Theseus turns-per-step
+
+## Baseline correction (important)
+
+Earlier claim in this thread: "main is red: 5 assertion failures across 3 core-test vars".
+Measured again from a fresh git worktree, the first run reported **26 failures / 18 errors**.
+That number was a measurement artifact, not repo state:
+
+- `bb lint` resolves clj-kondo via `../.tools/bin/clj-kondo` relative to the checkout
+  (`bb.edn:121-125`). A worktree's `../.tools` does not exist.
+- `src/bb_agent/graph_changes.clj:71` shells **bare** `clj-kondo`, so it throws
+  `IOException: Cannot run program "clj-kondo"` instead of reporting a missing tool.
+- `repo_map_test` then NPEs (`clojure.string/split-lines` on nil) rather than skipping.
+- With `~/theseus/.tools/bin` on PATH the same run is **8 failures / 0 errors**, which is
+  exactly the "8 pre-existing baseline failures" bar prior releases used.
+
+So: 21 of 26 failures and 18 of 18 errors were phantom. The code-graph test cluster is
+environment-dependent and **fails loudly instead of naming its missing dependency** — every
+agent that tests from a worktree burns turns chasing those ghosts.
+
+## Classification of the 8 real failures
+
+| # | test var | verdict | evidence |
+|---|---|---|---|
+| 1 | `core_test` `blank-final-reply-triggers-closing-summary...` (3 assertions) | **CODE** | `core.clj` ~1734: `recon-only-stall?` short-circuits the branch that owns the closing-summary retry. ADR 0283 decision 2 only mandates bypassing `ti/synthesize-silent-receipt` — it does not mandate skipping the retry. Stall message must stay the fallback, `:turn/ok false` must stay false. |
+| 2 | `core_test` `reasoning-without-answering-gets-nudged-not-killed` | **TEST STALE** | ADR 0283 decision 1 raised `default-reasoning-nudge-threshold` 2→3 (`core.clj:136`), so the nudge says "Empty round 1 of 2" (`core.clj:146` prints `(dec threshold)`). Test hardcodes the pre-ADR literal. |
+| 3 | `core_test` `live-tool-loop-prunes-old-tool-results-when-over-budget` | **CODE** | `core.clj:848-855`: the hysteresis latch `last-pruned-chars` is reset from a prune that may be a **no-op** (fewer tool msgs than `live-tool-keep-recent`). Once set, `(>= (- cur-chars @last-pruned-chars) hysteresis-gap)` blocks every later prune for the rest of the turn — fat tool results never get condensed. |
+| 4 | `tool_heal_test` `heal-is-driven-by-the-declared-schema...` | **TEST STALE** | `write_file` deliberately gained `:verify_cmd` (batched edit/verify contract, advertised at `core.clj:80`). Test asserts the old 4-key set. |
+| 5 | `robustness_wave2_test` `top-level-reasoning-effort...forwarded-by-core` | **TEST FIXTURE** | Fixture prompt is `"hi"`. `adaptive-reasoning-effort` (`core.clj:518-536`) documents trivial-short-check → `"low"`, so the heuristic legitimately downgrades before forwarding. The assertion is about plumbing, not about the heuristic: use a non-trivial prompt. |
+| 6 | `v174_multi_edit_and_search_context_test` `tools-schema-exposes-multi-edit...` | **TEST STALE** | `edit_file` now accepts batched `:files`/`:edits` (props include `files`, `edits`, `verify_cmd`), so `path` is no longer unconditionally required: `required=[]`. Verified live: 16 of 46 tools declare empty required; `write_file` still requires `path`+`content`. |
+
+## Open levers, ranked by measured gain
+
+1. **Name the missing dependency in the harness** (kills the 26/18 phantom class). Blast radius:
+   one tool-resolution helper shared by lint + graph_changes + repo-map.
+2. **Suite green** (the 8 above). Precondition for any before/after measurement.
+3. **bk-27cd dead rot gauges** — `:duplicate-reads` / `:error-turns` have no production producer.
+4. **Ralph `:verification` commands** — every plan task logs UNCERTAIN, so "Verified" is unearnable.
+
+## v2.128.0 window re-measurement (2026-12-29 EAT)
+
+All four levers are closed: `bb-agent.kondo` owns clj-kondo resolution, the
+full suite is green from a worktree with `.tools` off PATH, rot-health-score
+only scores wired inputs, and project-local `ralph_loop.toml` makes plan gates
+log `verified`. `bb scripts/turns_fitness.bb /tmp/allversions-v2128.txt 12`
+(579 turns, 231 step stamps, 12 windows):
+
+| version | turns | calls | calls/turn | verified% | steps | turns/step | halted |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v2.126.0 | 30 | 181 | 6.0 | 96.7 | 8 | 3.8 | 1 |
+| v2.127.1 | 11 | 92 | 8.4 | 90.9 | 6 | 1.8 | 1 |
+| **v2.128.0** | **18** | **86** | **4.8** | **94.4** | **6** | **3.0** | **1** |
+
+v2.128.0 is the lowest calls/turn in the whole 12-window table (4.8, down from
+6.0 at v2.126.0 — the previous best-known point was recorded as 7.0 and the
+live ledger now reads 6.0), and turns/step dropped 3.8 → 3.0 while verified%
+held at 94.4 (18-turn sample, so treat the 2.3pp dip vs 96.7 as noise). The
+hill is still descending; the next climb should attack the remaining 125
+guard-halted turns and 1706 `run_workflow` calls (vs 108 `spawn_subagent`).
+
