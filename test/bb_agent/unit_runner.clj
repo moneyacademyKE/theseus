@@ -322,7 +322,8 @@
             [bb-agent.blood-unison-repl-test]
             [bb-agent.blood-unison-session-test]
             [bb-agent.blood-unison-repl-surface-test]
-            [bb-agent.test-support-live-test]))
+            [bb-agent.test-support-live-test]
+            [bb-agent.kondo-resolver-test]))
 
 (defn run-unit! []
   (sup/reset-skips!)
@@ -647,6 +648,7 @@
                      'bb-agent.blood-unison-repl-test
                      'bb-agent.blood-unison-session-test
                      'bb-agent.blood-unison-repl-surface-test
-                     'bb-agent.test-support-live-test)]
+                     'bb-agent.test-support-live-test
+                     'bb-agent.kondo-resolver-test)]
     (println (sup/skip-suffix (sup/skip-count)))
     (when (pos? (+ fail error)) (System/exit 1))))
