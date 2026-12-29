@@ -424,7 +424,7 @@
           (session/save-turns! "compact-sess" turns)
           (let [res (session/compact-session-file! "compact-sess" {:keep-full 2})
                 after-turns (session/load-turns "compact-sess")
-                arch-file (fs/path home "state" "sessions" "archive" "compact-sess.edn")]
+                arch-file (fs/path home "state" "sessions" "archive" "compact-sess.edn.jsonl")]
             (is (true? (:compacted? res)))
             (is (= 6 (:archived-turns res)))
             (is (< (:after-bytes res) (:before-bytes res)))
@@ -452,7 +452,8 @@
             (is (= 6 (:archived res)))
             (is (= 7 (:kept res)))
             (is (= 3 (count (usage/turn-events hot))) "all :turn events must be preserved")
-            (is (fs/regular-file? (usage/usage-archive-file))))))
+            (is (fs/regular-file? (fs/path (str (usage/usage-archive-file) ".jsonl")))
+                "ADR 0267: excess tool events land in the append-only .jsonl archive"))))
       (finally
         (fs/delete-tree home)))))
 
