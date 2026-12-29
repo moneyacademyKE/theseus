@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - a truncated tool call now reports its own size, and the schemas stop advertising doors the wire cannot carry (`src/bb_agent/provider.clj`, `src/bb_agent/tool.clj`, `src/bb_agent/tools.clj`, `src/bb_agent/workspace_tool_schemas.clj`)
+
+- **Why:** a tool call carrying a large blob gets cut mid-stream by the provider output ceiling, so the request arrives as unparseable JSON. The old refusal said only that the arguments were malformed and must not be resent, which left the caller guessing how far to split. Worse, `write_file` promised full file content and `run_workflow` / `clj_edit` promised no limit at all - the schemas invited exactly the calls the transport cannot deliver.
+- **The size that arrived is now stamped (`bb-agent.provider/openai-tool-request`):** every tool call carries `:tool/args-bytes`, and the dispatch refusal prints it. A retry becomes arithmetic instead of guesswork - the caller sees 41 kB landed against a 12 kB budget and splits accordingly.
+- **Ceilings are declared where the model reads them:** the byte caps come from one public source (`max-write-bytes` / `max-edit-bytes`) and are named in the schema text itself, so a raised ceiling cannot silently orphan the test that pinned the old one.
+- **Guard (`test/bb_agent/tool_payload_budget_test.clj`, 4 tests, registered in `test/unit_runner.clj`):** presence-gates the stamped byte count and each disclosed ceiling; absence-gates the prose, so deleting the disclosure turns the suite red. Byte caps are read from the public doors rather than hardcoded, which is why the three pre-existing failures this work introduced are gone without weakening the assertion.
+- **Deliberately not built here:** no chunked-arg reassembly and no server-side splitting of an oversized call. The transport cut is the provider's, not ours; the seam we own is telling the truth about it and measuring what landed.
+
 ## v2.125.0 - 2026-12-29
 
 ### Added — Beads Ledger Is One Bead Per Line, Committed By The Transition (`src/bb_agent/beads_ledger.clj`, `src/bb_agent/beads.clj`)
