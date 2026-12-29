@@ -162,6 +162,39 @@
       (is (= :ok (:status res)))
       (is (= [:denied true] (:result res))))))
 
+(deftest t-ok-and-call-tool-bang-surface-stderr-and-exit-code
+  (testing "a failing t/shell through t/ok! carries the stderr tail and exit code"
+    (let [res (wf/run-workflow!
+               {:script "(try (t/ok! (t/shell {:cmd \"false\"}))
+                            (catch Exception e
+                              {:message (.getMessage e)
+                               :stderr (:stderr (ex-data e))
+                               :exit (:exit/code (ex-data e))}))"}
+               {:workflow/call-tool
+                (fn [_ _]
+                  {:tool/name "shell"
+                   :status :error
+                   :error/message "Shell command failed"
+                   :stderr "line one of noise\nUnknown JSON field: \"isLatest\"\nAvailable fields:\n  apiUrl\n"
+                   :exit/code 1})})]
+      (is (= :ok (:status res)))
+      (let [d (:result res)]
+        (is (str/includes? (:message d) "Unknown JSON field"))
+        (is (str/includes? (:message d) "exit: 1"))
+        (is (str/includes? (:stderr d) "Unknown JSON field"))
+        (is (= 1 (:exit d))))))
+  (testing "call-tool! uses the same diagnostic unwrap"
+    (let [res (wf/run-workflow!
+               {:script "(try (call-tool! \"shell\" {:cmd \"false\"})
+                            (catch Exception e (.getMessage e)))"}
+               {:workflow/call-tool
+                (fn [_ _]
+                  {:status :error :error/message "Shell command failed"
+                   :stderr "permission denied" :exit/code 126})})]
+      (is (= :ok (:status res)))
+      (is (str/includes? (str (:result res)) "permission denied"))
+      (is (str/includes? (str (:result res)) "exit: 126")))))
+
 (deftest non-user-ns-binding-preserves-sandbox-primitives
   (testing "calling run-workflow! with ambient *ns* outside user still resolves call-tool"
     (let [res (binding [*ns* (the-ns 'bb-agent.workflow-test)]

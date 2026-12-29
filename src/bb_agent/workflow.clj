@@ -159,7 +159,13 @@
 
 (defn- tool-ok!
   "Unwrap a tool result map on `:status :ok` (preferring :output, then :data,
-   then :result), or throw structured ex-info on :error / :denied."
+   then :result), or throw structured ex-info on :error / :denied.
+
+   A failing tool often carries the real reason in `:stderr` / `:exit/code`
+   while `:error/message` is a generic wrapper like \"Shell command failed\".
+   Include the stderr tail and exit code in both the thrown message and
+   ex-data so a Code Mode script can see why the command failed instead of
+   guessing (tool-ok! at workflow.clj:160)."
   [res]
   (if (= :ok (:status res))
     (cond
@@ -167,10 +173,21 @@
       (contains? res :data) (:data res)
       (contains? res :result) (:result res)
       :else res)
-    (throw (ex-info (str (or (:error/message res)
-                             (:reason res)
-                             (str "Tool failed: " (:tool/name res) " (" (:status res) ")")))
-                    (select-keys (or res {}) [:tool/name :status :error/message :denied? :reason])))))
+    (let [base (or (:error/message res)
+                   (:reason res)
+                   (str "Tool failed: " (:tool/name res) " (" (:status res) ")"))
+          stderr (some-> (:stderr res) str/trim not-empty)
+          stderr-tail (when stderr
+                        (str/join "\n" (take-last 20 (str/split-lines stderr))))
+          exit (or (:exit/code res) (:exit res))
+          detail (not-empty (str/join "; "
+                                      (remove nil? [(when stderr-tail (str "stderr: " stderr-tail))
+                                                    (when (some? exit) (str "exit: " exit))])))
+          msg (if detail (str base " | " detail) base)
+          data (merge (select-keys (or res {}) [:tool/name :status :error/message :denied? :reason])
+                      (when stderr-tail {:stderr stderr-tail})
+                      (if (some? exit) {:exit/code exit} {}))]
+      (throw (ex-info msg data)))))
 
 (defn- tool-fn-sym [tool-name]
   (symbol (str/replace (str tool-name) "_" "-")))
