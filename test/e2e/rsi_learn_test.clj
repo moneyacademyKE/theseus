@@ -825,3 +825,37 @@
             "the header warns that a `?`/unreadable row is not evidence of a bare repo")
         (is (not (str/includes? d "(no readme)"))
             "the ambiguous string is gone from the renderer")))))
+
+(deftest unreviewed-digests-measure-the-ledger-not-the-sibling-file-test
+  (let [dir (str (fs/create-temp-dir {:prefix "unreviewed-"}))
+        ledger "## tamnd/math3-tales\n- url: x\n- id: 111\n\n## reviewed/thing\n- url: y\n- id: 222\n"
+        _ (spit (str dir "/2026-12-29T00:00:00Z.md")
+                (str "# d\n\n## tamnd/math3-tales\n- id: 111\n\n"
+                     "## never/reviewed\n- id: 999\n\n"
+                     "## renamed/other\n- id: 222\n"))
+        _ (spit (str dir "/2026-11-24T00:00:00Z.md") "# old\n\n## reviewed/thing\n- id: 222\n")
+        _ (spit (str dir "/2026-11-25T00:00:00Z.md") "# notice\n\nOverview\nnot a repo\n")
+        _ (spit (str dir "/2026-11-26T00:00:00Z.md") "# empty\n")
+        res (learn/unreviewed-digests dir ledger)]
+    (testing "only the digest holding a repo the ledger never saw is reported"
+      (is (= [{:digest (str dir "/2026-12-29T00:00:00Z.md")
+               :repos ["never/reviewed"]}]
+             res)))
+    (testing "a sibling-less digest whose repos are all ledgered is not a loss"
+      (is (empty? (filter #(str/includes? (:digest %) "2026-11-24") res))))
+    (testing "README headings and block-less digests are never counted as repos"
+      (is (empty? (filter #(str/includes? (:digest %) "2026-11-25") res)))
+      (is (empty? (filter #(str/includes? (:digest %) "2026-11-26") res))))
+    (testing "`except` drops today's digest (this turn's job, not a hole)"
+      (is (= [] (learn/unreviewed-digests dir ledger
+                                          (str dir "/2026-12-29T00:00:00Z.md")))))
+    (testing "a missing ledger proves nothing, so every block reads unreviewed"
+      (is (= ["reviewed/thing"]
+             (:repos (first (learn/unreviewed-digests dir nil))))))
+    (testing "a sibling file is not evidence: a sibling whose repo never landed is still a loss"
+      (let [d2 (str (fs/create-temp-dir {:prefix "unreviewed-sib-"}))]
+        (spit (str d2 "/x.md") "# d\n\n## fresh/one\n- id: 3\n")
+        (spit (str d2 "/x-recommendations.md") "## fresh/one\n- act: knowledge\n")
+        (is (= ["fresh/one"] (:repos (first (learn/unreviewed-digests d2 ledger)))))
+        (is (= [] (learn/unreviewed-digests d2 (str ledger "## fresh/one\n- url: z\n"))))))))
+

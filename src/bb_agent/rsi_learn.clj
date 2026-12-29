@@ -29,7 +29,7 @@
 (def ^:private max-readme-chars 4000)
 (def ^:private default-limit 6)
 
-(declare recent-zero-attempt? record-attempt!)
+(declare recent-zero-attempt? record-attempt! unreviewed-digests)
 
 (def default-queries
   "Topic queries, ANDed with the freshness window by fetch!. Two topics
@@ -639,6 +639,12 @@
         ;; Named AFTER the write, excluding the file just written: today's digest
         ;; is this turn's job, not a hole. See unanalyzed-digests.
         unanalyzed (unanalyzed-digests dir path)
+        ;; Outcome, not proxy (bd-058e): the sibling file only says whether a
+        ;; recommendations file was WRITTEN. On 2026-12-29 126 sibling-less
+        ;; digests stood on disk beside 6 genuinely unreviewed repos.
+        ledger-text (let [lp (fs/path (config/home) "brain" "improvements.md")]
+                      (when (fs/regular-file? lp) (slurp (str lp))))
+        unreviewed (unreviewed-digests dir ledger-text path)
         result (merge {:digest-path (str path)
                        :new (count found)
                        :already-seen (count seen)
@@ -658,7 +664,9 @@
                       (when (not= (str path) (str base))
                         {:preserved (str base)})
                       (when (seq unanalyzed)
-                        {:unanalyzed unanalyzed}))]
+                        {:unanalyzed unanalyzed})
+                      (when (seq unreviewed)
+                        {:unreviewed unreviewed}))]
     (spit (str path) (digest-markdown found {:since since}))
     (when-not dry-run? (save-seen! (merge-seen seen found)))
     result))
@@ -721,6 +729,50 @@
   [text]
   (set (keep #(some-> % second parse-long)
              (re-seq #"(?m)^-\s*id:\s*(\d+)\b" (str text)))))
+
+(defn unreviewed-digests
+  "Digests in `dir` that still hold repo blocks the ledger has never reviewed, as
+   sorted [{:digest path :repos [full-name ...]}].
+
+   Measured 2026-12-29: 126 digests on disk carry no -recommendations.md sibling, and
+   fetch printed all 126 as 'UNANALYZED ... lost to the lane'. Joining those digests'
+   repo blocks against brain/improvements.md left exactly 6 unreviewed repos, all in
+   that day's own digest. The sibling file records that a recommendations file was
+   WRITTEN; the ledger is the evidence a repo was actually reviewed. An alarm that
+   cries wolf 120 times is one the operator learns to ignore.
+
+   Identity is propose!'s, not a second rule: heading case-folded, or the block's own
+   `- id:` when GitHub renamed the repo. `except` names the digest this turn is about
+   to analyze. A missing ledger proves nothing, so it fails closed and every block
+   counts as unreviewed."
+  ([dir ledger-text] (unreviewed-digests dir ledger-text nil))
+  ([dir ledger-text except]
+   (let [name-of #(str (fs/file-name (fs/path %)))
+         names (if ledger-text
+                 (set (map (comp str/lower-case str/trim second)
+                           (re-seq #"(?m)^## (.+)$" ledger-text)))
+                 #{})
+         ids (if ledger-text (ledger-ids ledger-text) #{})]
+     (->> (fs/glob (fs/path dir) "*.md")
+          (remove #(str/ends-with? (str %) "-recommendations.md"))
+          (remove #(and except (= (name-of %) (name-of except))))
+          (keep (fn [p]
+                  (let [repos (->> (rest (str/split (slurp (str p)) #"(?m)^## "))
+                                   (keep (fn [b]
+                                           (let [h (str/trim (first (str/split-lines b)))]
+                                             (when (re-matches #"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" h)
+                                               [h (block-id b)]))))
+                                   (remove (fn [[h id]]
+                                             (or (contains? names (str/lower-case h))
+                                                 (and id (contains? ids id)))))
+                                   (map first)
+                                   distinct
+                                   sort
+                                   vec)]
+                    (when (seq repos)
+                      {:digest (str p) :repos repos}))))
+          (sort-by :digest)
+          vec))))
 
 (defn propose!
   "Append the recommendation blocks of `path` to brain/improvements.md,

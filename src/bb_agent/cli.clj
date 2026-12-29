@@ -326,7 +326,7 @@
     (case sub
       "fetch"
       (let [dry-run (boolean (some #{"--dry-run"} args))
-            {:keys [digest-path new already-seen preserved unanalyzed
+            {:keys [digest-path new already-seen preserved unanalyzed unreviewed
                       seen-coverage id-blind-finds]}
             (rsi-learn/fetch! {:dry-run? dry-run})]
         (println (str "rsi learn fetch: " new " new repo(s)"
@@ -336,12 +336,15 @@
                         (str " | earlier digest preserved, not overwritten -> "
                              preserved))
                       (when (seq unanalyzed)
-                        (str " | UNANALYZED earlier digest(s) — fetched and "
-                             "marked seen, but no -recommendations.md sibling "
-                             "exists, so those repos are lost to the lane "
-                             "unless this turn reads them: "
-                             (str/join ", " (mapv #(fs/file-name (fs/path %))
-                                                  unanalyzed))))
+                        ;; A file-shape fact, not a claim about review: 126 of these
+                        ;; stood beside 6 unreviewed repos on 2026-12-29 (bd-058e).
+                        (str " | " (count unanalyzed) " earlier digest(s) with no "
+                             "-recommendations.md sibling"))
+                      (when (seq unreviewed)
+                        (str " | UNREVIEWED repos (not in the ledger): "
+                             (reduce + (map (comp count :repos) unreviewed))
+                             " in " (count unreviewed) " digest(s): "
+                             (str/join ", " (mapcat :repos unreviewed))))
                       ;; The denominator beside the gate (2026-11-08): a
                       ;; rename gate can only fire on rows carrying an id, so
                       ;; say how many of its own rows those are, and name any
