@@ -710,4 +710,10 @@
     (is (not= (pg/error-signature "run_workflow" "boom")
               (pg/error-signature "clj_edit" "boom")))
     (is (not= (pg/error-signature "run_workflow" "unbalanced delimiter")
-              (pg/error-signature "run_workflow" "cannot resolve symbol")))))
+              (pg/error-signature "run_workflow" "cannot resolve symbol"))))
+  (testing "a moved source location is the same failure"
+    (is (= (pg/error-signature "shell" "Syntax error at src/a.clj:42:7 unclosed paren")
+           (pg/error-signature "shell" "Syntax error at src/a.clj:99:7 unclosed paren"))))
+  (testing "different VALUES are different failures (so five distinct assertions cannot streak)"
+    (is (not= (pg/error-signature "run_workflow" "expected: (= 1 2) actual: (not (= 1 2))")
+              (pg/error-signature "run_workflow" "expected: (= 3 4) actual: (not (= 3 4))")))))

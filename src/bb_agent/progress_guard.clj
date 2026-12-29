@@ -62,14 +62,18 @@
 
 (defn error-signature
   "Normalized fingerprint of a failed call: the tool plus the message reduced
-   to its shape (digits, quoted spans and paths collapsed). Two failures with
-   the same signature are the same failure, whatever the line numbers say."
+   to its shape. Line/column references, quoted spans, paths and long ids are
+   collapsed — the same failure reported at a moved line IS the same failure.
+   Small numbers are KEPT, so two different assertions failing stay two
+   different failures and only a genuinely repeated failure can streak."
   [tool-name message]
   (let [m (-> (str message)
               (str/lower-case)
               (str/replace #"[\"'`][^\"'`\n]{0,120}[\"'`]" "\"~\"")
               (str/replace #"[\w.\-]+(?:/[\w.\-]+)+" "<path>")
-              (str/replace #"\d+" "#")
+              (str/replace #"\bline\s+\d+" "line #")
+              (str/replace #":\d+(?::\d+)?" ":#")
+              (str/replace #"\b\d{3,}\b" "#")
               (str/replace #"\s+" " ")
               (str/trim)
               (str/replace #"(.{90}).*" "$1"))]
@@ -211,7 +215,8 @@
          ;; breaks the chain (something else moved); a round that mixes one
          ;; failure with successes still counts, because the failure repeated.
          round-err-sig (first (keep (fn [[req res]]
-                                      (when (= :error (:status res))
+                                      (when (and (= :error (:status res))
+                                                 (nil? (:loop-guard res)))
                                         (error-signature (:tool/name req)
                                                          (or (:error/message res)
                                                              (:error/res res)
