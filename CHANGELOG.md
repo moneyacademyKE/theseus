@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.129.0 - 2026-12-29
 
 ### Fixed
 - `check-delimiters` names the real culprit. Character literals were counted as structure, so a
