@@ -142,28 +142,28 @@
 
     :codemode
     (str "## TURBO CODE MODE (`:tools/mode codemode`)\n"
-         "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
-         "Narrate mid-turn: before each `run_workflow`/tool round, write 1 crisp sentence on what you learned and what you're doing next.\n"
-         "VERIFY ONCE, THEN CITE: cite the receipt you hold (commit sha, tag, test count) — never re-run the same `run_workflow`; an identical script in one turn is replayed automatically.\n"
-         "Pre-loaded bindings: `cwd` / `repo` (active workspace path), `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
-         "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
+         "BE FAST: pack recon into ONE `run_workflow` (parallel reads + search + git-status), edits + `(verify-changed!)` into another. NEVER burn a round on a single read or `(t/help ...)`. Skip `beads`/`blackboard_ops`/`skill_manage` on small tasks.\n"
+         "Narrate mid-turn: 1 sentence per tool round — learned, next.\n"
+         "VERIFY ONCE, THEN CITE: cite the receipt you hold (sha, tag, test count); an identical `run_workflow` in one turn replays automatically — never re-run it.\n"
+         "Pre-loaded bindings: `cwd` / `repo`, `str/*`, `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
+         "Batch & CodeGraph (8-wide):\n"
          "- `(inspect-repo dir)` | `(find-symbol \"ns/sym\")` | `(graph-impact \"ns/sym\")` | `(graph-context \"ns/sym\")` | `(graph-callees \"ns/sym\")` | `(call-path from to)`\n"
          "- `(file-outline p)` | `(read-range p 1 80)` | `(read-with-callers p \"ns/sym\")` | `(search-and-read pat dir 4)` | `(changed-files dir)` | `(diff-summary dir)`\n"
          "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])` | `(check-syntax [p])`\n"
          "- `(lint-changed dir)` (~150ms) | `(test-file p)` / `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
-         "Core `t/*` signatures (no `t/help` needed):\n"
-         "- `(t/read-file {:path p :start-line 1 :end-line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
+         "Core `t/*` signatures:\n"
+         "- `(t/read-file {:path p :start_line 1 :end_line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
          "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000 :background false})` | `(t/job-output {:job_id id})` | `(t/job-kill {:job_id id})`\n"
          "- `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})` | `(t/git-log {:cwd dir :limit 10})` | `(t/repo-map {:path dir :graph_op \"changes|architecture|wiring|impact|tests\" :query \"...\"})`\n"
-         "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"fn-name\" :code \"(defn ...)\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
+         "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"ns/sym\" :code \"...\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
          "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
          "- `(t/telegram-send-file {:path p :caption \"...\"})` | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
          "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
          "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
-         "Native Blood fast-path (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]` | `bb blood:coords` | `bb blood:stats`\n"
-         "Runtime limits: `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); `spawn_subagent` cap `300s` default / `600s` max (split large tasks into parallel `<5m` subtasks); round-budget cliff fires at 65% of max rounds (prefer fast targeted tests over 60s full suites mid-turn); `blood_file_search` caps files at `1 MB` and early-exits at `limit + 1`.\n"
-         "Specialist tools (`(t/help \"name\")` for args): `tg_userbot`, `telegram_media`, `telegram_poll`, `generate_image`, `episodic_memory`, `taste_profile`, `query_graph`, `run_recipe`, `bb_eval`, `a2a_task`, `blood_session_scan`, `blood_brain_search`, `blood_coords`, `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer` | All: `(t/list)`.")
+         "Native Blood (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]`\n"
+         "Runtime limits: `run_workflow` cap `120s`/`300s` (`println` in `:stdout`); `spawn_subagent` cap `300s`/`600s` max (parallel `<5m` subtasks); round-budget cliff at 65% (targeted tests, not 60s suites); `blood_file_search` caps at `1 MB`.\n"
+         "Specialist tools (`(t/help ...)`): tg_userbot, telegram_media, telegram_poll, generate_image, episodic_memory, taste_profile, query_graph, run_recipe, bb_eval, a2a_task, blood_session_scan, blood_brain_search, blood_file_search | All: `(t/list)`.")
 
     nil))
 
