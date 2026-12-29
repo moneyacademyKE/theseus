@@ -116,13 +116,8 @@
                                    (when (pos? (+ (:fail result) (:error result)))
                                      (System/exit 1)))))}
   lint {:doc "clj-kondo static analysis over src AND test. Usage: bb lint <file-or-dir>... (default: both trees)"
-           :requires ([babashka.fs :as fs])
-           :task (let [bin (or (System/getenv "KONDO_BIN")
-                               (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
-                                 "../.tools/bin/clj-kondo")
-                               (when (.exists (java.io.File. "../.tools/bin/clj-kondo.exe"))
-                                 "../.tools/bin/clj-kondo.exe")
-                               (some-> (fs/which "clj-kondo") str))
+           :requires ([bb-agent.kondo :as kondo])
+           :task (let [bin (kondo/bin)
                        targets (if (seq *command-line-args*) *command-line-args* ["src" "modules/social-video/src" "test"])]
                    (when-not (and bin (.exists (java.io.File. bin)))
                      (println "clj-kondo binary missing:" (or bin "<not found>"))
@@ -159,14 +154,9 @@
               :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:fast:internal"])]
                       (when (pos? exit) (System/exit exit)))}
    test:fast:internal {:doc "Internal fast suite; use test:fast for an isolated run."
-                       :requires ([babashka.fs :as fs])
-                       :task (do (let [kondo (or (System/getenv "KONDO_BIN")
-                                                 (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
-                                                   "../.tools/bin/clj-kondo")
-                                                 (when (.exists (java.io.File. "../.tools/bin/clj-kondo.exe"))
-                                                   "../.tools/bin/clj-kondo.exe")
-                                                 (some-> (fs/which "clj-kondo") str))]
-                                   (if (and kondo (.exists (java.io.File. kondo)))
+                       :requires ([bb-agent.kondo :as kondo])
+                       :task (do (let [kondo-bin (kondo/bin)]
+                                   (if kondo-bin
                                      (shell "bb" "lint")
                                      (println "clj-kondo binary missing; skipping lint")))
                                  (shell "bb" "test:restart-checkpoint")

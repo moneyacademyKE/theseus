@@ -1,8 +1,9 @@
 (ns bb-agent.graph-changes
   "Compare complete source snapshots, never a display diff or the live graph cache."
   (:require [bb-agent.code-graph :as graph]
-            [bb-agent.graph-history :as history]
             [bb-agent.graph-architecture :as arch]
+            [bb-agent.graph-history :as history]
+            [bb-agent.kondo :as kondo]
             [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.edn :as edn]
@@ -69,7 +70,7 @@
             (fs/create-dirs (fs/parent file))
             (spit (str file) text)))
         (let [{:keys [out exit]} (p/shell {:dir (str dir) :out :string :err :string :continue true}
-                                         "clj-kondo" "--config-dir" (str dir) "--cache" "false"
+                                         (kondo/bin!) "--config-dir" (str dir) "--cache" "false"
                                          "--config" "{:output {:format :edn :analysis true}}"
                                          "--lint" ".")
               {:keys [analysis findings summary]} (edn/read-string out)]

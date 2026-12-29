@@ -3,6 +3,7 @@
   (:require [bb-agent.graph-history :as history]
             [bb-agent.graph-facts :as facts]
             [bb-agent.graph-store :as store]
+            [bb-agent.kondo :as kondo]
             [babashka.fs :as fs]
             [babashka.process :as proc]
             [clojure.edn :as edn]
@@ -29,7 +30,7 @@
 
 (defn- analyze [files]
   (fs/with-temp-dir [cfg {}]
-    (let [cmd (into ["clj-kondo" "--config-dir" (str cfg) "--cache" "false"
+    (let [cmd (into [(kondo/bin!) "--config-dir" (str cfg) "--cache" "false"
                      "--config" analysis-config "--lint"] files)
           {:keys [exit out]} (apply proc/shell {:out :string :err :string :continue true :dir (str cfg)} cmd)
           data (when (#{0 2 3} exit) (edn/read-string out))]

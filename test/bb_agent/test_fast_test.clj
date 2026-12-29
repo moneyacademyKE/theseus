@@ -1,18 +1,12 @@
 (ns bb-agent.test-fast-test
-  (:require [babashka.fs :as fs]
-            [babashka.process :as process]
+  (:require [babashka.process :as process]
+            [bb-agent.kondo :as kondo]
             [bb-agent.test-gate :as gate]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
 (defn- kondo-present? []
-  (let [bin (or (System/getenv "KONDO_BIN")
-                (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
-                  "../.tools/bin/clj-kondo")
-                (when (.exists (java.io.File. "../.tools/bin/clj-kondo.exe"))
-                  "../.tools/bin/clj-kondo.exe")
-                (some-> (fs/which "clj-kondo") str))]
-    (boolean (and bin (.exists (java.io.File. bin))))))
+  (some? (kondo/bin)))
 
 (deftest fast-lane-runs-the-actual-local-gates
   (gate/with-isolated-home

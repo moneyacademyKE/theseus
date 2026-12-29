@@ -1,5 +1,5 @@
 (ns bb-agent.graph-store
-  (:require [babashka.fs :as fs] [babashka.process :as proc] [clojure.edn :as edn]))
+  (:require [babashka.fs :as fs] [babashka.process :as proc] [bb-agent.kondo :as kondo] [clojure.edn :as edn]))
 
 (def ^:dynamic *directory* (fs/path (System/getProperty "user.home") ".cache" "theseus" "graph"))
 (defn- digest [s]
@@ -8,7 +8,7 @@
 
 (defn location [root] (fs/path *directory* (str (digest (str root)) ".edn")))
 (defn- identity-key [root config]
-  [1 (str root) config (:out (proc/shell {:out :string :err :string} "clj-kondo" "--version"))])
+  [1 (str root) config (:out (proc/shell {:out :string :err :string} (kondo/bin!) "--version"))])
 
 (defn load-index [root config]
   (try

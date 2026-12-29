@@ -8,6 +8,7 @@
    targets surface in the SAME turn with zero wasted LLM round-trips."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
+            [bb-agent.kondo :as kondo]
             [bb-agent.repl :as repl]
             [bb-agent.repl-ops :as repl-ops]
             [clojure.edn :as edn]
@@ -15,20 +16,11 @@
 
 (def ^:private kondo-timeout-ms 3000)
 
-(defonce ^:private kondo-bin-cache (atom ::unset))
-
 (defn resolve-kondo-bin
-  "Resolve `clj-kondo` once per process (checks KONDO_BIN env, PATH, Homebrew)."
+  "Resolve `clj-kondo` for this process. Delegates to bb-agent.kondo, the one
+  owner of the lookup (KONDO_BIN, PATH, ancestor .tools/bin, package dirs)."
   []
-  (let [cached @kondo-bin-cache]
-    (if (not= ::unset cached)
-      cached
-      (let [found (or (let [e (System/getenv "KONDO_BIN")]
-                        (when (and e (fs/executable? e)) e))
-                      (some-> (fs/which "clj-kondo") str)
-                      (when (fs/executable? "/opt/homebrew/bin/clj-kondo") "/opt/homebrew/bin/clj-kondo"))]
-        (reset! kondo-bin-cache found)
-        found))))
+  (kondo/bin))
 
 (defn parse-kondo-findings
   "Pure: extract up to 6 concise error/warning strings from clj-kondo EDN output."

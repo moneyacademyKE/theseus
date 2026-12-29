@@ -1,13 +1,10 @@
 (ns e2e.kondo-test
   (:require [babashka.fs :as fs]
             [babashka.process :refer [sh]]
+            [bb-agent.kondo :as kondo-lib]
             [clojure.test :as t :refer [deftest is testing]]))
 
-(def ^:private kondo
-  (or (System/getenv "KONDO_BIN")
-      (when (.exists (java.io.File. "../.tools/bin/clj-kondo"))
-        "../.tools/bin/clj-kondo")
-      (some-> (fs/which "clj-kondo") str)))
+(def ^:private kondo (kondo-lib/bin))
 
 (defn- lint
   "Run bb lint against a path; returns exit code."
