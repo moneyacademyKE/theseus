@@ -25,6 +25,16 @@
             t)]
     (str (:id b) " " t)))
 
+(def plane-rule
+  "The task-plane sentence the harness injects on every turn, naming both
+   planes. Public so the guard test compares the whole clause instead of
+   guessing at fragments."
+  (str "Two planes, both always on. `beads` is durable repo work: bind "
+       "non-trivial tasks before the first write (add → claim → complete "
+       "with a witness). `plan` is this turn's execution: init steps for "
+       "multi-step work and it renders a live Telegram checklist card, gates "
+       "completion, and resumes after a restart. Trivial lookups need neither."))
+
 (defn task-plane-block
   "Compact `## TASK PLANE (harness)` block when the working repo holds a beads
    store; nil otherwise, so a repo with no store pays nothing.
@@ -34,6 +44,12 @@
    block rides the same `:extra-system` slot on Telegram, the web deck, the CLI
    and ACP. Deterministic by design — it does not depend on the model
    remembering a rule, only on the store existing.
+
+   It names BOTH planes on purpose. Naming only beads was the defect: this
+   block is the one task-plane text a turn is guaranteed to see, and it
+   described a one-plane world, so `plan` — and with it the live Telegram
+   checklist card, the completion gate and post-restart resume — never got
+   invoked.
 
    Gated on an explicit `cwd` so a caller without one (most tests) cannot pick
    up the ambient repo's store; production turns always carry it, because
@@ -57,7 +73,5 @@
                  (when (seq ready)
                    (str " — " (str/join "; " (map brief-bead (take block-max ready)))))
                  "\n"
-                 "Bind non-trivial work before the first write: `beads` action=add, "
-                 "then action=claim, then action=complete with a witness once verified. "
-                 "Trivial lookups need no bead. There is nothing to activate."))))
+                 plane-rule))))
       (catch Throwable t (log-err "task-plane-block" t) nil))))
