@@ -50,17 +50,21 @@
       (is (= {} (:file-edits (:tracker after-test)))))))
 
 (deftest syntax-thrash-breaker-catches-distinct-errors
-  (let [req {:tool/name "repl_eval" :tool/args {:code "(bad"}}
-        err {:tool/name "repl_eval" :status :error :error/message "syntax"}
-        after-4 (nth (iterate #(pg/observe-round (:tracker %) [req] [err]) {:tracker (pg/new-tracker)}) 4)
-        r5 (pg/observe-round (:tracker after-4) [req] [err])
-        r6 (pg/observe-round (:tracker r5) [req] [err])]
-    (is (= :ok (:verdict after-4)))
-    (is (= :nudge (:verdict r5)))
-    (is (= :error-thrash (:reason r5)))
-    (is (true? (:escalate? r5)))
-    (is (= :synthesize (:verdict r6)))
-    (is (= :error-thrash (:reason r6)))))
+  (testing "five DIFFERENT failures still trip the aggregate error breaker"
+    (let [req {:tool/name "repl_eval" :tool/args {:code "(bad"}}
+          err (fn [m] {:tool/name "repl_eval" :status :error :error/message m})
+          v1 (pg/observe-round (pg/new-tracker 0) [req] [(err "syntax error")] {:now-ms 1000})
+          v2 (pg/observe-round (:tracker v1) [req] [(err "undefined symbol")] {:now-ms 2000})
+          v3 (pg/observe-round (:tracker v2) [req] [(err "arity mismatch")] {:now-ms 3000})
+          v4 (pg/observe-round (:tracker v3) [req] [(err "cannot resolve var")] {:now-ms 4000})
+          v5 (pg/observe-round (:tracker v4) [req] [(err "wrong arg count")] {:now-ms 5000})
+          v6 (pg/observe-round (:tracker v5) [req] [(err "bad form")] {:now-ms 6000})]
+      (is (= :ok (:verdict v4)) "four distinct failures is not yet a pattern")
+      (is (= :nudge (:verdict v5)))
+      (is (= :error-thrash (:reason v5)))
+      (is (true? (:escalate? v5)))
+      (is (= :synthesize (:verdict v6)))
+      (is (= :error-thrash (:reason v6))))))
 
 (deftest stagnant-plan-watchdog-nudges-stops-and-resets-on-complete
   (let [req {:tool/name "read_file" :tool/args {:path "a.clj"}}
@@ -640,3 +644,69 @@
         (is (= ["b" "c" "d"] (:tail-lines w2))))
       (finally
         (fs/delete-tree dir)))))
+
+;; ---------------------------------------------------------------------------
+;; Repeated-signature breaker (v2.127.0, issue #58)
+;;
+;; The aggregate error-ratio breaker needs a 10-call window; a turn re-running
+;; the same broken script looked like normal progress until the 60-minute stall
+;; guard fired. The same failure three times in a row is enough evidence.
+;; ---------------------------------------------------------------------------
+
+(defn- step
+  "One progress-guard round: returns the verdict map (carrying :tracker for the next round)."
+  [t req res now-ms]
+  (pg/observe-round t [req] [res] {:now-ms now-ms}))
+
+(deftest repeated-identical-errors-force-a-strategy-change
+  (testing "three identical failures nudge; five synthesize"
+    (let [req {:tool/name "run_workflow" :tool/args {:script "(+ 1"}}
+          res {:tool/name "run_workflow" :status :error
+               :error/message "Unbalanced delimiter: ( at line 3"}
+          v1 (step (pg/new-tracker 0) req res 1000)
+          v2 (step (:tracker v1) req res 2000)
+          v3 (step (:tracker v2) req res 3000)
+          v4 (step (:tracker v3) req res 4000)
+          v5 (step (:tracker v4) req res 5000)]
+      (is (= :ok (:verdict v1)) "one failure is noise")
+      (is (= :ok (:verdict v2)) "two is not yet a streak")
+      (is (= :nudge (:verdict v3)))
+      (is (= :repeated-error-signature (:reason v3)))
+      (is (false? (:escalate? v3)) "the nudge instructs, it does not kill the turn")
+      (is (str/includes? (:message v3) "change approach"))
+      (is (= :ok (:verdict v4)) "the same reason never nudges twice")
+      (is (= :synthesize (:verdict v5)))
+      (is (= :repeated-error-signature (:reason v5))
+          "five identical failures escalate to synthesis"))))
+
+(deftest a-different-failure-resets-the-streak
+  (testing "alternating error messages never accumulate"
+    (let [req {:tool/name "run_workflow" :tool/args {:script "(+ 1"}}
+          err-a {:tool/name "run_workflow" :status :error :error/message "Unbalanced delimiter at line 3"}
+          err-b {:tool/name "run_workflow" :status :error :error/message "Cannot resolve symbol: foo"}
+          t1 (:tracker (pg/observe-round (pg/new-tracker 0) [req] [err-a] {:now-ms 1000}))
+          t2 (:tracker (pg/observe-round t1 [req] [err-b] {:now-ms 2000}))
+          v3 (pg/observe-round t2 [req] [err-a] {:now-ms 3000})]
+      (is (= 1 (:err-sig-streak (:tracker v3))))
+      (is (= :ok (:verdict v3))))))
+
+(deftest a-successful-round-breaks-the-failure-streak
+  (testing "a round with no error ends the chain"
+    (let [req {:tool/name "run_workflow" :tool/args {:script "(+ 1"}}
+          err {:tool/name "run_workflow" :status :error :error/message "boom"}
+          ok {:tool/name "run_workflow" :status :ok :output "3"}
+          t1 (:tracker (pg/observe-round (pg/new-tracker 0) [req] [err] {:now-ms 1000}))
+          t2 (:tracker (pg/observe-round t1 [req] [ok] {:now-ms 2000}))
+          v3 (pg/observe-round t2 [req] [err] {:now-ms 3000})]
+      (is (= 0 (:err-sig-streak (:tracker (pg/observe-round t1 [req] [ok] {:now-ms 2000})))))
+      (is (= 1 (:err-sig-streak (:tracker v3))))
+      (is (= :ok (:verdict v3))))))
+
+(deftest error-signatures-ignore-numbers-and-paths
+  (testing "same shape means same failure"
+    (is (= (pg/error-signature "run_workflow" "Unbalanced delimiter at line 42 in src/foo.clj")
+           (pg/error-signature "run_workflow" "Unbalanced delimiter at line 7 in src/bar.clj")))
+    (is (not= (pg/error-signature "run_workflow" "boom")
+              (pg/error-signature "clj_edit" "boom")))
+    (is (not= (pg/error-signature "run_workflow" "unbalanced delimiter")
+              (pg/error-signature "run_workflow" "cannot resolve symbol")))))

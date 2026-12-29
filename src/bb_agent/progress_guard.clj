@@ -29,6 +29,13 @@
    :syntax-streak-threshold 5
    :stagnant-plan-nudge 25
    :stagnant-plan-stop 40
+   ;; Repeated-signature breaker (v2.127.0, issue #58): the SAME failure three
+   ;; times in a row means the model is stuck on one broken thing, not making
+   ;; progress. Three -> force a strategy change, five -> stop and summarize.
+   ;; This exists because the aggregate error-ratio breaker needs a 10-call
+   ;; window, which is how a turn reached 66 minutes before anything tripped.
+   :repeated-error-nudge 3
+   :repeated-error-stop 5
    ;; Sliding no-progress clock (8 min): resets on every verified milestone
    ;; (passing test/check/build or inline verify_cmd, plan advance, non-churn
    ;; file mutation, or file delivery).
@@ -47,9 +54,26 @@
     :syntax-err-streak 0
     :rounds-since-plan-progress 0
     :nudged-reasons #{}
+    :err-sig nil
+    :err-sig-streak 0
     :started-at-ms (long now-ms)
     :last-progress-ms (long now-ms)
     :pacing-nudged? false}))
+
+(defn error-signature
+  "Normalized fingerprint of a failed call: the tool plus the message reduced
+   to its shape (digits, quoted spans and paths collapsed). Two failures with
+   the same signature are the same failure, whatever the line numbers say."
+  [tool-name message]
+  (let [m (-> (str message)
+              (str/lower-case)
+              (str/replace #"[\"'`][^\"'`\n]{0,120}[\"'`]" "\"~\"")
+              (str/replace #"[\w.\-]+(?:/[\w.\-]+)+" "<path>")
+              (str/replace #"\d+" "#")
+              (str/replace #"\s+" " ")
+              (str/trim)
+              (str/replace #"(.{90}).*" "$1"))]
+    (str (or tool-name "?") "|" m)))
 
 (defn- inline-verify-passed? [res]
   (or (true? (get-in res [:verify :ok?]))
@@ -105,6 +129,7 @@
    (let [{:keys [edit-nudge-threshold edit-stop-threshold error-window
                  error-ratio-threshold syntax-streak-threshold
                  stagnant-plan-nudge stagnant-plan-stop
+                 repeated-error-nudge repeated-error-stop
                  max-stagnant-ms pacing-nudge-ms]}
          (merge default-opts opts)
          now (long (or now-ms (System/currentTimeMillis)))
@@ -181,6 +206,22 @@
          err-ratio (if (pos? (count outcomes*))
                      (/ (double err-n) (double (count outcomes*)))
                      0.0)
+         ;; Same-failure streak: the signature of this round's first error,
+         ;; compared with the previous round's. A round with no error at all
+         ;; breaks the chain (something else moved); a round that mixes one
+         ;; failure with successes still counts, because the failure repeated.
+         round-err-sig (first (keep (fn [[req res]]
+                                      (when (= :error (:status res))
+                                        (error-signature (:tool/name req)
+                                                         (or (:error/message res)
+                                                             (:error/res res)
+                                                             (:error res)))))
+                                    pairs))
+         [err-sig* err-streak*] (if (nil? round-err-sig)
+                                  [nil 0]
+                                  (if (= round-err-sig (:err-sig tracker))
+                                    [round-err-sig (inc (long (:err-sig-streak tracker 0)))]
+                                    [round-err-sig 1]))
          thrashing? (or (>= syntax-streak* syntax-streak-threshold)
                         (and (>= (count outcomes*) error-window)
                              (>= err-ratio (double error-ratio-threshold))))
@@ -190,10 +231,32 @@
                :syntax-err-streak syntax-streak*
                :rounds-since-plan-progress stagnant*
                :nudged-reasons nudged
+               :err-sig err-sig*
+               :err-sig-streak err-streak*
                :started-at-ms started-at
                :last-progress-ms last-progress*
                :pacing-nudged? (boolean (:pacing-nudged? tracker))}]
      (cond
+       (and (>= err-streak* (long repeated-error-stop)) (some? err-sig*))
+       {:tracker base
+        :verdict :synthesize
+        :escalate? true
+        :reason :repeated-error-signature
+        :message (str "Progress guard: the same failure has now happened " err-streak*
+                      " times in a row (" err-sig* "). Stop retrying it — change approach "
+                      "(different tool, read the file, or report the blocker).")}
+
+       (and (>= err-streak* (long repeated-error-nudge))
+            (some? err-sig*)
+            (not (contains? nudged :repeated-error-signature)))
+       {:tracker (update base :nudged-reasons conj :repeated-error-signature)
+        :verdict :nudge
+        :escalate? false
+        :reason :repeated-error-signature
+        :message (str "⚠️ Progress guard: the same failure has now happened " err-streak*
+                      " times in a row (" err-sig* "). Stop retrying it — change approach: "
+                      "use a different tool, read the failing file, or report the blocker.")}
+
        stagnant-clock-hit?
        {:tracker base
         :verdict :synthesize
