@@ -39,7 +39,12 @@
    ;; Sliding no-progress clock (8 min): resets on every verified milestone
    ;; (passing test/check/build or inline verify_cmd, plan advance, non-churn
    ;; file mutation, or file delivery).
-   ;; Never kills a healthy turn mid-finish; stops genuine spins quickly.
+   ;; Stall warning (5 min): the clock rung below is the ONLY one in this ladder
+   ;; without a nudge ahead of it, which is why it accounts for 81 of 123 halts
+   ;; (66%) at a 0.0% verified outcome rate across 2283 tool calls. Warning 3
+   ;; minutes before the kill gives the model one band of rounds to change
+   ;; strategy; the kill itself stays exactly where it was.
+   :stagnant-clock-nudge-ms (* 5 60 1000)
    :max-stagnant-ms (* 8 60 1000)
    ;; One-shot finish-up pacing nudge (10 min): accelerates slow turns to wrap
    ;; up and close the deliverable instead of starting exploratory side quests.
@@ -134,6 +139,7 @@
                  error-ratio-threshold syntax-streak-threshold
                  stagnant-plan-nudge stagnant-plan-stop
                  repeated-error-nudge repeated-error-stop
+                 stagnant-clock-nudge-ms
                  max-stagnant-ms pacing-nudge-ms]}
          (merge default-opts opts)
          now (long (or now-ms (System/currentTimeMillis)))
@@ -179,6 +185,13 @@
          stagnant-clock-hit? (and (number? max-stagnant-ms)
                                   (pos? (long max-stagnant-ms))
                                   (>= stagnant-ms (long max-stagnant-ms)))
+         ;; Mutually exclusive with the hit above, so this rung cannot preempt
+         ;; any existing stop rung; it only fills the 5-8 min gap.
+         stagnant-nudge-due? (and (number? stagnant-clock-nudge-ms)
+                                  (pos? (long stagnant-clock-nudge-ms))
+                                  (>= stagnant-ms (long stagnant-clock-nudge-ms))
+                                  (not stagnant-clock-hit?)
+                                  (not (contains? (:nudged-reasons tracker) :stagnant-clock)))
          pacing-nudge-due? (and (not (:pacing-nudged? tracker))
                                 (number? pacing-nudge-ms)
                                 (pos? (long pacing-nudge-ms))
@@ -261,6 +274,23 @@
         :message (str "⚠️ Progress guard: the same failure has now happened " err-streak*
                       " times in a row (" err-sig* "). Stop retrying it — change approach: "
                       "use a different tool, read the failing file, or report the blocker.")}
+
+       ;; Stall warning — the clock rung below was the only one in this ladder
+       ;; with no nudge ahead of it: it fired 81 of 123 halts (66%) at a 0.0%
+       ;; verified outcome rate. Warn one band earlier; the kill stays put.
+       stagnant-nudge-due?
+       {:tracker (update base :nudged-reasons conj :stagnant-clock)
+        :verdict :nudge
+        :escalate? false
+        :reason :stagnant-clock
+        :message (str "⚠️ Progress guard: " (quot stagnant-ms 60000)
+                      " minutes with zero verified progress (no passing test, plan advance, new file edit, or delivery). "
+                      "More of the same tool calls will not rescue this — change approach or close the turn. Reply now with ONE of: "
+                      "(a) the concrete deliverable you did produce (file, diff, command output, answer); or "
+                      "(b) the exact blocker, what you tried, and the single next move you need from the user. "
+                      "This turn is synthesized in "
+                      (max 1 (quot (- (long max-stagnant-ms) stagnant-ms) 60000))
+                      " minutes if nothing lands.")}
 
        stagnant-clock-hit?
        {:tracker base

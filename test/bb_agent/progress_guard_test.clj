@@ -102,7 +102,8 @@
 
 (deftest doctor-accepts-max-turn-ms-config-key
   (let [check-fn @#'doctor/check-unknown-config-keys
-        res (check-fn {:max-turn-ms 900000 :max-stagnant-ms 480000 :pacing-nudge-ms 600000
+        res (check-fn {:max-turn-ms 900000 :max-stagnant-ms 480000 :stagnant-clock-nudge-ms 300000
+                       :pacing-nudge-ms 600000
                        :tools/mode :codemode :max-tool-rounds 200 :graceful-max-rounds? true})]
     (is (= :ok (:status res)) (:message res))))
 
@@ -123,15 +124,61 @@
         r4 (pg/observe-round (:tracker r3) [read-req] [read-ok] {:now-ms (+ t0 (* 13 60 1000))})
         ;; 15 min total (8 min since test with zero progress): halts with :stagnant-clock
         r5 (pg/observe-round (:tracker r4) [read-req] [read-ok] {:now-ms (+ t0 (* 15 60 1000))})]
-    (is (= :ok (:verdict r1)))
+    ;; 6 min of reads: the 5 min stall WARNING fires here now. Before v2.128.x
+    ;; this rung did not exist, so a stalled turn got nothing until the 8 min
+    ;; kill (81 of 123 halts, 0.0% verified). The kill below is unchanged.
+    (is (= :nudge (:verdict r1)))
+    (is (= :stagnant-clock (:reason r1)))
     (is (= :ok (:verdict r2)))
     (is (= (+ t0 (* 7 60 1000)) (:last-progress-ms (:tracker r2))))
+    ;; clock restarted at 7 min, but the stall warning is one-shot per TURN
+    ;; (reuses :nudged-reasons, same convention as :repeated-error-signature),
+    ;; so the pacing nudge is what fires next
     (is (= :nudge (:verdict r3)))
     (is (= :pacing-nudge (:reason r3)))
     (is (false? (:escalate? r3)))
     (is (= :ok (:verdict r4)) "pacing nudge must fire at most once per turn")
     (is (= :synthesize (:verdict r5)))
     (is (= :stagnant-clock (:reason r5)))))
+
+(deftest stagnant-clock-nudge-rung-warns-before-the-halt
+  ;; The 8 min clock was the only thing that spoke on a stalled turn, and it
+  ;; spoke by killing it: 81 of 123 halts (66%), 0.0% verified, 2283 tool calls
+  ;; burned on turns that never landed. This rung warns at 5 min with the real
+  ;; countdown attached; the halt itself stays exactly where it was.
+  (let [t0 1000000
+        read-req {:tool/name "read_file" :tool/args {:path "a.clj"}}
+        read-ok {:tool/name "read_file" :status :ok}
+        test-req {:tool/name "repl_eval" :tool/args {:action "test"}}
+        test-ok {:tool/name "repl_eval" :status :ok}
+        round (fn [t off-min]
+                (pg/observe-round t [read-req] [read-ok] {:now-ms (+ t0 (* off-min 60 1000))}))
+        tr0 (pg/new-tracker t0)
+        r4 (round tr0 4)
+        r5 (round (:tracker r4) 5)
+        r6 (round (:tracker r5) 6)
+        r8 (round (:tracker r6) 8)
+        ;; a verified milestone restarts the clock, so 6 min elapsed is silent
+        m0 (pg/observe-round tr0 [test-req] [test-ok] {:now-ms (+ t0 (* 4 60 1000))})
+        m1 (round (:tracker m0) 6)
+        ;; the band is a knob, not a constant
+        tight (pg/observe-round tr0 [read-req] [read-ok]
+                                {:now-ms (+ t0 (* 2 60 1000))
+                                 :opts {:stagnant-clock-nudge-ms (* 90 1000)}})]
+    (is (= :ok (:verdict r4)) "nothing fires below the warning threshold")
+    (is (= :nudge (:verdict r5)) "a 5 minute stall warns instead of staying silent")
+    (is (= :stagnant-clock (:reason r5)))
+    (is (false? (:escalate? r5)) "the warning must not escalate")
+    (is (re-find #"5 minutes with zero verified progress" (:message r5)))
+    (is (re-find #"synthesized in 3 minutes" (:message r5))
+        "the warning carries the real time left before the halt")
+    (is (:stagnant-clock (:nudged-reasons (:tracker r5))) "warning is recorded as spent")
+    (is (= :ok (:verdict r6)) "the warning fires at most once per turn")
+    (is (= :synthesize (:verdict r8)) "the 8 minute halt is unchanged")
+    (is (= :stagnant-clock (:reason r8)))
+    (is (true? (:escalate? r8)))
+    (is (= :ok (:verdict m1)) "a passing test inside the window suppresses the warning")
+    (is (= :nudge (:verdict tight)) "the threshold is configurable via opts")))
 
 (deftest subagent-inherits-parent-turn-deadline-ms
   (let [captured (atom nil)

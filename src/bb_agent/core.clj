@@ -1290,6 +1290,8 @@
                                         :opts (cond-> (or (:progress-guard active-cfg) {})
                                                 (contains? active-cfg :max-stagnant-ms)
                                                 (assoc :max-stagnant-ms (:max-stagnant-ms active-cfg))
+                                                (contains? active-cfg :stagnant-clock-nudge-ms)
+                                                (assoc :stagnant-clock-nudge-ms (:stagnant-clock-nudge-ms active-cfg))
                                                 (contains? active-cfg :pacing-nudge-ms)
                                                 (assoc :pacing-nudge-ms (:pacing-nudge-ms active-cfg)))})
                              _ (reset! progress-tracker (:tracker prog-res))
