@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- The rot-health gauge now answers only what the wiring can feed. `rot-health-score` carried a
+  duplicate-read penalty (3.5 each) and an error-turn penalty (4.0 each) that no production caller
+  could supply — there was no producer for either number — so both terms charged nothing while the
+  score claimed to measure them, and the one test that exercised them hand-fed the inputs. The two
+  terms are gone; the score measures window utilization and turn depth, exactly what ADR 0111
+  documents and what `core.clj` actually passes. The test now drives the real path
+  (`aw/compute-turn-telemetry`) and asserts the penalty map holds no dimension the wiring cannot
+  supply.
 - External-tool lookup is one resolver again (`src/bb_agent/kondo.clj`): KONDO_BIN, then PATH, then
   `<ancestor>/.tools/bin/clj-kondo` walking up from the cwd, then the usual package dirs. The old
   `../.tools/bin` guess was right only when the repo WAS the parent of the cwd, so from a git
