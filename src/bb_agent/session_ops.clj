@@ -152,17 +152,6 @@
     (aio/write-private-file! p (pr-str updated))
     updated))
 
-(defn clear-session-overrides!
-  "Remove all per-session runtime overrides from `session-metadata/<id>.edn`."
-  [session-id]
-  (let [p (meta-file session-id)]
-    (when-let [existing (aio/read-edn-safe p nil)]
-      (let [updated (-> existing
-                        (dissoc :session/overrides)
-                        (assoc :updated/at (str (java.time.Instant/now))))]
-        (aio/write-private-file! p (pr-str updated))
-        updated))))
-
 (defn fork-session!
   "Non-destructively fork `src-id` into `dst-id` (optional `:up-to-turn` inclusive
    count, `:overwrite?` boolean). Copies turns, metadata (with `:parent/session-id`),

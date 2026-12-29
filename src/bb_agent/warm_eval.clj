@@ -40,9 +40,6 @@
   (swap! sessions dissoc (str (or session-id "default")))
   {:ok? true :reset? true})
 
-(defn session-stats []
-  (into {} (map (fn [[k v]] [k (select-keys v [:evals :last-used-ms])]) @sessions)))
-
 (defn eval-warm!
   "Evaluate `code` inside the persistent per-session SCI sandbox on a JDK 25
    Virtual Thread with bounded timeout. Preserves `def`s and helper functions

@@ -222,25 +222,6 @@
          (aio/write-private-file! path (pr-str run))))
      run)))
 
-(defn list-eval-runs
-  "Return recent saved eval run summaries newest-first."
-  []
-  (let [dir (fs/path (evals-dir) "runs")]
-    (if-not (fs/directory? dir)
-      []
-      (->> (fs/glob dir "*.edn")
-           (sort-by str)
-           reverse
-           (take 20)
-           (mapv (fn [p]
-                   (try (edn/read-string (slurp (str p)))
-                        (catch Exception e
-                          (binding [*out* *err*]
-                            (println (str "[eval-harness] unreadable " p ": " (.getMessage e))))
-                          nil))))
-           (remove nil?)
-           vec))))
-
 (defn- scoring-issue [baseline-case candidate-case]
   (let [base (:scoring-criteria baseline-case)
         cand (:scoring-criteria candidate-case)]

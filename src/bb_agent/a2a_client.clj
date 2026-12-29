@@ -184,13 +184,3 @@
            :error (or (status-message task)
                       (str "task ended " (task-state task)))})))))
 
-(defn agent-card
-  "Fetch and parse /.well-known/agent.json. Returns the card map or an
-  error map. Never used on the tool path — probes only."
-  [base-url]
-  (let [resp (get-json (str (str/replace (or base-url "") #"/+$" "")
-                           "/.well-known/agent.json"))]
-    (cond
-      (:error resp) {:ok? false :error (:error resp)}
-      (not= 200 (:status resp)) {:ok? false :error (str "HTTP " (:status resp))}
-      :else {:ok? true :card (parse-body resp)})))

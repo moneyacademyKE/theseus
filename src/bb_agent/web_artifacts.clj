@@ -90,15 +90,6 @@
           (prune-registry!)
           art)))))
 
-(defn artifacts-for
-  "The registered artifacts of one job, newest last — the job view's
-  chips."
-  [job-id]
-  (->> (vals @registry)
-       (filter #(= (str job-id) (:job-id %)))
-       (sort-by :registered-at)
-       (mapv #(select-keys % [:artifact/id :name :bytes :caption]))))
-
 (defn lookup
   "Serve-time validation: the id must exist, the file must still be a
   regular file, not a protected secret, and the RESOLVED path must still

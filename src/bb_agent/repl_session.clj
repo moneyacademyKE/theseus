@@ -56,16 +56,6 @@
             (when (<= 1 port 65535) port))
           (catch Exception _e nil))))))
 
-(defn port-reachable?
-  "True when 127.0.0.1:`port` accepts a TCP connection within 250ms."
-  [port]
-  (when (and (integer? port) (<= 1 port 65535))
-    (try
-      (with-open [sock (java.net.Socket.)]
-        (.connect sock (java.net.InetSocketAddress. "127.0.0.1" (int port)) 250)
-        true)
-      (catch Exception _e false))))
-
 (defn- destroy-server-entry! [{:keys [proc port]}]
   (when port
     (swap! nrepl-sessions (fn [m] (into {} (remove (fn [[[p _] _]] (= p port)) m)))))

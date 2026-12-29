@@ -267,15 +267,6 @@
                                notes)]
               (recur (rest remaining) next-input next-notes next-rec))))))))
 
-(defn explain-hooks
-  "Dry-run selector showing which hooks would match `ctx` without running subprocesses."
-  [ctx opts]
-  (let [all (load-hooks opts)
-        matched (matching-hooks all ctx)]
-    {:total (count all)
-     :matched-count (count matched)
-     :matched (mapv #(select-keys % [:id :event :tool :scope :on-error :description]) matched)}))
-
 (defn format-hooks-report
   ([] (format-hooks-report {}))
   ([opts]

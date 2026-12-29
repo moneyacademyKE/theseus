@@ -8,7 +8,6 @@
    - Credential shape validation, 0600 storage, and automatic secret redaction."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
-            [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [cheshire.core :as json]
             [clojure.java.io :as io]
@@ -70,24 +69,6 @@
 
 (defn default-session-path []
   (str (fs/path (userbot-dir) "session.sqlite")))
-
-(defn default-creds-path []
-  (str (fs/path (userbot-dir) "creds.toml")))
-
-(defn write-creds!
-  "Persist validated MTProto creds as a 0600 TOML file under state/userbot/."
-  [creds]
-  (let [v (validate-creds creds)]
-    (if-not (:ok? v)
-      v
-      (let [{:keys [api-id api-hash phone]} (:creds v)
-            path (default-creds-path)
-            body (str "[channels.telegram.userbot]\n"
-                      "api_id = " api-id "\n"
-                      "api_hash = \"" api-hash "\"\n"
-                      "phone = \"" phone "\"\n")]
-        (aio/write-private-file! path body)
-        {:ok? true :path path}))))
 
 (defn import-session!
   "Import an existing grammers SqliteSession (e.g. from OpenCrabs) into

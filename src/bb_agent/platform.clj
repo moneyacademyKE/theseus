@@ -2,14 +2,11 @@
   "Cross-platform OS, path, shell, and filesystem primitives for Windows & POSIX.
 
    Centralizes OS detection, forward-slash path normalization, Windows shell
-   discovery (Git Bash / PowerShell / cmd), detached process spawning, and
-   Windows-safe tree deletion (clearing read-only attributes on .git/objects)."
+   discovery (Git Bash / PowerShell / cmd), and Windows-safe tree deletion
+   (clearing read-only attributes on .git/objects)."
   (:require [babashka.fs :as fs]
-            [babashka.process :as p]
-            [clojure.java.io :as io]
             [clojure.string :as str])
   (:import [java.io File]
-           [java.lang ProcessBuilder ProcessBuilder$Redirect]
            [java.net URI]
            [java.nio.file FileSystems Files LinkOption]))
 
@@ -245,37 +242,6 @@
                v)
         v)
       v)))
-
-(defn spawn-detached!
-  "Spawn a background command detached from stdio pipes, appending stdout/stderr
-   to `log-path`, and return the child PID string immediately."
-  [dir cmd log-path]
-  (if-not windows?
-    (let [res (p/shell {:dir dir :out :string :err :string :continue true}
-                       "bash" "-c" (str "nohup " cmd " >> " log-path " 2>&1 & echo $!"))]
-      (if (zero? (:exit res))
-        (str/trim (:out res))
-        (throw (ex-info (str "spawn failed: " (:err res)) {:exit (:exit res)}))))
-    (let [argv (bash-argv cmd)
-          log-file (let [f (io/file (str log-path))]
-                     (if (.isAbsolute f) f (io/file (str dir) (str log-path))))
-          _ (when-let [parent (.getParentFile log-file)]
-              (.mkdirs parent))
-          pb (doto (ProcessBuilder. ^java.util.List argv)
-               (.directory (io/file (str dir)))
-               (.redirectInput (ProcessBuilder$Redirect/from (File. "NUL")))
-               (.redirectErrorStream true)
-               (.redirectOutput (ProcessBuilder$Redirect/appendTo log-file)))
-          _ (when-let [exe (current-bb-exe)]
-              (let [env (.environment pb)
-                    bb-dir (str (fs/parent exe))
-                    path-k (or (first (filter #(= "PATH" (str/upper-case (str %))) (keys env)))
-                               "PATH")
-                    cur (or (.get env path-k) "")]
-                (when-not (str/includes? (str/lower-case cur) (str/lower-case bb-dir))
-                  (.put env path-k (if (str/blank? cur) bb-dir (str bb-dir File/pathSeparator cur))))))
-          proc (.start pb)]
-      (str (.pid proc)))))
 
 ;; ----------------------------------------------------- filesystem utilities
 
