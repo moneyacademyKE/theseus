@@ -16,10 +16,11 @@
        patch_file, apply_patch)
      - a workflow whose inner calls wrote a file
 
-   A memoized workflow that itself wrote bumps the epoch, so re-running it is
-   refused (the double-apply hazard) while a re-run after an unrelated edit is
-   allowed. Shell-side writes sit outside the epoch's model: a memo replays a
-   receipt, it never claims the receipt is fresh.
+   A memoized workflow that itself wrote bumps the epoch when it is recorded,
+   so its own receipt stays replayable: the second run of a writing script
+   hands back its receipt instead of applying the write twice (the
+   double-apply hazard). A re-run after any OTHER edit sees a bumped epoch
+   and is allowed to execute again.
 
    The tracker is a plain map held in an atom by the turn loop, so it dies
    with the turn and leaves no state behind.")
