@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- External-tool lookup is one resolver again (`src/bb_agent/kondo.clj`): KONDO_BIN, then PATH, then
+  `<ancestor>/.tools/bin/clj-kondo` walking up from the cwd, then the usual package dirs. The old
+  `../.tools/bin` guess was right only when the repo WAS the parent of the cwd, so from a git
+  worktree (`<repo>/.worktree/<name>`) every clj-kondo caller missed: the graph suites died with
+  `IOException: Cannot run program "clj-kondo"` (21 failures) and repo-map NPE'd on the empty
+  output (18 errors). Phantom reds whose cause was a path, not a bug.
+- `graph_changes`, `code_graph` and `graph_store` shell that resolver instead of the bare
+  `clj-kondo` name, and refuse with an error naming the search when the tool is absent.
+- The same lookup had been copy-pasted five times (bb.edn `lint`, bb.edn `test:fast:internal`,
+  the sensor loop, `test_fast_test`, the e2e kondo test); all of them now delegate to the one module.
+
+### Tests
+- `kondo_resolver_test`: precedence, the ancestor walk (including a real temp worktree layout), and
+  the refusal text.
+- `blood_tasks_wire_test`: the file-order check anchors on task definitions rather than bare task
+  names, so the `test:bb-agent-live` docstring mentioning blood:sync no longer reads as an ordering
+  violation.
 
 ## v2.128.0 - 2026-12-29
 
