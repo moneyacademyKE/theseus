@@ -6,6 +6,7 @@
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.compression :as compression]
             [bb-agent.cost-guard :as cost-guard]
+            [bb-agent.call-memo :as call-memo]
             [bb-agent.doom-loop :as doom-loop]
             [bb-agent.error-classifier :as ec]
             [bb-agent.fallback :as fallback]
@@ -676,6 +677,7 @@
         doom-tracker (atom (doom-loop/new-tracker))
         progress-tracker (atom (progress-guard/new-tracker))
         repeat-tracker (tool-repeat/create-tracker)
+        memo-tracker (atom (call-memo/new-tracker))
         infered-tier (atom (:infered/tier cfg))
         tool-error-streak (atom 0)
         auto-hybrid-fired? (atom false)
@@ -1107,7 +1109,13 @@
                           (fn [{:keys [results cache exp]} req]
                             (let [tname (:tool/name req)
                                   k [tname (canonical-args (:tool/args req))]
-                                  cacheable? (contains? cacheable-read-tools tname)]
+                                  cacheable? (contains? cacheable-read-tools tname)
+                                  ;; Turn-scoped memo (issue #58): an identical
+                                  ;; `run_workflow` that already ran this turn, with
+                                  ;; nothing changed since, replays its receipt
+                                  ;; instead of re-deriving what it already proved.
+                                  memo-hit (when (call-memo/memoizable? tname)
+                                             (call-memo/replay @memo-tracker tname k))]
                               (cond
                                 (or (turn-cancelled? active-cfg) (deadline-expired?))
                                 (do (safe-emit active-cfg {:status :tool/done :tool tname :args {:ok? false :cancelled? true}})
@@ -1119,6 +1127,18 @@
                                                      :error/message (if (deadline-expired?)
                                                                       "Skipped: turn wall-clock deadline reached."
                                                                       "Skipped: turn cancelled.")})
+                                     :cache cache
+                                     :exp exp})
+
+                                ;; Memo replay (issue #58) comes first: the receipt
+                                ;; IS the proof. Handing it back costs no
+                                ;; round-trip and teaches the model to cite it
+                                ;; rather than re-derive it.
+                                memo-hit
+                                (do (safe-emit active-cfg {:status :tool/call :tool tname :args (:tool/args req)})
+                                    (safe-emit active-cfg {:status :tool/done :tool tname :args {:ok? true :cached? true :loop-guard :repeat-cached}})
+                                    {:results (conj results
+                                                    (call-memo/replayed-result tname memo-hit))
                                      :cache cache
                                      :exp exp})
 
@@ -1174,6 +1194,7 @@
                                     (let [result (tool/handle-tool-request req (assoc round-cfg :security/exposure exp))
                                           [exp* _scan] (sec/note-exposure exp tname result)]
                                       (reset! heartbeat (System/currentTimeMillis))
+                                      (reset! memo-tracker (call-memo/note-call! @memo-tracker tname k result))
                                       (safe-emit active-cfg {:status :tool/done
                                                              :tool tname
                                                              :args {:ok? (= :ok (:status result))}})

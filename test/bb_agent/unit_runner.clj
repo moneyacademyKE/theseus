@@ -97,6 +97,7 @@
             [bb-agent.tool-name-heal-test]
             [bb-agent.tool-repeat-test]
             [bb-agent.progress-guard-test]
+            [bb-agent.call-memo-test]
             [bb-agent.instagram-watch-test]
             [bb-agent.read-state-test]
             [bb-agent.bash-failure-test]
@@ -416,6 +417,7 @@
                      'bb-agent.tool-name-heal-test
                      'bb-agent.tool-repeat-test
                      'bb-agent.progress-guard-test
+                     'bb-agent.call-memo-test
                      'bb-agent.instagram-watch-test
                      'bb-agent.read-state-test
                      'bb-agent.bash-failure-test
