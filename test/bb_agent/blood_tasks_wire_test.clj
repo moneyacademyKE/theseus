@@ -169,9 +169,12 @@
 
 (deftest blood-tasks-follow-blood-repl-in-the-file-test
   (let [text (bb-edn-text)
-        i-repl (str/index-of text "blood:repl")
-        i-sync (str/index-of text "blood:sync")
-        i-watch (str/index-of text "blood:watch")
+        ;; Anchor on the task DEFINITIONS, not bare names: a docstring that
+        ;; mentions blood:sync (test:bb-agent-live does) is not a definition
+        ;; and must not read as a file-order violation.
+        i-repl (str/index-of text " blood:repl {")
+        i-sync (str/index-of text " blood:sync {")
+        i-watch (str/index-of text " blood:watch {")
         i-e2e (str/index-of text "   test:e2e:all {:doc")]
     (is (some? i-repl))
     (is (some? i-sync))
