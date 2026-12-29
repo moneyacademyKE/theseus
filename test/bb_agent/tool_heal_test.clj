@@ -126,7 +126,7 @@
   (let [names (set (map #(get-in % [:function :name]) tools/definitions))]
     (is (every? names (keys (common/arg-schema)))
         "every declared tool has a schema entry derived from tools/definitions")
-    (is (= #{:path :content :append? :create-dirs?}
+    (is (= #{:path :content :append? :create-dirs? :verify_cmd}
            (set (keys (get (common/arg-schema) "write_file")))))))
 
 (deftest heal-never-touches-a-path-or-content-string

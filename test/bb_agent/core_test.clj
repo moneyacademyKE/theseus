@@ -188,7 +188,7 @@
            "the turn is not marked failed")
        (is (str/includes? (all-text requests) "no answer and no tool calls")
            "the model must SEE the converge warning")
-       (is (str/includes? (all-text requests) "Empty round 1 of 1"))))))
+       (is (str/includes? (all-text requests) (str "Empty round 1 of " (dec (long (deref (ns-resolve (quote bb-agent.core) (quote default-reasoning-nudge-threshold))))))))))))
 
 (deftest persistent-empty-rounds-end-the-turn
   (with-temp-home

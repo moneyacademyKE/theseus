@@ -139,7 +139,7 @@
                            :session/id "re-test"
                            :reasoning-effort "high"
                            :providers {:infered-local {:base-url "http://127.0.0.1:8790/v1"}}}
-                          "hi")
+                          "forward the reasoning setting through core")
           (is (= "high" (:reasoning-effort @seen)))))
       (finally
         (fs/delete-tree home)))))

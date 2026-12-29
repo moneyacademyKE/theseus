@@ -175,7 +175,8 @@
         edit-req (set (get-in by-name ["edit_file" :parameters :required]))
         search-props (get-in by-name ["search" :parameters :properties])]
     (is (contains? edit-props "edits"))
-    (is (= #{"path"} edit-req))
+    (is (contains? edit-props "files"))
+    (is (empty? edit-req) "path is one of two accepted shapes (single or batched), so it is not unconditionally required")
     (is (contains? search-props "context_lines"))
     (is (contains? search-props "case_insensitive"))
     (is (= 50 (get-in search-props ["max_results" :maximum])))
