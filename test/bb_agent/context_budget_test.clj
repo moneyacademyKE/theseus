@@ -1,6 +1,7 @@
 (ns bb-agent.context-budget-test
   "Red/green TDD tests for v1.23.0 7-Slot Context Budget, Prompt-Cache Stability & Rot Guard."
-  (:require [bb-agent.context-budget :as cb]
+  (:require [bb-agent.autonomy-wiring :as aw]
+            [bb-agent.context-budget :as cb]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest accounts-seven-slots-and-computes-economics
@@ -50,11 +51,24 @@
   (let [history [{:id "h1" :role :tool :content (apply str (repeat 3000 "err ")) :tokens 2200 :file "a.clj" :pinned? false}
                  {:id "h2" :role :tool :content "dup read" :tokens 2200 :file "a.clj" :pinned? false}
                  {:id "h3" :role :user :content "goal" :tokens 100 :pinned? true}
-                 {:id "h4" :role :assistant :content "ok" :tokens 1500 :error? true}]
-        rot (cb/rot-health-score {:total-tokens 6200 :window-tokens 8000 :turns 28
-                                  :duplicate-reads 6 :error-turns 8})]
-    (is (contains? #{:warning :critical} (:band rot)))
-    (is (< (:score rot) 75))
+                 {:id "h4" :role :assistant :content "ok" :tokens 1500 :error? true}]]
     (let [evict (cb/plan-evictions history {:target-free-tokens 2500})]
       (is (pos? (count (:evict-ids evict))))
       (is (not (some #{"h3"} (:evict-ids evict)))))))
+
+(deftest rot-score-answers-only-what-the-turn-wiring-measures
+  (let [slots {:system "You are Theseus."
+               :rules "No new deps."
+               :tools (apply str (repeat 2000 "schema "))
+               :repo-map "(ns bb-agent.core)"
+               :memory "User prefers brevity."
+               :history [{:role :user :content "fix the bug"}]
+               :scratchpad ""}
+        heavy (aw/compute-turn-telemetry slots {:window-tokens 4000 :turns 40})
+        light (aw/compute-turn-telemetry slots {:window-tokens 200000 :turns 1})]
+    (is (contains? #{:healthy :warning :critical} (get-in heavy [:rot :band])))
+    (is (= #{:utilization :turns} (set (keys (get-in heavy [:rot :penalties]))))
+        "the score may only claim the dimensions the live wiring supplies")
+    (is (> (get-in light [:rot :score]) (get-in heavy [:rot :score]))
+        "a packed context with a deep turn stack must read as worse health")
+    (is (= :healthy (get-in light [:rot :band])))))

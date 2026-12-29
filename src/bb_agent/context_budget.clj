@@ -135,15 +135,21 @@
      :savings-pct savings}))
 
 (defn rot-health-score
-  "Score context health 0-100 (100 = crisp) from utilization, turns, duplicate reads, and error loops."
-  [{:keys [total-tokens window-tokens turns duplicate-reads error-turns]
-    :or {total-tokens 0 window-tokens 200000 turns 0 duplicate-reads 0 error-turns 0}}]
+  "Score context health 0-100 (100 = crisp) from window utilization and turn depth.
+
+  ADR 0111 defines the score as turn depth + utilization, and those are exactly
+  the two inputs the live wiring supplies (core.clj passes the real turn count).
+  A duplicate-read penalty (3.5 each) and an error-turn penalty (4.0 each) used
+  to sit here as well, but nothing in production could feed either: no
+  producer for either number existed, so both terms charged nothing while the
+  score claimed to measure them. A dimension with no producer is not a
+  dimension, it is a lie wearing the shape of a feature."
+  [{:keys [total-tokens window-tokens turns]
+    :or {total-tokens 0 window-tokens 200000 turns 0}}]
   (let [util (/ (double (max 0 total-tokens)) (max 1 window-tokens))
         pen-util (* 40.0 (max 0.0 (- util 0.35)))
         pen-turns (* 1.2 (max 0 (- (long turns) 10)))
-        pen-dups (* 3.5 (max 0 (long duplicate-reads)))
-        pen-errs (* 4.0 (max 0 (long error-turns)))
-        score (long (max 0 (min 100 (Math/round (- 100.0 pen-util pen-turns pen-dups pen-errs)))))
+        score (long (max 0 (min 100 (Math/round (- 100.0 pen-util pen-turns)))))
         band (cond
                (>= score 75) :healthy
                (>= score 45) :warning
@@ -151,7 +157,7 @@
     {:score score
      :band band
      :utilization util
-     :penalties {:utilization pen-util :turns pen-turns :duplicates pen-dups :errors pen-errs}}))
+     :penalties {:utilization pen-util :turns pen-turns}}))
 
 (defn plan-evictions
   "Select unpinned older/heavy history items to evict or compact to free `target-free-tokens`."
