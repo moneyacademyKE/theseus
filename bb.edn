@@ -186,6 +186,13 @@
                                                                           'bb-agent.skill-readiness-test
                                                                           'bb-agent.telegram-docs-test)]
                                      (when (pos? (+ fail error)) (System/exit 1)))}
+     test:bb-agent-live {:doc "Live subprocess smoke tests for blood:sync and blood:watch; excluded from test:bb-agent because they spawn real tasks and real binaries."
+                        :extra-paths ["test"]
+                        :requires ([bb-agent.blood-sync-live-test]
+                                   [bb-agent.blood-watch-live-test])
+                        :task (do (require 'clojure.test)
+                                  (clojure.test/run-tests 'bb-agent.blood-sync-live-test
+                                                          'bb-agent.blood-watch-live-test))}
      test:bb-agent {:doc "Run bb_agent unit tests (notify listener, brain, autonomy)."
                     :requires ([bb-agent.unit-runner :as unit])
                     :task (unit/run-unit!)}

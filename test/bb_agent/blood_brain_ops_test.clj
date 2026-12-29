@@ -4,7 +4,8 @@
   The kernel is opt-in in both tools, mirroring :include-scan?: the default
   three doctor probes and three bench rows stay exactly what they were, and the
   brain probe and brain row are reachable with no binary on disk."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-bench :as bench]
             [bb-agent.blood-brain-search :as bbrain]
             [bb-agent.blood-doctor :as doctor]
@@ -65,7 +66,7 @@
       (t/is (= (boolean (bbrain/available? {})) (boolean ((:available probe))))))))
 
 (deftest doctor-brain-probe-invokes-the-version-verb
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [probe (last (doctor/default-probes {:include-brain? true
                                               :brain {:bin "/bin/echo"}}))
           r ((:probe probe))]
@@ -73,7 +74,7 @@
       (t/is (zero? (:exit r))))))
 
 (deftest doctor-brain-probe-reports-a-nonzero-exit
-  (when (bench/available? "/bin/false")
+  (live (bench/available? "/bin/false")
     (let [probe (last (doctor/default-probes {:include-brain? true
                                               :brain {:bin "/bin/false"}}))
           r ((:probe probe))]
@@ -93,7 +94,7 @@
     (t/is (re-find #"binary not found" (:detail row)))))
 
 (deftest doctor-include-brain-live-probe-passes-when-available
-  (when (bbrain/available? {})
+  (live (bbrain/available? {})
     (testing "the installed blood-brain-search answers the version probe"
       (let [rep (doctor/doctor! {:include-brain? true})
             row (last (:checks rep))]
@@ -143,7 +144,7 @@
     (t/is (= (bbrain/resolve-bin {}) (:bin r)))))
 
 (deftest bench-brain-search-brain-bin-wins-over-resolver
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-brain-search! {:brain-bin "/bin/echo" :n 2})]
       (t/is (= "/bin/echo" (:bin r)))
       (t/is (= brain-bench-label (:label r))))))
@@ -151,7 +152,7 @@
 (deftest bench-brain-search-times-a-real-binary
   ;; /bin/echo stands in for the kernel: a process-seam smoke test that does not
   ;; depend on the native Blood binary being installed.
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-brain-search! {:brain-bin "/bin/echo" :n 3})]
       (t/is (true? (:ok? r)))
       (t/is (nil? (:error r)))
@@ -162,11 +163,11 @@
       (t/is (<= (:min (:stats r)) (:max (:stats r)))))))
 
 (deftest bench-brain-search-defaults-to-five-samples
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (t/is (= 5 (:samples (:stats (bench/bench-brain-search! {:brain-bin "/bin/echo"})))))))
 
 (deftest bench-brain-search-honors-the-samples-alias
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (t/is (= 2 (:samples (:stats (bench/bench-brain-search! {:brain-bin "/bin/echo"
                                                              :samples 2})))))))
 
@@ -195,7 +196,7 @@
       (finally (fs/delete-tree dir)))))
 
 (deftest bench-brain-search-nonzero-exit-is-reported
-  (when (bench/available? "/bin/false")
+  (live (bench/available? "/bin/false")
     (let [r (bench/bench-brain-search! {:brain-bin "/bin/false" :n 1})]
       (t/is (false? (:ok? r)))
       (t/is (= :nonzero-exit (:error r)))
@@ -226,7 +227,7 @@
     (t/is (= :binary-missing (:error (last results))))))
 
 (deftest compare-hybrid-include-brain-times-a-real-binary
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [results (bench/compare-hybrid! {:n 2
                                           :include-brain? true
                                           :brain-bin "/bin/echo"})
@@ -238,7 +239,7 @@
       (t/is (= 2 (:samples (:stats row)))))))
 
 (deftest compare-hybrid-include-scan-and-brain-append-in-order
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [results (bench/compare-hybrid! {:n 1
                                           :include-scan? true
                                           :include-brain? true
@@ -250,7 +251,7 @@
       (t/is (= :binary-missing (:error (last results)))))))
 
 (deftest compare-hybrid-include-brain-appends-after-a-custom-plan
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [results (bench/compare-hybrid! {:n 1
                                           :plan (array-map "theseus" {:bin "/bin/echo" :args []})
                                           :include-brain? true
@@ -259,7 +260,7 @@
       (t/is (every? :ok? results)))))
 
 (deftest compare-hybrid-include-brain-row-renders-through-format-comparison
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [out (bench/format-comparison
                (bench/compare-hybrid! {:n 1 :include-brain? true :brain-bin "/bin/echo"}))]
       (t/is (str/includes? out brain-bench-label))

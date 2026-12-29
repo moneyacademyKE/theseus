@@ -1,6 +1,7 @@
 (ns bb-agent.bloodbender-wire-test
   "Tests for `bb blood:repl` -> `bloodbender` delegation and legacy fallback (ADR 0317)."
-  (:require [babashka.process :as p]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.process :as p]
             [bb-agent.bloodbender :as bender]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -20,7 +21,7 @@
   (is (false? (bender/should-delegate? {:bin "/bin/sh"} {"BLOOD_REPL_LEGACY" "1"}))))
 
 (deftest bb-blood-repl-delegates-live-when-bloodbender-installed-test
-  (when (bender/available?)
+  (live (bender/available?)
     (testing "`bb blood:repl --version` delegates to bloodbender"
       (let [r (p/shell {:out :string :err :string :continue true} "bb" "blood:repl" "--version")]
         (is (= 0 (:exit r)))

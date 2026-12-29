@@ -1,5 +1,6 @@
 (ns bb-agent.blood-unison-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-unison :as bu]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -95,7 +96,7 @@
     (str f)))
 
 (deftest ^{:live? true} live-smoke-test
-  (when (bu/available?)
+  (live (bu/available?)
     (testing "version prints a bloodunison banner"
       (let [r (bu/version)]
         (is (true? (:ok? r)))

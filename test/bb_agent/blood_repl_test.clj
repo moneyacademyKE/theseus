@@ -1,5 +1,6 @@
 (ns bb-agent.blood-repl-test
-  (:require [bb-agent.blood-repl :as br]
+  (:require [bb-agent.test-support :refer [live]]
+            [bb-agent.blood-repl :as br]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -210,7 +211,7 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest live-smoke-test
-  (when (br/available?)
+  (live (br/available?)
     (let [opts {:timeout 120000}
           s (br/new-session)
           r1 (br/eval! s "pub fn triple(n: i64) -> i64 { n * 3 }" opts)

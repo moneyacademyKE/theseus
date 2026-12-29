@@ -1,5 +1,6 @@
 (ns bb-agent.blood-file-search-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-file-search :as bfs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -71,7 +72,7 @@
 
 (deftest native-search-and-parity-test
   (is (bfs/available?) "expected native blood-file-search binary to be installed")
-  (when (bfs/available?)
+  (live (bfs/available?)
     (with-tmp-dir
       (fn [dir]
         (seed-corpus! dir)
@@ -121,7 +122,7 @@
           (is (= 2 (get-in fallback [:data :files_scanned])))
           (is (= 3 (get-in fallback [:data :total_matches])))
           (is (false? (get-in fallback [:data :truncated])))
-          (when (bfs/available?)
+          (live (bfs/available?)
             (let [native (bfs/search! dir "needle")]
               (is (:ok? native))
               (is (= :blood (:engine native)))
@@ -133,7 +134,7 @@
           (is (= 2 (get-in fallback [:data :total_matches])))
           (is (= 1 (count (get-in fallback [:data :matches]))))
           (is (true? (get-in fallback [:data :truncated])))
-          (when (bfs/available?)
+          (live (bfs/available?)
             (let [native (bfs/search! dir "needle" {:limit 1})]
               (is (:ok? native))
               (is (= (:data native) (:data fallback))))))))))

@@ -5,7 +5,8 @@
    - blood-session-scan recurses into nested archive directories (native + fallback)
    - blood-brain-search boosts exact multi-word phrases and pins the exact-phrase line
    - Turn-0 prompt blocks surface all 3 native Blood fast-path kernels"
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-brain-search :as bbs]
             [bb-agent.blood-codegraph :as bcg]
             [bb-agent.blood-session-scan :as bscan]
@@ -62,7 +63,7 @@
           (is (= 2 (get-in r [:data :files])))
           (is (= 1 (get-in r [:data :errors])))
           (is (= 1 (get-in r [:data :denied])))))
-      (when (bscan/available?)
+      (live (bscan/available?)
         (testing "Native Blood binary recurses into nested directories"
           (let [r (bscan/scan! root)]
             (is (true? (:ok? r)))
@@ -74,7 +75,7 @@
         (fs/delete-tree root)))))
 
 (deftest blood-brain-search-boosts-exact-phrase-and-pins-line-test
-  (when (bbs/available?)
+  (live (bbs/available?)
     (let [root (str (fs/create-temp-dir {:prefix "corpus-phrase-test-"}))]
       (try
         (spit (str (fs/path root "scattered.md"))

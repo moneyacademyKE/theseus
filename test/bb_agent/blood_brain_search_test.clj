@@ -1,5 +1,6 @@
 (ns bb-agent.blood-brain-search-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-brain-search :as bbs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -38,7 +39,7 @@
     (is (str/includes? (bbs/format-results r) "failed"))))
 
 (deftest native-and-fallback-agree-on-top-hit-test
-  (when (bbs/available?)
+  (live (bbs/available?)
     (with-tmp-dir
       (fn [dir]
         (spit (str (fs/path dir "class-of-defect.md")) "# Class of defect repair\nFix the whole class.\n")

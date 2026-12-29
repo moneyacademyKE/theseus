@@ -1,5 +1,6 @@
 (ns bb-agent.blood-bench-scan-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-bench :as bench]
             [bb-agent.blood-session-scan :as bscan]
             [clojure.string :as str]
@@ -47,7 +48,7 @@
     (t/is (= (bscan/resolve-bin {}) (:bin r)))))
 
 (deftest bench-session-scan-scan-bin-wins-over-resolver
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-session-scan! {:scan-bin "/bin/echo" :n 2})]
       (t/is (= "/bin/echo" (:bin r)))
       (t/is (= "blood-session-scan" (:label r))))))
@@ -55,7 +56,7 @@
 (deftest bench-session-scan-times-a-real-binary
   ;; /bin/echo stands in for the scanner binary: a process-seam smoke test that
   ;; does not depend on the native Blood binary being installed.
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-session-scan! {:scan-bin "/bin/echo" :n 3})]
       (t/is (true? (:ok? r)))
       (t/is (nil? (:error r)))
@@ -66,12 +67,12 @@
       (t/is (<= (:min (:stats r)) (:max (:stats r)))))))
 
 (deftest bench-session-scan-defaults-to-five-samples
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-session-scan! {:scan-bin "/bin/echo"})]
       (t/is (= 5 (:samples (:stats r)))))))
 
 (deftest bench-session-scan-honors-samples-alias
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-session-scan! {:scan-bin "/bin/echo" :samples 2})]
       (t/is (= 2 (:samples (:stats r)))))))
 
@@ -100,7 +101,7 @@
       (finally (fs/delete-tree dir)))))
 
 (deftest bench-session-scan-nonzero-exit-is-reported
-  (when (bench/available? "/bin/false")
+  (live (bench/available? "/bin/false")
     (let [r (bench/bench-session-scan! {:scan-bin "/bin/false" :n 1})]
       (t/is (false? (:ok? r)))
       (t/is (= :nonzero-exit (:error r)))
@@ -131,7 +132,7 @@
     (t/is (= :binary-missing (:error (last results))))))
 
 (deftest compare-hybrid-include-scan-times-a-real-scan-binary
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [results (bench/compare-hybrid! {:n 2
                                           :include-scan? true
                                           :scan-bin "/bin/echo"})
@@ -147,12 +148,12 @@
                                         :plan (array-map "theseus" {:bin "/bin/echo" :args []})
                                         :include-scan? true
                                         :scan-bin "/bin/echo"})]
-    (when (bench/available? "/bin/echo")
+    (live (bench/available? "/bin/echo")
       (t/is (= ["theseus" "blood-session-scan"] (mapv :label results)))
       (t/is (every? :ok? results)))))
 
 (deftest compare-hybrid-include-scan-rows-render-through-format-comparison
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [out (bench/format-comparison
                (bench/compare-hybrid! {:n 1
                                        :include-scan? true

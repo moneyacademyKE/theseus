@@ -1,6 +1,7 @@
 (ns bb-agent.unit-runner
   "Explicit unit suite roster and execution order."
-  (:require [clojure.test :as t]
+  (:require [bb-agent.test-support :as sup]
+            [clojure.test :as t]
             [bb-agent.clean-test]
             [bb-agent.telegram-flow-test]
             [bb-agent.tool-goal-test]
@@ -320,9 +321,11 @@
             [bb-agent.runtime-limits-advertisement-test]
             [bb-agent.blood-unison-repl-test]
             [bb-agent.blood-unison-session-test]
-            [bb-agent.blood-unison-repl-surface-test]))
+            [bb-agent.blood-unison-repl-surface-test]
+            [bb-agent.test-support-live-test]))
 
 (defn run-unit! []
+  (sup/reset-skips!)
   (let [{:keys [fail error]}
         (t/run-tests 'bb-agent.clean-test
                      'bb-agent.telegram-flow-test
@@ -643,5 +646,7 @@
                      'bb-agent.runtime-limits-advertisement-test
                      'bb-agent.blood-unison-repl-test
                      'bb-agent.blood-unison-session-test
-                     'bb-agent.blood-unison-repl-surface-test)]
+                     'bb-agent.blood-unison-repl-surface-test
+                     'bb-agent.test-support-live-test)]
+    (println (sup/skip-suffix (sup/skip-count)))
     (when (pos? (+ fail error)) (System/exit 1))))

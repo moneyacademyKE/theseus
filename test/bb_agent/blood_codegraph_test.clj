@@ -1,5 +1,6 @@
 (ns bb-agent.blood-codegraph-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-codegraph :as bcg]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -36,7 +37,7 @@
     (is (str/includes? (bcg/format-summary r) "failed"))))
 
 (deftest native-and-fallback-agree-on-counts-and-callers-test
-  (when (bcg/available?)
+  (live (bcg/available?)
     (with-tmp-dir
       (fn [dir]
         (spit (str (fs/path dir "demo.clj")) sample-clj)

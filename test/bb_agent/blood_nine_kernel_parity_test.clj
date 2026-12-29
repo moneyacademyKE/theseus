@@ -3,7 +3,8 @@
   (`blood-coords`, `blood-file-search`, `blood-usage-stats`, `blood-shell-lexer`)
   plus `blood-codegraph` across blood_doctor, blood_bench, blood_health_watch,
   and blood_chat."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-bench :as bench]
             [bb-agent.blood-chat :as chat]
             [bb-agent.blood-coords :as bcoords]
@@ -99,7 +100,7 @@
         (is (= label (:label r)))
         (is (false? (:ok? r)))
         (is (= :binary-missing (:error r)))))
-    (when (bench/available? "/bin/echo")
+    (live (bench/available? "/bin/echo")
       (testing (str label " real process timing")
         (let [r (bench-fn {bin-key "/bin/echo" :n 2})]
           (is (= label (:label r)))
@@ -107,7 +108,7 @@
           (is (= 2 (:samples (:stats r)))))))))
 
 (deftest bench-compare-hybrid-all-kernels-produces-ten-rows
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [echo-bins {"theseus" {:bin "/bin/echo" :args ["v"]}
                      "bloodbankai" {:bin "/bin/echo" :args ["help"]}
                      "bloodunison" {:bin "/bin/echo" :args ["version"]}}
@@ -177,7 +178,7 @@
         (fs/delete-tree dir)))))
 
 (deftest watch-check!-detects-regression-on-ten-row-all-kernel-baseline
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [dir (fs/create-temp-dir {:prefix "blood-watch-9k-live-"})
           path (str (fs/path dir "baseline.edn"))
           labels ["theseus" "bloodbankai" "bloodunison"

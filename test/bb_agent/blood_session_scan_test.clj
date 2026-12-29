@@ -1,5 +1,6 @@
 (ns bb-agent.blood-session-scan-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-session-scan :as scan]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -47,7 +48,7 @@
     (is (str/includes? (scan/format-summary r) "failed"))))
 
 (deftest native-and-fallback-agree-exact-counts-test
-  (when (scan/available?)
+  (live (scan/available?)
     (with-tmp-dir
       (fn [dir]
         (spit (str (fs/path dir "a.edn")) sample-edn)

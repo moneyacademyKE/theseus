@@ -5,7 +5,8 @@
   are all reachable through injected thunks, so they run unconditionally. The
   live-binary pass is guarded by availability: it asserts shape and arithmetic,
   never a specific version string or millisecond figure."
-  (:require [bb-agent.blood-bankai :as bankai]
+  (:require [bb-agent.test-support :refer [live]]
+            [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-unison :as unison]
             [clojure.string :as str]
@@ -238,7 +239,7 @@
 ;; live binaries on this machine, guarded by availability
 
 (deftest live-check-when-bloodbankai-is-present
-  (when (bankai/available?)
+  (live (bankai/available?)
     (testing "the installed bloodbankai answers both doctor probes"
       (let [rows [{:label "live bankai help" :probe #(bankai/run-cmd! doctor/bankai-identity-args {})}
                   {:label "live bankai presets" :probe #(bankai/formula-presets)}]]
@@ -252,7 +253,7 @@
             (is (and (string? (:detail r)) (not (str/blank? (:detail r)))) label)))))))
 
 (deftest live-check-when-bloodunison-is-present
-  (when (unison/available?)
+  (live (unison/available?)
     (testing "the installed bloodunison answers the version probe"
       (let [r (doctor/check-binary! "live unison version" #(unison/available?) #(unison/version))]
         (is (not= :missing (:status r)))
@@ -263,7 +264,7 @@
         (is (string? (:detail r)))))))
 
 (deftest live-doctor-report-renders-on-this-machine
-  (when (or (bankai/available?) (unison/available?))
+  (live (or (bankai/available?) (unison/available?))
     (let [report (doctor/doctor!)
           text (doctor/format-report report)]
       (is (= 3 (:total report)))

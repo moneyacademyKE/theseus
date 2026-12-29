@@ -1,5 +1,6 @@
 (ns bb-agent.blood-usage-stats-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-usage-stats :as stats]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -57,7 +58,7 @@
     (is (str/includes? (stats/format-summary r) "failed"))))
 
 (deftest native-and-fallback-agree-on-both-formats-test
-  (when (stats/available?)
+  (live (stats/available?)
     (with-tmp-dir
       (fn [dir]
         (testing "real Theseus vector usage.edn schema"

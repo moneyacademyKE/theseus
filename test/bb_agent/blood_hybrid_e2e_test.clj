@@ -32,7 +32,8 @@
 
   The live part only ever creates directories under the system temp root and
   deletes them again; it reads binaries, it never mutates the repo."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-bench :as bench]
             [bb-agent.blood-brain-search :as bbrain]
@@ -412,7 +413,7 @@
         (fs/delete-tree dir)))))
 
 (deftest live-bankai-store-round-trip-in-a-temp-workspace
-  (when (binaries-available?)
+  (live (binaries-available?)
     (with-temp-workspace
       (fn [dir]
         (let [init (bankai/init! {:cwd dir})
@@ -438,7 +439,7 @@
             (is (true? (:ok? primed)) (str "prime failed: " (:err primed)))))))))
 
 (deftest live-blood-verify-hashes-and-lsp-checks-a-file
-  (when (binaries-available?)
+  (live (binaries-available?)
     (with-temp-workspace
       (fn [dir]
         (let [hashed (bv/content-hash "42")
@@ -466,7 +467,7 @@
             (is (not (:clean? lsp-bad)))))))))
 
 (deftest live-blood-repl-defines-then-asserts
-  (when (binaries-available?)
+  (live (binaries-available?)
     (let [session (brepl/new-session {})
           defined (brepl/eval! session "pub fn triple(n: i64) -> i64 { n + n + n }")
           next-session (:session defined)
@@ -481,7 +482,7 @@
             (str "assert eval failed: " (:err asserted) (:out asserted)))))))
 
 (deftest live-blood-doctor-reports-ok
-  (when (binaries-available?)
+  (live (binaries-available?)
     (with-temp-workspace
       (fn [dir]
         (bankai/init! {:cwd dir})
@@ -498,7 +499,7 @@
             (is (not (str/includes? text "DEGRADED")))))))))
 
 (deftest live-blood-bench-renders-a-non-empty-comparison
-  (when (binaries-available?)
+  (live (binaries-available?)
     (let [results (bench/compare-hybrid! {:n 2})
           table (bench/format-comparison results)]
       (testing "the trio is compared"
@@ -514,7 +515,7 @@
         (is (str/includes? table "speedup")))
       (testing "a binary that is on disk is never reported missing"
         (doseq [r results]
-          (when (bench/available? (:bin r))
+          (live (bench/available? (:bin r))
             (is (not= :binary-missing (:error r)))))))))
 
 ;; ---------------------------------------------------------------------------
@@ -816,7 +817,7 @@
 ;; ---------------------------------------------------------------------------
 
 (deftest live-blood-doctor-probes-the-scan-and-brain-kernels-on-request
-  (when (binaries-available?)
+  (live (binaries-available?)
     (with-temp-workspace
       (fn [dir]
         (bankai/init! {:cwd dir})

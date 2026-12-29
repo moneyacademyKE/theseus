@@ -7,7 +7,8 @@
 
   Character literals for quote and backslash are built with `char` so the test
   inputs stay readable instead of turning into escape soup."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-unison-repl :as ur]
             [cheshire.core :as json]
             [bb-agent.blood-unison-session :as ses]
@@ -143,7 +144,7 @@
       (is (empty? (ses/sessions)) "a desynced session leaves the pool"))))
 
 (deftest live-sticky-test
-  (when (ur/available?)
+  (live (ur/available?)
     (testing "one define per line, and bindings survive across separate calls"
       (let [ws (workspace! "live")
             opts {:dir ws}
@@ -179,7 +180,7 @@
                 "a define made before an incomplete form stays in scope")))))))
 
 (deftest live-verbs-test
-  (when (ur/available?)
+  (live (ur/available?)
     (testing ":vars and :reset reach the REPL and come back as records"
       (let [ws (workspace! "verbs")
             opts {:dir ws}]
@@ -195,7 +196,7 @@
               ":reset really cleared the bindings"))))))
 
 (deftest live-lifecycle-test
-  (when (ur/available?)
+  (live (ur/available?)
     (testing "sessions lists, stop! removes, both stop paths are idempotent"
       (let [ws (workspace! "life")]
         (ses/eval! ["(+ 1 1)"] {:dir ws})
@@ -207,7 +208,7 @@
         (is (= 0 (:stopped (ses/stop-all!))))))))
 
 (deftest live-lru-cap-test
-  (when (ur/available?)
+  (live (ur/available?)
     (testing "the pool never holds more than max-sessions warm processes"
       (doseq [i (range (+ 2 ses/max-sessions))]
         (ses/eval! ["(+ 1 1)"] {:dir (workspace! (str "cap" i))}))

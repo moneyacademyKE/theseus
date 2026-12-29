@@ -1,7 +1,8 @@
 (ns bb-agent.blood-fastpath-wiring-test
   "Regression tests for live hot-path wiring of the 4 Tier-1 native Blood
   kernels into file_search, coordinates, stats, and blood_codemode."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-codemode :as cm]
             [bb-agent.blood-coords :as blood-coords]
             [bb-agent.blood-file-search :as blood-search]
@@ -12,7 +13,7 @@
             [clojure.test :refer [deftest is]]))
 
 (deftest file-search-uses-native-blood-on-large-cold-tree-and-preserves-schema
-  (when (blood-search/available?)
+  (live (blood-search/available?)
     (fsearch/clear-search-text-cache!)
     (let [r (fsearch/search! {:path "src" :query "blood-coords" :max_results 5})]
       (is (= :ok (:status r)))
@@ -38,7 +39,7 @@
         (fs/delete-tree tmp)))))
 
 (deftest coordinates-main-fast-flag-delegates-to-blood-coords
-  (when (blood-coords/available?)
+  (live (blood-coords/available?)
     (let [tmp (fs/create-temp-dir {:prefix "theseus-coords-fast-"})
           brain (fs/path tmp "brain")
           repo (fs/path tmp "repo")]
@@ -58,7 +59,7 @@
   (let [r (stats/fast-usage-summary)]
     (is (map? (:outbox r)))
     (is (true? (get-in r [:usage :ok?])))
-    (when (blood-usage/available?)
+    (live (blood-usage/available?)
       (is (= :blood (get-in r [:usage :engine]))))))
 
 (deftest codemode-exposes-all-four-tier1-blood-helpers

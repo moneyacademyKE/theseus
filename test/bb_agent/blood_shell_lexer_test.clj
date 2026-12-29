@@ -1,5 +1,6 @@
 (ns bb-agent.blood-shell-lexer-test
-  (:require [bb-agent.blood-shell-lexer :as bsl]
+  (:require [bb-agent.test-support :refer [live]]
+            [bb-agent.blood-shell-lexer :as bsl]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -34,7 +35,7 @@
     (is (str/includes? (bsl/format-summary r) "[babashka]"))))
 
 (deftest native-lex-simple-command-test
-  (when (bsl/available?)
+  (live (bsl/available?)
     (let [r (bsl/lex! "ls -la /tmp")]
       (is (:ok? r))
       (is (= :blood (:engine r)))
@@ -49,7 +50,7 @@
       (is (str/includes? (bsl/format-summary r) "[blood]")))))
 
 (deftest native-lex-pipelines-and-chains-test
-  (when (bsl/available?)
+  (live (bsl/available?)
     (let [r (bsl/lex! "cat log.txt | grep ERROR && wc -l || echo 0; sleep 1 &")]
       (is (:ok? r))
       (is (= 5 (get-in r [:data :segment_count])))
@@ -59,7 +60,7 @@
       (is (true? (get-in r [:data :has_background]))))))
 
 (deftest native-lex-quotes-and-escapes-test
-  (when (bsl/available?)
+  (live (bsl/available?)
     (let [r (bsl/lex! "echo 'a | b' \"hello \\\"world\\\"\" foo\\ bar")]
       (is (:ok? r))
       (is (= 1 (get-in r [:data :segment_count])))
@@ -69,7 +70,7 @@
       (is (false? (get-in r [:data :unterminated_quote]))))))
 
 (deftest native-lex-redirects-test
-  (when (bsl/available?)
+  (live (bsl/available?)
     (let [r (bsl/lex! "grep warn < in.log >> out.log 2>&1")]
       (is (:ok? r))
       (is (true? (get-in r [:data :has_redirect])))
@@ -78,7 +79,7 @@
       (is (= ["in.log" "out.log" "2>&1"] (get-in r [:data :segments 0 :redirects]))))))
 
 (deftest native-lex-subshells-test
-  (when (bsl/available?)
+  (live (bsl/available?)
     (testing "$(...) subshell"
       (let [r (bsl/lex! "echo $(whoami)")]
         (is (:ok? r))
@@ -93,7 +94,7 @@
         (is (false? (get-in r [:data :has_subshell])))))))
 
 (deftest native-lex-unterminated-quotes-test
-  (when (bsl/available?)
+  (live (bsl/available?)
     (doseq [cmd ["echo 'unterminated"
                  "echo \"unterminated"
                  "echo `unterminated"

@@ -1,5 +1,6 @@
 (ns bb-agent.blood-coords-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-coords :as bc]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -63,7 +64,7 @@
         (is (str/includes? (bc/format-report r) "line_out_of_bounds"))))))
 
 (deftest native-audit-and-fallback-agree-on-fixture-test
-  (when (bc/available?)
+  (live (bc/available?)
     (with-tmp-dirs
       (fn [brain repo]
         (seed-fixture! brain repo)

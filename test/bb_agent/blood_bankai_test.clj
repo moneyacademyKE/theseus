@@ -1,5 +1,6 @@
 (ns bb-agent.blood-bankai-test
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.test-support :refer [live]]
+            [babashka.fs :as fs]
             [bb-agent.blood-bankai :as bk]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -162,7 +163,7 @@
 ;; --- live smoke against the real binary, in a throwaway workspace -----------
 
 (deftest live-temp-workspace-smoke
-  (when (bk/available?)
+  (live (bk/available?)
     (let [dir (temp-dir)
           opts {:cwd dir :timeout 15000}]
       (try

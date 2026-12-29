@@ -3,7 +3,8 @@
   1. Code Mode (`bb-agent.blood-codemode/bu-repl-eval!`)
   2. Telegram/CLI chat router (`bb-agent.blood-chat` `/blood unison-repl` + `/blood help`)
   3. LLM optional tool (`blood_unison_repl` schema, handler, and `tool/handle-tool-request`)"
-  (:require [bb-agent.blood-chat :as chat]
+  (:require [bb-agent.test-support :refer [live]]
+            [bb-agent.blood-chat :as chat]
             [bb-agent.blood-codemode :as cm]
             [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.tool :as tool]
@@ -47,7 +48,7 @@
           (is (str/includes? (:err r) "repl boom")))))))
 
 (deftest codemode-bu-repl-eval-live-test
-  (when (unison-repl/available?)
+  (live (unison-repl/available?)
     (let [r1 (cm/bu-repl-eval! "(+ 40 2)")
           r2 ((get (cm/bindings-map) 'bu-repl-eval!) ["(define x 40)" "(+ x 2)"])]
       (testing "single string evaluates live to 42"
@@ -91,7 +92,7 @@
       (is (str/includes? out "chat boom")))))
 
 (deftest chat-unison-repl-live-test
-  (when (unison-repl/available?)
+  (live (unison-repl/available?)
     (let [out (chat/handle-command! "/blood unison-repl (+ 40 2)" {})]
       (is (string? out))
       (is (str/includes? out "42")))))
@@ -161,7 +162,7 @@
         (is (str/includes? (:error/message r) "tool boom"))))))
 
 (deftest tool-blood-unison-repl-live-dispatch-test
-  (when (unison-repl/available?)
+  (live (unison-repl/available?)
     (testing "denied when dormant"
       (let [r (tool/handle-tool-request {:tool/name "blood_unison_repl"
                                          :tool/args {:code "(+ 40 2)"}

@@ -1,5 +1,6 @@
 (ns bb-agent.blood-bench-test
-  (:require [bb-agent.blood-bench :as bench]
+  (:require [bb-agent.test-support :refer [live]]
+            [bb-agent.blood-bench :as bench]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest]]))
 
@@ -76,7 +77,7 @@
 (deftest bench-binary-runs-a-real-binary
   ;; /bin/echo is the cheapest real process on the box: a smoke test of the
   ;; process seam that does not depend on the hybrid binaries being installed.
-  (when (bench/available? "/bin/echo")
+  (live (bench/available? "/bin/echo")
     (let [r (bench/bench-binary! "echo" "/bin/echo" ["hello"] 2)]
       (t/is (true? (:ok? r)))
       (t/is (nil? (:error r)))

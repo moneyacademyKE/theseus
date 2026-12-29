@@ -1,5 +1,6 @@
 (ns bb-agent.blood-doctor-scan-test
-  (:require [bb-agent.blood-doctor :as doctor]
+  (:require [bb-agent.test-support :refer [live]]
+            [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-session-scan :as session-scan]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -25,7 +26,7 @@
     (is (nil? (:latency-ms scan-row)))))
 
 (deftest include-scan-live-probe-passes-when-available
-  (when (session-scan/available?)
+  (live (session-scan/available?)
     (testing "live blood-session-scan version probe succeeds"
       (let [rep (doctor/doctor! {:include-scan? true})
             scan-row (last (:checks rep))]
