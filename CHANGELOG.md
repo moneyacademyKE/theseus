@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Fixed
+- `check-delimiters` names the real culprit. Character literals were counted as structure, so a
+  valid script like `(str \))` or `(println \] )` came back as `Mismatched delimiter ']'` /
+  `Unexpected closing delimiter ')'` — 33 of the 147 `run_workflow` delimiter rejections recorded
+  on halted turns. An unterminated string was blamed on the enclosing list (`Unclosed '(' at line 1,
+  col 1`) because the open quote swallows every delimiter after it, so the model went hunting a
+  character that was fine. And no rejection quoted any source, while the rejected script never comes
+  back to the model, so each repair cost a re-read round. A backslash now makes the next character
+  data, an unterminated string is reported as the string at its own line/col, and every rejection
+  carries a trimmed excerpt of the offending line.
 - The rot-health gauge now answers only what the wiring can feed. `rot-health-score` carried a
   duplicate-read penalty (3.5 each) and an error-turn penalty (4.0 each) that no production caller
   could supply — there was no producer for either number — so both terms charged nothing while the
