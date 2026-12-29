@@ -144,10 +144,21 @@
 (defn- board! [args]
   (common/ok-result "beads" {:board (beads/format-board (ws args))}))
 
+(defn- migrate!
+  "Re-render the ledger one bead per line and take git custody of the rewrite.
+   Exposed as an action rather than left to the CLI, so an agent working in a repo
+   that still holds a legacy blob has the same door a human does."
+  [args]
+  (let [r (beads/migrate-ledger! (ws args))]
+    (if (= :refused (:phase r))
+      (common/error-result "beads" (str "migrate refused: " (name (:reason r)))
+                           {:path (:path r)})
+      (common/ok-result "beads" (select-keys r [:phase :beads :lines :sha :path])))))
+
 (def ^:private actions
   {"add" add! "ready" ready! "list" list! "show" show! "blocked" blocked!
    "claim" claim! "complete" complete! "renew" renew! "reclaim" reclaim!
-   "dep" dep! "waves" waves! "board" board!})
+   "dep" dep! "waves" waves! "board" board! "migrate" migrate!})
 
 (defn beads-tool [args]
   (let [action (str (or (arg args "action") "board"))

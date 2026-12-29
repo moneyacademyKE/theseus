@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added — Beads Ledger Is One Bead Per Line, Committed By The Transition (`src/bb_agent/beads_ledger.clj`, `src/bb_agent/beads.clj`)
+
+- **Why:** `.beads/tasks.edn` was serialized as a single EDN blob with no trailing newline, so every status flip rewrote one enormous line. Ten commits a day touched it, each an unreviewable wall, and a touched-but-uncommitted ledger was easy to leave behind. The defect was the seam, not the line: nobody reading a diff could tell which bead changed.
+- **One line per bead (`bb-agent.beads-ledger/serialize-store`):** deterministic render, oldest first, newline-terminated, so an unchanged ledger never re-diffs and a status flip touches exactly one line. `parse-store` round-trips it and reports blank/corrupt/wrong-shaped text as `nil` instead of half-reading it. The live 128-bead ledger migrated to 130 lines.
+- **Custody inside the transition (`commit-ledger!`):** `mutate!` stages and commits only `.beads/tasks.edn` via `git commit --only`, so a dirty tree someone else left behind can never ride into a task commit. The subject is derived from the data (`beads: bd-a edit-status done`), which means a commit cannot claim a verb the ledger did not perform — a claim reports the status move even though owner and lease changed in the same breath, and a disappearing bead is reported as `remove` rather than silently dropped.
+- **A no-op no longer writes:** a refused transition (live lease, unknown id) used to rewrite the file anyway, dirtying the ledger and inviting a commit that changed nothing. `mutate!` compares before/after and skips the write.
+- **Custody is declined, not forced, where a repo opts out:** `committable?` returns data — `:not-a-git-work-tree`, `:ledger-ignored`, `:unborn-head` — because bloodunison's own `.gitignore` keeps `.beads/` private, and force-adding it would publish a task queue its owner chose to keep out of git. `*commit-ledger?*` lets a caller own its commit policy.
+- **Cache-coherence gap closed:** the mutating door now reads through `load-store-raw` instead of the (mtime, size) memo `load-store` keeps for hot reads. Under coarse mtime resolution a concurrent bead write at the same byte size was invisible, and the next write would silently drop it.
+- **New door, one implementation:** `bb beads migrate` and the `beads` tool's `:action "migrate"` both route through `migrate-ledger!`, so the ledger cannot be half-migrated by a hand-written formatter. Idempotent; refuses to rewrite content it cannot parse.
+- **Regression Guard (`test/bb_agent/beads_test.clj`):** added `ledger-renders-one-bead-per-line-and-round-trips`, `ledger-commit-subject-describes-the-real-transition`, `ledger-custody-commits-only-its-own-file` (a staged foreign file stays staged), `ledger-custody-can-be-declined-by-the-caller`, `ledger-migrate-contracts-a-legacy-blob-and-refuses-garbage` — **`18` tests / `136` assertions, `0` failures, `0` errors**; `bb lint` **`0` errors / `0` warnings**; `plan-engine-v2-test` `6`/`52` and `v139-waves-breakers-test` `1`/`9` green.
+- **Deliberately not built:** no new release, no binary swap, no daemon restart. The live `v2.124.0` daemon (pid `78648`) still runs the pre-migration writer, so *its* task commits stay blob-shaped until the next build — stated rather than left implied.
+
 ## v2.124.0 - 2026-12-29
 
 ### Added — Sticky BloodUnison REPL Pool Speaks v0.2.3 (`id` Framing + Native Resync)

@@ -9,12 +9,20 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.beads-ledger :as ledger]
             [clojure.string :as str]))
 
 (def priority-order {:p0 0 :p1 1 :p2 2 :p3 3})
 (def default-ttl-ms (* 15 60 1000))
 
-(defn- store-path [ws] (str (fs/path ws ".beads" "tasks.edn")))
+(def rel-path ".beads/tasks.edn")
+
+(defn store-path
+  "Absolute path of the bead ledger for a workspace. Public so git custody and
+   any outside reader address the same file instead of re-deriving the path and
+   drifting from it."
+  [ws] (str (fs/path ws rel-path)))
+
 (defn- lock-path [ws] (str (fs/path ws ".beads" ".tasks.lock")))
 (defn- now-iso [] (str (java.time.Instant/now)))
 
@@ -43,13 +51,49 @@
       d
       {:beads {}})))
 
+(defn- load-store-raw
+  "Un-cached read, for the mutating door only.
+
+   `load-store` memoizes on (mtime, size) because hot read paths hammer it. A
+   read-modify-write cycle must not inherit that memo: under coarse mtime
+   resolution a bead another process just wrote at the same byte size would be
+   invisible, and this write would silently drop it."
+  [ws]
+  (let [d (aio/read-edn-safe (store-path ws) {:beads {}})]
+    (if (and (map? d) (map? (:beads d))) d {:beads {}})))
+
+(defn migrate-ledger!
+  "Contract a legacy single-line `.beads/tasks.edn` into one bead per line, and
+   take git custody only when bytes actually changed. Idempotent, and it refuses
+   to rewrite content it cannot parse — so running it twice is a no-op."
+  [ws]
+  (fs/create-dirs (fs/path ws ".beads"))
+  (aio/with-file-lock (lock-path ws)
+    (fn []
+      (let [path (store-path ws)]
+        (if-not (fs/exists? path)
+          {:phase :refused :reason :no-ledger :path path}
+          (let [before (load-store-raw ws)
+                res (ledger/migrate-file! path)]
+            (when (= :migrated (:phase res))
+              (ledger/commit-ledger! ws path before before))
+            (assoc res :path path)))))))
+
 (defn- mutate! [ws f]
   (fs/create-dirs (fs/path ws ".beads"))
   (aio/with-file-lock (lock-path ws)
     (fn []
-      (let [cur (load-store ws)
+      (let [path (store-path ws)
+            cur (load-store-raw ws)
             nxt (f cur)]
-        (aio/write-private-file! (store-path ws) (pr-str nxt))
+        ;; A refused transition (already-leased claim, unknown id) used to
+        ;; rewrite the file anyway, so every no-op dirtied the ledger and
+        ;; invited a commit that changed nothing. Nothing changed, nothing is
+        ;; written — and a real change takes git custody in the same breath.
+        (when (not= cur nxt)
+          (aio/write-private-file! path (ledger/serialize-store nxt))
+          (aio/invalidate-edn-cache! path)
+          (ledger/commit-ledger! ws path cur nxt))
         nxt))))
 
 (defn- gen-id [existing title]

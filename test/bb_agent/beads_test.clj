@@ -4,6 +4,7 @@
             [babashka.process :as p]
             [bb-agent.beads :as beads]
             [bb-agent.beads-cli :as cli]
+            [bb-agent.beads-ledger :as ledger]
             [bb-agent.config :as config]
             [bb-agent.telegram-intake :as intake]
             [bb-agent.tool :as tool]
@@ -244,5 +245,197 @@
       (let [closed (beads/close-bead! ws (:id b) {:note "bb test exit 0; 12 assertions"})]
         (is (= :done (:status closed)))
         (is (= :verified (:verification/status closed))))
+      (finally
+        (fs/delete-tree ws)))))
+
+(defn- git-cmd
+  "Run git in a temp workspace, tolerating non-zero exits; trimmed stdout."
+  [ws & args]
+  (let [p (apply p/process
+                 {:dir (str ws) :out :string :err :string :continue true}
+                 "git" args)]
+    (str/trim (str (:out @p)))))
+
+(defn- git-ok
+  "Run git in a temp workspace and fail loudly when test setup itself breaks."
+  [ws & args]
+  (let [p (apply p/process
+                 {:dir (str ws) :out :string :err :string :continue true}
+                 "git" args)
+        r @p]
+    (when-not (zero? (:exit r))
+      (throw (ex-info "git setup failed" {:args (vec args) :exit (:exit r) :err (:err r)})))
+    r))
+
+(defn- git-init-ws
+  "A temp workspace with a committed HEAD, so ledger custody has somewhere to land."
+  [ws]
+  (git-ok ws "init" "-q" "-b" "main" (str ws))
+  (git-ok ws "config" "user.email" "beads@test.invalid")
+  (git-ok ws "config" "user.name" "Beads Test")
+  (spit (str (fs/path ws "README")) "seed\n")
+  (git-ok ws "add" "README")
+  (git-ok ws "commit" "-q" "-m" "seed")
+  ws)
+
+(defn- bead-at
+  "Read one bead back off disk, bypassing every memo, so a test proves what the
+   file actually holds rather than what the writer handed back."
+  [ws id]
+  (get-in (ledger/parse-store (slurp (str (fs/path ws ".beads" "tasks.edn"))))
+          [:beads id]))
+
+(deftest ledger-renders-one-bead-per-line-and-round-trips
+  (let [store {:beads {"bd-z" {:id "bd-z" :title "later" :status :in-progress
+                                :created-at "2026-12-29T04:00:00Z" :priority :p2
+                                :description "tail" :witness {:command "bb test"}}
+                       "bd-a" {:id "bd-a" :title "first" :status :open
+                               :created-at "2026-12-28T01:00:00Z" :priority :p0
+                               :labels ["x"] :depends-on ["bd-q"]}}}
+        txt (ledger/serialize-store store)
+        lines (str/split-lines txt)]
+    (is (str/ends-with? txt "\n") "trailing newline so the next append diffs clean")
+    (is (= 4 (count lines)) "opener + one line per bead + closer")
+    (is (str/starts-with? (first lines) "{:beads {") "opener line")
+    (is (= "}}" (last lines)) "closer line")
+    (is (str/starts-with? (second lines) " \"bd-a\"") "oldest bead sorts first")
+    (is (str/starts-with? (nth lines 2) " \"bd-z\"") "newest bead sorts last")
+    (is (= store (ledger/parse-store txt)) "round-trips to identical data")
+    (is (= txt (ledger/serialize-store (ledger/parse-store txt)))
+        "render is idempotent: an untouched ledger never re-diffs")))
+
+(deftest ledger-status-flip-touches-exactly-one-line
+  (let [store {:beads {"bd-a" {:id "bd-a" :title "A" :status :open :created-at "1"
+                                :description (apply str (repeat 900 "long "))}
+                       "bd-b" {:id "bd-b" :title "B" :status :open :created-at "2"}}}
+        a (str/split-lines (ledger/serialize-store store))
+        b (str/split-lines (ledger/serialize-store
+                            (assoc-in store [:beads "bd-a" :status] :done)))]
+    (is (= (count a) (count b)) "a status flip never rewraps the file")
+    (is (= 1 (count (filter (fn [i] (not= (nth a i) (nth b i))) (range (count a)))))
+        "the diff names the bead and nothing else")))
+
+(deftest ledger-empty-and-corrupt-shapes-are-declared
+  (is (= "{:beads {\n}}\n" (ledger/serialize-store {:beads {}}))
+      "even the empty store keeps a newline terminator")
+  (is (= {:beads {}} (ledger/parse-store (ledger/serialize-store {:beads {}}))))
+  (is (nil? (ledger/parse-store "{:nope 1}")) "wrong shape is refused, not half-read")
+  (is (nil? (ledger/parse-store "{broken")) "corrupt text is refused")
+  (is (nil? (ledger/parse-store "   ")) "blank is refused"))
+
+(deftest ledger-commit-subject-describes-the-real-transition
+  (let [store {:beads {"bd-a" {:id "bd-a" :title "A" :status :open :created-at "1"}
+                       "bd-z" {:id "bd-z" :title "Z" :status :open :created-at "2"}}}]
+    (is (= "beads: bd-a edit-status done"
+           (ledger/commit-subject store (assoc-in store [:beads "bd-a" :status] :done))))
+    (is (= "beads: bd-a edit-status in-progress"
+           (ledger/commit-subject
+            store
+            (update-in store [:beads "bd-a"]
+                       merge {:status :in-progress :claimed-by "w1" :lease-until-ms 9})))
+        "a claim moves owner and lease too; the subject reports the status")
+    (is (= "beads: bd-a add, bd-z add" (ledger/commit-subject {} store)))
+    (is (= "beads: bd-a remove"
+           (ledger/commit-subject store {:beads (dissoc (:beads store) "bd-a")})))
+    (is (nil? (ledger/commit-subject store store)) "no change, no subject, no commit")))
+
+(deftest ledger-custody-commits-only-its-own-file
+  (let [ws (git-init-ws (temp-dir))]
+    (try
+      (beads/add-bead! ws {:id "bd-1" :title "Design custody"})
+      (is (= [".beads/tasks.edn"]
+             (remove str/blank? (str/split-lines (git-cmd ws "ls-files" ".beads"))))
+          "the file git just wrote is the file git tracks")
+      (beads/claim-bead! ws "bd-1" "w1")
+      (is (not (str/includes? (git-cmd ws "status" "--porcelain") "tasks.edn"))
+          "a claim lands as a commit, not a dirty tree")
+      (is (= "beads: bd-1 edit-status in-progress" (git-cmd ws "log" "-1" "--format=%s")))
+      (spit (str (fs/path ws "someone-else.clj")) "(def stolen 1)\n")
+      (git-ok ws "add" "someone-else.clj")
+      (beads/close-bead! ws "bd-1" {:note "bb test exit 0; 12 assertions"})
+      (is (= [".beads/tasks.edn"]
+             (remove str/blank?
+                     (str/split-lines (git-cmd ws "show" "--name-only" "--format=" "HEAD"))))
+          "a beads commit never carries a foreign file")
+      (is (str/includes? (git-cmd ws "diff" "--cached" "--name-only") "someone-else.clj")
+          "the stranger stays staged exactly where we found it")
+      (is (= :done (:status (bead-at ws "bd-1"))))
+      (finally
+        (fs/delete-tree ws)))))
+
+(deftest ledger-respects-a-repo-that-ignores-its-queue
+  (let [ws (git-init-ws (temp-dir))]
+    (try
+      (spit (str (fs/path ws ".gitignore")) "/.beads/\n")
+      (git-ok ws "add" ".gitignore")
+      (git-ok ws "commit" "-q" "-m" "keep beads private")
+      (beads/add-bead! ws {:id "bd-p" :title "Private"})
+      (is (= {:ok? false :reason :ledger-ignored}
+             (ledger/committable? ws (str (fs/path ws ".beads" "tasks.edn"))))
+          "force-adding an ignored queue would publish a private task plane")
+      (is (str/blank? (git-cmd ws "ls-files" ".beads")) "nothing from .beads entered git")
+      (is (str/includes? (slurp (str (fs/path ws ".beads" "tasks.edn"))) "bd-p")
+          "and the write itself still happened: custody is orthogonal to storage")
+      (finally
+        (fs/delete-tree ws)))))
+
+(deftest ledger-custody-degrades-quietly-outside-git
+  (let [ws (temp-dir)]
+    (try
+      (beads/add-bead! ws {:id "bd-1" :title "No repo"})
+      (is (= {:ok? false :reason :not-a-git-work-tree}
+             (ledger/committable? ws (str (fs/path ws ".beads" "tasks.edn")))))
+      (is (= ["bd-1"] (mapv :id (beads/ready-queue ws)))
+          "a non-workspace still stores tasks; only custody is declined")
+      (finally
+        (fs/delete-tree ws)))))
+
+(deftest ledger-refused-transitions-write-and-commit-nothing
+  (let [ws (git-init-ws (temp-dir))
+        path (str (fs/path ws ".beads" "tasks.edn"))]
+    (try
+      (beads/add-bead! ws {:id "bd-1" :title "Only mine"})
+      (beads/claim-bead! ws "bd-1" "w1")
+      (let [head (git-cmd ws "rev-parse" "HEAD")
+            blob (slurp path)]
+        (is (nil? (beads/claim-bead! ws "bd-1" "w2")) "a live lease cannot be stolen")
+        (is (= blob (slurp path)) "a refusal rewrites nothing")
+        (is (= head (git-cmd ws "rev-parse" "HEAD")) "and manufactures no empty commit")
+        (is (nil? (beads/close-bead! ws "bd-nope" {:note "nothing"})))
+        (is (= blob (slurp path)))
+        (is (= head (git-cmd ws "rev-parse" "HEAD"))))
+      (finally
+        (fs/delete-tree ws)))))
+
+(deftest ledger-custody-can-be-declined-by-the-caller
+  (let [ws (git-init-ws (temp-dir))]
+    (try
+      (beads/add-bead! ws {:id "bd-1" :title "Self-owned commits"})
+      (let [head (git-cmd ws "rev-parse" "HEAD")]
+        (with-bindings {#'ledger/*commit-ledger?* false}
+          (beads/close-bead! ws "bd-1" {:note "bb test exit 0; 12 assertions"}))
+        (is (= :done (:status (bead-at ws "bd-1"))) "the write still lands")
+        (is (= head (git-cmd ws "rev-parse" "HEAD")) "and no commit was made"))
+      (finally
+        (fs/delete-tree ws)))))
+
+(deftest ledger-migrate-contracts-a-legacy-blob-and-refuses-garbage
+  (let [ws (temp-dir)
+        path (str (fs/path ws "tasks.edn"))
+        legacy {:beads {"bd-1" {:id "bd-1" :title "Old" :status :done :created-at "1"
+                                 :description (apply str (repeat 2000 "x"))}
+                        "bd-2" {:id "bd-2" :title "Newer" :status :open :created-at "2"}}}]
+    (try
+      (spit path (pr-str legacy))
+      (is (= 1 (count (str/split-lines (slurp path)))) "fixture really is the old blob")
+      (let [r (ledger/migrate-file! path)]
+        (is (= :migrated (:phase r)))
+        (is (= 4 (:lines r)) "opener + 2 beads + closer")
+        (is (= 2 (:beads r)))
+        (is (= legacy (ledger/parse-store (slurp path))) "no data lost in the rewrite"))
+      (is (= :unchanged (:phase (ledger/migrate-file! path))) "idempotent")
+      (spit path "{broken")
+      (is (= :refused (:phase (ledger/migrate-file! path))))
+      (is (= "{broken" (slurp path)) "corrupt input survives untouched for a human")
       (finally
         (fs/delete-tree ws)))))

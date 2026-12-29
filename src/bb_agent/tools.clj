@@ -370,10 +370,10 @@
    {:type "function"
     :function
     {:name "beads"
-     :description "Repo-native task graph in .beads/tasks.edn (no daemon, no socket). Actions: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board. Use this for work that belongs to ONE repo — claim a bead before starting multi-step work, and complete it with a witness once verified. Cross-repo queues and semantic recall stay on the bankai_* tools."
+     :description "Repo-native task graph in .beads/tasks.edn (no daemon, no socket). Actions: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board, migrate. Use this for work that belongs to ONE repo — claim a bead before starting multi-step work, and complete it with a witness once verified. Cross-repo queues and semantic recall stay on the bankai_* tools."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board"}
+      :properties {"action" {:type "string" :description "One of: add, ready, list, show, blocked, claim, renew, reclaim, complete, dep, waves, board, migrate"}
                    "repo" {:type "string" :description "Repo path (default: $THESEUS_BEADS_REPO, else the git root of the working directory)"}
                    "id" {:type "string" :description "Bead id, e.g. bd-57d4"}
                    "title" {:type "string" :description "Title (action=add)"}

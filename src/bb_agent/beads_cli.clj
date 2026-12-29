@@ -197,6 +197,17 @@
 
 (defn- cmd-board [ws _] (println (beads/format-board ws)))
 
+(defn- cmd-migrate
+  "`bb beads migrate` — re-render the ledger one bead per line. The transition is
+   the same door add/claim/complete already use, so the ledger cannot be
+   half-migrated by a hand-written formatter."
+  [ws _]
+  (let [r (beads/migrate-ledger! ws)]
+    (case (:phase r)
+      :migrated (println "ledger migrated:" (:beads r) "beads ->" (:lines r) "lines")
+      :unchanged (println "ledger already one bead per line:" (:lines r) "lines")
+      (println "migrate refused" (:reason r) (or (:path r) "")))))
+
 (def ^:private commands
   {"add"      {:fn cmd-add      :flags #{"priority" "epic" "dep" "label" "owner" "desc" "criteria"}}
    "list"     {:fn cmd-list     :flags #{"status" "epic" "label" "owner"}}
@@ -211,6 +222,7 @@
    "dep"      {:fn cmd-dep      :flags #{}}
    "waves"    {:fn cmd-waves    :flags #{"max"}}
    "board"    {:fn cmd-board    :flags #{}}
+   "migrate"  {:fn cmd-migrate  :flags #{}}
    "list-all" {:fn cmd-list     :flags #{"status" "epic" "label" "owner"}}})
 
 (defn- extract-global
