@@ -10,15 +10,19 @@
 
 (def ^:private max-hot-tool-events 4000)
 
+;; One lock for the whole ledger: a reader that runs while a flush is in
+;; flight must never observe the batch after it left the pending atom but
+;; before its write landed — that window reads as "no telemetry at all".
+(def ^:private usage-lock (Object.))
+
 (defn usage-file []
   (fs/path (config/home) "state" "usage.edn"))
 
 (defn usage-archive-file []
   (fs/path (config/home) "state" "usage-archive.edn"))
 
-(defn- load-disk-events []
-  (let [p (usage-file)
-        p-str (str p)]
+(defn- load-disk-events-at [p]
+  (let [p-str (str p)]
     (if-not (fs/regular-file? p)
       []
       (let [mtime (.toMillis (fs/last-modified-time p))
@@ -34,23 +38,29 @@
             (reset! usage-cache {:path p-str :mtime mtime :size sz :events evs})
             evs))))))
 
+(defn- load-disk-events []
+  (load-disk-events-at (usage-file)))
+
 (defn load-events []
-  (let [disk (load-disk-events)
-        p-str (str (usage-file))
-        pending (filterv #(= p-str (:path %)) @pending-tool-events)]
-    (if (seq pending)
-      (into disk (map :entry pending))
-      disk)))
+  (locking usage-lock
+    (let [disk (load-disk-events)
+          p-str (str (usage-file))
+          pending (filterv #(= p-str (:path %)) @pending-tool-events)]
+      (if (seq pending)
+        (into disk (map :entry pending))
+        disk))))
+
+(defn- write-events-to! [events p]
+  (aio/write-private-file! p (pr-str events))
+  (when (fs/regular-file? p)
+    (reset! usage-cache {:path (str p)
+                         :mtime (.toMillis (fs/last-modified-time p))
+                         :size (fs/size p)
+                         :events events}))
+  events)
 
 (defn- write-events! [events]
-  (let [p (usage-file)]
-    (aio/write-private-file! p (pr-str events))
-    (when (fs/regular-file? p)
-      (reset! usage-cache {:path (str p)
-                           :mtime (.toMillis (fs/last-modified-time p))
-                           :size (fs/size p)
-                           :events events}))
-    events))
+  (write-events-to! events (usage-file)))
 
 (defn- token-estimate [text]
   (long (Math/ceil (/ (count (or text "")) 4.0))))
@@ -149,8 +159,6 @@
       (some? ok) (assoc :ok ok)
       (seq signals) (assoc :turn/signals signals))))
 
-(def ^:private usage-lock (Object.))
-
 (defn compact-usage-file!
   "Keep all :turn events + the newest `keep-tool-events` :tool events in hot
    state/usage.edn, archiving excess :tool events losslessly to usage-archive.edn."
@@ -191,7 +199,8 @@
   "Persist all buffered :tool telemetry events for the current usage-file in one write."
   []
   (locking usage-lock
-    (let [p-str (str (usage-file))
+    (let [p (usage-file)
+          p-str (str p)
           batch (atom [])]
       (swap! pending-tool-events
              (fn [xs]
@@ -199,8 +208,8 @@
                  (reset! batch (mapv :entry matching))
                  (vec (or other [])))))
       (when (seq @batch)
-        (let [events (into (load-disk-events) @batch)]
-          (write-events! events)
+        (let [events (into (load-disk-events-at p) @batch)]
+          (write-events-to! events p)
           (when (> (count events) (+ max-hot-tool-events 4000))
             (compact-usage-file!))))
       (count @batch))))

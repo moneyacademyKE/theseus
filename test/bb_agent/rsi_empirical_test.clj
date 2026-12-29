@@ -235,6 +235,11 @@
             files #(into {} (map (fn [p] [(str p) (slurp (str p))]))
                          (filter fs/regular-file? (fs/glob tmp "**")))]
         (write-cli-evidence-fixture! tmp start cut end)
+        ;; Quiesce the ledger before the snapshot: the background flusher
+        ;; writes the pending :tool events to disk ~250ms after the append,
+        ;; and a write landing between the snapshot and the comparison would
+        ;; look like the read-only CLI had mutated the ledger.
+        (usage/flush-pending!)
         (let [original (files)
               result (run (Instant/parse end))
               sig (get-in result [:comparison :signature-deltas])]
