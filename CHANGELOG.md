@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.125.0 - 2026-12-29
 
 ### Added — Beads Ledger Is One Bead Per Line, Committed By The Transition (`src/bb_agent/beads_ledger.clj`, `src/bb_agent/beads.clj`)
 
