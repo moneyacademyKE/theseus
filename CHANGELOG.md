@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.124.0 - 2026-12-29
 
 ### Added — Sticky BloodUnison REPL Pool Speaks v0.2.3 (`id` Framing + Native Resync)
 
