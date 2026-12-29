@@ -1,5 +1,22 @@
 # Changelog
 
+
+## Unreleased
+
+### Fixed
+- Recon-only stalls (edit-intent prompt, 0 successful file writes) now run the 1-shot closing-summary
+  retry before falling back to the honest stall text. ADR 0283 forbade dressing such a turn in a
+  SYNTHESIZED receipt; it never forbade asking the model what it learned. Outcome stays :turn/ok false.
+- Live-loop tool-result pruning is no longer suppressed for a whole turn: the hysteresis latch was
+  reset from a no-op prune on the early rounds, which made the gap unreachable afterwards, so oversized
+  tool results rode along to the end of the turn instead of condensing to a breadcrumb.
+
+### Tests
+- Corrected three stale contracts instead of editing them to green: nudge cap derives from
+  default-reasoning-nudge-threshold (ADR 0283 raised it 2->3), write_file schema includes the batched
+  :verify_cmd arg, edit_file requires no arg since it accepts single and batched shapes, and the
+  reasoning-effort fixture prompt no longer collides with the documented trivial->low heuristic.
+
 ## v2.127.1 - 2026-12-29
 
 ### Changed — deadcode sweep: four orphaned seams wired, twelve zero-consumer defs retired (`src/bb_agent/telegram_intake.clj`, `src/bb_agent/tool/shell_jobs.clj`, `src/bb_agent/platform.clj`, `src/bb_agent/repl_flowbook.clj`, `src/bb_agent/schedule_probe.clj`, `src/bb_agent/human_context.clj`)
