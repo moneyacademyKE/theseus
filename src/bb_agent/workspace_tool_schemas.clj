@@ -21,7 +21,7 @@
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "File path to write"}
-                   "content" {:type "string" :description "Full file content"}
+                   "content" {:type "string" :description "File content. A single call carries only a few hundred lines: a larger payload is cut mid-stream by the provider and arrives as malformed JSON. Write the first chunk, then repeat with append?=true."}
                    "append?" {:type "boolean" :description "Append instead of overwrite"}
                    "create-dirs?" {:type "boolean" :description "Create parent directories"}
                    "verify_cmd" {:type "string" :description "Optional verification shell command run inline in cwd right after writing"}}
@@ -33,7 +33,7 @@
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "Existing file path to edit (omit when using `files`)"}
-                   "files" {:type "array" :description "Batch edit or create up to 12 files in ONE tool call: array of {path, old_text, new_text, edits?} OR {path, content} (to create/overwrite a new file); optional top-level verify_cmd runs once in cwd after all files succeed"}
+                   "files" {:type "array" :description "Batch edit or create up to 12 files in ONE tool call: array of {path, old_text, new_text, edits?} OR {path, content} (to create/overwrite a new file); optional top-level verify_cmd runs once in cwd after all files succeed. Keep total new text to a few hundred lines - a bigger call is truncated mid-stream and rejected as malformed JSON"}
                    "start_anchor" {:type "string" :description "Hashline start anchor `<line>:<4-hex>` from read_file(hashlines=true)"}
                    "end_anchor" {:type "string" :description "Optional hashline end anchor `<line>:<4-hex>` (defaults to start_anchor)"}
                    "old_text" {:type "string" :description "Exact text to replace (for search-replace mode)"}

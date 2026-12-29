@@ -36,6 +36,7 @@
             [bb-agent.coordinates-test]
             [bb-agent.coordinates-externals-test]
             [bb-agent.tool-heal-test]
+            [bb-agent.tool-payload-budget-test]
             [bb-agent.net-search-test]
             [bb-agent.tool-ledger-test]
             [bb-agent.mcp-client-test]
@@ -357,6 +358,7 @@
                      'bb-agent.net-search-test
                      'bb-agent.tool-ledger-test
                      'bb-agent.mcp-client-test
+                     'bb-agent.tool-payload-budget-test
                      'bb-agent.test-roster-test
                      'bb-agent.browser-tool-test
                      'bb-agent.shell-failure-classification-test

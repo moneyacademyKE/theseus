@@ -62,7 +62,12 @@
     (try (json/parse-string s keyword)
          (catch Exception e (recovered/report! :bb-agent.provider/safe-parse-json e)))))
 
-(defn- openai-tool-request [tool-call]
+(defn openai-tool-request
+  "Translate one wire tool_call into an internal request. A call whose
+   arguments do not parse has almost always been cut mid-stream by the
+   provider output ceiling, so the bytes that actually arrived are stamped on
+   the request -- the retry hint needs a measurement, not a guess."
+  [tool-call]
   (let [function (:function tool-call)
         raw-args (:arguments function)
         parsed (parse-json-args raw-args)
@@ -73,7 +78,11 @@
                (or parsed {}))]
     (cond-> {:tool/name (:name function)
              :tool/args args}
-      malformed? (assoc :tool/args-malformed? true))))
+      ;; An oversized call is cut mid-stream by the provider output ceiling,
+      ;; so the caller can no longer see what it asked for. Stamp the size that
+      ;; actually arrived: the retry needs a number, not a guess.
+      malformed? (assoc :tool/args-malformed? true
+                        :tool/args-bytes (count (str raw-args))))))
 
 (defn- openai-usage [body]
   (when-let [usage (:usage body)]

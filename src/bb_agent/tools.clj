@@ -196,7 +196,7 @@
                    "edits" {:type "array" :description "Vector of {:path :op :symbol :form} structural edits applied atomically (for op=tx)"}
                    "dry_run" {:type "boolean" :description "Validate multi-file AST transaction without writing to disk (for op=tx, default false)"}
                    "symbol" {:type "string" :description "Target top-level form symbol name (required for mutating ops)"}
-                   "form" {:type "string" :description "Valid Clojure form text (for replace_form, insert_after, insert_before)"}
+                   "form" {:type "string" :description "Valid Clojure form text (for replace_form, insert_after, insert_before). Keep one call to a few hundred lines: a larger payload is cut mid-stream by the provider and arrives as malformed JSON."}
                    "occurrence" {:type "integer" :description "Optional 1-based occurrence index when multiple top-level forms share :symbol"}
                    "reload?" {:type "boolean" :description "Auto-reload namespace in active REPL after edit (default true)"}}
       :required []}}}
@@ -238,7 +238,7 @@
      :description "Execute a sandboxed Babashka/Clojure Code Mode workflow script with injected primitives: (call-tool name args), (agent prompt opts), (make-agent sys-prompt opts), (parallel items f), (pipeline items f), (trajectory opts), (phase name), (log & xs), and args. Wall-clock cap: default 120s (2m), hard max 300s (5m), clamped to parent deadline; stdout from println/prn is captured automatically in :stdout (and :output when return value is nil). Use for fan-out/fan-in over many files, multi-step tool chaining without flooding context, or staged multi-agent pipelines."
      :parameters
      {:type "object"
-      :properties {"script" {:type "string" :description "Clojure/Babashka workflow script body"}
+      :properties {"script" {:type "string" :description "Clojure/Babashka workflow script body. Keep it compact (a few hundred lines): a larger payload is truncated mid-stream and rejected as malformed JSON."}
                    "args" {:type "object" :description "Optional map exposed as `args` inside the script"}
                    "description" {:type "string" :description "Short one-line goal for the workflow"}
                    "timeout_ms" {:type "integer" :description "Wall-clock timeout in ms (default 120000 = 2m, max 300000 = 5m; clamped to parent deadline)"}}

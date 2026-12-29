@@ -150,6 +150,29 @@
                        :discovered names
                        :output summary})))
 
+(def big-payload-tools
+  "Tool names whose arguments carry a blob large enough for the provider to cut
+   mid-stream. Their failure message must name the bytes that arrived; a bare
+   malformed-JSON error turns every retry into guess-and-check."
+  #{"write_file" "edit_file" "clj_edit" "hashline_edit" "patch_file"
+    "run_workflow"})
+
+(defn malformed-args-message
+  "Retry instruction for a tool call whose arguments arrived broken. Size is
+   exactly what the caller cannot see once a payload is cut, so
+   bb-agent.provider/openai-tool-request stamps the bytes that made it here and
+   this echoes them: a line count is advice, a byte count is a measurement."
+  [{:tool/keys [name args-bytes]}]
+  (let [n (long (or args-bytes 0))
+        sent (when (pos? n) (str " (" n " bytes arrived before the cut)"))]
+    (if (contains? big-payload-tools name)
+      (str "Malformed or truncated JSON in tool arguments" sent
+           " - an oversized payload was cut mid-stream. Do NOT resend it. Split"
+           " it: write_file the first chunk, then one write_file with"
+           " append? true per remaining chunk, or one small edit_file hunk per"
+           " call.")
+      "Malformed JSON in tool arguments - retry this tool call with valid JSON.")))
+
 (defn handle-tool-request
   "Route one request through optional-capability and approval gates.
   Dormant optional tools are denied before any approval runs; approved tools
@@ -318,10 +341,7 @@
                       {:tool/name (:tool/name request)
                        :status :error
                        :executed? false
-                       :error/message (if (contains? #{"write_file" "edit_file" "clj_edit" "patch_file" "run_workflow"}
-                                                     (:tool/name request))
-                                        "Malformed or truncated JSON in tool arguments (likely an oversized payload truncated mid-stream). Do NOT resend the same giant payload — split it: call `write_file` with the first ~250 lines, then `write_file {:append? true}` or `edit_file` for the remainder + tests."
-                                        "Malformed JSON in tool arguments — retry this tool call with valid JSON.")}
+                       :error/message (malformed-args-message request)}
 
                       (= "discover_tools" (:tool/name request))
                       (case approval-decision*
