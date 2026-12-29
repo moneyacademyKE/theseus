@@ -51,10 +51,10 @@
   (let [history [{:id "h1" :role :tool :content (apply str (repeat 3000 "err ")) :tokens 2200 :file "a.clj" :pinned? false}
                  {:id "h2" :role :tool :content "dup read" :tokens 2200 :file "a.clj" :pinned? false}
                  {:id "h3" :role :user :content "goal" :tokens 100 :pinned? true}
-                 {:id "h4" :role :assistant :content "ok" :tokens 1500 :error? true}]]
-    (let [evict (cb/plan-evictions history {:target-free-tokens 2500})]
-      (is (pos? (count (:evict-ids evict))))
-      (is (not (some #{"h3"} (:evict-ids evict)))))))
+                 {:id "h4" :role :assistant :content "ok" :tokens 1500 :error? true}]
+        evict (cb/plan-evictions history {:target-free-tokens 2500})]
+    (is (pos? (count (:evict-ids evict))))
+    (is (not (some #{"h3"} (:evict-ids evict))))))
 
 (deftest rot-score-answers-only-what-the-turn-wiring-measures
   (let [slots {:system "You are Theseus."
