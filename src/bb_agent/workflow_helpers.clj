@@ -50,55 +50,99 @@
   {'parse-string json/parse-string
    'generate-string json/generate-string})
 
+(defn- source-excerpt
+  "Trimmed text of 1-based line `ln` of `s`, capped so the tool result stays
+   small. A rejected script never comes back to the model, so quoting the
+   broken line is the difference between a one-round and a two-round repair."
+  [^String s ln]
+  (when-let [line (some-> (str/split s #"\r?\n") (nth (dec ln) nil))]
+    (let [t (str/trim line)]
+      (if (> (count t) 120) (str (subs t 0 120) "…") t))))
+
+(defn- near
+  [s ln]
+  (when-let [ex (source-excerpt s ln)]
+    (str "\n  near: " ex)))
+
 (defn check-delimiters
-  "Fast O(n) delimiter balance pre-check ignoring strings and line comments.
-   Returns nil when balanced, or a pinpoint error message with line/col."
+  "Fast O(n) delimiter balance pre-check that skips string, character-literal
+   and line-comment bodies. Returns nil when balanced, or a pinpoint error
+   message with line/col naming the root cause (an unterminated string is
+   reported as the string, not as the paren it swallowed)."
   [^String s]
   (when (string? s)
     (let [n (.length s)
           pairs {\( \) \[ \] \{ \}}
           closers #{\) \] \}}]
-      (loop [i 0 line 1 col 1 in-str? false esc? false in-comment? false stack []]
+      (loop [i 0 line 1 col 1 in-str? false esc? false in-comment? false stack [] str-open nil]
         (if (>= i n)
-          (when-let [{:keys [ch line col]} (peek stack)]
-            (str "Unclosed '" ch "' opened at line " line ", col " col
-                 " (expected '" (pairs ch) "')."))
+          ;; An unterminated string swallows every delimiter after it, so the
+          ;; unclosed paren is a symptom, not the bug. Name the quote instead:
+          ;; 100+ halted turns were spent chasing "Unclosed '('" at a line that
+          ;; held nothing wrong (v2.129.0).
+          (if (and in-str? (some? str-open))
+            (str "Unclosed string opened at line " (:line str-open) ", col " (:col str-open)
+                 " — the closing \" is missing, so every delimiter after it went unread."
+                 (near s (:line str-open)))
+            (when-let [{:keys [ch line col]} (peek stack)]
+              (str "Unclosed '" ch "' opened at line " line ", col " col
+                   " (expected '" (pairs ch) "')."
+                   (near s line))))
           (let [ch (.charAt s i)
                 nl? (= ch \newline)
                 next-line (if nl? (inc line) line)
                 next-col (if nl? 1 (inc col))]
             (cond
               in-comment?
-              (recur (inc i) next-line next-col false false (not nl?) stack)
+              (recur (inc i) next-line next-col false false (not nl?) stack str-open)
 
               in-str?
               (cond
-                esc? (recur (inc i) next-line next-col true false false stack)
-                (= ch \\) (recur (inc i) next-line next-col true true false stack)
-                (= ch \") (recur (inc i) next-line next-col false false false stack)
-                :else (recur (inc i) next-line next-col true false false stack))
+                esc? (recur (inc i) next-line next-col true false false stack str-open)
+                (= ch \\) (recur (inc i) next-line next-col true true false stack str-open)
+                (= ch \") (recur (inc i) next-line next-col false false false stack nil)
+                :else (recur (inc i) next-line next-col true false false stack str-open))
+
+              (= ch \\)
+              ;; character literal (\(, \], \\, \newline, ...): the backslash makes
+              ;; the next char data, not structure. Without this the closer was
+              ;; counted and reported as "Mismatched delimiter".
+              (let [nxt (when (< (inc i) n) (.charAt s (inc i)))
+                    lit? (and (some? nxt)
+                              (not (Character/isWhitespace nxt))
+                              (not= nxt \")
+                              (not= nxt \;))]
+                (if lit?
+                  (recur (+ i 2)
+                         (if (= nxt \newline) (inc line) line)
+                         (if (= nxt \newline) 1 (+ col 2))
+                         false false false stack str-open)
+                  (recur (inc i) next-line next-col false false false stack str-open)))
 
               (= ch \;)
-              (recur (inc i) next-line next-col false false true stack)
+              (recur (inc i) next-line next-col false false true stack str-open)
 
               (= ch \")
-              (recur (inc i) next-line next-col true false false stack)
+              (recur (inc i) next-line next-col true false false stack {:line line :col col})
 
               (contains? pairs ch)
-              (recur (inc i) next-line next-col false false false (conj stack {:ch ch :line line :col col}))
+              (recur (inc i) next-line next-col false false false
+                     (conj stack {:ch ch :line line :col col}) str-open)
 
               (contains? closers ch)
               (let [top (peek stack)]
                 (if (and top (= ch (pairs (:ch top))))
-                  (recur (inc i) next-line next-col false false false (pop stack))
+                  (recur (inc i) next-line next-col false false false (pop stack) str-open)
                   (if top
                     (str "Mismatched delimiter '" ch "' at line " line ", col " col
                          " — expected '" (pairs (:ch top)) "' to close '" (:ch top)
-                         "' from line " (:line top) ", col " (:col top) ".")
-                    (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."))))
+                         "' from line " (:line top) ", col " (:col top) "."
+                         (near s line))
+                    (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."
+                         (near s line)))))
 
               :else
-              (recur (inc i) next-line next-col false false false stack))))))))
+              (recur (inc i) next-line next-col false false false stack str-open))))))))
 
 (defn compact-map-output
   "Per-key smart truncation for oversized workflow map outputs so every key

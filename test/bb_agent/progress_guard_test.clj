@@ -457,6 +457,22 @@
       (finally
         (fs/delete-tree home)))))
 
+(deftest v2129-delimiter-check-names-the-real-culprit
+  (testing "character literals are data, not structure (was: 33 false 'Mismatched delimiter ]' rejects)"
+    (is (nil? (wf-helpers/check-delimiters "(str \\) )"))
+        "a closing-paren CHAR literal must not be read as a closer")
+    (is (nil? (wf-helpers/check-delimiters "(println \\] )")))
+    (is (nil? (wf-helpers/check-delimiters "(reduce + [1 2] :init 3)"))))
+  (testing "an unterminated string is reported as the string, not as the paren it swallowed"
+    (let [msg (wf-helpers/check-delimiters "(println \"hello)")]
+      (is (str/includes? msg "Unclosed string"))
+      (is (str/includes? msg "col 10"))
+      (is (not (str/includes? msg "Unclosed '('"))
+          "pointing at the list opener sends the model hunting the wrong character")))
+  (testing "rejections quote the offending line so a repair needs no re-read"
+    (is (str/includes? (wf-helpers/check-delimiters "(map char [\\{ \\})") "near: (map char"))
+    (is (str/includes? (wf-helpers/check-delimiters "(+ 1 2)}") "near: (+ 1 2)}"))))
+
 (deftest v252-rolling-session-compaction-archives-and-shrinks-hot-file
   (let [home (str (fs/create-temp-dir {:prefix "theseus-v252-"}))]
     (try
