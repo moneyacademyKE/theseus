@@ -21,6 +21,7 @@
             [bb-agent.blood-shell-lexer :as blood-shell-lexer]
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-unison-repl :as unison-repl]
+            [bb-agent.blood-unison-session :as unison-ses]
             [bb-agent.blood-usage-stats :as blood-usage-stats]
             [bb-agent.config :as config]
             [bb-agent.tool.blood-schema :as blood-schema]
@@ -709,16 +710,22 @@
         (common/error-result unison-repl-tool-name
                              "blood_unison_repl requires :lines or :code"
                              {:executed? false :missing :lines})
-        (let [r (unison-repl/eval-session! lines (unison-repl-opts args))]
+        (let [sticky? (boolean (first-present args [:sticky :sticky?]))
+              r ((if sticky? unison-ses/eval! unison-repl/eval-session!)
+                 lines (unison-repl-opts args))]
           (if (:ok? r)
             (common/ok-result unison-repl-tool-name
-                              {:engine (:engine r)
-                               :exit (:exit r)
-                               :bin (:bin r)
-                               :results (:results r)
-                               :output (some-> (:results r) last :output)
-                               :err (:err r)
-                               :summary (format-unison-repl-summary (:results r))})
+                              (cond-> {:engine (:engine r)
+                                       :bin (:bin r)
+                                       :results (:results r)
+                                       :output (some-> (:results r) last :output)
+                                       :err (:err r)
+                                       :sticky? (boolean (:sticky? r))
+                                       :summary (format-unison-repl-summary (:results r))}
+                                (contains? r :exit) (assoc :exit (:exit r))
+                                (contains? r :all-ok?) (assoc :all-ok? (:all-ok? r))
+                                (contains? r :restarted?) (assoc :restarted? (:restarted? r))
+                                (contains? r :poisoned?) (assoc :poisoned? (:poisoned? r))))
             (unison-repl-error lines r))))
       (catch Exception e
         (common/error-result unison-repl-tool-name

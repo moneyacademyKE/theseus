@@ -427,7 +427,9 @@
     :description (str "Evaluate one or more BloodUnison expressions in a `bloodunison repl --json` "
                       "session (supports `(define ...)`, `(require ... :reload)`, maps, and host I/O). "
                       "Supply either `lines` (array of expression strings) or `code` (a single or "
-                      "newline-separated expression string). Returns structured NDJSON results.")
+                      "newline-separated expression string). Returns structured NDJSON results. "
+                      "Set sticky for a warm per-directory process whose define bindings survive "
+                      "across calls, with one receipt per input line.")
     :parameters
     {:type "object"
      :properties
@@ -439,7 +441,11 @@
       "timeout_ms" {:type "integer"
                     :description "Optional timeout in milliseconds for the REPL session (default 15000)."}
       "bin" {:type "string"
-             :description "Path to the bloodunison binary. Defaults to $BLOODUNISON_BIN, then the native install."}}
+             :description "Path to the bloodunison binary. Defaults to $BLOODUNISON_BIN, then the native install."}
+      "dir" {:type "string"
+             :description "Workspace directory. Sticky sessions pool one warm process per canonical directory."}
+      "sticky" {:type "boolean"
+                 :description "Keep one warm REPL process per directory so define bindings survive across calls. Returns one receipt per input line, refuses unbalanced forms instead of letting them swallow the tail, and destroys a session that stops answering. Default false: one fresh process per call."}}
      :required []}}})
 
 (def tier1-definitions

@@ -316,6 +316,7 @@
             [bb-agent.subagent-workflow-caps-test]
             [bb-agent.runtime-limits-advertisement-test]
             [bb-agent.blood-unison-repl-test]
+            [bb-agent.blood-unison-session-test]
             [bb-agent.blood-unison-repl-surface-test]))
 
 (defn run-unit! []
@@ -635,5 +636,6 @@
                      'bb-agent.subagent-workflow-caps-test
                      'bb-agent.runtime-limits-advertisement-test
                      'bb-agent.blood-unison-repl-test
+                     'bb-agent.blood-unison-session-test
                      'bb-agent.blood-unison-repl-surface-test)]
     (when (pos? (+ fail error)) (System/exit 1))))
