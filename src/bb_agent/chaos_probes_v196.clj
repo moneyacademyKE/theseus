@@ -1912,9 +1912,16 @@
                      err {:tool/name "clj_edit" :status :error}
                      r6 (nth (iterate (fn [r] (obs (:tracker r) [req] [ok])) {:tracker (new-t)}) 6)
                      r10 (nth (iterate (fn [r] (obs (:tracker r) [req] [ok])) r6) 4)
+                     ;; v2.127.0 (issue #58): the repeated-error-signature breaker
+                     ;; supersedes the syntax-streak breaker for IDENTICAL
+                     ;; failures — it nudges at 3 (change approach) and
+                     ;; synthesizes at 5, so the same error cannot burn a turn.
+                     s3 (nth (iterate (fn [r] (obs (:tracker r) [req] [err])) {:tracker (new-t)}) 3)
                      s5 (nth (iterate (fn [r] (obs (:tracker r) [req] [err])) {:tracker (new-t)}) 5)]
                  (and (= :nudge (:verdict r6))
                       (= :same-file-edit-churn (:reason r6))
                       (= :synthesize (:verdict r10))
-                      (= :nudge (:verdict s5))
-                      (= :error-thrash (:reason s5)))))])
+                      (= :nudge (:verdict s3))
+                      (= :repeated-error-signature (:reason s3))
+                      (= :synthesize (:verdict s5))
+                      (= :repeated-error-signature (:reason s5)))))])
