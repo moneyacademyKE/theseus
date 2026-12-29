@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.127.1 - 2026-12-29
 
 ### Changed — deadcode sweep: four orphaned seams wired, twelve zero-consumer defs retired (`src/bb_agent/telegram_intake.clj`, `src/bb_agent/tool/shell_jobs.clj`, `src/bb_agent/platform.clj`, `src/bb_agent/repl_flowbook.clj`, `src/bb_agent/schedule_probe.clj`, `src/bb_agent/human_context.clj`)
 
