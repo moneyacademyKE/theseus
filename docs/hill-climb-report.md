@@ -58,3 +58,42 @@ held at 94.4 (18-turn sample, so treat the 2.3pp dip vs 96.7 as noise). The
 hill is still descending; the next climb should attack the remaining 125
 guard-halted turns and 1706 `run_workflow` calls (vs 108 `spawn_subagent`).
 
+
+## v2.129.0 lever — make `run_workflow` rejections self-healing (2026-12-29 23:54 EAT)
+
+Selected from measurement, not taste: the halted-turn error histogram
+(`bb scripts/…`-style scan over `state/sessions/*.edn`, 151 halted turns) shows
+**710 tool errors, of which 351 are `run_workflow` and 147 of those are
+`check-delimiters` rejections** — the single largest avoidable error class, and
+every one of them costs at least one extra turn (the rejected script is never
+returned to the model, so it cannot patch what it cannot see).
+
+| class | count | cause | fix |
+|---|---:|---|---|
+| `Mismatched delimiter ']'` / `')'` | 52 | character literals (`\)`, `\]`, `\}`) parsed as structure | backslash makes the next char data |
+| `Unclosed '(' …col 1` | 40 | unterminated string swallowed every later delimiter; blame landed on the list opener | report the string at its own line/col |
+| `Unexpected closing delimiter ')'` | 15 | same literal class | same |
+| remainder | 40 | genuine authoring bugs | now quoted with the offending line |
+
+Before/after proof on the char-literal class (same input, old vs new
+`check-delimiters`):
+
+```
+"(str \\) )"     BEFORE Unexpected closing delimiter ')' at col 9   AFTER nil
+"(println \\] )" BEFORE Mismatched delimiter ']' … col 11          AFTER nil
+"(map char [\\{ \\})"  BEFORE == AFTER Mismatched ')' (real bug, now with `near:` excerpt)
+```
+
+**Before (v2.128.0 window):** 18 turns, 86 calls, 4.8 calls/turn, 94.4% verified,
+6 steps, 3.0 turns/step, 1 halted turn.
+**After (v2.129.0 window):** *pending — zero turns have run on v2.129.0 as of
+23:54 EAT.* Re-measure with:
+
+```sh
+cp /tmp/allversions.txt /tmp/allversions-v2129.txt
+echo "v2.129.0|$(date -j -f '%Y-%m-%dT%H:%M:%SZ' '2026-12-29T20:52:00Z' +%s)" >> /tmp/allversions-v2129.txt
+cd ~/theseus && bb scripts/turns_fitness.bb /tmp/allversions-v2129.txt 12
+```
+
+and the lever's own direct metric: delimiter rejections per 100 `run_workflow`
+calls over the window (baseline 147/351 = 41.9%).
