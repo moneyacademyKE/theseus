@@ -84,16 +84,39 @@ Before/after proof on the char-literal class (same input, old vs new
 "(map char [\\{ \\})"  BEFORE == AFTER Mismatched ')' (real bug, now with `near:` excerpt)
 ```
 
-**Before (v2.128.0 window):** 18 turns, 86 calls, 4.8 calls/turn, 94.4% verified,
-6 steps, 3.0 turns/step, 1 halted turn.
-**After (v2.129.0 window):** *pending — zero turns have run on v2.129.0 as of
-23:54 EAT.* Re-measure with:
+**Before (v2.128.0 window, published 2026-12-29T19:07:23Z):** 18 turns, 86 calls,
+4.8 calls/turn, 94.4% verified, 6 steps, 3.0 turns/step, 1 halted turn
+(best calls/turn in the 12-window table).
+**After (v2.129.0 window, published 2026-12-29T20:54:49Z, epoch 1798577689):**
+*0 turns as of 23:58 EAT* — `turns_fitness.bb` over the exact release epochs shows
+no turn stamped after 2026-12-29T20:35:37Z, so the v2.129.0 window is empty and
+**the objective has not yet been measured on the new build**. Install + boot did
+land: `~/.local/bin/theseus --version` reports `theseus v2.129.0`, launchd pid
+74161, `state/telegram-poll.log` line `theseus v2.129.0 booting` at 20:58Z.
+Re-measure once real turns land:
 
 ```sh
 cp /tmp/allversions.txt /tmp/allversions-v2129.txt
-echo "v2.129.0|$(date -j -f '%Y-%m-%dT%H:%M:%SZ' '2026-12-29T20:52:00Z' +%s)" >> /tmp/allversions-v2129.txt
+printf 'v2.128.0|1798571243\nv2.129.0|1798577689\n' >> /tmp/allversions-v2129.txt
 cd ~/theseus && bb scripts/turns_fitness.bb /tmp/allversions-v2129.txt 12
 ```
 
+(use the exact release-published epochs — a hand-estimated v2.128.0 epoch of
+1798571049 = 19:04:09Z was 194s early, close enough to give the same 18 turns,
+but `date -u -j -f` on macOS shifts by local tz when fed a literal `Z`; prefer
+`java.time.Instant/parse` via `bb` for epoch conversion.)
+
 and the lever's own direct metric: delimiter rejections per 100 `run_workflow`
 calls over the window (baseline 147/351 = 41.9%).
+
+## Stop reason (2026-12-29 23:58 EAT)
+
+Context budget ends this session before v2.129.0 has accumulated a measured
+turn window — an explicit stop condition of this plan, not a silent end.
+Shipped in this loop: v2.128.0 (phantom-red kondo resolver, dead rot gauges,
+project-local Ralph verification gate) and v2.129.0 (self-healing delimiter
+pre-check). Next lever is already filed as `bk-0b90`: `script/build-binary.sh:113`
+resolves the sqlite pod at `$ROOT/../.pods`, which from a `.worktree/<name>`
+checkout points at the nonexistent `.worktree/.pods`, so `bb release-assets`
+required `BABASHKA_PODS_DIR=/Users/moe/theseus/.pods` this release — the same
+worktree-relative lookup failure class that v2.128.0 fixed for clj-kondo.
