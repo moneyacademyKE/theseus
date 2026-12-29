@@ -693,3 +693,30 @@
            (is (= (:download-timeout-ms res) @observed-timeout))
            (is (< @observed-timeout (:slot-timeout-ms res)))
            (is (< @observed-timeout video/download-ms))))))))
+
+(deftest instagram-embed-distinguishes-removed-posts-from-undecodable-shells
+  (testing "a page Instagram marks EmbedBrokenMedia is :unavailable, never retryable :no-media"
+    (is (= :unavailable
+           (try (instagram/parse-post-embed-html
+                  "<html><body>EmbedBrokenMedia</body></html>" "DhBPiDeR4tX")
+                nil
+                (catch clojure.lang.ExceptionInfo e (:reason (ex-data e)))))))
+  (testing "a payload-less shell we cannot decode stays :no-media"
+    (is (= :no-media
+           (try (instagram/parse-post-embed-html "<html><body>no payload here</body></html>" "abc")
+                nil
+                (catch clojure.lang.ExceptionInfo e (:reason (ex-data e)))))))
+  (testing "a real carousel payload still decodes"
+    (let [ctx {"gql_data" {"shortcode_media" {"__typename" "GraphSidecar"
+                                             "shortcode" "Dg08YPBGDmB"
+                                             "id" "123"
+                                             "display_url" "https://cdn.example/a.jpg"
+                                             "edge_sidecar_to_children"
+                                             {"edges" [{"node" {"display_url" "https://cdn.example/1.jpg" "is_video" false}}
+                                                       {"node" {"display_url" "https://cdn.example/2.jpg" "is_video" false}}]}}}}
+          html (str "<html><body>" (char 34) "contextJSON" (char 34) ":" (json/generate-string (json/generate-string ctx)) "</body></html>")]
+      (is (= "CAROUSEL_ALBUM" (:media_type (instagram/parse-post-embed-html html "Dg08YPBGDmB")))))))
+
+(deftest social-video-notices-cover-instagram-no-media
+  (is (string? (get @#'social/notices :no-media)))
+  (is (not= (get @#'social/notices :no-media) (get @#'social/notices :no-video))))

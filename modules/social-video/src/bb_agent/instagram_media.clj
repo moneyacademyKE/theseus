@@ -9,6 +9,13 @@
 
 (def ^:private instagram-web-base "https://www.instagram.com")
 
+(def ^:private browser-user-agent
+  "A real Safari UA. The embed endpoint answers bot-ish agents with a
+   payload-less ~489 KB shell: bare `Mozilla/5.0` never carries contextJSON,
+   so every post looks like a missing one."
+  (str "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+       "(KHTML, like Gecko) Version/17.4 Safari/605.1.15"))
+
 (defn- fail [message data]
   (throw (ex-info message data)))
 
@@ -151,9 +158,15 @@
             (.delete tmp)))))))
 
 (defn parse-post-embed-html
-  "Decode one complete public post, never replacing a carousel video with its poster."
+  "Decode one complete public post, never replacing a carousel video with its poster.
+
+   A post Instagram itself declares gone (its EmbedBrokenMedia page) is reported as
+   :unavailable and must never be retried; a response we merely could not decode
+   stays :no-media. Collapsing the two hides removed posts behind a retry loop."
   [html shortcode]
-  (let [ctx (try
+  (let [html (str html)
+        removed? (str/includes? html "EmbedBrokenMedia")
+        ctx (try
               (some-> (extract-json-string html "\"contextJSON\":\"")
                       (json/parse-string true))
               (catch Exception _
@@ -162,7 +175,10 @@
         children (get-in source [:edge_sidecar_to_children :edges])
         video? (or (= "GraphVideo" (:__typename source)) (:is_video source))]
     (when-not (and (map? source) (= shortcode (:shortcode source)))
-      (fail "Instagram did not expose accessible media for this post." {:reason :no-media}))
+      (fail (if removed?
+              "Instagram says this post was removed or its link is broken."
+              "Instagram returned a page without the post payload.")
+            {:reason (if removed? :unavailable :no-media)}))
     (when (= "GraphSidecar" (:__typename source))
       (when-not (and (vector? children) (<= 2 (count children) 20))
         (fail "Instagram did not expose the complete carousel." {:reason :no-media}))
@@ -182,7 +198,8 @@
     (let [response (try
                      (http/get (str "https://www.instagram.com/p/" shortcode "/embed/captioned/")
                                {:timeout 15000 :throw false
-                                :headers {"user-agent" "Mozilla/5.0"}})
+                                :headers {"user-agent" browser-user-agent
+                                         "accept-language" "en-US,en;q=0.9"}})
                      (catch Exception _
                        (fail "Instagram could not be reached." {:reason :network})))
           status (:status response)]

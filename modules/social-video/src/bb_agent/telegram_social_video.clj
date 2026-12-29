@@ -300,6 +300,7 @@
 
 (def ^:private notices
   {:unavailable "That post is private, restricted, or gone."
+   :no-media "Instagram returned no media for that post — usually deleted, private, or region-locked."
    :no-video "That post has no downloadable video (or it’s live)."
    :network "The platform did not respond after retrying."
    :timeout "The video took too long to process."
