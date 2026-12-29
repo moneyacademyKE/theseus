@@ -850,7 +850,12 @@
                                        (or (zero? @last-pruned-chars)
                                            (>= (- cur-chars @last-pruned-chars) hysteresis-gap)))
                                 (let [pruned (compression/prune-old-tool-results messages live-tool-keep-recent)]
-                                  (reset! last-pruned-chars (compression/count-chars pruned))
+                                  ;; Latch ONLY when something was actually condensed. Latching on a
+                                  ;; no-op prune (fewer tool msgs than live-tool-keep-recent, which is
+                                  ;; every turn's first rounds) makes the hysteresis gap unreachable for
+                                  ;; the rest of the turn, so oversized tool results ride along to the end.
+                                  (when (not= pruned messages)
+                                    (reset! last-pruned-chars (compression/count-chars pruned)))
                                   pruned)
                                 messages))
                    round-cfg (cond-> active-cfg
@@ -1730,8 +1735,16 @@
                                  any-file-write? (boolean (some #(and (contains? #{"edit_file" "write_file" "clj_edit" "run_workflow"} (:tool/name %))
                                                                       (= :ok (:status %)))
                                                                 (:tool/results turn*)))
-                                 recon-only-stall? (and edit-intent? (not any-file-write?))]
-                             (if-let [receipt (and (not recon-only-stall?) (ti/synthesize-silent-receipt turn*))]
+                                 recon-only-stall? (and edit-intent? (not any-file-write?))
+                                 ;; ADR 0283 forbids dressing a 0-edit recon stall in a
+                                 ;; SYNTHESIZED receipt. Asking the model itself for a one-line
+                                 ;; summary is not that: it is evidence, and the honest stall
+                                 ;; text stays the fallback and the outcome stays :turn/ok false.
+                                 recon-only-stall-msg (when recon-only-stall?
+                                                        (str "⚠️ Turn stopped after " (count (:tool/results turn*))
+                                                             " recon call(s) with 0 file edits (" streak " empty replies). No files were changed."))
+                                 receipt (when-not recon-only-stall? (ti/synthesize-silent-receipt turn*))]
+                             (if-let [_ (or receipt recon-only-stall-msg)]
                                (let [low-cfg (assoc active-cfg :reasoning-effort/override "low")
                                      summary-resp
                                      (when-not (deadline-expired?)
@@ -1750,10 +1763,10 @@
                                            (recovered/report! :bb-agent.core/closing-summary-retry e)
                                            nil)))
                                      summary-txt (not-empty (str/trim (str (:content summary-resp))))
-                                     final-out (or summary-txt receipt)]
+                                     final-out (or summary-txt recon-only-stall-msg receipt)]
                                  (finish-turn id active-cfg prompt memory-matches semantic-ctx
-                                              (cond-> (assoc turn* :turn/ok true
-                                                             :turn/synthesized-receipt? (nil? summary-txt)
+                                              (cond-> (assoc turn* :turn/ok (not recon-only-stall?)
+                                                             :turn/synthesized-receipt? (and (nil? summary-txt) (nil? recon-only-stall-msg))
                                                              :turn/closing-summary-retried? (some? summary-txt))
                                                 (pos? eos-attempts)
                                                 (assoc :turn/self-healed? true
@@ -1761,8 +1774,5 @@
                                               final-out (or (:usage summary-resp) (:usage response))))
                                (finish-turn id active-cfg prompt memory-matches semantic-ctx
                                             (assoc turn* :turn/ok false)
-                                            (if recon-only-stall?
-                                              (str "\u26a0\ufe0f Turn stopped after " (count (:tool/results turn*))
-                                                   " recon call(s) with 0 file edits (" streak " empty replies). No files were changed.")
-                                              (reasoning-death-message streak))
+                                            (or recon-only-stall-msg (reasoning-death-message streak))
                                             (:usage response)))))))))))))))))))))
