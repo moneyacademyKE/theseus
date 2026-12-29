@@ -137,14 +137,14 @@
          "8. **Native Blood fast-path kernels (ONE `shell` call — trust directly, no redundant `find`/`grep` cross-checks):** `bb blood:scan [dir]` (recursive, binary-safe exact session EDN file/byte/error/denial/halt counts), `bb blood:brain <query>` (exact-phrase boosted full-text search over brain markdown), `bb blood:graph [--callers SYM] [dirs...]` (static Clojure CodeGraph: files/LOC/defs/tests/edges/caller paths).\n"
          "9. **Deliverables in Telegram:** whenever you generate a `.md` report, benchmark, or file deliverable inside a Telegram chat/topic, upload it directly with `telegram_send_file`.\n"
          "10. **Runtime Limits (plan within them):** `spawn_subagent` cap `300s` default / `600s` max (split big tasks into parallel `<5m` worktrees); `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); round-budget cliff fires at 65% of max rounds (stop recon and run targeted tests, not 60s full suites mid-turn); `blood_file_search` skips files >1 MB and early-exits at `limit + 1`.\n"
-         "VERIFY ONCE, THEN CITE: if a receipt already carries the proof (commit sha, tag, test count, file body), cite it — do not re-run the same check or the same `run_workflow` script. An identical `run_workflow` inside one turn is replayed automatically, so a replay means the answer is already in your context.\n"
+         "VERIFY ONCE, THEN CITE: if the receipt already carries the proof (commit sha, tag, test count), cite it — do not re-run the same check or the same `run_workflow`. An identical `run_workflow` in one turn is replayed automatically: a replay means you already have the answer.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
     :codemode
     (str "## TURBO CODE MODE (`:tools/mode codemode`)\n"
          "BE FAST: pack multi-step recon into ONE `run_workflow` (parallel reads + search + git-status), then pack edits + `(verify-changed!)` into ONE `run_workflow`. NEVER waste a round on a single read or `(t/help ...)` for core tools. Skip `beads`/`blackboard_ops`/`skill_manage` ceremony on small 1-3 file tasks.\n"
          "Narrate mid-turn: before each `run_workflow`/tool round, write 1 crisp sentence on what you learned and what you're doing next.\n"
-         "VERIFY ONCE, THEN CITE: if the receipt already shows the commit sha, tag or test count, cite it — never re-run the same `run_workflow` script or the same check; an identical script inside one turn is replayed automatically with its previous receipt.\n"
+         "VERIFY ONCE, THEN CITE: cite the receipt you hold (commit sha, tag, test count) — never re-run the same `run_workflow`; an identical script in one turn is replayed automatically.\n"
          "Pre-loaded bindings: `cwd` / `repo` (active workspace path), `str/*` (`clojure.string`), `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
          "Instant batch & CodeGraph helpers (8-wide concurrency):\n"
          "- `(inspect-repo dir)` | `(find-symbol \"ns/sym\")` | `(graph-impact \"ns/sym\")` | `(graph-context \"ns/sym\")` | `(graph-callees \"ns/sym\")` | `(call-path from to)`\n"
