@@ -33,7 +33,7 @@ split between one true compiler, one separate language, and one Babashka launche
 
 | dimension | measured |
 |---|---|
-| Clojure source | 669 files, 120,906 LOC (src vs test split below) |
+| Clojure source | 669 files, 120,906 LOC -- `src/` 64,543, `test/` 53,420 |
 | namespaces | 261 |
 | test files / `deftest` forms | 385 / 2,948 |
 | `.blood` files inside the Theseus repo | **0** -- all Blood source lives in sibling repos |
@@ -41,12 +41,17 @@ split between one true compiler, one separate language, and one Babashka launche
 | Java interop blast radius | 62 files: `java.io.File` 35, `Thread/` 25, `Atomic` 12, `RandomAccessFile` 7, `ProcessHandle` 7, `Executors` 4, `Socket` 2, `ProcessBuilder` 1, `ServerSocket` 1 |
 | Maven deps / pods | `kbosompem/bb-excel` 0.1.1; pods `go-sqlite3` 0.3.13, `buddy` 0.3.4 |
 | native Blood surface already shipped | 7 kernels (`blood-coords`, `-scan`, `-brain`, `-graph`, `-search`, `-lexer`, `-usage-stats`) + `bloodbankai` + `bloodunison` |
-| fallback pattern | every `bb_agent/blood_*.clj` carries a pure-Babashka fallback fn, gated by `:no-fallback?` |
+| fallback pattern | 20 `bb_agent/blood_*.clj` adapters; only **8** expose a `:no-fallback?` gate -- the net is uneven, not uniform |
 
 Note the fallback column: the Babashka half is not incidental, it is a deliberate
 safety net -- `if the binary is missing, do it in Clojure`. Any blood-only plan has
 to decide whether it deletes that net or inherits it, and deleting it before the
 native path is proven on every real input is how an agent loses its resilience.
+
+The count says more than the pattern: 20 adapters, 8 gated. Twelve call a native binary
+with no declared way to opt out of it, so "the hybrid always falls back" is not
+currently true of the hybrid. Fixing that asymmetry is cheaper than any port and it is
+measurable today.
 
 ## Gap classes, ranked by whether effort fixes them
 
@@ -81,7 +86,7 @@ native path is proven on every real input is how an agent loses its resilience.
 6. **Scale gap -- arithmetic, not opinion.** 120,906 LOC against bloodunison, the most
    mature Blood artifact on this machine, at 35,156 LOC. Better still: every line of
    Blood on this box -- seven kernels plus `bloodbankai` plus `bloodunison` -- totals
-   64,979 LOC, which is almost exactly Theseus's own `src/` tree at 64,543. So the port
+   64,579 LOC, which is almost exactly Theseus's own `src/` tree at 64,543. So the port
    is not a refactor, it is a doubling of the codebase before a single line retires. The
    seven existing kernels got ported because each is one narrow algorithm; that is the
    shape that pays, and an agent loop is not.
@@ -96,9 +101,9 @@ today on this machine.
 | lane | measured | method |
 |---|---|---|
 | `bb -e` cold boot | ~20-30ms per process | 5 isolated runs |
-| `bb` x 50 boots | see loop below, divided by 50 | wall clock |
-| in-process eval | nanoseconds each | 20,000 evals inside one boot |
-| `bloodunison version` | mean 7.6ms over 20 warm runs | README figure, re-measured |
+| `bb` x 50 boots | 2s total = **~40ms per boot** | wall-clock loop |
+| `bb` in-process eval | **27ns each** | 20,000 evals inside one boot |
+| `bloodunison version` | 200 launches in **under 1s**; mean 7.6ms over 20 warm runs | wall-clock loop + README figure |
 | `bloodunison repl --json` 500 forms | 0.011s wall, ~22us/eval | one batched process, NDJSON out |
 | shipped `theseus` artifact | 79,701,010-byte Mach-O `arm64` | `file` plus magic bytes plus `__PAGEZERO` |
 | runtime shape | persistent daemon, not per-turn boot | `com.theseus.telegram` pid 20836, `com.theseus.schedule-tick` |
