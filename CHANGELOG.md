@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.127.0 - 2026-12-29
+
+### Fixed — A turn can no longer re-derive a receipt it already holds, or grind on one broken script (`src/bb_agent/call_memo.clj`, `src/bb_agent/core.clj`, `src/bb_agent/progress_guard.clj`, `src/bb_agent/workflow_helpers.clj`)
+
+- **Why:** a session audit of bloodunison showed a turn spending round-trips re-running the same `run_workflow` script and re-checking facts its receipts already proved. The aggregate error breaker needs a 10-call window, so a turn stuck on one broken script kept going until the 60-minute stall guard finally fired. Both are the same defect: work was re-done because nothing remembered what had already been done.
+- **Turn-scoped memo (`src/bb_agent/call_memo.clj`, new):** a `run_workflow` call is fingerprinted by tool + canonical args; an identical call inside the same turn replays its receipt instead of re-deriving it. A workflow that WROTE bumps the epoch, so the memo goes stale the moment the world changes — the replay path is for "cite what you proved", never for "skip the write". The memo is capped at 64 entries, so a long turn cannot grow it without bound.
+- **Three identical failures now break a turn (`src/bb_agent/progress_guard.clj`):** the round's first error is reduced to a signature (tool + message with digits, quoted spans and paths collapsed). The same signature three rounds in a row forces a strategy change; five stop the turn. Distinct failures still fall through to the aggregate error-ratio breaker, so this adds a precise early trip without replacing the coarse one.
+- **The briefing says the rule out loud (`src/bb_agent/workflow_helpers.clj`):** "VERIFY ONCE, THEN CITE — if a receipt already carries the proof, cite it". A memo the model cannot explain is a mystery it will route around; a memo it is told about is a tool.
+- **Guards:** `bb-agent.call-memo-test` (new, 9 tests / 17 assertions) covers the replay hit, the stale-epoch miss after a write, the cap, and the non-`run_workflow` exclusion. `bb-agent.progress-guard-test` gained the three-in-a-row nudge, the five-in-a-row synthesis, the streak reset on a different error, the reset on a successful round, and the signature normalization; `bb-agent.progress-guard-test` runs 31 tests / 178 assertions, 0 failures, 0 errors.
+- **Also fixed on the way through:** two compaction tests still asserted the pre-ADR-0267 `.edn` archive paths, so they failed against a correct implementation; they now assert the append-only `.jsonl` archives.
+- **Deliberately not built here:** no cross-turn memory of receipts (a turn-scoped memo cannot answer "what did you prove last hour"), and no replay for shell or file tools — for those, an identical call after a mutation is a legitimate re-run.
+
 ## v2.126.0 - 2026-12-29
 
 ### Fixed - a truncated tool call now reports its own size, and the schemas stop advertising doors the wire cannot carry (`src/bb_agent/provider.clj`, `src/bb_agent/tool.clj`, `src/bb_agent/tools.clj`, `src/bb_agent/workspace_tool_schemas.clj`)
