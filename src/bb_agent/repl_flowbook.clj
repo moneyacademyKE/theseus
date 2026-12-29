@@ -9,6 +9,7 @@
    - Portable `.md` Flowbooks for PRs, ADRs, Telegram, and post-mortems.
    - Mandatory `session/redact-secrets` before any bytes touch disk."
   (:require [babashka.fs :as fs]
+            [bb-agent.platform :as platform]
             [bb-agent.session :as session]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -27,7 +28,7 @@
     (slurp gz :encoding "UTF-8")))
 
 (defn- chmod-600! [path]
-  (when-not (str/includes? (str/lower-case (System/getProperty "os.name" "")) "win")
+  (when platform/posix?
     (fs/set-posix-file-permissions path "rw-------")))
 
 (defn read-archive

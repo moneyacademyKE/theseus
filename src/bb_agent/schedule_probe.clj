@@ -97,7 +97,7 @@
    with sanitized env. Returns {:ok? bool :exit int :stdout str :stderr str :hash str :wake? bool}."
   [script {:keys [prev-hash timeout-ms scratch-dir] :or {timeout-ms 15000}}]
   (let [scratch (or scratch-dir (str (fs/create-temp-dir {:prefix "theseus-probe-"})))
-        use-seatbelt? (and (= "Mac OS X" (System/getProperty "os.name"))
+        use-seatbelt? (and platform/macos?
                            (fs/exists? "/usr/bin/sandbox-exec"))
         argv (if use-seatbelt?
                ["/usr/bin/sandbox-exec" "-p" (seatbelt-profile scratch) "bash" "-c" script]

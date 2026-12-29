@@ -886,6 +886,19 @@
     (constantly :approved)
     (approval-ask telegram-cfg session-id chat-id thread-id)))
 
+(defn- drop-superseded-turn!
+  "Edit-retry seam (`session/drop-last-turn!`): pop the answered turn before the
+  re-run appends its replacement, so history shows exactly one turn per edit.
+  Guard: drops only when the newest turn's recorded input still carries the
+  pre-edit text; a newer turn (topic moved on) is never touched — a rare stale
+  duplicate beats a wrong deletion. Blank text never drops (nothing to match)."
+  [session-id stale-text]
+  (let [stale (str/trim (str stale-text))]
+    (when (pos? (count stale))
+      (when-let [latest (last (session/load-turns session-id))]
+        (when (str/includes? (str (:user/input latest)) stale)
+          (session/drop-last-turn! session-id))))))
+
 (defn- rerun-edited-reply!
   "An edit to a message we already answered re-runs the turn and replaces
    the prior reply in place — a stale answer next to an edited question
@@ -898,7 +911,8 @@
         turn-flow (flow/make-flow {:async? true})
         cancel-atom (register-turn-cancel! session-id (atom false))]
     (try
-      (let [text (group/normalize-command
+      (let [pre-edit-text (or (:text edited) (:caption edited) "")
+          text (group/normalize-command
                   (or (:text edited) (:caption edited) "") bot)
             owner? (and (not (true? (get-in edited [:from :is_bot])))
                         (guard/operator? cfg (get-in edited [:from :id])))
@@ -910,6 +924,7 @@
                             :turn/cancel? cancel-atom
                             :status/emit (flow/flow-emit
                                           turn-flow telegram-cfg chat-id thread-id))
+            _ (drop-superseded-turn! session-id pre-edit-text)
             turn (presence/with-typing-heartbeat
                   telegram-cfg chat-id {:thread-id thread-id}
                   (fn []

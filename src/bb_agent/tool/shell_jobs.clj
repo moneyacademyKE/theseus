@@ -3,6 +3,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.config :as config]
+            [bb-agent.platform :as platform]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.subprocess :as child]
             [clojure.edn :as edn]
@@ -262,16 +263,11 @@
                               (pos? wait-budget) (assoc :waited_ms waited))))))
     (common/error-result "job_output" "job_output requires a valid :id" {:executed? false})))
 
-(defn- kill-tree! [pid]
-  (try
-    (if-let [ph (process-handle pid)]
-      (do (with-open [children (.descendants ph)]
-            (doseq [d (iterator-seq (.iterator children))]
-              (try (.destroyForcibly d)
-                   (catch Exception e (report-failure! "stop descendant" e)))))
-          (.destroyForcibly ph))
-      false)
-    (catch Exception e (report-failure! "stop job" e) false)))
+(defn- kill-tree!
+  "Terminate a job pid and its descendants — delegates to the single source
+   (`platform/terminate-pid!`, same ProcessHandle mechanism)."
+  [pid]
+  (boolean (platform/terminate-pid! pid)))
 
 (defn kill! [args]
   (if-let [job-id (extract-job-id args)]
