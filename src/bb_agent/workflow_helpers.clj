@@ -89,7 +89,9 @@
                   (clojure.string/includes? (str err) "…")))
      (str "\nRewrite as a short multi-line :script and prefer "
           "(sh-many [...] cwd) / (edit-many [{:path ... :old ... :new ...}]) "
-          "over inlining long commands or file contents."))))
+          "over inlining long commands or file contents. Put large content in "
+          "the :args map and reference it from :script (no Clojure escaping), "
+          "or call edit_file / t/edit-file directly."))))
 
 (defn check-delimiters
   "Fast O(n) delimiter balance pre-check with actionable rewrite advice when

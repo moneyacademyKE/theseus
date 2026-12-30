@@ -15,7 +15,8 @@
       (is (string? msg))
       (is (str/includes? msg "multi-line"))
       (is (str/includes? msg "sh-many"))
-      (is (str/includes? msg "edit-many")))))
+      (is (str/includes? msg "edit-many"))
+      (is (str/includes? msg ":args")))))
 
 (deftest long-valid-script-still-runs
   (let [src (str "(log \"" (apply str (repeat 250 "x")) "\")")
