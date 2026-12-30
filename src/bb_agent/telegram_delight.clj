@@ -71,6 +71,21 @@
 (defn- pick-beat [pool n]
   (nth pool (mod (max 0 (long n)) (count pool))))
 
+(defn orb-phase
+  "The header orb state for a turn's entries: `:idle` with none, `:tripped` when
+   the newest one failed, else the canonical tool row in `bb-agent.flow-orb`.
+   nil means the newest tool has no row -- callers degrade it to `:working` for
+   the ring, the same way `row-glyph` does, while `beats-for` still names it.
+
+   Public because two readers need the same derivation: `phase-line` renders it
+   and `note-orb-transition!` logs it. The alternative was a second hand-rolled
+   `cond`, which is exactly the drift this namespace exists to prevent."
+  [entries]
+  (let [last-e (peek (vec entries))]
+    (cond (nil? last-e)   :idle
+          (= :failed (:status last-e)) :tripped
+          :else (orb/phase-of (:name last-e)))))
+
 (defn- phase-line
   "Beat line for the live card, LED BY THE ORB: an ascii ring in a pair of
    parens that rotates with the turn. Tool membership lives in
@@ -88,9 +103,7 @@
   [entries]
   (let [n (count entries)
         last-e (peek (vec entries))
-        phase (cond (nil? last-e) :idle
-                    (= :failed (:status last-e)) :tripped
-                    :else (orb/phase-of (:name last-e)))]
+        phase (orb-phase entries)]
     (str (orb/sprite-line (or phase :working) n) " "
          (if (= :searching phase)
            (str (pick-beat (orb/beats-for phase (:name last-e)) n) " (" n " clue" (when (not= 1 n) "s") ")…")
@@ -264,6 +277,39 @@
          (try
            (presence/reaction! telegram-cfg chat-id message-id (assoc opts :emoji emoji))
            (catch Exception e (report-delight-failure! :reaction e))))))))
+
+(defn note-orb-transition!
+  "One stdout line per orb STATE change on the live Flow Card.
+
+   This is the seam that makes the orb observable. `bb-agent.flow-orb` is pure
+   data by contract -- no IO, no clock, no Telegram -- so the render path itself
+   printed nothing and an absent log line proved nothing either way: a quiet turn
+   and a card that never rendered were the same silence. Placed beside
+   `react-phase!` because both are change-gated delight effects over a
+   flow-owned tracker atom, using that same swap!/volatile! shape.
+
+   Compared on the EFFECTIVE state (nil degraded to `:working` exactly as the
+   ring is), so an unmapped tool followed by a mapped working tool is not
+   reported as a transition. Deliberately not built: a line per edit (`do-upsert!`
+   fires on every tool call, so that is one row per entry, which is the same
+   traffic-versus-signal rule that keeps the reaction alphabet coarse) and an
+   `unmapped=` field on the line (`every-registered-tool-wears-an-orb` already
+   fails the build for that gap, and the beat on the card names the tool)."
+  [tracker entries]
+  (when tracker
+    (let [to (or (orb-phase entries) :working)
+          from (volatile! nil)
+          changed? (volatile! false)]
+      (swap! tracker (fn [prev]
+                       (if (= to prev)
+                         prev
+                         (do (vreset! from prev)
+                             (vreset! changed? true)
+                             to))))
+      (when @changed?
+        (println (str "flow-orb: from=" (if @from (name @from) "none")
+                      " to=" (name to)
+                      " frame=" (count entries)))))))
 
 ;; ── 5. Native Telegram GIF (sendAnimation) Delight ──────────────────────────
 

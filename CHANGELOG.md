@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added — the orb leaves a witness in the log
+- **One line per orb state change**: `flow-orb: from=none to=searching frame=1` on stdout. `flow_orb` is pure data by contract — no IO, no clock, no Telegram — so the render path printed nothing at all, which made a quiet turn and a card that never rendered *the same silence*: `grep orb` on the poll log could neither confirm nor deny a render.
+- **The derivation is shared, not duplicated.** `orb-phase` produces the header state once; `phase-line` renders it and `note-orb-transition!` logs it. The alternative was a second hand-rolled `cond`, the three-copies shape this namespace was created to remove.
+- **Change-gated, deliberately, like the reactions.** `do-upsert!` fires on every tool call, so a line per edit is one row per entry. Comparison is on the *effective* state (unmapped degraded to `:working` exactly as the ring is), so an unmapped tool followed by a mapped one logs no transition the card never showed. Not built: an `unmapped=` field on the line — the tool name is already in the beat, and a build-time gate covers the gap.
+
+### Fixed — a suite nothing executes is not a gate
+- `test/bb_agent/flow_orb_test.clj` shipped in #60 named by no runner and no `bb.edn` task, so `every-registered-tool-wears-an-orb`, `every-declared-state-has-a-producer` and `card-header-carries-the-orb` never ran. Registered now; `bb test-roster` reports two never-run suites (`blood-bin-test`, `blood-rivals-test`) instead of three.
+- `every-declared-state-has-a-producer` asserted `(is true ...)` for `:idle` and `:tripped` — a passing test that proved nothing. It now asserts the state actually comes out of `orb-phase`.
+
 ## v2.132.0 - 2026-12-30
 
 ### Added — the live card wears the orb (fixes #59)

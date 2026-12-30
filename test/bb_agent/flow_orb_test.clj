@@ -67,13 +67,26 @@
 (deftest every-declared-state-has-a-producer
   "A state nothing can reach is a dead row: `:listening` had a glyph, a ring and
    three beats but no tool mapped to it, so the card could never wear it.
-   `:idle` and `:tripped` are the two `phase-line` produces structurally (no
-   entries yet / last entry failed) rather than from a tool name."
+   `:idle` and `:tripped` are the two states `orb-phase` produces structurally
+   (no entries yet / newest entry failed) rather than from a tool name."
   (doseq [s orb/states]
     (if (contains? #{:idle :tripped} s)
-      (is true (str s " is produced by phase-line structurally"))
+      (is (= s (delight/orb-phase (case s :idle []
+                                             :tripped [{:name "unmapped_tool" :status :failed}])))
+          (str s " is produced by orb-phase structurally"))
       (is (some #(= s (orb/phase-of %)) (orb/mapped-tools))
           (str s " has at least one tool that reaches it")))))
+
+(deftest orb-phase-is-derived-once-for-card-and-log
+  "The header state used to be an inline `cond` inside `phase-line`, so the log
+   seam could only have re-derived it -- the three-hand-rolled-`cond` shape this
+   namespace was created to remove. One derivation, read by both."
+  (is (= :idle (delight/orb-phase [])) "no entries is idle")
+  (is (= :tripped (delight/orb-phase [{:name "shell" :status :failed}])) "a failed newest entry trips")
+  (is (= :searching (delight/orb-phase [{:name "read_file" :status :ok}])) "a mapped tool reads its row")
+  (is (nil? (delight/orb-phase [{:name "brand_new_tool" :status :ok}]))
+      "unmapped is nil here, so each reader degrades it the way it always did:
+       `phase-line` for the ring, `note-orb-transition!` for the log"))
 
 (deftest card-header-carries-the-orb
   "The sprite existed for a full release without a single production caller:
