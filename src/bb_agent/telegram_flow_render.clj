@@ -405,7 +405,10 @@
                      (if (:ok? settled)
                        (str "✅ Finished (" shown-n " tool calls, " dur ")" (or extra-str "") (or signoff ""))
                        (str "❌ Failed (" shown-n " tool calls, " dur ")" (or extra-str "") (or signoff "")))
-                     (str "⚙️ Working • " shown-n " tool " (if (= 1 shown-n) "call" "calls") " • " dur))
+                     ;; the live footer wears the turn's own orb, not a hardcoded
+                     ;; gear: a turn building is ✍️, a turn reasoning is 🧩
+                     (str (orb/row-glyph (:name (last real-entries)) :running)
+                          " Working • " shown-n " tool " (if (= 1 shown-n) "call" "calls") " • " dur))
             wrapper (+ (count "<blockquote expandable></blockquote>\n")
                        (count (or beat-hdr ""))
                        (count (or preview-blk "")))

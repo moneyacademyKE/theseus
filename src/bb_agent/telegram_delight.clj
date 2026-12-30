@@ -72,17 +72,29 @@
   (nth pool (mod (max 0 (long n)) (count pool))))
 
 (defn- phase-line
-  "Beat line for the live card. Tool membership lives in `bb-agent.flow-orb`
-   only; the searching arm is the one place a beat carries a live clue count."
+  "Beat line for the live card, LED BY THE ORB: an ascii ring in a pair of
+   parens that rotates with the turn. Tool membership lives in
+   `bb-agent.flow-orb` only; the searching arm is the one place a beat carries a
+   live clue count.
+
+   The frame index is the ENTRY COUNT and nothing else. `do-upsert!` edits the
+   card in place and skips the call when the HTML equals `:last-sent-html`, so a
+   wall-clock frame would make every render differ, defeat that gate, and turn a
+   quiet turn into an edit flood; `:edit-count` is worse (frame changes force
+   edits which bump the counter which changes the frame). Entry count moves only
+   when a real tool call happened, which already forced the edit -- so the orb
+   animates for free. An unmapped tool frames as `:working`, the same
+   degradation `row-glyph` applies."
   [entries]
   (let [n (count entries)
         last-e (peek (vec entries))
         phase (cond (nil? last-e) :idle
                     (= :failed (:status last-e)) :tripped
                     :else (orb/phase-of (:name last-e)))]
-    (if (= :searching phase)
-      (str (pick-beat (orb/beats-for phase (:name last-e)) n) " (" n " clue" (when (not= 1 n) "s") ")…")
-      (pick-beat (orb/beats-for phase (:name last-e)) n))))
+    (str (orb/sprite-line (or phase :working) n) " "
+         (if (= :searching phase)
+           (str (pick-beat (orb/beats-for phase (:name last-e)) n) " (" n " clue" (when (not= 1 n) "s") ")…")
+           (pick-beat (orb/beats-for phase (:name last-e)) n)))))
 
 (defn settled-beat
   "Return a crisp 1-line whimsical Eileen sign-off for a settled Flow Card."
