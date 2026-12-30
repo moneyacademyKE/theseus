@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added — the live card wears the orb (fixes #59)
+- **The in-flight footer derives its glyph instead of hardcoding one.** The working line in `telegram_flow_render.clj` printed a literal `⚙️` for every running turn; it now takes `orb/row-glyph` from the turn's last real tool entry, so a turn building is ✍️ and a turn reasoning is 🧩. Terminal verdicts stay untouched.
+- **The beat line is led by the sprite.** `phase-line` in `telegram_delight.clj` prefixes `orb/sprite-line` — an ascii ring in a pair of parens that rotates with the turn — onto the beat text.
+- **Framed on entry count, deliberately on nothing else.** `do-upsert!` skips the card edit when the rendered HTML equals `:last-sent-html`. A wall-clock frame index would make every render differ, defeat that gate, and turn a quiet turn into an edit flood; `:edit-count` is worse, because frame changes force edits which bump the counter which changes the frame — a self-sustaining loop. Entry count moves only when a real tool call happened, which already forced the edit, so the orb animates for free. An unmapped tool frames as `:working`, the same degradation `row-glyph` applies.
+- **Every advertised tool has a row.** The phase table was missing 27 of 46 tool names, so most turns fell through to a default. `git_status`/`git_log`/`git_diff`/`blood_*` map to `:searching`, `a2a_task` to `:connecting`, `run_recipe`/`spawn_subagent` to `:weaving`, `job_kill`/`blood_unison_repl` to `:solving`, `telegram_media`/`telegram_send_file`/`tg_userbot`/`blackboard_ops` to `:composing`, `generate_image`/`beads`/`blood_bankai`/`skill_manage`/`taste_profile` to `:shaping`, and `telegram_poll` to `:listening` — which is the state it genuinely is, and which the table previously had no producer for at all.
+
+### Tests
+- `flow_orb_test` absence-gates the seam: no tool name appears in two states, every state carries a row glyph, a reaction and a beat pool (+55 lines).
+- **Two stale e2e assertions stood down, and a third surfaced.** `e2e.brain-test` no longer pins the system-message count — the plane is additive and the count broke twice as notes were added, which the comment above that very line already argued. `e2e.rsi-test`'s `compare-digests` fixture was built on keys the function never reads (`:before-calls`, `:before-fail-rate`) instead of `{:calls N :fail M}`, so every row degraded to `{calls 0 fail 0}` and stayed green only while `fail-rate` fabricated `0.0` for a zero-call window — a contract `8bf4cff` retired. It now asserts the gap is named (`:not-measured-tools`), that no weighted delta is claimed over it, and that a fully measured window still yields a number. `test:e2e:all:internal` is a `:depends` list that aborts at the first red, so lifting these two exposed `e2e.history-test`, which pins exact wire contents against the same additive Turn-0 prefetch plane and is now the suite's one red.
+
 ## v2.131.0 - 2026-12-30
 
 ### Added — canonical tool-state map for the Telegram flow card
