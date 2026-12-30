@@ -27,7 +27,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${1:-}"
-[ -n "$TAG" ] || TAG="v$(sed -n 's/^.*def v "\(.*\)".*$/\1/p' "$ROOT/src/bb_agent/version.clj")"
+[ -n "$TAG" ] || TAG="$(sed -n 's/^.*def v "\(.*\)".*$/\1/p' "$ROOT/src/bb_agent/version.clj")"
+case "$TAG" in v*) ;; *) TAG="v$TAG" ;; esac
 OUT="${2:-$HOME/Theseus/build}"
 BB_BIN="${BB_BIN:-$(command -v bb)}"
 PLATFORM="macos-$(uname -m)"
