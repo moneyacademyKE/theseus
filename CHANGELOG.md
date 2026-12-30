@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.133.0 - 2026-12-30
 
 ### Added — the model picker learns to be tapped
 - **`/models` and `/model` carry a two-step inline picker.** Bare `/models` and bare `/model` keep their own body (routing summary / model list) and add one button per configured provider, `✓` on the session's current one. A provider tap edits that same message into one button per model, `✓` on the current model; a model tap persists the session's model through `model/save-session-model!` — the same per-session seam inline auto-switch reads — and settles the message. Config is never rewritten by a tap: one topic's routing should not move every other session (`docs/model-picker-parity.md`).
