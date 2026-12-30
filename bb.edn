@@ -490,6 +490,13 @@
                              report (doctor/doctor! opts)
                              text (doctor/format-report report)]
                          (println text))}
+   blood:rivals {:doc "Same workload, both engines: native Blood session-scan vs its pure-Babashka twin. Usage: bb blood:rivals [n-files]"
+                 :requires ([bb-agent.blood-rivals :as rivals])
+                 :task (let [n (or (try (parse-long (first *command-line-args*))
+                                    (catch Exception _ nil))
+                                   12)]
+                         (println (rivals/format-report (rivals/rivals! {:files n}))))}
+
    blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples] [--include-scan] [--include-brain]"
                 :requires ([bb-agent.blood-bench :as bench])
                 :task (let [args (remove #{"--"} *command-line-args*)
