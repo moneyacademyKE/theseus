@@ -325,7 +325,8 @@
   "Execute a sandboxed Babashka/SCI workflow script with Code Mode + multi-agent
    primitives. Returns {:tool/name \"run_workflow\" :status :ok/:error ...}."
   [{:keys [script args description timeout-ms timeout_ms keep-sessions?]} cfg]
-  (let [t0 (System/currentTimeMillis)]
+  (let [t0 (System/currentTimeMillis)
+        shape-err (wf-helpers/long-single-line-script-error (str script))]
     (cond
       (pos? (long (or (:workflow/depth cfg) 0)))
       {:tool/name "run_workflow"
@@ -338,6 +339,12 @@
        :status :error
        :executed? false
        :error/message "run_workflow requires a non-empty :script"}
+
+      shape-err
+      {:tool/name "run_workflow"
+       :status :error
+       :executed? false
+       :error/message shape-err}
 
       :else
       (let [parent-out *out*

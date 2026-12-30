@@ -27,3 +27,26 @@
         res (workflow/run-workflow! {:script src} {})]
     (is (= :error (:status res)))
     (is (str/includes? (:error/message res) "multi-line"))))
+(deftest long-single-line-nested-quotes-rejected-at-the-door
+  (let [q "\""
+        bs "\\"
+        esc-q (str bs q)]
+    (testing "shape check is narrow: only long single-line scripts with nested quotes"
+      (is (nil? (wf-helpers/long-single-line-script-error "(println :ok)")))
+      (is (nil? (wf-helpers/long-single-line-script-error
+                  (str/join "\n" (repeat 5 (str "(println " q "ok" q ")"))))))
+      (is (nil? (wf-helpers/long-single-line-script-error
+                  (str "(log " q (apply str (repeat 250 "x")) q ")")))))
+    (testing "even a balanced long single-line nested-quote script is rejected with working forms"
+      (let [src (str "(log " q (apply str (repeat 80 (str "a" esc-q "b"))) q ")")
+            msg (wf-helpers/long-single-line-script-error src)
+            res (workflow/run-workflow! {:script src} {})]
+        (is (nil? (wf-helpers/check-delimiters src))
+            "premise: this script is delimiter-balanced")
+        (is (string? msg))
+        (is (str/includes? msg "multi-line"))
+        (is (str/includes? msg "sh-many"))
+        (is (str/includes? msg "edit-many"))
+        (is (= :error (:status res)))
+        (is (false? (:executed? res)))
+        (is (str/includes? (:error/message res) "multi-line"))))))

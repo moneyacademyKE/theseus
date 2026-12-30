@@ -95,6 +95,22 @@
   (when-let [err (check-delimiters-raw s)]
     (str err (long-line-script-advice s))))
 
+(defn long-single-line-script-error
+  "Mechanical pre-check for the dominant run_workflow defect class: a long
+   single-line :script with nested quoted strings (an inlined escaped :script
+   or shell command). One bad quote past column 120 used to cost multiple
+   'Unclosed (' at line 1, col 1 rounds; reject at the door with the working
+   batched forms instead of charging a delimiter-chasing turn."
+  [s]
+  (when (and (string? s)
+             (not (str/includes? s "\n"))
+             (not (str/includes? s "\r"))
+             (> (count s) long-single-line-script-threshold)
+             (some? (re-find #"\\\"" s)))
+    (str "run_workflow rejects long single-line scripts with nested quoted "
+         "strings (" (count s) " chars, no newlines)."
+         (long-line-script-advice s))))
+
 (defn- check-delimiters-raw
   "Fast O(n) delimiter balance pre-check that skips string, character-literal
    and line-comment bodies. Returns nil when balanced, or a pinpoint error
