@@ -465,7 +465,7 @@
          events (usage/load-events-in-range
                  (.minus cut 1 java.time.temporal.ChronoUnit/DAYS)
                  (.plus cut 1 java.time.temporal.ChronoUnit/DAYS))]
-     (evidence/activation-report activation (evidence-inputs events now)))))
+     (evidence/activation-report activation (assoc (evidence-inputs events now) :now now)))))
 
 (defn activation-series
   ([activation days] (activation-series activation days (java.time.Instant/now)))
@@ -474,7 +474,7 @@
          events (usage/load-events-in-range
                  (.minus cut days java.time.temporal.ChronoUnit/DAYS)
                  (.plus cut (inc days) java.time.temporal.ChronoUnit/DAYS))]
-     (evidence/activation-series activation days (evidence-inputs events now)))))
+     (evidence/activation-series activation days (assoc (evidence-inputs events now) :now now)))))
 
 (defn focus-signature [series signature]
   (assoc (select-keys series [:activation :requested-pairs :completed-pairs])

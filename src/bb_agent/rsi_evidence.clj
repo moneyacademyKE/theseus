@@ -199,6 +199,11 @@
 (defn- compare-windows [cut snapshot]
   (compare-day-pair cut cut snapshot))
 
+(defn- compare-window-until [cut ^Instant end snapshot]
+  (let [before (snapshot (.minus cut 1 ChronoUnit/DAYS) cut)
+        after (snapshot cut end)]
+    {:before before :after after :comparison (compare-digests before after)}))
+
 (defn- evidence-dir [state-dir]
   (fs/path state-dir "evidence"))
 
@@ -228,16 +233,26 @@
   (let [{:keys [id deployed-at] :as marker} (aio/read-edn-safe path nil)
         ^Instant cut (parse-instant deployed-at)]
     (if (and id cut)
-      (let [end (.plus cut 1 ChronoUnit/DAYS)
-            result-path (fs/path dir "results" (fs/file-name path))]
-        (if (.isBefore now end)
-          (assoc marker :status :pending :ready-at (str end))
-          (or (aio/read-edn-safe result-path nil)
-              (let [result (merge marker {:status :measured-window} (compare-windows cut snapshot))]
-                (if persist?
-                  (aio/atomic-mutate-edn! result-path nil
-                                         #(if % {:result %} {:state' result :result result}))
-                  result)))))
+      (let [full-end (.plus cut 1 ChronoUnit/DAYS)
+            min-end (.plus cut 30 ChronoUnit/MINUTES)
+            result-path (fs/path dir "results" (fs/file-name path))
+            cached (aio/read-edn-safe result-path nil)
+            full-ready? (not (.isBefore now full-end))]
+        (cond
+          (and full-ready? (:window-complete? cached) cached) cached
+          (not (.isBefore now min-end))
+          (let [result (merge marker
+                              {:status :measured-window
+                               :window-complete? full-ready?
+                               :ready-at (when-not full-ready? (str full-end))}
+                              (if full-ready?
+                                (compare-windows cut snapshot)
+                                (compare-window-until cut now snapshot)))]
+            (if persist?
+              (aio/atomic-mutate-edn! result-path nil
+                                     #(if (and % (:window-complete? %)) {:result %} {:state' result :result result}))
+              result))
+          :else (assoc marker :status :pending :ready-at (str min-end))))
       {:id (fs/file-name path) :status :invalid-marker})))
 
 (defn- snapshot-fn [{:keys [tool-rows receipt-sample aggregate-tools]}]
@@ -444,10 +459,11 @@
 (defn summary-lines [{:keys [daily fixes]}]
   (into [(str "Daily comparison: " (comparison-line daily))
          "These are observations, not proof that a deployment caused a change."]
-        (map (fn [{:keys [id status ready-at] :as fix}]
+        (map (fn [{:keys [id status ready-at window-complete?] :as fix}]
                (str "Fix " id ": "
                     (case status
                       :pending (str "pending until " (eat-time ready-at))
-                      :measured-window (comparison-line fix)
+                      :measured-window (str (when-not window-complete? "partial ")
+                                            (comparison-line fix))
                       :invalid-marker "invalid activation record"))))
         fixes))
