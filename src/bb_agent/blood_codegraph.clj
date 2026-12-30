@@ -33,6 +33,9 @@
          f (java.io.File. ^String (str bin))]
      (and (.exists f) (.isFile f) (.canExecute f)))))
 
+;; The fallback counts files, lines, defs and tests and NEVER resolves require
+;; edges, so :edges is nil, not 0: a 0 here reads as a measured zero while the
+;; native kernel reports 1619 on the same tree (measured 2026-12-31).
 (defn- fallback-scan! [dirs callers-sym]
   (let [files (->> dirs
                    (mapcat (fn [d]
@@ -47,7 +50,7 @@
                    vec)]
     (if (empty? files)
       {:ok? true :engine :babashka
-       :data (cond-> {:files 0 :lines 0 :defs 0 :tests 0 :edges 0}
+       :data (cond-> {:files 0 :lines 0 :defs 0 :tests 0 :edges nil}
                callers-sym (assoc :caller_hits 0 :callers []))}
       (let [res (reduce
                  (fn [acc f]
@@ -68,7 +71,7 @@
                                  (update :defs + defs)
                                  (update :tests + tests))
                        hit? (update :callers conj f))))
-                 {:files 0 :lines 0 :defs 0 :tests 0 :edges 0 :callers []}
+                 {:files 0 :lines 0 :defs 0 :tests 0 :edges nil :callers []}
                  files)]
         {:ok? true :engine :babashka
          :data (if callers-sym
@@ -120,7 +123,7 @@
     (let [{:keys [files lines defs tests edges caller_hits callers]} (:data receipt)
           head (str "blood-codegraph [" (name (:engine receipt)) "]: "
                     files " files (" lines " LOC) | defs=" defs
-                    " tests=" tests " edges=" edges
+                    " tests=" tests " edges=" (if (nil? edges) "unmeasured (fallback does not resolve require edges)" (str edges))
                     (when (some? caller_hits) (str " | caller_hits=" caller_hits)))]
       (if (seq callers)
         (str head "\n" (str/join "\n" (map #(str "  " %) callers)))

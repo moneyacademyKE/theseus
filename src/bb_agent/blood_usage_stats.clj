@@ -189,7 +189,7 @@
                   total_cache_read_tokens total_cache_write_tokens
                   total_tokens total_cost_usd total_elapsed_ms
                   by_provider by_model]} (:data receipt)]
-      (format "blood-usage-stats [%s]: %d records (turns=%d, tools=%d, %d B) | tokens: in=%d out=%d cache_read=%d cache_write=%d total=%d | cost=$%.4f | elapsed_ms=%d | providers=%d models=%d"
+      (format "blood-usage-stats [%s]: %d records (turns=%d, tools=%d, %d B) | tokens: in=%d out=%d cache_read=%d cache_write=%d total=%d | cost=%s | elapsed_ms=%d | providers=%d models=%d"
               (name (:engine receipt))
               (long (or records 0))
               (long (or turn_records 0))
@@ -200,7 +200,10 @@
               (long (or total_cache_read_tokens 0))
               (long (or total_cache_write_tokens 0))
               (long (or total_tokens 0))
-              (double (or total_cost_usd 0.0))
+              (let [c (double (or total_cost_usd 0.0))]
+                (if (zero? c)
+                  "unpriced (no priced cost estimate in the ledger - not $0)"
+                  (format "$%.4f" c)))
               (long (or total_elapsed_ms 0))
               (count by_provider)
               (count by_model)))))

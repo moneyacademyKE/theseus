@@ -30,6 +30,17 @@
         (is (= 1 (get-in r [:data :tests])))
         (is (= 1 (get-in r [:data :caller_hits])))))))
 
+(deftest fallback-never-claims-measured-zero-edges-test
+  (with-tmp-dir
+    (fn [dir]
+      (spit (str (fs/path dir "demo.clj")) sample-clj)
+      (let [r (bcg/scan! [dir] {:bin "/nonexistent/bcg"})]
+        (is (:ok? r))
+        (is (nil? (get-in r [:data :edges]))
+            "the fallback does not resolve require edges; nil is unmeasured, 0 is a claim")
+        (is (str/includes? (bcg/format-summary r) "unmeasured"))
+        (is (not (str/includes? (bcg/format-summary r) "edges=0")))))))
+
 (deftest no-fallback-returns-binary-missing-test
   (let [r (bcg/scan! ["src"] {:bin "/nonexistent/bcg" :no-fallback? true})]
     (is (false? (:ok? r)))

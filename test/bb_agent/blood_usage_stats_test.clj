@@ -57,6 +57,21 @@
     (is (= :binary-missing (:error r)))
     (is (str/includes? (stats/format-summary r) "failed"))))
 
+(deftest zero-cost-never-prints-a-dollar-figure-test
+  (with-tmp-dir
+    (fn [dir]
+      (let [f (str (fs/path dir "usage-zero.edn"))]
+        (spit f (pr-str [{:usage/event :turn :provider :a :model "m"
+                           :tokens/input 10 :tokens/output 5 :tokens/total 15
+                           :cost/estimate-usd 0.0}]))
+        (let [r (stats/aggregate! f {:bin "/nonexistent/blood-usage-stats"})
+              s (stats/format-summary r)]
+          (is (:ok? r))
+          (is (zero? (double (get-in r [:data :total_cost_usd]))))
+          (is (not (str/includes? s "$0.0000"))
+              "a summed zero over unpriced events must not read as a measured zero")
+          (is (str/includes? s "unpriced")))))))
+
 (deftest native-and-fallback-agree-on-both-formats-test
   (live (stats/available?)
     (with-tmp-dir
