@@ -2,7 +2,11 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
-            [clojure.string :as str]))
+            [clojure.edn :as edn]
+            [clojure.string :as str])
+  (:import [java.io BufferedReader InputStreamReader]
+           [java.nio.charset StandardCharsets]
+           [java.time Instant DateTimeException]))
 
 (def ^:private usage-cache (atom nil))
 (def ^:private pending-tool-events (atom []))
@@ -49,6 +53,53 @@
       (if (seq pending)
         (into disk (map :entry pending))
         disk))))
+
+(def ^:private created-at-re #":created/at\s+\"([^\"]+)\"")
+
+(defn- in-instant-range? [ts ^Instant start ^Instant end]
+  (when (string? ts)
+    (try
+      (let [^Instant at (Instant/parse ts)]
+        (and (not (.isBefore at start)) (.isBefore at end)))
+      (catch DateTimeException _ false))))
+
+(defn- in-created-range? [line ^Instant start ^Instant end]
+  (when-let [[_ ts] (re-find created-at-re line)]
+    (in-instant-range? ts start end)))
+
+(defn load-archived-tool-events-in-range
+  "Stream archived :tool events with :created/at in [start, end) from
+   usage-archive.edn.jsonl. Lines are read one at a time and only lines
+   whose timestamp matches the requested range are EDN-parsed; the archive
+   is never slurped as one 31k-event form."
+  [start end]
+  (let [^Instant s (if (instance? Instant start) start (Instant/parse start))
+        ^Instant e (if (instance? Instant end) end (Instant/parse end))
+        arch-path (str (usage-archive-file) ".jsonl")]
+    (if-not (fs/regular-file? arch-path)
+      []
+      (with-open [r (BufferedReader. (InputStreamReader. (java.io.FileInputStream. arch-path) StandardCharsets/UTF_8))]
+        (loop [line (.readLine r) acc (transient [])]
+          (if (nil? line)
+            (persistent! acc)
+            (recur
+             (.readLine r)
+             (if (and (in-created-range? line s e)
+                      (str/includes? line ":usage/event :tool"))
+               (let [ev (try (edn/read-string line)
+                             (catch Exception _ nil))]
+                 (if (= :tool (:usage/event ev))
+                   (conj! acc ev)
+                   acc))
+               acc))))))))
+
+(defn load-events-in-range
+  "All hot events plus archived :tool events in [start, end). Hot events
+   stay untouched so provider/turn aggregates keep their existing meaning;
+   RSI's before/after windows gain the archival tool outcomes they were
+   structurally blind to."
+  [start end]
+  (into (load-events) (load-archived-tool-events-in-range start end)))
 
 (defn- write-events-to! [events p]
   (aio/write-private-file! p (pr-str events))

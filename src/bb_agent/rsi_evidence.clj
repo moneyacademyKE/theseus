@@ -7,9 +7,12 @@
   (:import [java.time Instant ZoneId]
            [java.time.temporal ChronoUnit]))
 
-(defn- fail-rate [{:keys [calls fail]}]
-  (when (and (pos-int? calls) (int? fail) (<= 0 fail calls))
-    (/ (double fail) calls)))
+(defn- fail-rate [row]
+  (let [{:keys [calls fail]} (or row {})
+        calls (long (or calls 0))
+        fail (long (or fail 0))]
+    (when (and (<= 0 calls) (<= 0 fail calls))
+      (if (zero? calls) 0.0 (/ (double fail) calls)))))
 
 (defn- signature-sample [rows]
   {:tools (into {} (for [[tool rs] (group-by :tool rows)]
@@ -125,7 +128,9 @@
                            :regressed? (boolean (and d (> d 0.001)))}]))
         unmeasured (filterv #(nil? (get-in deltas [% :delta-fail-rate])) tools)
         ;; Hold the mix fixed. Changing only the share of calls to an easy
-        ;; tool must not make the fleet look healthier.
+        ;; tool must not make the fleet look healthier. A tool with zero
+        ;; calls in one window has zero exposure there — an observation of
+        ;; no failures, not a missing observation.
         overall (fn [rate-key]
                   (when (and (seq tools) (empty? unmeasured))
                     (/ (reduce + (map #(* (:before-calls %) (rate-key %)) (vals deltas)))

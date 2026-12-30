@@ -461,12 +461,20 @@
 (defn activation-report
   ([activation] (activation-report activation (java.time.Instant/now)))
   ([activation now]
-   (evidence/activation-report activation (evidence-inputs (usage/load-events) now))))
+   (let [^java.time.Instant cut (java.time.Instant/parse activation)
+         events (usage/load-events-in-range
+                 (.minus cut 1 java.time.temporal.ChronoUnit/DAYS)
+                 (.plus cut 1 java.time.temporal.ChronoUnit/DAYS))]
+     (evidence/activation-report activation (evidence-inputs events now)))))
 
 (defn activation-series
   ([activation days] (activation-series activation days (java.time.Instant/now)))
   ([activation days now]
-   (evidence/activation-series activation days (evidence-inputs (usage/load-events) now))))
+   (let [^java.time.Instant cut (java.time.Instant/parse activation)
+         events (usage/load-events-in-range
+                 (.minus cut days java.time.temporal.ChronoUnit/DAYS)
+                 (.plus cut (inc days) java.time.temporal.ChronoUnit/DAYS))]
+     (evidence/activation-series activation days (evidence-inputs events now)))))
 
 (defn focus-signature [series signature]
   (assoc (select-keys series [:activation :requested-pairs :completed-pairs])
@@ -479,7 +487,10 @@
   "Digest, analyze, report evidence, and optionally record proposals."
   [{:keys [min-events propose? now] :or {propose? true}}]
   (let [now (or now (java.time.Instant/now))
-        events (usage/load-events)
+        zone (java.time.ZoneId/of "Africa/Nairobi")
+        day (.toLocalDate (.atZone now zone))
+        end (.toInstant (.atStartOfDay day zone))
+        events (usage/load-events-in-range (.minus end 2 java.time.temporal.ChronoUnit/DAYS) now)
         observed (evidence/collect! (digest-dir)
                                     (assoc (evidence-inputs events now) :persist? propose?))
         summary (digest events)
