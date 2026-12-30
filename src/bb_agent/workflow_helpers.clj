@@ -187,6 +187,7 @@
          "8. **Native Blood fast-path kernels (ONE `shell` call — trust directly, no redundant `find`/`grep` cross-checks):** `bb blood:scan [dir]` (recursive, binary-safe exact session EDN file/byte/error/denial/halt counts), `bb blood:brain <query>` (exact-phrase boosted full-text search over brain markdown), `bb blood:graph [--callers SYM] [dirs...]` (static Clojure CodeGraph: files/LOC/defs/tests/edges/caller paths).\n"
          "9. **Deliverables in Telegram:** whenever you generate a `.md` report, benchmark, or file deliverable inside a Telegram chat/topic, upload it directly with `telegram_send_file`.\n"
          "10. **Runtime Limits (plan within them):** `spawn_subagent` cap `300s` default / `600s` max (split big tasks into parallel `<5m` worktrees); `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); round-budget cliff fires at 65% of max rounds (stop recon and run targeted tests, not 60s full suites mid-turn); `blood_file_search` skips files >1 MB and early-exits at `limit + 1`.\n"
+         "11. **Workflow script hygiene (top failure class):** keep `:script` short and multi-line, prefer `sh-many`/`edit-many` over hand-rolled loops, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` (all sandbox errors); an empty `:script` is also rejected.\n"
          "VERIFY ONCE, THEN CITE: if the receipt already carries the proof (commit sha, tag, test count), cite it — do not re-run the same check or the same `run_workflow`. An identical `run_workflow` in one turn is replayed automatically: a replay means you already have the answer.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
@@ -212,6 +213,7 @@
          "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
          "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
          "Native Blood (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]`\n"
+         "11. **Workflow script hygiene (top failure class):** keep `:script` short, split long one-liners into lines, use `sh-many`/`edit-many` instead of hand-rolled loops, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` — all sandbox errors; an empty `:script` is also rejected.\n"
          "Runtime limits: `run_workflow` cap `120s`/`300s` (`println` in `:stdout`); `spawn_subagent` cap `300s`/`600s` max (parallel `<5m` subtasks); round-budget cliff at 65% (targeted tests, not 60s suites); `blood_file_search` caps at `1 MB`.\n"
          "Specialist tools (`(t/help ...)`): tg_userbot, telegram_media, telegram_poll, generate_image, episodic_memory, taste_profile, query_graph, run_recipe, bb_eval, a2a_task, blood_session_scan, blood_brain_search, blood_file_search | All: `(t/list)`.")
 

@@ -74,6 +74,12 @@
     (is (not (str/includes? msg "(println \"ok\") (println \"ok\") (println \"ok\")"))
         "diagnostic must not dump the harmless head of the line")))
 
+(deftest codemode-prompt-blocks-teach-workflow-script-hygiene
+  (doseq [mode [:hybrid :codemode]]
+    (let [blk (wf-helpers/codemode-prompt-block {:tools/mode mode})]
+      (is (str/includes? blk "Workflow script hygiene"))
+      (is (str/includes? blk "sh-many")))))
+
 (deftest shell-batch-gate-still-denies-unbatched-fifth-single-command
   (with-temp-home
    (fn [dir]
