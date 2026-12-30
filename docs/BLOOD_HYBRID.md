@@ -756,12 +756,17 @@ hung process is destroyed (`p/destroy-tree`) rather than leaked.
 ## 10. Native Blood kernel — `blood-session-scan`
 
 The first real **Strangler Hybrid** kernel (ADR 0303): a job that used to be
-Babashka SCI walking megabytes of session EDN is now a native Blood `v0.0.23`
+Babashka SCI walking megabytes of session EDN is now a native Blood `v0.0.28`
 binary, with the Babashka path kept as the fallback rather than deleted.
+
+Rebuilt on `0.0.28` on 2026-12-30. The port cost exactly one source fix: `scan_path` had
+called `scan_path_opts(path, true)` without `?`, which `0.0.23` let slide and the `0.0.28`
+effects checker refuses (kernel commit `698fab2`). The prior builds live in
+`state/blood-023-backup/`; all seven kernels emit byte-identical stdout on both toolchains.
 
 | | |
 |---|---|
-| Binary | `/Users/moe/.local/bin/blood-session-scan` (`263 KB`, `arm64`) |
+| Binary | `/Users/moe/.local/bin/blood-session-scan` (`230 KB`, `arm64`, Blood `0.0.28`) |
 | Source project | `/Users/moe/blood-session-scan` |
 | Override | `$BLOOD_SESSION_SCAN_BIN`, or `:bin` in opts (`resolve-bin`) |
 | Adapter | `src/bb_agent/blood_session_scan.clj` (`bb-agent.blood-session-scan`) |

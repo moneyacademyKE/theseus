@@ -20,7 +20,7 @@ prerequisite list.
 
 | name | what it actually is | can it run Theseus code? |
 |---|---|---|
-| `blood` 0.0.23 | the real compiler/toolchain, `/Users/moe/.blood/bin/blood` | it compiles Blood to native; **no `repl` verb exists** |
+| `blood` 0.0.28 | the real compiler/toolchain, `/Users/moe/.blood/bin/blood` -> `toolchains/v0.0.28` (default since 2026-12-30; `v0.0.23` kept on disk for rollback) | it compiles Blood to native; **no `repl` verb exists on either release** |
 | `bloodunison` | a Unison-like functional runtime *written in* Blood: 72 modules, 35,156 LOC, 530/530 tests, 1,167,272-byte binary, ~22us per warm eval | **no** -- it evaluates prefix S-expressions in its own AST |
 | `bloodbender` | `#!/bin/sh exec bb -cp src -m bloodbender.cli` | it *is* Babashka; the flagship Blood REPL advertised on Turn 0 runs on the JVM |
 
@@ -61,7 +61,7 @@ measurable today.
    is edit-build-run. The moment probing an idea costs a compile instead of 0.04ms
    warm, the agent's iteration rate drops by orders of magnitude. Every other gap can
    be closed with labour; this one closes only when Blood ships a live-heap REPL, and
-   0.0.23 has no `repl` verb to extend.
+   0.0.28 has no `repl` verb to extend either (re-probed 2026-12-30: `blood repl` still answers `unknown command`), so this gap is a missing capability, not a version lag.
 2. **Language-semantics gap -- fatal, needs redesign not translation.** No persistent
    maps or structural sharing, no keywords as identities, no `ex-data`, no
    multimethods/dispatch, no `binding`/dynamic scope, no reader/EDN, no atoms with
