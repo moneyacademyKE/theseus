@@ -11,6 +11,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.beads :as beads]
             [bb-agent.config :as config]
+            [bb-agent.flow-orb :as orb]
             [bb-agent.plan :as plan]
             [bb-agent.rsi :as rsi]
             [bb-agent.telegram-delivery :as delivery]
@@ -59,18 +60,6 @@
    :first-principles-scout "🔭"
    :security-auditor "🛡️"})
 
-(def ^:private read-tools
-  #{"read_file" "list_files" "search" "web_search" "browser_read" "discover_tools" "memory"})
-
-(def ^:private graph-tools
-  #{"repo_map"})
-
-(def ^:private edit-tools
-  #{"write_file" "edit_file" "clj_edit" "hashline_edit" "patch_file"})
-
-(def ^:private run-tools
-  #{"shell" "bb_eval" "repl_eval"})
-
 (defn- progress-bar [done total]
   (when (and (pos? total) (>= done 0))
     (let [slots 5
@@ -82,64 +71,18 @@
 (defn- pick-beat [pool n]
   (nth pool (mod (max 0 (long n)) (count pool))))
 
-(def ^:private read-beats
-  ["Dusting for prints"
-   "Flipping through the floorboards"
-   "Holding the magnifying glass steady"
-   "Tracing the paper trail"])
-
-(def ^:private edit-beats
-  ["Scalpel out — rewiring the innards…"
-   "Soldering the clean seam…"
-   "Trimming the dead weight…"
-   "Threading the new wire through…"])
-
-(def ^:private run-beats
-  ["Kicking the tires — watching for sparks…"
-   "Spinning up the test bench…"
-   "Poking the live wire for receipts…"
-   "Checking if the bolts hold…"])
-
-(def ^:private failed-beats
-  ["Tripped a wire — sniffing the smoke…"
-   "Hit a snag — checking the scorch marks…"
-   "Sparks flew — lining up the fix…"])
-
-(def ^:private graph-beats
-  ["Tracing the wiring diagram…"
-   "Mapping the blast radius…"
-   "Following the call-graph breadcrumbs…"])
-
-(def ^:private workflow-beats
-  ["Spinning the batch loom…"
-   "Folding a dozen hops into one…"
-   "Running the compound jig…"])
-
-(defn- phase-line [entries]
-  (let [last-e (peek (vec entries))
-        nm (:name last-e)
-        st (:status last-e)
-        n (count entries)]
-    (cond
-      (nil? last-e) "Lighting the boiler…"
-      (= :failed st) (pick-beat failed-beats n)
-      (contains? graph-tools nm) (pick-beat graph-beats n)
-      (= "run_workflow" nm) (pick-beat workflow-beats n)
-      (= "beads_task" nm) "Checking the heist board…"
-      (= "session_search" nm) "Rummaging through the archives…"
-      (contains? read-tools nm) (str (pick-beat read-beats n) " (" n " clue" (when (not= 1 n) "s") ")…")
-      (contains? edit-tools nm) (pick-beat edit-beats n)
-      (contains? run-tools nm) (pick-beat run-beats n)
-      (= "generate_image" nm) "Brewing pixels in the darkroom…"
-      (= "plan" nm) "Redrawing the heist map…"
-      (= "escalate" nm) "Calling in the heavier brain…"
-      (= "codemode" nm) "Flipping to batch wizardry…"
-      (= "self-heal" nm) "Taping the wing back on mid-flight…"
-      (= "fallback" nm) "Jumping to the spare parachute…"
-      (= "workflow" nm) (pick-beat workflow-beats n)
-      (= "pacing" nm) "Checking the compass — pacing to finish…"
-      (= "progress-guard" nm) "Pulling the handbrake — wrapping up cleanly…"
-      :else (str "Tinkering with " nm "…"))))
+(defn- phase-line
+  "Beat line for the live card. Tool membership lives in `bb-agent.flow-orb`
+   only; the searching arm is the one place a beat carries a live clue count."
+  [entries]
+  (let [n (count entries)
+        last-e (peek (vec entries))
+        phase (cond (nil? last-e) :idle
+                    (= :failed (:status last-e)) :tripped
+                    :else (orb/phase-of (:name last-e)))]
+    (if (= :searching phase)
+      (str (pick-beat (orb/beats-for phase (:name last-e)) n) " (" n " clue" (when (not= 1 n) "s") ")…")
+      (pick-beat (orb/beats-for phase (:name last-e)) n))))
 
 (defn settled-beat
   "Return a crisp 1-line whimsical Eileen sign-off for a settled Flow Card."
@@ -253,7 +196,7 @@
    completed turn map (zero LLM calls)."
   [turn]
   (let [tools (set (map :tool/name (:tool/results turn)))
-        edited? (boolean (some edit-tools tools))
+        edited? (boolean (some orb/composing-tools tools))
         final-len (count (str (:assistant/final turn)))
         has-ready-bead? (try (boolean (seq (beads/ready-queue (beads/repo-root))))
                              (catch Exception _ false))]
@@ -284,19 +227,12 @@
   (atom {}))
 
 (defn phase-emoji
-  "Map a tool name + status to a subtle Telegram reaction emoji."
+  "Map a tool name + status to a Telegram reaction emoji through the one
+   `bb-agent.flow-orb` table. Coarser than the nine in-flight states on purpose:
+   `react-phase!` only calls Telegram when the glyph changes, so a wider reaction
+   alphabet buys traffic, not signal."
   [tool-name status]
-  (cond
-    (= :failed status) "💥"
-    (= :settled-ok status) "🔥"
-    (= :settled-fail status) "💥"
-    (contains? graph-tools tool-name) "👀"
-    (= "run_workflow" tool-name) "🧪"
-    (contains? read-tools tool-name) "👀"
-    (contains? edit-tools tool-name) "⚡"
-    (contains? run-tools tool-name) "🧪"
-    (= "generate_image" tool-name) "🎨"
-    :else nil))
+  (orb/reaction-glyph tool-name status))
 
 (defn react-phase!
   "Fire-and-forget deduplicated reaction update: only calls Telegram when the

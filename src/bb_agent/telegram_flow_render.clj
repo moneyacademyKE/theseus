@@ -3,6 +3,7 @@
    windowing, mid-stream HTML tag balancing, and redacted tool-context hints
    for Telegram Flow Cards (ADRs 0190, 0241, 0258)."
   (:require [bb-agent.session :as session]
+            [bb-agent.flow-orb :as orb]
             [bb-agent.telegram-delight :as delight]
             [bb-agent.telegram-rich :as tr]
             [clojure.string :as str]))
@@ -153,23 +154,23 @@
           []
           entries))
 
-(defn- status-icon [status]
-  (case status
-    :running "⚙️"
-    :ok "✅"
-    :failed "❌"))
+(defn- status-icon
+  "Row marker straight off `bb-agent.flow-orb`: a running row wears its orb,
+   a settled row states the verdict."
+  [{:keys [name status]}]
+  (orb/row-glyph name status))
 
-(defn- line-html [{:keys [name context status] :as entry} now-ms]
-  (let [label (str (status-icon status) " " (esc name))
+(defn- line-html [{:keys [name context] :as entry} now-ms]
+  (let [label (str (status-icon entry) " " (esc name))
         timing (format-tool-timing entry now-ms)]
     (str (if (str/blank? context)
            (str "<b>" label "</b>")
            (str "<b>" label "</b> <code>" (esc context) "</code>"))
          (or timing ""))))
 
-(defn- exact-group-line-html [{:keys [name context status count] :as entry} now-ms]
+(defn- exact-group-line-html [{:keys [name context count] :as entry} now-ms]
   (if (> count 1)
-    (let [label (str (status-icon status) " " (esc name) " ×" count)
+    (let [label (str (status-icon entry) " " (esc name) " ×" count)
           timing (format-tool-timing entry now-ms)]
       (str (if (str/blank? context)
              (str "<b>" label "</b>")
@@ -177,9 +178,9 @@
            (or timing "")))
     (line-html entry now-ms)))
 
-(defn- group-line-html [{:keys [name status count] :as entry} now-ms]
+(defn- group-line-html [{:keys [name count] :as entry} now-ms]
   (if (> count 1)
-    (str "<b>" (status-icon status) " " (esc name) " ×" count "</b>")
+    (str "<b>" (status-icon entry) " " (esc name) " ×" count "</b>")
     (line-html entry now-ms)))
 
 (defn fit-groups
