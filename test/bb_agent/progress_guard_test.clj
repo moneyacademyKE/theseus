@@ -370,7 +370,8 @@
                      {:workflow/call-tool
                       (fn [tname targs]
                         (case tname
-                          "edit_file" (do (spit (:path targs) "(ns demo)\n(def x (broken)\n")
+                          "edit_file" (do (doseq [e (or (:files targs) [targs])]
+                                            (spit (:path e) "(ns demo)\n(def x (broken)\n"))
                                           {:tool/name "edit_file" :status :ok})
                           "shell" {:tool/name "shell" :status :error :error/message "lint failed"}
                           {:tool/name tname :status :ok}))})]

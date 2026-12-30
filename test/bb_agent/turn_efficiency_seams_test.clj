@@ -6,6 +6,8 @@
             [bb-agent.tool :as tool]
             [bb-agent.tool-efficiency :as te]
             [bb-agent.workflow :as workflow]
+            [bb-agent.workflow-helpers :as wf-helpers]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is]]))
 
 (defn- with-temp-home [f]
@@ -61,6 +63,16 @@
          (is (= dir (:path sr)) "search must inherit cfg :cwd")
          (is (some #(clojure.string/includes? (:path %) "marker-unique-42.txt") (:matches sr))
              "search must find matches under cfg :cwd"))))))
+
+(deftest delimiter-rejection-windows-long-lines-around-the-offending-column
+  (let [prefix (apply str (repeat 160 "(println \"ok\") "))
+        src (str "(do " prefix "(let [x 1)\n")
+        msg (wf-helpers/check-delimiters src)]
+    (is (str/includes? msg "expected ']'"))
+    (is (str/includes? msg "(let [x 1)") "long-line window must include the actual broken delimiter")
+    (is (str/includes? msg "^") "long-line window must carry a caret")
+    (is (not (str/includes? msg "(println \"ok\") (println \"ok\") (println \"ok\")"))
+        "diagnostic must not dump the harmless head of the line")))
 
 (deftest shell-batch-gate-still-denies-unbatched-fifth-single-command
   (with-temp-home

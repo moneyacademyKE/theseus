@@ -50,20 +50,26 @@
   {'parse-string json/parse-string
    'generate-string json/generate-string})
 
-(defn- source-excerpt
-  "Trimmed text of 1-based line `ln` of `s`, capped so the tool result stays
-   small. A rejected script never comes back to the model, so quoting the
-   broken line is the difference between a one-round and a two-round repair."
-  [^String s ln]
+(defn- around
+  "Quote the offending line in a rejection so a repair needs no re-read.
+   Short lines are quoted whole; a line longer than 120 chars is windowed
+   around 1-based `col` with a caret. Quoting from column 0 was the blind spot
+   behind 'Unclosed (' at line 1, col 1 on long one-line workflow scripts:
+   the real delimiter sat past the 120-char cutoff and the excerpt showed
+   nothing wrong."
+  [^String s ln col]
   (when-let [line (some-> (str/split s #"\r?\n") (nth (dec ln) nil))]
     (let [t (str/trim line)]
-      (if (> (count t) 120) (str (subs t 0 120) "…") t))))
-
-(defn- near
-  [s ln]
-  (when-let [ex (source-excerpt s ln)]
-    (str "\n  near: " ex)))
-
+      (if (<= (count t) 120)
+        (str "\n  near: " t)
+        (let [c (min (max 1 col) (count line))
+              lo (max 0 (- c 45))
+              hi (min (count line) (+ c 80))
+              win (str (when (pos? lo) "…")
+                       (subs line lo hi)
+                       (when (< hi (count line)) "…"))
+              caret (apply str (repeat (+ (if (pos? lo) 1 0) (- c lo)) " "))]
+          (str "\n  near: " win "\n        " caret "^"))))))
 (defn check-delimiters
   "Fast O(n) delimiter balance pre-check that skips string, character-literal
    and line-comment bodies. Returns nil when balanced, or a pinpoint error
@@ -83,11 +89,11 @@
           (if (and in-str? (some? str-open))
             (str "Unclosed string opened at line " (:line str-open) ", col " (:col str-open)
                  " — the closing \" is missing, so every delimiter after it went unread."
-                 (near s (:line str-open)))
+                 (around s (:line str-open) (:col str-open)))
             (when-let [{:keys [ch line col]} (peek stack)]
               (str "Unclosed '" ch "' opened at line " line ", col " col
                    " (expected '" (pairs ch) "')."
-                   (near s line))))
+                   (around s line col))))
           (let [ch (.charAt s i)
                 nl? (= ch \newline)
                 next-line (if nl? (inc line) line)
@@ -137,9 +143,9 @@
                     (str "Mismatched delimiter '" ch "' at line " line ", col " col
                          " — expected '" (pairs (:ch top)) "' to close '" (:ch top)
                          "' from line " (:line top) ", col " (:col top) "."
-                         (near s line))
+                         (around s line col))
                     (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."
-                         (near s line)))))
+                         (around s line col)))))
 
               :else
               (recur (inc i) next-line next-col false false false stack str-open))))))))
