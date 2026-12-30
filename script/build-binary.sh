@@ -137,7 +137,7 @@ if command -v codesign >/dev/null; then
       *) echo "FATAL: codesign failed: $SIGN_OUT" >&2; exit 1 ;;
     esac
   }
-  codesign -dvv "$EXE" 2>&1 | grep -q 'Signature=adhoc' || {
+  codesign -dvv "$EXE" 2>&1 | grep -qE 'Signature=adhoc|flags=.*adhoc' || {
     echo "FATAL: ad-hoc signature missing after codesign" >&2; exit 1
   }
 fi
