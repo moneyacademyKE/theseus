@@ -167,7 +167,7 @@
     (let [res (wf/run-workflow!
                {:script "(try (t/ok! (t/shell {:cmd \"false\"}))
                             (catch Exception e
-                              {:message (.getMessage e)
+                              {:message (ex-message e)
                                :stderr (:stderr (ex-data e))
                                :exit (:exit/code (ex-data e))}))"}
                {:workflow/call-tool
@@ -186,7 +186,7 @@
   (testing "call-tool! uses the same diagnostic unwrap"
     (let [res (wf/run-workflow!
                {:script "(try (call-tool! \"shell\" {:cmd \"false\"})
-                            (catch Exception e (.getMessage e)))"}
+                            (catch Exception e (ex-message e)))"}
                {:workflow/call-tool
                 (fn [_ _]
                   {:status :error :error/message "Shell command failed"
