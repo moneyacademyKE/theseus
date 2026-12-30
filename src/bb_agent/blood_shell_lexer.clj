@@ -2,7 +2,8 @@
   "Babashka adapter over the native Blood `blood-shell-lexer` kernel for
   Theseus shell lexical analysis, with a graceful pure-Babashka fallback
   backed by `bb-agent.shell-lexer` when the native binary is absent."
-  (:require [babashka.process :as p]
+  (:require [bb-agent.blood-bin :as blood-bin]
+            [babashka.process :as p]
             [bb-agent.shell-lexer :as shell-lexer]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -15,13 +16,14 @@
        "/.local/bin/blood-shell-lexer"))
 
 (defn resolve-bin
-  "Precedence: (:bin opts) > $BLOOD_SHELL_LEXER_BIN > ~/.local/bin/blood-shell-lexer."
+  "Precedence: (:bin opts) > this adapter's env var > default, unchanged."
   ([opts] (resolve-bin opts (System/getenv)))
-  ([opts env]
-   (let [non-blank (fn [s] (when (and (string? s) (not (str/blank? s))) s))]
-     (or (non-blank (:bin (when (map? opts) opts)))
-         (non-blank (get env bin-env-var))
-         (default-bin)))))
+  ([opts env] (blood-bin/resolve-bin opts env bin-env-var default-bin)))
+
+(defn resolve-info
+  "`resolve-bin` plus provenance: {:bin :source :env-var :overridden?}."
+  ([opts] (resolve-info opts (System/getenv)))
+  ([opts env] (blood-bin/resolve opts env bin-env-var default-bin)))
 
 (defn available?
   "True when the resolved `blood-shell-lexer` binary is an executable file."

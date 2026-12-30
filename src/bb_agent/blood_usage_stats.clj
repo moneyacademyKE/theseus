@@ -5,7 +5,8 @@
   One concern: aggregate Theseus `usage.edn` records (both vector `[ {...} ... ]`
   and line-delimited `{...}` EDN files) into token, cost, elapsed-ms, and
   per-provider / per-model summaries without loading multi-megabyte EDN into SCI."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.blood-bin :as blood-bin]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -20,13 +21,14 @@
        "/.local/bin/blood-usage-stats"))
 
 (defn resolve-bin
-  "Precedence: (:bin opts) > $BLOOD_USAGE_STATS_BIN > ~/.local/bin/blood-usage-stats."
+  "Precedence: (:bin opts) > this adapter's env var > default, unchanged."
   ([opts] (resolve-bin opts (System/getenv)))
-  ([opts env]
-   (let [non-blank (fn [s] (when (and (string? s) (not (str/blank? s))) s))]
-     (or (non-blank (:bin (when (map? opts) opts)))
-         (non-blank (get env bin-env-var))
-         (default-bin)))))
+  ([opts env] (blood-bin/resolve-bin opts env bin-env-var default-bin)))
+
+(defn resolve-info
+  "`resolve-bin` plus provenance: {:bin :source :env-var :overridden?}."
+  ([opts] (resolve-info opts (System/getenv)))
+  ([opts env] (blood-bin/resolve opts env bin-env-var default-bin)))
 
 (defn available?
   "True when the resolved `blood-usage-stats` binary is an executable file."

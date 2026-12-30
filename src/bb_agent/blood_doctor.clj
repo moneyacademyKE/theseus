@@ -139,11 +139,17 @@
        :exit (:exit res)})))
 
 (defn- kernel-probe
-  "Build one version-probe entry for a native Blood kernel adapter."
-  [label available-fn resolve-fn kopts]
-  {:label label
-   :available #(available-fn (or kopts {}))
-   :probe #(probe-version-bin (resolve-fn (or kopts {})) (or kopts {}))})
+  "Build one version-probe entry for a native Blood kernel adapter.
+
+  `resolve-info-fn`, when supplied, returns the binary path plus which lever
+  picked it (:opt / :env / :default). The row keeps that provenance so the
+  report can say out loud when a deploy-time env toggle is what pointed the
+  hybrid at a given binary - a lever nobody can see is not a lever."
+  [label available-fn resolve-fn kopts & [resolve-info-fn]]
+  (cond-> {:label label
+           :available #(available-fn (or kopts {}))
+           :probe #(probe-version-bin (resolve-fn (or kopts {})) (or kopts {}))}
+    resolve-info-fn (assoc :resolve-info #(resolve-info-fn (or kopts {})))))
 
 (defn default-probes
   "The checks doctor! runs when :probes is not supplied: an identity ping per
@@ -180,31 +186,31 @@
     (cond-> base
       (or all? (:include-scan? opts))
       (conj (kernel-probe "blood-session-scan version"
-                          session-scan/available? session-scan/resolve-bin (:scan opts)))
+                          session-scan/available? session-scan/resolve-bin (:scan opts) session-scan/resolve-info))
 
       (or all? (:include-brain? opts))
       (conj (kernel-probe "blood-brain-search version"
-                          brain-search/available? brain-search/resolve-bin (:brain opts)))
+                          brain-search/available? brain-search/resolve-bin (:brain opts) brain-search/resolve-info))
 
       (or all? (:include-codegraph? opts))
       (conj (kernel-probe "blood-codegraph version"
-                          codegraph/available? codegraph/resolve-bin (:codegraph opts)))
+                          codegraph/available? codegraph/resolve-bin (:codegraph opts) codegraph/resolve-info))
 
       (or all? (:include-coords? opts))
       (conj (kernel-probe "blood-coords version"
-                          coords/available? coords/resolve-bin (:coords opts)))
+                          coords/available? coords/resolve-bin (:coords opts) coords/resolve-info))
 
       (or all? (:include-file-search? opts))
       (conj (kernel-probe "blood-file-search version"
-                          file-search/available? file-search/resolve-bin (:file-search opts)))
+                          file-search/available? file-search/resolve-bin (:file-search opts) file-search/resolve-info))
 
       (or all? (:include-usage-stats? opts))
       (conj (kernel-probe "blood-usage-stats version"
-                          usage-stats/available? usage-stats/resolve-bin (:usage-stats opts)))
+                          usage-stats/available? usage-stats/resolve-bin (:usage-stats opts) usage-stats/resolve-info))
 
       (or all? (:include-shell-lexer? opts))
       (conj (kernel-probe "blood-shell-lexer version"
-                          shell-lexer/available? shell-lexer/resolve-bin (:shell-lexer opts))))))
+                          shell-lexer/available? shell-lexer/resolve-bin (:shell-lexer opts) shell-lexer/resolve-info)))))
 
 ;; --- baseline presence (informational, never a check) -----------------------
 
@@ -269,6 +275,20 @@
      :fail (get statuses :fail 0)
      :slowest-ms (when (seq latencies) (double (apply max latencies)))}))
 
+(defn- provenance-of
+  "Env-lever provenance: label -> resolve-info, kept only when a
+  deploy-time env var is what picked the binary. Nothing set means
+  nothing to report, so an unremarkable machine prints the same
+  table it always printed."
+  [probes]
+  (into {}
+        (keep (fn [{:keys [label resolve-info]}]
+                (when resolve-info
+                  (let [info (try (resolve-info) (catch Throwable _ nil))]
+                    (when (and (map? info) (= :env (:source info)))
+                      [label info])))))
+        probes))
+
 (defn doctor!
   "The operator health report for the Babashka x Blood hybrid.
 
@@ -293,7 +313,8 @@
                         (check-binary! label available probe))
                       probes)]
      (cond-> (summarize checks)
-       (:baseline? opts) (assoc :baseline (baseline-status opts))))))
+       (:baseline? opts) (assoc :baseline (baseline-status opts))
+       (seq (provenance-of probes)) (assoc :provenance (provenance-of probes))))))
 
 (defn- fmt-ms
   "Latency to two decimals; nil renders as a dash because nothing was timed."
@@ -386,4 +407,7 @@
                       "  missing " (get counts :missing 0)
                       "  slowest " (or slowest "-") " ms")]
                 (when-let [b (baseline-for report opts)]
-                  [(baseline-line b)]))))))
+                  [(baseline-line b)])
+                (map (fn [[label {:keys [bin env-var]}]]
+                       (str "bin-override  " label "  <- $" env-var " = " bin))
+                     (sort-by key (or (:provenance report) {}))))))))

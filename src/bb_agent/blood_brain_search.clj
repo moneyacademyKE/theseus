@@ -2,7 +2,8 @@
   "Babashka adapter over the native Blood `blood-brain-search` ranked full-text
   search kernel for Theseus brain/memory markdown corpora, with a graceful
   pure-Babashka fallback when the native binary is absent."
-  (:require [babashka.fs :as fs]
+  (:require [bb-agent.blood-bin :as blood-bin]
+            [babashka.fs :as fs]
             [babashka.process :as p]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -15,13 +16,14 @@
        "/.local/bin/blood-brain-search"))
 
 (defn resolve-bin
-  "Precedence: (:bin opts) > $BLOOD_BRAIN_SEARCH_BIN > ~/.local/bin/blood-brain-search."
+  "Precedence: (:bin opts) > this adapter's env var > default, unchanged."
   ([opts] (resolve-bin opts (System/getenv)))
-  ([opts env]
-   (let [non-blank (fn [s] (when (and (string? s) (not (str/blank? s))) s))]
-     (or (non-blank (:bin (when (map? opts) opts)))
-         (non-blank (get env bin-env-var))
-         (default-bin)))))
+  ([opts env] (blood-bin/resolve-bin opts env bin-env-var default-bin)))
+
+(defn resolve-info
+  "`resolve-bin` plus provenance: {:bin :source :env-var :overridden?}."
+  ([opts] (resolve-info opts (System/getenv)))
+  ([opts env] (blood-bin/resolve opts env bin-env-var default-bin)))
 
 (defn available?
   "True when the resolved `blood-brain-search` binary is an executable file."
