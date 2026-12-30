@@ -83,9 +83,6 @@
 (defn- prefix [s n]
   (subs s 0 (min n (count s))))
 
-(defn- prefix [s n]
-  (subs s 0 (min n (count s))))
-
 (defn- defect-class [r]
   (let [m (str (or (:error/message r) "")
                " " (or (:denial/reason r) "")
