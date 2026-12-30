@@ -30,6 +30,20 @@
 (defn- non-blank [x]
   (when (and (string? x) (not (str/blank? x))) x))
 
+(defn default-cwd
+  "Store directory for calls that do not pass :cwd.
+
+  When the populated shared `~/bankai/.bankai/tasks.bdb` exists, use `~/bankai`
+  so the two harnesses see the same task mesh; otherwise let the binary key off
+  the caller's working directory (`.`). An explicit :cwd always wins."
+  [opts]
+  (or (non-blank (:cwd opts))
+      (let [home (System/getProperty "user.home")
+            shared (fs/path home "bankai" ".bankai" "tasks.bdb")]
+        (if (fs/exists? shared)
+          (str (fs/path home "bankai"))
+          "."))))
+
 (defn resolve-bin
   "Resolve the binary path. Precedence: (:bin opts) > $BLOODBANKAI_BIN > default.
 
@@ -98,6 +112,43 @@
   (cond-> ["ready"]
     label (into ["--label" (str label)])))
 
+(defn update-args
+  "CLI argv for `update`: optional status positional, then flags."
+  [{:keys [id status claim priority labels remove-labels force reopen release
+           heartbeat ttl close]}]
+  (let [labels (as-labels labels)
+        removes (as-labels remove-labels)]
+    (cond-> ["update" (str id)]
+      status (conj (str status))
+      claim (into ["--claim" (str claim)])
+      (some? priority) (into ["--priority" (priority-str priority)])
+      (seq labels) (into (mapcat (fn [l] ["--label" (str l)]) labels))
+      (seq removes) (into (mapcat (fn [l] ["--remove-label" (str l)]) removes))
+      force (conj "--force")
+      reopen (conj "--reopen")
+      release (conj "--release")
+      heartbeat (conj "--heartbeat")
+      (some? ttl) (into ["--ttl" (str ttl)])
+      close (into ["--close" (str close)]))))
+
+(defn dep-add-args
+  "CLI argv for `dep add`."
+  [{:keys [id depends-on type]}]
+  (cond-> ["dep" "add" (str id) (str depends-on)]
+    type (into ["--type" (str type)])))
+
+(defn search-args
+  "CLI argv for `search`."
+  [{:keys [query limit]}]
+  (cond-> ["search" (str query)]
+    (some? limit) (into ["--limit" (str limit)])))
+
+(defn stale-args
+  "CLI argv for `stale`."
+  [{:keys [days]}]
+  (cond-> ["stale"]
+    (some? days) (into ["--days" (str days)])))
+
 ;; --- process seam -----------------------------------------------------------
 
 (defn available?
@@ -153,7 +204,10 @@
        :err (str "binary not found: " bin)
        :bin bin
        :error :binary-missing}
-      (let [{:keys [exit out err timeout?]} (exec-argv (into [bin] (map str (remove nil? args))) timeout-ms opts)
+      (let [cwd (default-cwd opts)
+            {:keys [exit out err timeout?]}
+            (exec-argv (into [bin] (map str (remove nil? args))) timeout-ms
+                       (assoc opts :cwd cwd))
             data (parse-output out)]
         (cond-> {:ok? (and (not timeout?) (zero? exit) (not (payload-error? data)))
                  :exit exit
@@ -225,3 +279,37 @@
   wrapper stays verbatim so it works the day the verb lands."
   ([] (branch-list {}))
   ([opts] (run-cmd! ["branch" "list"] opts)))
+
+;; --- task lifecycle ---------------------------------------------------------
+
+(defn claim!
+  "Claim `id` for `agent` (default \"opencrabs\")."
+  ([id] (claim! id {}))
+  ([id opts]
+   (run-cmd! ["update" (str id) "--claim" (str (or (:agent opts) "opencrabs"))] opts)))
+
+(defn complete!
+  "Mark `id` completed."
+  ([id] (complete! id {}))
+  ([id opts] (run-cmd! ["update" (str id) "completed"] opts)))
+
+(defn update!
+  "Update task fields: :status :claim :priority :labels :remove-labels :force
+  :reopen :release :heartbeat :ttl :close."
+  [m]
+  (run-cmd! (update-args m) m))
+
+(defn add-dep!
+  "Add a typed relation from :id to :depends-on."
+  [m]
+  (run-cmd! (dep-add-args m) m))
+
+(defn blocked [opts] (run-cmd! ["blocked"] opts))
+(defn stale [opts] (run-cmd! (stale-args opts) opts))
+(defn count-tasks [opts] (run-cmd! ["count"] opts))
+(defn search-tasks [m] (run-cmd! (search-args m) m))
+(defn history
+  ([id] (history id {}))
+  ([id opts] (run-cmd! ["history" (str id)] opts)))
+
+(def retrieve show)
