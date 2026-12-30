@@ -228,10 +228,12 @@
         sh-many-fn (fn sh-many-fn
                      ([cmds] (sh-many-fn cmds nil))
                      ([cmds cwd]
-                      (parallel-fn cmds (fn [c]
-                                          (call-tool-fn "shell"
-                                                        (cond-> {:cmd (str c)}
-                                                          cwd (assoc :cwd (str cwd))))))))
+                      (mapv (fn [chunk]
+                              (check-cancel!)
+                              (call-tool-fn "shell"
+                                            (cond-> {:commands (mapv str chunk)}
+                                              cwd (assoc :cwd (str cwd)))))
+                            (partition-all 12 cmds))))
         grep-many-fn (fn grep-many-fn
                        ([patterns] (grep-many-fn patterns nil))
                        ([patterns dir]
@@ -243,10 +245,11 @@
                                                                 (cond-> {:pattern (str pat)}
                                                                   dir (assoc :path (str dir))))))))))
         edit-many-fn (fn [edits]
-                       (mapv (fn [e]
+                       (mapv (fn [chunk]
                                (check-cancel!)
-                               (call-tool-fn "edit_file" (if (map? e) e {})))
-                             edits))
+                               (call-tool-fn "edit_file"
+                                             {:files (mapv #(if (map? %) % {}) chunk)}))
+                             (partition-all 12 edits)))
         inspect-repo-fn (fn inspect-repo-fn
                           ([] (inspect-repo-fn (:cwd cfg)))
                           ([dir]
