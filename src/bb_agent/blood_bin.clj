@@ -8,6 +8,7 @@
 
   Data, not mechanism: `resolve` returns a map; `resolve-bin` narrows it to the
   path for callers that only need to exec something."
+  (:refer-clojure :exclude [resolve])
   (:require [clojure.string :as str]))
 
 (defn- non-blank [s]
