@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.131.0 - 2026-12-30
+
+### Added — canonical tool-state map for the Telegram flow card
+- **One owner for the read/edit/run vocabulary.** `bb-agent.flow-orb` replaces the hand-rolled tool-name conds in `telegram_flow_render.clj` (`status-icon`) and `telegram_delight.clj` (`phase-line`, `phase-emoji`, `next-move-chips`), plus the four tool sets and six beat pools they each re-declared. Nine in-flight states — searching, connecting, listening, weaving, solving, composing, shaping, working, breathing — now drive the row glyph, the reaction glyph and the beat line from one mapping, so a new tool lands in exactly one table. Terminal verdicts (`✅` / `❌`) are deliberately untouched: the upstream orb vocabulary has no finished/failed analogue.
+- **ASCII orb sprites.** `sprite-line`, `sprite-block` and `sprite-strip` are pure string-to-string frame tables, bucketed on elapsed milliseconds and never on `:edit-count`, so a future text paint cannot turn the edit-dedup gate into a self-sustaining edit loop. Not wired into `render-flow` yet: the pre-inside-blockquote-expandable nesting behaviour is untested on a live card.
+- **Gate.** `test/bb_agent/flow_orb_test.clj` absence-gates the seam — no tool name in two states, every state carrying a row glyph, a reaction and a beat pool. 34 tests / 244 assertions green.
+
 ## v2.130.0 - 2026-12-30
 
 ### Fixed — turn-efficiency seams, release tooling, and the delimiter pre-check
