@@ -78,8 +78,18 @@
        sort
        vec))
 
-(defn- build-repo-index [repo-root]
-  (let [files (->> (file-seq (io/file (str repo-root)))
+(defn- normalize-roots
+  "Accept a single root or any collection of roots; always return a vector of
+  strings so every caller downstream sees one shape."
+  [repo-root]
+  (cond
+    (nil? repo-root) []
+    (string? repo-root) [(str repo-root)]
+    (sequential? repo-root) (mapv str repo-root)
+    :else [(str repo-root)]))
+
+(defn- build-repo-index [roots]
+  (let [files (->> (mapcat #(file-seq (io/file (str %))) roots)
                    (filter (fn [^java.io.File f]
                              (let [p (.getPath f)]
                                (and (.isFile f)
@@ -91,19 +101,16 @@
                    sort)]
     (group-by #(str (fs/file-name (fs/path %))) files)))
 
-(defn- resolve-target [target repo-root brain-dir by-base]
-  (cond
-    (str/starts-with? target "/")
-    (when (fs/regular-file? target) target)
-
-    (fs/regular-file? (str (fs/path repo-root target)))
-    (str (fs/path repo-root target))
-
-    (fs/regular-file? (str (fs/path brain-dir target)))
-    (str (fs/path brain-dir target))
-
-    :else
-    (let [base (str (fs/file-name (fs/path target)))
+(defn- resolve-target [target roots brain-dir by-base]
+  (or (when (str/starts-with? target "/")
+        (when (fs/regular-file? target) target))
+      (some (fn [root]
+              (let [direct (str (fs/path root target))]
+                (when (fs/regular-file? direct) direct)))
+            roots)
+      (when (fs/regular-file? (str (fs/path brain-dir target)))
+        (str (fs/path brain-dir target)))
+      (let [base (str (fs/file-name (fs/path target)))
           cands (get by-base base)
           tail (str "/" target)]
       (or (first (filter #(str/ends-with? % tail) cands))
@@ -124,13 +131,13 @@
     {:ok? false :engine :babashka :error :not-found
      :err (str "brain-dir not a directory: " brain-dir)}
 
-    (not (fs/directory? (str repo-root)))
+    (not (every? #(fs/directory? (str %)) (normalize-roots repo-root)))
     {:ok? false :engine :babashka :error :not-found
      :err (str "repo-root not a directory: " repo-root)}
 
     :else
     (let [md-files (walk-md brain-dir)
-          by-base (build-repo-index repo-root)
+          by-base (build-repo-index (normalize-roots repo-root))
           line-cache (atom {})
           get-lines (fn [resolved]
                       (if (contains? @line-cache resolved)
@@ -145,7 +152,7 @@
                      (reduce
                       (fn [acc {:keys [source_line target line end_line]}]
                         (let [acc (update acc :refs_checked inc)
-                              resolved (resolve-target target repo-root brain-dir by-base)]
+                              resolved (resolve-target target (normalize-roots repo-root) brain-dir by-base)]
                           (if-not resolved
                             (update acc :unsupported conj
                                     {:source f :source_line source_line
@@ -194,8 +201,9 @@
          {:ok? false :engine :blood :error :binary-missing :bin bin
           :err (str "binary not found: " bin)}
          (fallback-audit! brain-dir repo-root))
-       (let [proc (p/process {:out :string :err :string}
-                             bin "--json" (str brain-dir) (str repo-root))
+       (let [argv (into [bin "--json" (str brain-dir)]
+                        (mapcat (fn [r] ["--repo" (str r)]) (normalize-roots repo-root)))
+             proc (apply p/process {:out :string :err :string} argv)
              res (deref proc timeout-ms ::timeout)]
          (if (= ::timeout res)
            (do (p/destroy-tree proc)
