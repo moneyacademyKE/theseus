@@ -27,6 +27,20 @@
         res (workflow/run-workflow! {:script src} {})]
     (is (= :error (:status res)))
     (is (str/includes? (:error/message res) "multi-line"))))
+(deftest multi-line-long-offending-line-carries-rewrite-advice
+  (testing "short multi-line delimiter errors get no advice"
+    (let [msg (wf-helpers/check-delimiters "(println :ok)\n(let [x 1] (println x)")]
+      (is (string? msg))
+      (is (not (str/includes? msg "multi-line")))))
+  (testing "multi-line script with a >120-char offending line gets the advice"
+    (let [src (str "(println :ok)\n(let [x \"" (apply str (repeat 250 "a")) "\"] (println x)")
+          msg (wf-helpers/check-delimiters src)]
+      (is (string? msg))
+      (is (str/includes? msg "…"))
+      (is (str/includes? msg "multi-line"))
+      (is (str/includes? msg "sh-many"))
+      (is (str/includes? msg "edit-many")))))
+
 (deftest long-single-line-nested-quotes-rejected-at-the-door
   (let [q "\""
         bs "\\"

@@ -75,25 +75,28 @@
 (def ^:private long-single-line-script-threshold 200)
 
 (defn long-line-script-advice
-  "Actionable advice attached to delimiter errors on long
-   single-line `:script` strings: the caret window stops at
-   120 chars, so the real missing bracket sits past it and
-   the model burns turns chasing 'Unclosed (' at line 1."
-  [s]
-  (when (and (string? s)
-             (not (clojure.string/includes? s "\n"))
-             (not (clojure.string/includes? s "\r"))
-             (> (count s) long-single-line-script-threshold))
-    (str "\nRewrite as a short multi-line :script and prefer "
-         "(sh-many [...] cwd) / (edit-many [{:path ... :old ... :new ...}]) "
-         "over inlining long commands or file contents.")))
+  "Actionable advice attached to delimiter errors whose caret window hides
+   the real culprit: a long single-line `:script` (>200 chars), or a multi-line
+   script whose offending line exceeded the 120-char excerpt window (the
+   `around` caret clip is marked with `…`). Without this the model burns turns
+   chasing 'Unclosed (' at line 1 or a caret pointing at a clipped line."
+  ([s] (long-line-script-advice s nil))
+  ([s err]
+   (when (and (string? s)
+              (or (and (not (clojure.string/includes? s "\n"))
+                       (not (clojure.string/includes? s "\r"))
+                       (> (count s) long-single-line-script-threshold))
+                  (clojure.string/includes? (str err) "…")))
+     (str "\nRewrite as a short multi-line :script and prefer "
+          "(sh-many [...] cwd) / (edit-many [{:path ... :old ... :new ...}]) "
+          "over inlining long commands or file contents."))))
 
 (defn check-delimiters
-  "Fast O(n) delimiter balance pre-check with actionable rewrite
-   advice for long single-line scripts."
+  "Fast O(n) delimiter balance pre-check with actionable rewrite advice when
+   the caret window hides the real delimiter."
   [^String s]
   (when-let [err (check-delimiters-raw s)]
-    (str err (long-line-script-advice s))))
+    (str err (long-line-script-advice s err))))
 
 (defn long-single-line-script-error
   "Mechanical pre-check for the dominant run_workflow defect class: a long
