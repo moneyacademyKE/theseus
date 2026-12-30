@@ -88,11 +88,15 @@
               #(let [ws (temp-dir "beads")]
                  (fs/create-dirs (fs/path ws ".beads"))
                  (spit (str (fs/path ws ".beads" "tasks.edn")) "{broken")
-                 (let [a (beads/add-bead! ws {:id "a" :title "A"})
-                       b (beads/add-bead! ws {:id "b" :title "B" :depends-on ["a"]})]
-                   (and (= "a" (:id a))
-                        (try (beads/add-dependency! ws (:id a) (:id b)) false
-                             (catch Exception _ true))))))
+                 (let [refused (try (beads/add-bead! ws {:id "a" :title "A"}) false
+                                    (catch Exception _ true))]
+                   (spit (str (fs/path ws ".beads" "tasks.edn")) "{:beads {}}")
+                   (let [a (beads/add-bead! ws {:id "a" :title "A"})
+                         b (beads/add-bead! ws {:id "b" :title "B" :depends-on ["a"]})]
+                     (and refused
+                          (= "a" (:id a))
+                          (try (beads/add-dependency! ws (:id a) (:id b)) false
+                               (catch Exception _ true)))))))
    (run-probe :episodic-corrupt-and-supersede
               #(let [h (temp-dir "ep")]
                  (with-redefs [config/home (constantly h)]

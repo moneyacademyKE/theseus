@@ -40,7 +40,7 @@
                (ws args)
                (cond-> {:title title}
                  (arg args "description") (assoc :description (str (arg args "description")))
-                 (arg args "priority") (assoc :priority (keyword (str (arg args "priority"))))
+                 (arg args "priority") (assoc :priority (beads/enum-keyword (arg args "priority")))
                  (arg args "epic") (assoc :epic (str (arg args "epic")))
                  (arg args "owner") (assoc :owner (str (arg args "owner")))
                  (arg-list args "depends_on") (assoc :depends-on (arg-list args "depends_on"))

@@ -470,6 +470,8 @@
 (defn activation-series
   ([activation days] (activation-series activation days (java.time.Instant/now)))
   ([activation days now]
+   (when-not (and (integer? days) (<= 1 days 7))
+     (throw (ex-info "--days must be an integer from 1 to 7" {:invalid-days? true})))
    (let [^java.time.Instant cut (java.time.Instant/parse activation)
          events (usage/load-events-in-range
                  (.minus cut days java.time.temporal.ChronoUnit/DAYS)

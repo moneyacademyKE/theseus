@@ -43,29 +43,30 @@
                   str)
              (str start))))))
 
+(defn enum-keyword
+  "Normalize an enum to a plain keyword; `:keywords`-named values print as `::p2`."
+  [v]
+  (let [s0 (str/trim (str (if (keyword? v) (name v) v)))
+        s (loop [s s0] (if (str/starts-with? s ":") (recur (subs s 1)) s))]
+    (when-not (str/blank? s) (keyword s))))
+
+(defn- read-store [read-fn ws]
+  (let [p (store-path ws) d (read-fn p {:beads {}})]
+    (when-not (map? (:beads d))
+      (throw (ex-info (str "bead store has the wrong shape: " p)
+                      {:type :malformed-beads-store :path p})))
+    d))
+
 (defn load-store
-  "Read `.beads/tasks.edn` safely; returns {:beads {}} on missing or corrupt data."
-  [ws]
-  (let [d (aio/read-edn-cached (store-path ws) {:beads {}})]
-    (if (and (map? d) (map? (:beads d)))
-      d
-      {:beads {}})))
+  "Read `.beads/tasks.edn`; missing or blank yields `{:beads {}}`, corrupt THROWS."
+  [ws] (read-store aio/read-edn-cached-strict ws))
 
 (defn- load-store-raw
-  "Un-cached read, for the mutating door only.
-
-   `load-store` memoizes on (mtime, size) because hot read paths hammer it. A
-   read-modify-write cycle must not inherit that memo: under coarse mtime
-   resolution a bead another process just wrote at the same byte size would be
-   invisible, and this write would silently drop it."
-  [ws]
-  (let [d (aio/read-edn-safe (store-path ws) {:beads {}})]
-    (if (and (map? d) (map? (:beads d))) d {:beads {}})))
+  "Un-cached read for mutations: never inherit the (mtime,size) memo."
+  [ws] (read-store aio/read-edn-strict ws))
 
 (defn migrate-ledger!
-  "Contract a legacy single-line `.beads/tasks.edn` into one bead per line, and
-   take git custody only when bytes actually changed. Idempotent, and it refuses
-   to rewrite content it cannot parse — so running it twice is a no-op."
+  "Contract a legacy single-line ledger into one bead per line; idempotent."
   [ws]
   (fs/create-dirs (fs/path ws ".beads"))
   (aio/with-file-lock (lock-path ws)
@@ -140,12 +141,13 @@
                              :title (str (or title "Untitled bead"))
                              :description (str (or description ""))
                              :status :open
-                             :priority (or priority :p2)
+                             :priority (or (enum-keyword priority) :p2)
                              :depends-on deps
                              :labels (vec (or labels []))
                              :epic epic
                              :owner owner
                              :created/at (now-iso)
+                             :created-at (now-iso)
                              :history [{:event :created :at (now-iso)}]}
                       (seq acceptance-criteria) (assoc :acceptance-criteria (vec acceptance-criteria)))]
            (vreset! created bead)
@@ -170,7 +172,10 @@
      ws
      (fn [store]
        (if-let [b (get-in store [:beads (str id)])]
-         (let [b* (merge b patch {:updated/at (now-iso)})]
+         (let [b* (merge b (cond-> patch
+                                 (:priority patch) (update :priority enum-keyword)
+                                 (:status patch) (update :status enum-keyword))
+                              {:updated/at (now-iso)})]
            (vreset! updated b*)
            (assoc-in store [:beads (str id)] b*))
          store)))

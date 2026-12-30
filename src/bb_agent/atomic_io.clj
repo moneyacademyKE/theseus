@@ -177,10 +177,31 @@
       (catch Exception _ default-val))
     default-val))
 
-(defn read-edn-cached
-  "Bounded (mtime, size) cached wrapper around `read-edn-safe`.
-   Avoids re-parsing unchanged EDN files on hot paths (plan, beads, taste, episodic)."
+(defn read-edn-strict
+  "Read EDN from `path`, but never mistake a corrupt file for an empty one.
+
+   Missing or blank yields `default-val` — absence is legitimate. A file that is
+   present with bytes that do not parse THROWS: `read-edn-safe`'s silent default
+   is how a 211 KB ledger of 134 beads reported zero beads to every reader."
   [path default-val]
+  (if-not (fs/regular-file? path)
+    default-val
+    (let [raw (slurp (str path))]
+      (if (str/blank? raw)
+        default-val
+        (try
+          (let [parsed (edn/read-string raw)]
+            (if (nil? parsed) default-val parsed))
+          (catch Exception e
+            (throw (ex-info (str "unreadable EDN: " path " — " (ex-message e))
+                            {:type :unreadable-edn :path (str path)
+                             :reason (ex-message e)}
+                            e))))))))
+
+(defn- cached-read
+  "Shared (mtime, size) memo body. `read-fn` decides what a bad file means, so a
+   strict reader throws instead of memoizing a fallback for every later caller."
+  [read-fn path default-val]
   (let [p-str (str path)]
     (if-not (fs/regular-file? path)
       default-val
@@ -190,13 +211,25 @@
         (if (and cached (= mtime (:mtime cached)) (= sz (:size cached)))
           (do (swap! edn-cache-metrics update :hits inc)
               (:val cached))
-          (let [val (read-edn-safe path default-val)]
+          (let [val (read-fn path default-val)]
             (swap! edn-cache-metrics update :misses inc)
             (swap! edn-file-cache
                    (fn [m]
                      (assoc (if (>= (count m) max-edn-cache-entries) {} m)
                             p-str {:mtime mtime :size sz :val val})))
             val))))))
+
+(defn read-edn-cached
+  "Bounded (mtime, size) cached wrapper around `read-edn-safe`.
+   Avoids re-parsing unchanged EDN files on hot paths (plan, beads, taste, episodic)."
+  [path default-val]
+  (cached-read read-edn-safe path default-val))
+
+(defn read-edn-cached-strict
+  "Cached wrapper around `read-edn-strict`: same memo, but a corrupt file throws
+   rather than caching a fallback for every later reader."
+  [path default-val]
+  (cached-read read-edn-strict path default-val))
 
 (defn atomic-mutate-edn!
   "Apply (f current-state) -> {:state' new-state :result r} under both JVM and

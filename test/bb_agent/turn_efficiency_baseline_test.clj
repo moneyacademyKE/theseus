@@ -1,14 +1,22 @@
 (ns bb-agent.turn-efficiency-baseline-test
   (:require [clojure.test :refer [deftest is testing]]))
 
+(def ^:private baseline-ns (atom nil))
+
 (defn- load-baseline-into-ns! []
   (System/setProperty "turn.efficiency.baseline.no-main" "true")
-  (try
-    (load-file "scripts/turn_efficiency_baseline.bb")
-    (finally (System/clearProperty "turn.efficiency.baseline.no-main"))))
+  (let [tmp (java.io.File/createTempFile "turn-efficiency-baseline" ".clj")]
+    (try
+      (spit tmp (str "(ns turn-efficiency-baseline-test-script)\n"
+                     (slurp "scripts/turn_efficiency_baseline.bb")))
+      (load-file (str tmp))
+      (reset! baseline-ns (find-ns 'turn-efficiency-baseline-test-script))
+      (finally
+        (System/clearProperty "turn.efficiency.baseline.no-main")
+        (.delete tmp)))))
 
 (defn- baseline-fn [sym]
-  (let [v (ns-resolve 'user sym)]
+  (let [v (ns-resolve @baseline-ns sym)]
     (when-not v (throw (ex-info "baseline var not loaded" {:sym sym})))
     @v))
 

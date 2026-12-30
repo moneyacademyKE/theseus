@@ -88,7 +88,7 @@
     (let [b (beads/add-bead!
              ws
              (cond-> {:title title}
-               (flags "priority") (assoc :priority (keyword (flags "priority")))
+               (flags "priority") (assoc :priority (beads/enum-keyword (flags "priority")))
                (flags "epic") (assoc :epic (flags "epic"))
                (flags "dep") (assoc :depends-on (comma-list (flags "dep")))
                (flags "label") (assoc :labels (comma-list (flags "label")))

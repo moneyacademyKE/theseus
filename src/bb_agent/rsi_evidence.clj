@@ -12,7 +12,7 @@
         calls (long (or calls 0))
         fail (long (or fail 0))]
     (when (and (<= 0 calls) (<= 0 fail calls))
-      (if (zero? calls) 0.0 (/ (double fail) calls)))))
+      (when (pos? calls) (/ (double fail) calls)))))
 
 (defn- signature-sample [rows]
   {:tools (into {} (for [[tool rs] (group-by :tool rows)]
@@ -137,7 +137,7 @@
                       (if (pos? denom)
                         (/ (reduce + (map #(* (:before-calls %) (rate-key %)) (vals deltas)))
                            denom)
-                        0.0))))
+                        nil))))
         br (overall :before-fail-rate)
         ar (overall :after-fail-rate)
         d (when (and br ar) (- ar br))]

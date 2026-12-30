@@ -3,7 +3,8 @@
   (:require [babashka.fs :as fs]
             [clojure.test :refer [deftest is testing]]
             [bb-agent.blood-rivals :as rivals]
-            [bb-agent.blood-session-scan :as scan]))
+            [bb-agent.blood-session-scan :as scan]
+            [bb-agent.test-support :refer [live]]))
 
 (def ^:private sample-line
   (str "{:turn/id 1 :turn/started-at-ms 0 :tool/name \"bash\" "
@@ -31,7 +32,7 @@
     (is (= 13 (get-in r [:babashka :data :tool_results])))
     (is (:agree? r) "both engines count the same markers")
     (is (pos? (:ms (:babashka r))))
-    (when (scan/available?)
+    (live (scan/available?)
       (is (= [:blood] (get-in r [:blood :engines]))
           "the native kernel answered as itself, not as a silent fallback"))))
 
