@@ -20,6 +20,12 @@
 - `test/bb_agent/flow_orb_test.clj` shipped in #60 named by no runner and no `bb.edn` task, so `every-registered-tool-wears-an-orb`, `every-declared-state-has-a-producer` and `card-header-carries-the-orb` never ran. Registered now; `bb test-roster` reports two never-run suites (`blood-bin-test`, `blood-rivals-test`) instead of three.
 - `every-declared-state-has-a-producer` asserted `(is true ...)` for `:idle` and `:tripped` — a passing test that proved nothing. It now asserts the state actually comes out of `orb-phase`.
 
+### Fixed — the bead store writes only what its own reader accepts
+- **`write-store!` is the one door to disk.** It renders, parses the rendered text with the same strict reader the file is read back through, compares the parse to the in-memory store, writes atomically, then re-reads. Something that renders into something unreadable cannot reach a file: one committed `::p2` had been enough to make `bb beads list` exit 1 and to silently delete the `## TASK PLANE (harness)` block from every turn bound to that repo, while the suite stayed green because no test read the shipped ledger.
+- **Enums are coerced at the boundary, on read and on write.** `:priority`, `:status` and `:verification/status` are a closed lowercase vocabulary; a keyword carrying any namespace (`:bb-agent.beads/p2`, `:default/OPEN`) now lands on `:p2` / `:open` instead of printing a form `edn/read-string` refuses. Normalizing on render only would have left the other doors (CLI, agent tool, any caller building the keyword elsewhere) free to poison the file.
+- **`edit-succeeded?` gates the churn fuse.** `file-edits*` counted every round whose *request* named a file, so nine refused `edit_file`/`clj_edit` calls against one file tripped `:same-file-edit-churn` and halted a live turn that had made two real edits. A refusal never touched the file and now costs a round, not a fuse; a `:status :error` after a write that landed still counts.
+- **A test reads the repo's own committed `.beads/tasks.edn`** through the strict reader, so an unreadable ledger turns the gate red instead of hiding in a fixture.
+
 ## v2.132.0 - 2026-12-30
 
 ### Added — the live card wears the orb (fixes #59)
