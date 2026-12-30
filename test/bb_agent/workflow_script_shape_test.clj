@@ -132,3 +132,35 @@
     (is (= :error (:status raised)))
     (is (str/includes? (:error/message raised) "exit 2"))
     (is (str/includes? (:error/message raised) "boom"))))
+
+(deftest char-literal-quote-does-not-fabricate-a-delimiter-error
+  (testing "a valid double-quote char literal must not open a phantom string"
+    (let [q (char 92)
+          d (char 34)]
+      (is (nil? (wf-helpers/check-delimiters (str "(def x " q d ")"))))
+      (is (nil? (wf-helpers/check-delimiters (str "(cond (= ch " q d ") :a :else :b)"))))
+      (is (nil? (wf-helpers/check-delimiters (str "(let [nxt " q d "] nxt)")))))))
+
+(deftest eval-rejections-name-their-own-remedy
+  (testing "an unresolved symbol is reported against the live roster instead of costing a probe round"
+    (let [absent (workflow/explain-eval-error "Unable to resolve symbol: nope-helper"
+                                              '[args cwd log sh-argv])
+          bound (workflow/explain-eval-error "Unable to resolve symbol: sh-argv"
+                                            '[args cwd log sh-argv])
+          arity (workflow/explain-eval-error
+                  "Wrong number of args (3) passed to: bb-agent.workflow-helpers/grep-many-fn")
+          unknown (workflow/explain-eval-error "boom")]
+      (is (= :eval/unbound-symbol (:error/kind absent)))
+      (is (false? (:helper/bound? absent)))
+      (is (= "nope-helper" (:helper/symbol absent)))
+      (is (str/includes? (:hint absent) "sh-argv"))
+      (is (= :eval/unbound-symbol (:error/kind bound)))
+      (is (true? (:helper/bound? bound)))
+      (is (str/includes? (:hint bound) "context-injection"))
+      (is (= :eval/wrong-arity (:error/kind arity)))
+      (is (= "3" (:args/passed arity)))
+      (is (str/includes? (:hint arity) "call shape is wrong"))
+      (is (nil? unknown))))
+  (testing "an empty error stays unclassified rather than being padded with a guess"
+    (is (nil? (workflow/explain-eval-error "" '[args])))
+    (is (nil? (workflow/explain-eval-error nil '[args])))))

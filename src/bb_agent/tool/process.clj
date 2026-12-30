@@ -94,6 +94,23 @@
 
 (declare run-shell!)
 
+(defn- batch-stream
+  "Fold each command's output onto the batch result.
+
+   The single-command shape carries :stdout, :stderr and :exit/code; the batch
+   shape used to carry only :results. Every reader written against the common
+   shape therefore saw nothing back from a batch that had in fact run and
+   succeeded — three rounds of a silent-shell phantom diagnosis on 2026-12-30, and
+   sh-many inherits the same trap because it is built on this lane. Aggregating at
+   the seam fixes all readers at once. Each row is capped so twelve noisy commands
+   cannot blow the reply."
+  [acc]
+  (let [cap (fn [s] (let [t (str s)]
+                      (if (> (count t) 2000) (str (subs t 0 2000) " ...[capped]") t)))]
+    {:stdout (str/join "\n" (map #(cap (:stdout %)) acc))
+     :stderr (str/join "\n" (map #(cap (:stderr %)) acc))
+     :exit/code (or (first (remove zero? (map #(long (or (:exit/code %) 0)) acc))) 0)}))
+
 (defn- run-shell-batch-core! [{:keys [commands cwd timeout-ms fail_fast]
                                :or {fail_fast true}}]
   (let [cmds (vec (take 12 (remove #(str/blank? (str (or % ""))) commands)))]
@@ -104,7 +121,7 @@
         (if (>= idx (count cmds))
           (let [all-ok? (every? #(= :ok (:status %)) acc)]
             (if all-ok?
-              (common/ok-result "shell" {:batch? true :count (count acc) :results acc})
+              (common/ok-result "shell" (merge {:batch? true :count (count acc) :results acc} (batch-stream acc)))
               (common/error-result "shell" "One or more batch shell commands failed"
                                    {:batch? true :count (count acc) :results acc})))
           (let [c (nth cmds idx)

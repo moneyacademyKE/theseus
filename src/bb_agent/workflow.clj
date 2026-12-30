@@ -21,6 +21,7 @@
             [bb-agent.aci :as aci]
             [bb-agent.graph-advice :as advice]
             [bb-agent.archetypes :as archetypes]
+            [bb-agent.canonical-roots :as croots]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
             [bb-agent.tools :as tools]
@@ -57,6 +58,80 @@
 (defn- safe-emit [cfg ev]
   (when-let [emit (:status/emit cfg)]
     (try (emit ev) (catch Exception e (recovered/report! :bb-agent.workflow/safe-emit e)))))
+
+(def ^:private inert-helper-deps
+  "Deps enough to build the Code Mode helper map outside a sandbox so a rejection can name
+  what the running build actually binds. Every value is inert; none performs an effect."
+  {:cfg {}
+   :call-tool-fn (constantly nil)
+   :parallel-fn (fn [xs f] (mapv f xs))
+   :check-cancel! (constantly nil)
+   :inner-calls (atom [])})
+
+(defn- bound-helpers
+  "Helper symbols this build binds, or nil when the probe fails. An error path must never
+  throw over the failure it exists to explain."
+  []
+  (try (keys (wf-helpers/build-bindings inert-helper-deps))
+       (catch Exception _ nil)))
+
+(defn- roster-text [roster]
+  (apply str (interpose ", " (sort (take 40 (map name roster))))))
+
+(defn- explain-unbound-symbol
+  "Classify an unresolved-symbol rejection. Several realities print that one line and only
+  some of them are fixed by rewriting the script: the name IS bound in this build yet never
+  reached the sandbox (a runtime defect worth reporting, not retrying), or the name is
+  absent from the running binary (a build fact, since helper sets move between releases and
+  a name recalled from an earlier turn is not evidence it exists now). Naming the live
+  roster makes the next call correct on the first try instead of costing a probe round per
+  guess. Returns nil when the text is not this class."
+  [txt roster]
+  (when-let [[_ sym] (or (re-find #"Unable to resolve symbol: (\S+)" txt)
+                         (re-find #"Unresolved symbol: (\S+)" txt))]
+    (let [known? (boolean (seq roster))
+          bound? (and known? (boolean (some #(= % (symbol sym)) roster)))]
+      {:error/kind :eval/unbound-symbol
+       :helper/symbol sym
+       :helper/bound? (when known? bound?)
+       :hint (str " `" sym "` "
+                  (cond
+                    (not known?)
+                    (str "could not be matched against the helper map from here; it is unresolved either way, so read "
+                         "bb-agent.workflow-helpers/build-bindings before retrying instead of guessing a variant.")
+
+                    bound?
+                    (str "IS bound in this build, so the sandbox not seeing it is a context-injection defect in the "
+                         "runtime, not a script error. Report it; rewriting the call cannot help.")
+
+                    :else
+                    (str "is not a Code Mode helper in this build. Do not retry the remembered name or invent a "
+                         "variant: bound now: " (roster-text roster) ".")))})))
+
+(defn- explain-arity
+  "Classify an arity rejection. The raw text says how many args arrived and never which
+  arities are accepted, which leaves the caller guessing. Returns nil when the text is not
+  this class."
+  [txt]
+  (when-let [[_ passed target] (re-find #"Wrong number of args \((\d+)\) passed to: (\S+)" txt)]
+    {:error/kind :eval/wrong-arity
+     :args/passed passed
+     :helper/symbol target
+     :hint (str " `" target "` received " passed " args: the call shape is wrong, not the sandbox. "
+                "Read the helper docstring in bb-agent.workflow-helpers for accepted arities, "
+                "then resubmit once instead of probing variants one round at a time.")}))
+
+(defn explain-eval-error
+  "Turn a raw SCI evaluation failure into a rejection that names its own remedy, so a
+  rejected script costs one rewrite instead of a probe round per guess. Returns nil for
+  unrecognised classes: an unknown message passes through unadorned rather than being padded
+  with a guess. `roster` is injectable because the bound set differs between the running
+  binary and the checkout, and a test must not depend on that skew."
+  ([raw-err] (explain-eval-error raw-err (bound-helpers)))
+  ([raw-err roster]
+   (when-let [txt (some-> (str raw-err) not-empty)]
+     (or (explain-unbound-symbol txt roster)
+         (explain-arity txt)))))
 
 (defn effective-timeout-ms
   "Compute the bounded wall-clock timeout (ms) for `run-workflow!`.
@@ -490,7 +565,9 @@
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
                   :bindings (merge {'args (or args {})
                                     'cwd (str (or (:cwd cfg) (System/getProperty "user.dir")))
-                                    'repo (str (or (:cwd cfg) (System/getProperty "user.dir")))
+                                    'repo (str (or (:repo-root (croots/roots (:cwd cfg)))
+                                                    (:cwd cfg)
+                                                    (System/getProperty "user.dir")))
                                     'log log-fn
                                     'phase phase-fn
                                     'call-tool call-tool-fn
@@ -572,7 +649,8 @@
             :else
             (let [raw-err (str (or (:err outcome) ""))
                   hint (when (re-find #"(?i)\b(?:slurp|spit|babashka\.fs|clojure\.java\.io)\b" raw-err)
-                         " (Hint: run_workflow is sandboxed — use (t/read-file {:path ...}), (t/list-files ...), (t/write-file ...), or (t/list) to see available SDK fns.)")]
+                         " (Hint: run_workflow is sandboxed — use (t/read-file {:path ...}), (t/list-files ...), (t/write-file ...), or (t/list) to see available SDK fns.)")
+                  expl (explain-eval-error raw-err)]
               (cond-> {:tool/name "run_workflow"
                        :status :error
                        :executed? true
@@ -580,5 +658,9 @@
                        :tool-calls @tool-count
                        :agent-calls @agent-count
                        :logs @logs
-                       :error/message (str raw-err hint)}
+                       :error/message (str raw-err hint (:hint expl))}
+                (:error/kind expl) (assoc :error/kind (:error/kind expl))
+                (:helper/symbol expl) (assoc :helper/symbol (:helper/symbol expl))
+                (contains? expl :helper/bound?) (assoc :helper/bound? (:helper/bound? expl))
+                (:args/passed expl) (assoc :args/passed (:args/passed expl))
                 stdout (assoc :stdout stdout)))))))))

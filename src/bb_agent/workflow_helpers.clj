@@ -94,12 +94,33 @@
           "the :args map and reference it from :script (no Clojure escaping), "
           "or call edit_file / t/edit-file directly."))))
 
+(defn- parses?
+  "Does a real Clojure reader accept every form in `s`? Returns true, false, or nil when no
+  reader is reachable, so the fast heuristic keeps its authority rather than silently
+  waving bad scripts through."
+  [^String s]
+  (try
+    (let [rd ((requiring-resolve 'clojure.tools.reader.reader-types/string-push-back-reader) s)]
+      (loop []
+        (when-not (identical? ::eof (read {:eof ::eof :read-cond :allow :features #{:clj}} rd))
+          (recur)))
+      true)
+    (catch Exception _ false)))
+
 (defn check-delimiters
-  "Fast O(n) delimiter balance pre-check with actionable rewrite advice when
-   the caret window hides the real delimiter."
+  "Delimiter balance pre-check with actionable rewrite advice when the caret window hides
+  the real delimiter.
+
+  A speed heuristic may pre-check; it may not outrank the compiler. `check-delimiters-raw`
+  models strings, char literals and comments and nothing else, so any construct it mis-reads
+  desynchronises its state and the report names a delimiter bug that is not in the file. A
+  false positive is the costliest output this helper can produce: the caller re-reads,\n  re-edits and rolls back working code chasing an imaginary error. So confirm every reported
+  imbalance against a real reader and stay silent when the reader disagrees. Genuinely
+  unbalanced text is still rejected, because no reader will accept it."
   [^String s]
   (when-let [err (check-delimiters-raw s)]
-    (str err (long-line-script-advice s err))))
+    (when-not (true? (parses? s))
+      (str err (long-line-script-advice s err)))))
 
 (defn long-single-line-script-error
   "Mechanical pre-check for the dominant run_workflow defect class: a long
@@ -161,9 +182,17 @@
               ;; the next char data, not structure. Without this the closer was
               ;; counted and reported as "Mismatched delimiter".
               (let [nxt (when (< (inc i) n) (.charAt s (inc i)))
+                    ;; A backslash outside a string is only ever a char literal, so the char
+                    ;; after it is data whatever it is — except whitespace or a comment start.
+                    ;; Excluding `\"` here was the defect: `\"` IS the double-quote character
+                    ;; literal, so every source containing one (this file has several, e.g. the
+                    ;; `(= ch \")` test in this very loop) opened a phantom string that swallowed
+                    ;; the delimiters after it. The pre-check then reported a "Mismatched
+                    ;; delimiter" error in committed, clj-kondo-clean files — and a caller cannot
+                    ;; fix a bug that does not exist, so each round spent hunting it is pure loss
+                    ;; ending in a self-inflicted rollback of working code.
                     lit? (and (some? nxt)
                               (not (Character/isWhitespace nxt))
-                              (not= nxt \")
                               (not= nxt \;))]
                 (if lit?
                   (recur (+ i 2)
