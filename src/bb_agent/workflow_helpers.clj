@@ -206,6 +206,7 @@
          "Core `t/*` signatures:\n"
          "- `(t/read-file {:path p :start_line 1 :end_line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
          "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000 :background false})` | `(t/shell {:commands [\"cmd1\" \"cmd2\"] :cwd dir})` | `(sh-many [\"cmd1\" \"cmd2\"] dir)` | `(t/job-output {:job_id id})` | `(t/job-kill {:job_id id})`\n"
+         "- For edits use `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`; every edit entry must carry `:path`. Bare `edit_file {:files [...]}` with `:verify_cmd` is rejected by the outer harness.\n"
          "- `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})` | `(t/git-log {:cwd dir :limit 10})` | `(t/repo-map {:path dir :graph_op \"changes|architecture|wiring|impact|tests\" :query \"...\"})`\n"
          "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"ns/sym\" :code \"...\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
          "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
