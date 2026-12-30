@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.132.0 - 2026-12-30
 
 ### Added — the live card wears the orb (fixes #59)
 - **The in-flight footer derives its glyph instead of hardcoding one.** The working line in `telegram_flow_render.clj` printed a literal `⚙️` for every running turn; it now takes `orb/row-glyph` from the turn's last real tool entry, so a turn building is ✍️ and a turn reasoning is 🧩. Terminal verdicts stay untouched.
