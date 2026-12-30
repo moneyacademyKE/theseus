@@ -223,6 +223,7 @@
        "- `:repl-gate`: production `.clj`/`.cljc`/`.cljs`/`.bb` edits (including batched `:files`) require a substantive `repl_eval` first; test files are exempt.\n"
        "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, and nested `run_workflow`; use `t/read-file`, `t/write-file`, `t/shell`, `t/repl-eval`. For scratch file I/O use paths under the repo or `~/.opencrabs/state/tmp`; `/tmp` is denied as an unsafe path.\n"
        "- EDIT-SHAPE/ANCHOR: inside `run_workflow` use `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`; every entry needs `:path`. Re-read before matching `old_text`.\n"
+       "- BIG CONTENT: put large strings or payloads in `run_workflow`'s `:args` map and reference `args` from `:script` (no Clojure escaping), or call `edit_file` / `t/edit-file` directly with `:path`.\n"
        "- `DELIM/SYNTAX`: keep `:script` short, multi-line and non-empty; prefer `sh-many`/`edit-many`.\n"
        "- A denial is a receipt naming the working form — switch to it in the same turn.\n"))
 
