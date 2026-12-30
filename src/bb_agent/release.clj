@@ -21,12 +21,24 @@
 (defn clean-tree? []
   (str/blank? (git! true ["status" "--porcelain"])))
 
+(def ^:private unreleased-heading
+  ;; A real heading line: anchored at line start and running to end of line, so
+  ;; prose or an inline code span that mentions it can never be promoted.
+  ;; (Incident: the v2.130.0 release rewrote a backticked example at
+  ;; CHANGELOG.md:4678 and left the changelog with no heading for its own version.)
+  #"(?m)^## Unreleased *$")
+
+(defn unreleased?
+  "True when the changelog actually carries an Unreleased section heading."
+  [changelog]
+  (boolean (re-find unreleased-heading changelog)))
+
 (defn promote-changelog
   "Unreleased → dated section. Returns the new changelog, or nil when
    there's no Unreleased section (a release without notes is a lie)."
   [changelog version today]
-  (when (str/includes? changelog "## Unreleased")
-    (str/replace-first changelog "## Unreleased"
+  (when (unreleased? changelog)
+    (str/replace-first changelog unreleased-heading
                        (str "## " version " - " today))))
 
 (defn current-version []
@@ -46,7 +58,7 @@
   [version]
   [(str "version:      " (current-version) " → " version)
    (str "clean tree:   " (if (clean-tree?) "yes" "NO — commit or stash first"))
-   (str "changelog:    " (if (str/includes? (slurp "CHANGELOG.md") "## Unreleased")
+   (str "changelog:    " (if (unreleased? (slurp "CHANGELOG.md"))
                           "## Unreleased present — will be dated"
                           "NO ## Unreleased section — refusing"))
    "git:          promote changelog + bump version → commit → tag"])

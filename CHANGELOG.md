@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.130.0 - 2026-12-30
+
+### Fixed — turn-efficiency seams, release tooling, and the delimiter pre-check
+- **`check-delimiters` stops fabricating errors and eval rejections describe themselves.** `lit?` admits the double-quote char literal (it opened a phantom string, so a valid script came back as a mismatched delimiter and burned turns rolling back good work), `parses?` defers to edamame so the pre-check can never outrank the parser, and an eval rejection now carries `error/kind`, `helper/symbol` and the roster's `helper/bound?` plus a remedy that names a stale build as a build fact. Batch shell aggregates stdout and `exit/code` at the seam, and the `run_workflow` repo binding resolves through canonical roots instead of the data home.
+- **The two turn-killing fuses stand down.** Inert pre-execution rejections (a symbol that never ran) now get their own fuse — nudge at 2, trip at 6, keyed by class — instead of sharing the execution-failure breaker, which tripped after three distinct rejections and halted the turn. The round-budget cliff stands down while a plan is active.
+- **The delimiter diagnostic is windowed** around the offending column and carries rewrite advice for the long single-line script shape, the top failure class in `run_workflow`.
+- **Build script:** ad-hoc linker signatures are accepted, a version that already carries its `v` no longer doubles it, and codesign only fails on unexpected errors.
+- **Release tooling (fixed after this tag was cut):** `promote-changelog` matched `## Unreleased` with `str/includes?`, so it rewrote an inline code span at line 4678 of this file and left `v2.130.0` with no heading. It now anchors on a heading line and the regression test asserts an inline mention is never a section.
+
+### Changed — prompt blocks that name the working shapes before the denial
+- The guards-and-traps prompt block, the codemode prompt block, and denial reasons advertise the batched `sh-many` / `edit-many` forms, `:args` for long scripts, the direct edit shape, and mode-aware guard advice. The `:repl-gate` now covers batched `edit_file` paths.
+- CodeGraph guidance walks the map → impact → targeted test ladder instead of re-reading source, and is drift-locked by tests.
+
+### Docs
+- The Blood toolchain is repinned `0.0.23` → `0.0.28` with rebuild measurements and a re-proved parity receipt, plus the real migration ladder.
+
+### Tests
+- Workflow script shape: the boundary check on the delimiter pre-check, plus one regression per eval-rejection class.
+- Release: `promote-changelog-anchors-on-the-heading-line` — an inline mention refuses the promotion, and a real heading is promoted while later prose mentioning it is left alone.
+
 ## v2.129.0 - 2026-12-29
 
 ### Fixed
@@ -4675,7 +4695,7 @@ Built via a 4-worker parallel **`theseus v2.91.0`** swarm with 100% disjoint fil
 - **V4 — skill economy** (`5dc2233`): `bb skill-economy` renders a claims-vs-reads ledger over goal workspaces (`:skills-used` claims against tool-level SKILL.md read receipts) and names prune candidates — skills claimed but never once read.
 - **V5 — durable goal queue + concurrency cap** (`72142c0`): a second `/goal` in a busy topic queues (`state/goal-queue.edn`, durable FIFO) instead of being refused; `:goal/max-concurrent` (default 2) caps simultaneous goals. Drains at goal end, authoring end, and poller boot — always by spawning the launcher, never authoring inline.
 - **V7 — daily owner digest** (`3606ee8`): at/after 08:00 local, once per calendar day, stats render into the owner's DM through the durable outbox. The poller cycle is the clock; no cron infrastructure to forget.
-- **`bb release`** (bk-5e88): changelog-driven release cutting — promotes `## v2.130.0 - 2026-12-30`, bumps `version.clj`, commits and tags; `--dry-run` prints the plan.
+- **`bb release`** (bk-5e88): changelog-driven release cutting — promotes `## Unreleased`, bumps `version.clj`, commits and tags; `--dry-run` prints the plan.
 
 ### Changed
 
