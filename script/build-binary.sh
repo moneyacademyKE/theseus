@@ -125,12 +125,20 @@ cp "$BB_BIN" "$EXE"
 chmod u+w "$EXE"
 cat "$APP" >> "$EXE"
 chmod +x "$EXE"
-# Re-sign ad-hoc. codesign exits 1 on post-sign strict validation (trailing
-# archive bytes past __LINKEDIT — Mach-O conformance, not a content failure);
-# the signature IS written. The smoke test below is the empirical gate.
+# Re-sign ad-hoc. A bb app archive keeps its zip at EOF, so the appended
+# bytes lie outside __LINKEDIT: codesign writes the ad-hoc signature but exits
+# 1 on its own strict validation. Accept ONLY that exact known failure; any
+# other codesign error is fatal. The smoke test below is the launch gate.
 if command -v codesign >/dev/null; then
-  codesign --force --sign - "$EXE" \
-    || echo "WARN: ad-hoc re-sign failed strict validation (trailing bytes) — relying on smoke test" >&2
+  SIGN_OUT="$(codesign --force --sign - "$EXE" 2>&1)" || {
+    case "$SIGN_OUT" in
+      *"main executable failed strict validation"*) : ;;
+      *) echo "FATAL: codesign failed: $SIGN_OUT" >&2; exit 1 ;;
+    esac
+  }
+  codesign -dvv "$EXE" 2>&1 | grep -q 'Signature=adhoc' || {
+    echo "FATAL: ad-hoc signature missing after codesign" >&2; exit 1
+  }
 fi
 
 # Smoke: empty env, throwaway THESEUS_HOME, no bb on PATH; assert the APP answered.
