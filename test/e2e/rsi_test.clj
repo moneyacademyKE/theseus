@@ -4,6 +4,7 @@
             [bb-agent.config]
             [bb-agent.rsi :as rsi]
             [bb-agent.usage :as usage]
+            [bb-agent.rsi-evidence :as rsi-evidence]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -308,3 +309,36 @@
                   (tool-event "chaos-1" :shell false)]]
       (is (= 1 (count (rsi/tool-signal events)))
           "with config set, chaos is back in the signal and internal- is out"))))
+
+(deftest archived-tool-events-are-read-in-bounded-range
+  (let [root (str (fs/create-temp-dir {:prefix "rsi-archive-"}))]
+    (try
+      (let [archive (fs/path root "usage-archive.edn.jsonl")
+            inside "{:usage/event :tool :tool/name :edit_file :tool/status :error :created/at \"2026-12-26T10:00:00Z\"}"
+            outside "{:usage/event :tool :tool/name :shell :tool/status :error :created/at \"2026-12-29T10:00:00Z\"}"
+            turn "{:usage/event :turn :turn/ok true :created/at \"2026-12-26T11:00:00Z\"}"]
+        (spit (str archive) (str (str/join "\n" [inside outside turn]) "\n"))
+        (with-redefs [usage/usage-archive-file (constantly (fs/path root "usage-archive.edn"))
+                      usage/load-events (constantly [])]
+          (let [got (usage/load-archived-tool-events-in-range
+                     "2026-12-26T00:00:00Z" "2026-12-27T00:00:00Z")]
+            (is (= 1 (count got)))
+            (is (= :edit_file (:tool/name (first got))))
+            (is (= :error (:tool/status (first got)))))))
+      (finally (fs/delete-tree (fs/path root))))))
+
+(deftest zero-call-tool-has-defined-zero-fail-rate
+  (let [before {:tools {:edit_file {:before-calls 10 :before-fail-rate 0.2
+                                    :after-calls 10 :after-fail-rate 0.1
+                                    :delta-fail-rate -0.1}}
+                :receipts [] :usage-calls {} :receipt-source-complete? true :receipt-chain-ok? true}
+        after {:tools {:edit_file {:before-calls 10 :before-fail-rate 0.2
+                                   :after-calls 10 :after-fail-rate 0.1
+                                   :delta-fail-rate -0.1}
+                       :shell {:before-calls 0 :before-fail-rate 0.0
+                               :after-calls 10 :after-fail-rate 0.0
+                               :delta-fail-rate 0.0}}
+               :receipts [] :usage-calls {} :receipt-source-complete? true :receipt-chain-ok? true}
+        cmp (rsi-evidence/compare-digests before after)]
+    (is (empty? (:not-measured-tools cmp)))
+    (is (number? (:overall-fail-rate-delta cmp)))))

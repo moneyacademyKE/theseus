@@ -133,8 +133,11 @@
         ;; no failures, not a missing observation.
         overall (fn [rate-key]
                   (when (and (seq tools) (empty? unmeasured))
-                    (/ (reduce + (map #(* (:before-calls %) (rate-key %)) (vals deltas)))
-                       (reduce + (map :before-calls (vals deltas))))))
+                    (let [denom (reduce + (map :before-calls (vals deltas)))]
+                      (if (pos? denom)
+                        (/ (reduce + (map #(* (:before-calls %) (rate-key %)) (vals deltas)))
+                           denom)
+                        0.0))))
         br (overall :before-fail-rate)
         ar (overall :after-fail-rate)
         d (when (and br ar) (- ar br))]
