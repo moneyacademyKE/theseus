@@ -327,18 +327,32 @@
             (is (= :error (:tool/status (first got)))))))
       (finally (fs/delete-tree (fs/path root))))))
 
-(deftest zero-call-tool-has-defined-zero-fail-rate
-  (let [before {:tools {:edit_file {:before-calls 10 :before-fail-rate 0.2
-                                    :after-calls 10 :after-fail-rate 0.1
-                                    :delta-fail-rate -0.1}}
-                :receipts [] :usage-calls {} :receipt-source-complete? true :receipt-chain-ok? true}
-        after {:tools {:edit_file {:before-calls 10 :before-fail-rate 0.2
-                                   :after-calls 10 :after-fail-rate 0.1
-                                   :delta-fail-rate -0.1}
-                       :shell {:before-calls 0 :before-fail-rate 0.0
-                               :after-calls 10 :after-fail-rate 0.0
-                               :delta-fail-rate 0.0}}
-               :receipts [] :usage-calls {} :receipt-source-complete? true :receipt-chain-ok? true}
+;; The fixture rows are {:calls N :fail M}: that is what fail-rate reads. The
+;; previous version of this test fed compare-digests pre-computed delta maps
+;; (:before-calls, :before-fail-rate) that the function never looks at, so every
+;; row degraded to {calls 0 fail 0}. It passed only because fail-rate used to
+;; answer 0.0 to a zero-call row — the fabrication 8bf4cff removed. Green here
+;; was the shadow of the bug.
+(deftest zero-call-tool-is-unmeasured-not-zero
+  (let [digest (fn [tools] {:tools tools :receipts [] :usage-calls {}
+                            :receipt-source-complete? true :receipt-chain-ok? true})
+        before (digest {:edit_file {:calls 10 :fail 2} :shell {:calls 0 :fail 0}})
+        after (digest {:edit_file {:calls 10 :fail 1} :shell {:calls 10 :fail 0}})
         cmp (rsi-evidence/compare-digests before after)]
-    (is (empty? (:not-measured-tools cmp)))
-    (is (number? (:overall-fail-rate-delta cmp)))))
+    (testing "a window with no calls has no fail rate, and says so"
+      (is (= [:shell] (:not-measured-tools cmp)))
+      (is (nil? (get-in cmp [:tool-deltas :shell :before-fail-rate]))
+          "absent exposure is nil, never 0.0")
+      (is (nil? (get-in cmp [:tool-deltas :shell :delta-fail-rate]))))
+    (testing "no weighted delta can be claimed over an unmeasured tool"
+      (is (nil? (:overall-fail-rate-delta cmp)))
+      (is (false? (:net-improved? cmp)))))
+  (testing "a fully measured window still yields a real number"
+    (let [digest (fn [tools] {:tools tools :receipts [] :usage-calls {}
+                              :receipt-source-complete? true :receipt-chain-ok? true})
+          cmp (rsi-evidence/compare-digests
+               (digest {:edit_file {:calls 10 :fail 4}})
+               (digest {:edit_file {:calls 10 :fail 1}}))]
+      (is (empty? (:not-measured-tools cmp)))
+      (is (number? (:overall-fail-rate-delta cmp)))
+      (is (true? (:net-improved? cmp))))))
