@@ -30,7 +30,11 @@
   (testing "shell quoting syntax error"
     (is (= :shell-syntax (:class (proc/classify-shell-failure 2 "" "sh: -c: line 1: unexpected EOF while looking for matching `\"'" "echo \"unclosed")))))
   (testing "ordinary exit 1 test failure returns nil (no generic noise)"
-    (is (nil? (proc/classify-shell-failure 1 "FAIL in (my-test)" "" "bb test"))))))
+    (is (nil? (proc/classify-shell-failure 1 "FAIL in (my-test)" "" "bb test"))))
+  (testing "unbalanced delimiter in sci script is classified as shell-syntax"
+    (let [d (proc/classify-shell-failure 1 "" "error: unbalanced delimiter ')' at line 1, col 65" "run_workflow")]
+      (is (= :shell-syntax (:class d)))
+      (is (str/includes? (:hint d) ":script"))))))
 
 (deftest shell-handler-and-verify-cmd-attach-failure-class-and-hint-live
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-v270-sh-"}))

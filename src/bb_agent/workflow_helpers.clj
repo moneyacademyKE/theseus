@@ -175,7 +175,7 @@
        "- `:mode-fence`: `:codemode` advertises only `plan` + `run_workflow`; `:hybrid` allows direct `shell`/`edit_file`/`read_file` alongside `run_workflow`. Trust `## TURBO CODE MODE` in the harness block instead of probing a locked tool.\n"
        "- `:shell-batch-gate`: after 4 single-command `shell` calls, batch with `shell {:commands [...]}` or `run_workflow`.\n"
        "- `:repl-gate`: production `.clj`/`.cljc`/`.cljs`/`.bb` edits (including batched `:files`) require a substantive `repl_eval` first; test files are exempt.\n"
-       "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, and nested `run_workflow`; use `t/read-file`, `t/write-file`, `t/shell`, `t/repl-eval`.\n"
+       "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, and nested `run_workflow`; use `t/read-file`, `t/write-file`, `t/shell`, `t/repl-eval`. For scratch file I/O use paths under the repo or `~/.opencrabs/state/tmp`; `/tmp` is denied as an unsafe path.\n"
        "- EDIT-SHAPE/ANCHOR: inside `run_workflow` use `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`; every entry needs `:path`. Re-read before matching `old_text`.\n"
        "- `DELIM/SYNTAX`: keep `:script` short, multi-line and non-empty; prefer `sh-many`/`edit-many`.\n"
        "- A denial is a receipt naming the working form — switch to it in the same turn.\n"))

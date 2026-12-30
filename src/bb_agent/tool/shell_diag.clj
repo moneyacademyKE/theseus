@@ -70,9 +70,10 @@
       {:class :git-error
        :hint (str "Git error (exit " (or code 128) "). Verify :cwd is the repo root, check 'git branch --show-current' / 'git status --short', or verify refs.")}
 
-      (or (str/includes? low "syntax error near unexpected token") (str/includes? low "unexpected eof while looking for matching"))
+      (or (str/includes? low "syntax error near unexpected token") (str/includes? low "unexpected eof while looking for matching")
+          (and (= 1 code) (str/includes? low "error: unbalanced delimiter")))
       {:class :shell-syntax
-       :hint (str "Shell syntax error (exit " (or code 2) "). Check unbalanced quotes/escaping; for Clojure prefer repl_eval or bb_eval.")}
+       :hint (str "Shell syntax error (exit " (or code 2) "). Check unbalanced quotes/escaping and brackets in the `:script` string; for Clojure prefer repl_eval or bb_eval.")}
 
       (or (str/includes? low "no such file or directory")
           (str/includes? low "cannot access '")

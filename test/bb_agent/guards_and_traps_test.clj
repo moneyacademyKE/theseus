@@ -1,5 +1,6 @@
 (ns bb-agent.guards-and-traps-test
-  (:require [bb-agent.workflow-helpers :as wf-helpers]
+  (:require [bb-agent.core :as core]
+            [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -13,3 +14,16 @@
           (is (str/includes? blk needle)
               (str "missing " needle " in " mode " prompt block"))))))
   (is (nil? (wf-helpers/codemode-prompt-block {:tools/mode :classic}))))
+
+(deftest recon-guard-advice-matches-active-mode
+  (doseq [consumed [3 6 10]]
+    (let [msg (core/recon-paralysis-nudge consumed "fix the seam" [{:tool/name "shell"}])]
+      (is (str/includes? msg "edit-many"))
+      (is (str/includes? msg "t/edit-file"))
+      (is (str/includes? msg "Do not write scratch scripts to `/tmp`"))))) 
+
+(deftest prompt-block-warns-tmp-path-trap
+  (doseq [mode [:hybrid :codemode]]
+    (let [blk (wf-helpers/codemode-prompt-block {:tools/mode mode})]
+      (is (str/includes? blk "t/write-file"))
+      (is (str/includes? blk "`/tmp` is denied as an unsafe path")))))

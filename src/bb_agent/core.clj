@@ -74,11 +74,15 @@
                        tool-requests))
     (if (>= consumed 10)
       (str "\u26a1 HARD STOP on recon \u2014 " consumed " rounds with 0 file edits on an implementation task. "
-           "Do NOT run another shell/read_file call. Emit `write_file` or `edit_file` in THIS EXACT TURN "
-           "with `:verify_cmd` and let compiler/test diagnostics guide any follow-up.")
+           "Do NOT run another shell/read_file call. Use the edit form for your active mode: "
+           "in `:codemode` emit ONE `run_workflow` with `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`, "
+           "plus `(verify-changed! dir)`; in `:hybrid` emit `edit_file` / `write_file` with `:verify_cmd`. "
+           "Do not write scratch scripts to `/tmp` (denied: unsafe path). Let compiler/test diagnostics guide any follow-up.")
       (str "\u26a1 Recon-Paralysis Guard \u2014 you've spent " consumed " rounds with 0 file edits on an implementation task. "
-           "STOP exploring or probing `/tmp` scratch dirs. Emit your batched `edit_file {:files [...] :verify_cmd \"...\"}` call NOW "
-           "and let real compiler/test diagnostics guide any follow-up fix."))))
+           "STOP exploring or probing scratch dirs. Make ONE edit NOW and let real compiler/test diagnostics guide the fix: "
+           "in `:codemode` emit ONE `run_workflow` with `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})` "
+           "(every entry needs `:path`; never `edit_file {:files [...]}`); in `:hybrid` emit `edit_file` / `write_file` "
+           "with `:verify_cmd`. Do not write scratch scripts to `/tmp` (denied: unsafe path)."))))
 
 (def ^:private budget-cliff-edit-tools
   #{"write_file" "edit_file" "clj_edit" "apply_patch"})
