@@ -87,6 +87,12 @@
                                       :cwd ws :approval/mode :auto-all
                                       :max-rounds 2 :nudge-final-rounds 0
                                       :loop-guard-threshold 10 :loop-guard-nudge-threshold 9
+                                      ;; the 65%/90% round-budget cliff would fire at round 2
+                                      ;; and synthesize before graceful-max-rounds? runs;
+                                      ;; push its rungs out of reach (progress_guard_test
+                                      ;; + round_budget_cliff_test own that ladder)
+                                      :progress-guard {:round-budget-nudge-ratio 99.0
+                                                       :round-budget-stop-ratio 99.0}
                                       :graceful-max-rounds? true}
                                      "analyze")]
             (is (= "Graceful synthesis from gathered evidence." (:assistant/final turn)))
