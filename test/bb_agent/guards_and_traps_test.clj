@@ -1,5 +1,6 @@
 (ns bb-agent.guards-and-traps-test
   (:require [bb-agent.core :as core]
+            [bb-agent.tool.path :as tpath]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -21,6 +22,18 @@
       (is (str/includes? msg "edit-many"))
       (is (str/includes? msg "t/edit-file"))
       (is (str/includes? msg "Do not write scratch scripts to `/tmp`"))))) 
+
+(deftest missing-path-error-names-working-edit-shape
+  (doseq [[tool f] [["edit_file" bb-agent.tool.path/checked-write-path]
+                    ["read_file" tpath/checked-read-path]
+                    ["write_file" tpath/checked-write-path]]]
+    (let [msg (:error/message (f tool nil))]
+      (is (str/starts-with? msg (str tool " requires :path")))
+      (is (str/includes? msg ":path"))
+      (if (= "edit_file" tool)
+        (do (is (str/includes? msg ":files"))
+            (is (str/includes? msg "edit-many")))
+        (is (str/includes? msg "run_workflow"))))))
 
 (deftest prompt-block-warns-tmp-path-trap
   (doseq [mode [:hybrid :codemode]]

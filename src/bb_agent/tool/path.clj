@@ -254,10 +254,24 @@
                          (if parent (str (fs/path parent swapped)) swapped))))]
     (distinct (concat base-cands swap-cands))))
 
+(defn- missing-path-hint
+  "Shape hint at the door: a blank `:path` usually means a batched `:files`
+   entry omitted `:path` or the caller used the wrong edit shape. Name the
+   working form so the next call is not guess-and-check."
+  [tool-name]
+  (if (= "edit_file" tool-name)
+    (str " — pass `:path` on the call, or on every entry of `:files` "
+         "(e.g. `edit-many [{:path p :old a :new b}]` / "
+         "`t/edit-file {:path p :old a :new b}`).")
+    (str " — pass `:path` on the call (use `t/read-file` / `t/write-file` "
+         "inside `run_workflow`).")))
+
 (defn checked-read-path [tool-name path]
   (cond
     (str/blank? (or path ""))
-    (common/error-result tool-name (str tool-name " requires :path") {})
+    (common/error-result tool-name
+                         (str tool-name " requires :path" (missing-path-hint tool-name))
+                         {})
 
     :else
     (let [target (expand-tilde path)]
@@ -272,7 +286,9 @@
 
 (defn checked-write-path [tool-name path]
   (if (str/blank? (or path ""))
-    (common/error-result tool-name (str tool-name " requires :path") {})
+    (common/error-result tool-name
+                         (str tool-name " requires :path" (missing-path-hint tool-name))
+                         {})
     (expand-tilde path)))
 
 (defn file-too-large? [path max-bytes]
