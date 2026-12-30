@@ -70,7 +70,32 @@
                        (when (< hi (count line)) "…"))
               caret (apply str (repeat (+ (if (pos? lo) 1 0) (- c lo)) " "))]
           (str "\n  near: " win "\n        " caret "^"))))))
+(declare check-delimiters-raw)
+
+(def ^:private long-single-line-script-threshold 200)
+
+(defn long-line-script-advice
+  "Actionable advice attached to delimiter errors on long
+   single-line `:script` strings: the caret window stops at
+   120 chars, so the real missing bracket sits past it and
+   the model burns turns chasing 'Unclosed (' at line 1."
+  [s]
+  (when (and (string? s)
+             (not (clojure.string/includes? s "\n"))
+             (not (clojure.string/includes? s "\r"))
+             (> (count s) long-single-line-script-threshold))
+    (str "\nRewrite as a short multi-line :script and prefer "
+         "(sh-many [...] cwd) / (edit-many [{:path ... :old ... :new ...}]) "
+         "over inlining long commands or file contents.")))
+
 (defn check-delimiters
+  "Fast O(n) delimiter balance pre-check with actionable rewrite
+   advice for long single-line scripts."
+  [^String s]
+  (when-let [err (check-delimiters-raw s)]
+    (str err (long-line-script-advice s))))
+
+(defn- check-delimiters-raw
   "Fast O(n) delimiter balance pre-check that skips string, character-literal
    and line-comment bodies. Returns nil when balanced, or a pinpoint error
    message with line/col naming the root cause (an unterminated string is
