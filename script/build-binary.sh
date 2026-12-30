@@ -137,9 +137,11 @@ if command -v codesign >/dev/null; then
       *) echo "FATAL: codesign failed: $SIGN_OUT" >&2; exit 1 ;;
     esac
   }
-  codesign -dvv "$EXE" 2>&1 | grep -qE 'Signature=adhoc|flags=.*adhoc' || {
-    echo "FATAL: ad-hoc signature missing after codesign" >&2; exit 1
-  }
+  SIGN_INFO="$(codesign -dvv "$EXE" 2>&1 || true)"
+  case "$SIGN_INFO" in
+    *adhoc*) : ;;
+    *) echo "FATAL: ad-hoc signature missing after codesign" >&2; exit 1 ;;
+  esac
 fi
 
 # Smoke: empty env, throwaway THESEUS_HOME, no bb on PATH; assert the APP answered.
