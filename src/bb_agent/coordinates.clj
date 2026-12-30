@@ -868,7 +868,7 @@
         idx-flag? #(= "--index" %)
         raw-args (vec (remove #{"--fast" "--blood"} args))
         flag-positions (keep-indexed (fn [i a] (when (idx-flag? a) i)) raw-args)
-        flag-positions (if (empty? flag-positions) #{0} (set flag-positions))
+        flag-positions (set flag-positions)
         cleaned (vec (keep-indexed (fn [i a] (when-not (or (flag-positions i)
                                                            (contains? flag-positions (dec i)))
                                                   a))
