@@ -45,13 +45,12 @@
           (is (= "fake: ok" (:assistant/final turn))))
         (let [messages (:messages @captured)
               system (filter #(= :system (:role %)) messages)]
-          ;; Two system messages now, and the second is appended last: the brain
-          ;; block (identity/conventions) plus the CANONICAL ROOTS note that
-          ;; tells the model where a repo-relative path resolves (harness
-          ;; grounding, added after this test was written). Asserting the count
-          ;; is 1 would fail again the moment another grounding note lands, so
-          ;; the assertions name the properties instead.
-          (is (= 2 (count system)) (pr-str messages))
+          ;; The system plane is additive: the brain block, the CANONICAL ROOTS
+          ;; grounding note, the Turn-0 prefetch, and whatever the harness grounds
+          ;; with next. How many notes there are is the harness's business; what
+          ;; this test owns is whether the notes it intends to send REACH the
+          ;; provider. A fixed count has broken twice as notes were added (the
+          ;; roots note, then the prefetch in 75cc111), so no count is asserted.
           (is (some #(str/includes? (:content %) "BRAIN-MARKER-742") system)
               "the brain block still reaches the provider")
           (is (some #(str/includes? (:content %) "CANONICAL ROOTS") system)
