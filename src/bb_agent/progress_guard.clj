@@ -93,6 +93,25 @@
               (str/replace #"(.{90}).*" "$1"))]
     (str (or tool-name "?") "|" m)))
 
+(defn edit-succeeded?
+  "True only when a round actually moved bytes on disk.
+
+   `file-edits*` counted every round whose REQUEST named a file, so nine refused
+   edits against one file tripped `:same-file-edit-churn` and halted a live turn
+   that had made two real edits. A refusal (denial, delimiter gate, stale read,
+   bad call shape) never touched the file: it should cost a round, not a fuse. A
+   `:status :error` carrying no refusal marker is the tail of a write that landed
+   and then failed a downstream check, and those bytes genuinely changed."
+  [res]
+  (cond
+    (not (map? res)) false
+    (= :ok (:status res)) true
+    (= :denied (:status res)) false
+    (= :error (:status res))
+    (not (re-find #"(?i)(denied|refus|not permitted|forbid|unsafe|gate|requir|missing|unchanged|not found|no match|invalid|unclosed|unbalanced|stale|changed since|too large)"
+                  (str (:error/message res) (:message res) (:reason res))))
+    :else false))
+
 (defn- inline-verify-passed? [res]
   (or (true? (get-in res [:verify :ok?]))
       (true? (get-in res [:result :verify :ok?]))))
@@ -172,10 +191,12 @@
          delivered? (boolean (some (fn [[req res]] (delivery-succeeded? req res)) pairs))
          file-edits* (if (or verified? progressed?)
                        {}
-                       (reduce (fn [m [req _res]]
-                                 (reduce (fn [acc p] (update acc p (fnil inc 0)))
-                                         m
-                                         (edit-paths req)))
+                       (reduce (fn [m [req res]]
+                                 (if (edit-succeeded? res)
+                                   (reduce (fn [acc p] (update acc p (fnil inc 0)))
+                                           m
+                                           (edit-paths req))
+                                   m))
                                (:file-edits tracker)
                                pairs))
          rolled-back? (boolean (some #(and (= "run_workflow" (:tool/name %))

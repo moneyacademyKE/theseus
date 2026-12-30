@@ -36,12 +36,52 @@
       (-> (System/getErr) (.println line))
       (catch Throwable _ nil))))
 
+(def enum-fields
+  "Bead fields drawn from a closed, lowercase vocabulary (`:p2`, `:open`,
+   `:verified`) and therefore the only place a namespace can slip in from a hand
+   edit or from a caller that built the keyword in the wrong namespace."
+  #{:priority :status :verification/status})
+
+(defn- plain-enum
+  "Coerce an enum to a plain lowercase keyword. A keyword that carries a
+   namespace prints in a form `edn/read-string` refuses when that namespace is
+   the printing one, so `:bb-agent.beads/p2` becomes `:p2`; `:default/OPEN` and
+   `:P2` land on `:open` and `:p2`. nil when blank, so the caller's default
+   applies instead of an empty keyword being written."
+  [v]
+  (when (some? v)
+    (let [n (str/trim (if (keyword? v) (name v) (str v)))]
+      (when-not (str/blank? n) (keyword (str/lower-case n))))))
+
+(defn normalize-store
+  "Coerce every bead's enum fields to plain lowercase keywords.
+
+   The ledger is hand-editable and written from several doors (the CLI, the
+   agent tool, any caller passing a keyword built in another namespace), so
+   normalizing only inside add-bead! left the other doors free to poison the
+   file. Normalizing on read as well as on write makes both directions safe and
+   turns an already-bad store into a readable one without a separate migration."
+  [store]
+  (if-not (map? (:beads store))
+    store
+    (update store :beads
+            (fn [bm]
+              (reduce-kv (fn [acc id b]
+                           (assoc acc id
+                                  (reduce (fn [m k]
+                                            (if-let [v (plain-enum (get m k))]
+                                              (assoc m k v)
+                                              (dissoc m k)))
+                                          b enum-fields)))
+                         {} bm)))))
+
 (defn serialize-store
   "Render a store as EDN with exactly one bead per line, oldest first, newline
    terminated. Deterministic: equal content always renders equal bytes, so an
-   unchanged ledger never shows up as a diff."
+   unchanged ledger never shows up as a diff. Enums are normalized on render so
+   the bytes this function emits are always readable by read-edn-strict."
   [store]
-  (let [beads (:beads store)
+  (let [beads (:beads (normalize-store store))
         ids (->> (keys beads)
                  (sort-by (fn [i] [(or (get-in beads [i :created-at]) "") (str i)])))]
     (str "{:beads {\n"
@@ -66,6 +106,40 @@
     (when-not (str/blank? raw)
       (let [d (read-edn-once raw)]
         (when (and (map? d) (map? (:beads d))) d)))))
+
+(defn- strict-parse
+  "Parse ledger text with the verdict `aio/read-edn-strict` gives a file: text
+   that does not parse THROWS rather than falling back to a default, so a bad
+   render is caught by the door that wrote it instead of by the next reader."
+  [text path]
+  (try
+    (edn/read-string text)
+    (catch Exception e
+      (throw (ex-info (str "unreadable EDN: " path " — " (ex-message e))
+                      {:type :unreadable-edn :path (str path) :reason (ex-message e)}
+                      e)))))
+
+(defn write-store!
+  "Render, prove the bytes readable, THEN write — atomically, born 0600.
+
+   Every store mutation goes through here. The old door wrote whatever `pr-str`
+   emitted and let the next reader discover it was poison: one `::p2` made
+   `bb beads list` exit 1 and silently deleted the `## TASK PLANE (harness)`
+   block from every turn bound to that repo, while the test roster stayed green
+   because nothing in it read the shipped file. Nothing reaches disk unless it
+   parses back to the store it came from, in memory and again after the rename."
+  [path store]
+  (let [txt (serialize-store store)
+        want (normalize-store store)]
+    (when-not (= (strict-parse txt path) want)
+      (throw (ex-info (str "bead store did not survive serialization: " path)
+                      {:type :beads-serialization-drift :path (str path)})))
+    (aio/write-private-file! path txt)
+    (aio/invalidate-edn-cache! path)
+    (when-not (= (aio/read-edn-strict path nil) want)
+      (throw (ex-info (str "bead store unreadable after write: " path)
+                      {:type :beads-write-unverified :path (str path)})))
+    {:path (str path) :beads (count (:beads want))}))
 
 (defn- changed-verbs
   "The observable differences between two stores, as short reviewable verbs."
@@ -168,8 +242,7 @@
       :else (let [txt (serialize-store store)]
               (if (= raw txt)
                 {:phase :unchanged :lines (count (str/split-lines txt))}
-                (do (aio/write-private-file! path txt)
-                    (aio/invalidate-edn-cache! path)
+                (do (write-store! path store)
                     {:phase :migrated
                      :lines (count (str/split-lines txt))
                      :beads (count (:beads store))}))))))

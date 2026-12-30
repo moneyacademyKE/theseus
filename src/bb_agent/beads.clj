@@ -51,7 +51,7 @@
     (when-not (str/blank? s) (keyword s))))
 
 (defn- read-store [read-fn ws]
-  (let [p (store-path ws) d (read-fn p {:beads {}})]
+  (let [p (store-path ws) d (ledger/normalize-store (read-fn p {:beads {}}))]
     (when-not (map? (:beads d))
       (throw (ex-info (str "bead store has the wrong shape: " p)
                       {:type :malformed-beads-store :path p})))
@@ -92,8 +92,7 @@
         ;; invited a commit that changed nothing. Nothing changed, nothing is
         ;; written — and a real change takes git custody in the same breath.
         (when (not= cur nxt)
-          (aio/write-private-file! path (ledger/serialize-store nxt))
-          (aio/invalidate-edn-cache! path)
+          (ledger/write-store! path nxt)
           (ledger/commit-ledger! ws path cur nxt))
         nxt))))
 
