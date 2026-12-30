@@ -16,14 +16,33 @@
 (def ^:private bankai-minimal
   "Smallest argument set each blood_bankai action accepts."
   {"prime" {}
+   "prime-query" {}
    "list" {}
    "ready" {}
    "show" {:id "bk-1"}
+   "retrieve" {:id "bk-1"}
+   "claim" {:id "bk-1"}
+   "complete" {:id "bk-1"}
+   "update" {:id "bk-1"}
+   "add-dep" {:id "bk-1" :depends-on "bk-2"}
+   "add_dep" {:id "bk-1" :depends-on "bk-2"}
+   "history" {:id "bk-1"}
+   "dep-tree" {:id "bk-1"}
    "create" {:title "T"}
    "pipeline" {}
    "formula-presets" {}
    "snapshot" {:name "baseline"}
-   "branch-list" {}})
+   "branch-list" {}
+   "blocked" {}
+   "stale" {}
+   "count" {}
+   "search" {:query "audit"}
+   "claim-next" {}
+   "doctor" {}
+   "health" {}
+   "setup-check" {}
+   "wisp-list" {}
+   "integration-report" {}})
 
 (def ^:private unison-minimal
   "Smallest argument set each blood_unison action accepts."
@@ -39,6 +58,17 @@
 (def ^:private required-args
   "Every action that requires an argument: [tool action canonical-key]."
   [["blood_bankai" "show" :id]
+   ["blood_bankai" "retrieve" :id]
+   ["blood_bankai" "claim" :id]
+   ["blood_bankai" "complete" :id]
+   ["blood_bankai" "update" :id]
+   ["blood_bankai" "history" :id]
+   ["blood_bankai" "dep-tree" :id]
+   ["blood_bankai" "add-dep" :id]
+   ["blood_bankai" "add-dep" :depends-on]
+   ["blood_bankai" "add_dep" :id]
+   ["blood_bankai" "add_dep" :depends-on]
+   ["blood_bankai" "search" :query]
    ["blood_bankai" "create" :title]
    ["blood_bankai" "snapshot" :name]
    ["blood_unison" "eval" :expr]
@@ -97,6 +127,9 @@
 (deftest required-arguments-are-advertised
   (doseq [[tool property action] [["blood_bankai" "title" "create"]
                                   ["blood_bankai" "id" "show"]
+                                  ["blood_bankai" "id" "add-dep"]
+                                  ["blood_bankai" "depends-on" "add-dep"]
+                                  ["blood_bankai" "query" "search"]
                                   ["blood_bankai" "name" "snapshot"]
                                   ["blood_unison" "expr" "eval"]
                                   ["blood_unison" "file" "lsp-diag"]

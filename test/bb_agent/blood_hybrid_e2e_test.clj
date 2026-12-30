@@ -59,16 +59,13 @@
   ["blood_bankai" "blood_unison"])
 
 (def ^:private required-args
-  "The arguments each action requires, keyed [tool action] -> [key ...]."
-  {"blood_bankai" {"show" [:id]
-                   "create" [:title]
-                   "snapshot" [:name]}
-   "blood_unison" {"eval" [:expr]
-                   "type" [:expr]
-                   "hash" [:expr]
-                   "format" [:expr]
-                   "lsp-diag" [:file]
-                   "verify" [:name :source]}})
+  "The arguments each action requires, keyed [tool action] -> [key ...].
+  Derived from the schema module so the dispatcher and this contract cannot
+  drift: one table, not two copies."
+  {"blood_bankai" (into {} (map (fn [[k v]] [k (mapv first v)]))
+                        blood-schema/bankai-required)
+   "blood_unison" (into {} (map (fn [[k v]] [k (mapv first v)]))
+                        blood-schema/unison-required)})
 
 (def ^:private missing-bin
   "A path that cannot exist: used to prove an action reached the adapter

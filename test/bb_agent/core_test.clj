@@ -544,7 +544,9 @@
                       "(t/web-search" "(t/browser-read" "(t/spawn-subagent" "tg_userbot"
                       "bb blood:scan" "bb blood:brain" "bb blood:graph"]]
         (is (str/includes? blk needle) (str "missing " needle " in codemode-prompt-block")))
-      (is (< (count blk) 3200) "cheat-sheet must stay compact (<3200 chars)"))))
+      ;; guards-and-traps-block (59c56b0) intentionally expanded the cheat-sheet;
+      ;; keep a bounded ceiling so it cannot grow without bound.
+      (is (< (count blk) 6000) "cheat-sheet must stay compact (<6000 chars)"))))
 
 (deftest reasoning-stall-steps-down-per-provider-max-effort
   (testing "when a provider pinned to :reasoning-effort \"max\" emits empty reasoning-only response, retry steps down to \"medium\" via :reasoning-effort/override"

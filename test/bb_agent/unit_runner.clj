@@ -246,6 +246,7 @@
             [bb-agent.platform-test]
             [bb-agent.blood-bankai-sync-test]
             [bb-agent.blood-bankai-test]
+            [bb-agent.blood-parity-test]
             [bb-agent.blood-bench-test]
             [bb-agent.blood-chat-sync-test]
             [bb-agent.blood-chat-test]
@@ -572,6 +573,7 @@
                      'bb-agent.v1110-rdd-bottlenecks-test
                      'bb-agent.blood-bankai-sync-test
                      'bb-agent.blood-bankai-test
+                     'bb-agent.blood-parity-test
                      'bb-agent.blood-bench-test
                      'bb-agent.blood-chat-sync-test
                      'bb-agent.blood-chat-test
