@@ -227,7 +227,7 @@
          (or (str/starts-with? n ".")
              (and ns (some #(str/starts-with? ns %)
                            ["java." "javax." "sun." "com.sun."]))
-             (boolean (re-matches #"^[A-Z][^/]*/.*" n))))))
+             (boolean (and ns (re-matches #"^[A-Z][A-Za-z0-9_.]*$" ns)))))))
 
 (defn- forbidden-workflow-call
   "Return the first statically forbidden invocation head in `forms`.
