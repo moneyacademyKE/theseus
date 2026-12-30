@@ -200,13 +200,18 @@
   ([cfg tool-name path args]
    (let [read-only-clj? (and (= "clj_edit" tool-name)
                              (let [op (some-> (or (:op args) (get args "op") "list_forms") name str/lower-case)]
-                               (contains? #{"list_forms" "list-forms" "read_form" "read-form"} op)))]
+                               (contains? #{"list_forms" "list-forms" "read_form" "read-form"} op)))
+         ;; A batched edit_file {:files [...]} carries no top-level :path; the gate
+         ;; must check every item's path so batching cannot bypass :repl-gate.
+         paths (if (and (= "edit_file" tool-name) (sequential? (:files args)))
+                 (mapv (fn [item] (or (:path item) (:file item))) (:files args))
+                 [path])]
      (boolean
       (and (:repl/enforce cfg)
            (contains? gated-tools tool-name)
            (not read-only-clj?)
-           (clojure-file? path)
            (not (test-clojure-file? path))
+           (some (fn [p] (and (clojure-file? p) (not (test-clojure-file? p)))) paths)
            (let [evals (:repl/evals cfg)]
              (or (nil? evals) (zero? (long @evals)))))))))
 

@@ -387,7 +387,10 @@
                       (deny-result request :repl-gate
                                    {:reason (str "REPL-driven gate: evaluate and verify your expression/hypothesis "
                                                  "with repl_eval before editing "
-                                                 (get-in request [:tool/args :path])
+                                                 (or (get-in request [:tool/args :path])
+                                                     (some->> (get-in request [:tool/args :files])
+                                                              (mapv (fn [f] (or (:path f) (:file f))))
+                                                              (filterv some?)))
                                                  ".")})
 
                       skill-gate-hit

@@ -99,6 +99,21 @@
       (is (false? (repl/repl-gate-blocked? cfg "write_file" "docs/notes.md" {})))
       (is (false? (repl/repl-gate-blocked? cfg "write_file" "config.edn" {}))))))
 
+(deftest repl-gate-inspects-batched-edit-file-paths
+  (let [cfg {:repl/enforce true :repl/evals (atom 0)}]
+    (testing "batched edit_file {:files [...]} cannot bypass :repl-gate on a production .clj"
+      (is (true? (repl/repl-gate-blocked? cfg "edit_file" nil
+                                         {:files [{:path "docs/notes.md"}
+                                                  {:path "src/bb_agent/repl.clj"}]}))))
+    (testing "batched edit_file on non-production files stays unblocked"
+      (is (false? (repl/repl-gate-blocked? cfg "edit_file" nil
+                                          {:files [{:path "docs/notes.md"}
+                                                   {:path "test/bb_agent/x_test.clj"}]}))))
+    (testing "one repl_eval releases the batched production edit"
+      (reset! (:repl/evals cfg) 1)
+      (is (false? (repl/repl-gate-blocked? cfg "edit_file" nil
+                                          {:files [{:path "src/bb_agent/repl.clj"}]}))))))
+
 (deftest repl-gate-end-to-end-through-tool-handle-tool-request
   (let [dir (fs/create-temp-dir {:prefix "theseus-repl-gate-test-exempt-"})
         cfg {:approval/mode :auto-all
