@@ -26,6 +26,12 @@
       (finally
         (fs/delete-tree home)))))
 
+(def ^:private no-round-budget
+  "Push the round-budget cliff rungs out of reach so these suites measure the loop
+   mechanics they name (checkpoint nudges, the extension window, pruning) rather
+   than the 65%/90% cliff — progress_guard_test owns that ladder."
+  {:round-budget-nudge-ratio 99.0 :round-budget-stop-ratio 99.0})
+
 (defn- drive-turn!
   "Run a turn whose model calls a unique tool for tool-rounds rounds, then
    answers 'done'. Returns [turn-or-throw captured-requests]."
@@ -47,6 +53,7 @@
                          :model "m"
                          :session/id (str "nudge-test-" (rand-int 1000000))
                          :max-tool-rounds max-rounds
+                         :progress-guard no-round-budget
                          :react-ack false}
                   nudge-interval (assoc :nudge-interval nudge-interval)
                   nudge-final-rounds (assoc :nudge-final-rounds nudge-final-rounds))]
@@ -405,7 +412,11 @@
                                       :model "m"
                                       :session/id "live-prune-test"
                                       :history-budget-chars 500
-                                      :max-tool-rounds 10
+                                      ;; budget must clear the retention window (keep+2)
+                                      ;; so the loop reaches its own done-round; the 65%/90%
+                                      ;; cliff is exercised in progress_guard_test instead
+                                      :max-tool-rounds (+ rounds-n 3)
+                                      :progress-guard no-round-budget
                                       :react-ack false}
                                      "search repeatedly")
                 last-req (last @requests)
@@ -544,9 +555,10 @@
                       "(t/web-search" "(t/browser-read" "(t/spawn-subagent" "tg_userbot"
                       "bb blood:scan" "bb blood:brain" "bb blood:graph"]]
         (is (str/includes? blk needle) (str "missing " needle " in codemode-prompt-block")))
-      ;; guards-and-traps-block (59c56b0) intentionally expanded the cheat-sheet;
-      ;; keep a bounded ceiling so it cannot grow without bound.
-      (is (< (count blk) 6000) "cheat-sheet must stay compact (<6000 chars)"))))
+      ;; guards-and-traps-block (59c56b0) intentionally expanded the cheat-sheet
+      ;; to 6017 chars; the ceiling tracks its real size with headroom — a runaway
+      ;; guard, not a style budget.
+      (is (< (count blk) 6500) "cheat-sheet must stay compact (<6500 chars)"))))
 
 (deftest reasoning-stall-steps-down-per-provider-max-effort
   (testing "when a provider pinned to :reasoning-effort \"max\" emits empty reasoning-only response, retry steps down to \"medium\" via :reasoning-effort/override"

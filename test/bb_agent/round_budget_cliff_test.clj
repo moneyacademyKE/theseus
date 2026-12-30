@@ -108,76 +108,83 @@
   (with-temp-home
     (fn []
       (testing "Case A fires once on recon-heavy turn and does not spam subsequent rounds"
-        ;; max-rounds 10 -> threshold ceil(6.5) = 7
-        (let [script (vec (for [i (range 9)]
+        ;; max-rounds 20 -> nudge rung ceil(13) = 13, stop rung ceil(18) = 18.
+        ;; The script must reach its own done-round BEFORE the stop rung.
+        (let [script (vec (for [i (range 13)]
                             [{:tool/name "read_file"
                               :approval/policy :auto-all
                               :tool/args {:path (str "file-" i ".clj")}}]))
-              [turn requests] (drive-sequence! 10 script)
+              [turn requests] (drive-sequence! 20 script)
               nudges (vec (cliff-system-messages requests))]
           (is (= "done" (:assistant/final turn)))
           (is (= 1 (count nudges))
               (str "Case A must fire at most once, got: " (pr-str nudges)))
-          (is (str/includes? (first nudges) "3 of 10"))
+          (is (str/includes? (first nudges) "7 of 20"))
           (is (str/includes? (str/lower-case (first nudges)) "stop recon"))))
 
       (testing "Case B fires once when edits exist with 0 tests, silent if already tested"
-        (let [untested-script (conj (vec (for [i (range 6)]
-                                           [{:tool/name "read_file"
-                                             :approval/policy :auto-all
-                                             :tool/args {:path (str "r-" i ".clj")}}]))
-                                    [{:tool/name "edit_file"
-                                      :approval/policy :auto-all
-                                      :tool/args {:path "x.clj"}}]
-                                    [{:tool/name "read_file"
-                                      :approval/policy :auto-all
-                                      :tool/args {:path "after-edit.clj"}}])
-              [_ requests] (drive-sequence! 10 untested-script)
+        (let [untested-script (vec (concat
+                                    (for [i (range 12)]
+                                      [{:tool/name "read_file"
+                                        :approval/policy :auto-all
+                                        :tool/args {:path (str "r-" i ".clj")}}])
+                                    [[{:tool/name "edit_file"
+                                       :approval/policy :auto-all
+                                       :tool/args {:path "x.clj"}}]
+                                     [{:tool/name "read_file"
+                                       :approval/policy :auto-all
+                                       :tool/args {:path "after-edit.clj"}}]]))
+              [_ requests] (drive-sequence! 20 untested-script)
               nudges (vec (cliff-system-messages requests))]
           (is (= 1 (count nudges))
               (str "Case B must fire at most once, got: " (pr-str nudges)))
           (is (str/includes? (str/lower-case (first nudges)) "targeted test")))
 
-        (let [tested-script (conj (vec (for [i (range 5)]
-                                         [{:tool/name "read_file"
-                                           :approval/policy :auto-all
-                                           :tool/args {:path (str "t-" i ".clj")}}]))
-                                  [{:tool/name "edit_file"
-                                    :approval/policy :auto-all
-                                    :tool/args {:path "y.clj"}}]
-                                  [{:tool/name "shell"
-                                    :approval/policy :auto-all
-                                    :tool/args {:command "bb -m bb-agent.core-test"}}]
-                                  [{:tool/name "read_file"
-                                    :approval/policy :auto-all
-                                    :tool/args {:path "after-test.clj"}}])
-              [_ requests] (drive-sequence! 10 tested-script)
+        (let [tested-script (vec (concat
+                                  (for [i (range 6)]
+                                    [{:tool/name "read_file"
+                                      :approval/policy :auto-all
+                                      :tool/args {:path (str "t-" i ".clj")}}])
+                                  [[{:tool/name "edit_file"
+                                     :approval/policy :auto-all
+                                     :tool/args {:path "y.clj"}}]
+                                   [{:tool/name "shell"
+                                     :approval/policy :auto-all
+                                     :tool/args {:command "bb -m bb-agent.core-test"}}]]
+                                  (for [i (range 7)]
+                                    [{:tool/name "read_file"
+                                      :approval/policy :auto-all
+                                      :tool/args {:path (str "after-test-" i ".clj")}}])))
+              [_ requests] (drive-sequence! 20 tested-script)
               nudges (vec (cliff-system-messages requests))]
           (is (empty? nudges)
               (str "Must stay silent when edits are already tested via shell, got: " (pr-str nudges))))
 
-        (let [repl-tested-script (conj (vec (for [i (range 5)]
-                                              [{:tool/name "read_file"
-                                                :approval/policy :auto-all
-                                                :tool/args {:path (str "rp-" i ".clj")}}]))
-                                       [{:tool/name "clj_edit"
-                                         :approval/policy :auto-all
-                                         :tool/args {:path "z.clj"}}]
-                                       [{:tool/name "repl_eval"
-                                         :approval/policy :auto-all
-                                         :tool/args {:code "(+ 1 1)"}}]
-                                       [{:tool/name "read_file"
-                                         :approval/policy :auto-all
-                                         :tool/args {:path "after-repl.clj"}}])
-              [_ requests] (drive-sequence! 10 repl-tested-script)
+        (let [repl-tested-script (vec (concat
+                                       (for [i (range 6)]
+                                         [{:tool/name "read_file"
+                                           :approval/policy :auto-all
+                                           :tool/args {:path (str "rp-" i ".clj")}}])
+                                       [[{:tool/name "clj_edit"
+                                          :approval/policy :auto-all
+                                          :tool/args {:path "z.clj"}}]
+                                        [{:tool/name "repl_eval"
+                                          :approval/policy :auto-all
+                                          :tool/args {:code "(+ 1 1)"}}]]
+                                       (for [i (range 7)]
+                                         [{:tool/name "read_file"
+                                           :approval/policy :auto-all
+                                           :tool/args {:path (str "after-repl-" i ".clj")}}])))
+              [_ requests] (drive-sequence! 20 repl-tested-script)
               nudges (vec (cliff-system-messages requests))]
           (is (empty? nudges)
               (str "Must stay silent when edits are verified via repl_eval, got: " (pr-str nudges)))))
 
       (testing "Case A -> edit -> Case B fires once per case and never spams"
-        ;; 7 reads (Case A fires at round 7), then edit on round 8 (Case B fires at round 8),
-        ;; then another read on round 9 (silent: both cases already fired).
-        (let [script (into (vec (for [i (range 7)]
+        ;; 13 reads (Case A fires at round 13), then edit on round 14 (Case B fires
+        ;; at round 14), then another read on round 15 (silent: both cases already
+        ;; fired). 15 tool rounds stays under the round-18 stop rung.
+        (let [script (into (vec (for [i (range 13)]
                                   [{:tool/name "read_file"
                                     :approval/policy :auto-all
                                     :tool/args {:path (str "p-" i ".clj")}}]))
@@ -187,9 +194,18 @@
                             [{:tool/name "read_file"
                               :approval/policy :auto-all
                               :tool/args {:path "check.clj"}}]])
-              [_ requests] (drive-sequence! 10 script)
+              [_ requests] (drive-sequence! 20 script)
               nudges (vec (cliff-system-messages requests))]
           (is (= 2 (count nudges))
               (str "Expected 1 Case A + 1 Case B nudge, got: " (pr-str nudges)))
           (is (str/includes? (str/lower-case (first nudges)) "stop recon"))
-          (is (str/includes? (str/lower-case (second nudges)) "targeted test")))))))
+          (is (str/includes? (str/lower-case (second nudges)) "targeted test")))
+
+      (testing "the 90% stop rung ends the turn with the cliff message"
+        (let [unbounded (vec (for [i (range 18)]
+                               [{:tool/name "read_file"
+                                 :approval/policy :auto-all
+                                 :tool/args {:path (str "s-" i ".clj")}}]))
+              [turn _] (drive-sequence! 20 unbounded)]
+          (is (str/includes? (str (:assistant/final turn)) "budgeted this turn")
+              "round 18 of 20 must synthesize, not hand back a tool loop")))))))
