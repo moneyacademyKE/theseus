@@ -781,3 +781,44 @@
   (testing "different VALUES are different failures (so five distinct assertions cannot streak)"
     (is (not= (pg/error-signature "run_workflow" "expected: (= 1 2) actual: (not (= 1 2))")
               (pg/error-signature "run_workflow" "expected: (= 3 4) actual: (not (= 3 4))")))))
+
+(deftest round-budget-cliff-fires-at-65-and-synthesises-at-90
+  (let [req {:tool/name "read_file" :tool/args {:path "x.clj"}}
+        res {:tool/name "read_file" :status :ok}
+        step (fn [tracker] (pg/observe-round tracker [req] [res] {:opts {:max-tool-rounds 24} :now-ms 1000}))
+        ;; 24-round budget -> nudge at ceil(15.6)=16, stop at ceil(21.6)=22
+        after-15 (nth (iterate #(:tracker (step %)) (pg/new-tracker 0)) 15)
+        nudge (step after-15)
+        after-21 (nth (iterate #(:tracker (step %)) (:tracker nudge)) 5)
+        stop (step after-21)]
+    (is (= 15 (:rounds-total after-15)))
+    (is (= :nudge (:verdict nudge)))
+    (is (= :round-budget (:reason nudge)))
+    (is (= 16 (:rounds-total (:tracker nudge))))
+    (is (= :synthesize (:verdict stop)))
+    (is (= :round-budget (:reason stop)))
+    (is (= 22 (:rounds-total (:tracker stop))))))
+
+(deftest round-budget-scales-with-max-tool-rounds
+  (let [req {:tool/name "read_file" :tool/args {:path "x.clj"}}
+        res {:tool/name "read_file" :status :ok}
+        step (fn [t] (pg/observe-round t [req] [res] {:opts {:max-tool-rounds 120} :now-ms 1000}))
+        after-77 (nth (iterate #(:tracker (step %)) (pg/new-tracker 0)) 77)
+        nudge (step after-77)]
+    ;; 120-round budget -> nudge at ceil(78)=78, so 77 rounds is still quiet
+    (is (= :ok (:verdict (step (nth (iterate #(:tracker (step %)) (pg/new-tracker 0)) 76)))))
+    (is (= :nudge (:verdict nudge)))
+    (is (= 78 (:rounds-total (:tracker nudge))))))
+
+(deftest round-budget-ladder-stands-down-while-a-plan-is-active
+  (testing "the stagnant-plan ladder owns plan-active turns"
+    (let [req {:tool/name "read_file" :tool/args {:path "x.clj"}}
+          res {:tool/name "read_file" :status :ok}
+          step (fn [t] (pg/observe-round t [req] [res]
+                                        {:opts {:max-tool-rounds 24}
+                                         :plan-active? true
+                                         :now-ms 1000}))
+          after-23 (nth (iterate #(:tracker (step %)) (pg/new-tracker 0)) 23)
+          r24 (step after-23)]
+      (is (= :ok (:verdict r24))))))
+

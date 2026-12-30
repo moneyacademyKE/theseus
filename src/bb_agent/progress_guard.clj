@@ -48,7 +48,15 @@
    :max-stagnant-ms (* 8 60 1000)
    ;; One-shot finish-up pacing nudge (10 min): accelerates slow turns to wrap
    ;; up and close the deliverable instead of starting exploratory side quests.
-   :pacing-nudge-ms (* 10 60 1000)})
+   :pacing-nudge-ms (* 10 60 1000)
+   ;; Round-budget cliff (enforced, not prose): the prompt has told the model
+   ;; "round-budget cliff fires at 65% of max rounds" with no code behind it.
+   ;; The 300-turn window on 2026-12-30 held 5 turns with 45% of all tool
+   ;; rounds (one turn: 127 calls) against a 24-round default. 65% -> nudge to
+   ;; stop recon and land the deliverable; 90% -> synthesize.
+   :round-budget-nudge-ratio 0.65
+   :round-budget-stop-ratio 0.9
+   :max-tool-rounds 24})
 
 (defn new-tracker
   "Create a fresh pure progress-guard tracker."
@@ -63,7 +71,8 @@
     :err-sig-streak 0
     :started-at-ms (long now-ms)
     :last-progress-ms (long now-ms)
-    :pacing-nudged? false}))
+    :pacing-nudged? false
+    :rounds-total 0}))
 
 (defn error-signature
   "Normalized fingerprint of a failed call: the tool plus the message reduced
@@ -140,7 +149,9 @@
                  stagnant-plan-nudge stagnant-plan-stop
                  repeated-error-nudge repeated-error-stop
                  stagnant-clock-nudge-ms
-                 max-stagnant-ms pacing-nudge-ms]}
+                 max-stagnant-ms pacing-nudge-ms
+                 round-budget-nudge-ratio round-budget-stop-ratio
+                 max-tool-rounds]}
          (merge default-opts opts)
          now (long (or now-ms (System/currentTimeMillis)))
          started-at (long (or (:started-at-ms tracker) now))
@@ -217,6 +228,10 @@
                      (not plan-active?) 0
                      (or progressed? verified?) 0
                      :else (inc (long (:rounds-since-plan-progress tracker 0))))
+         rounds-total* (inc (long (or (:rounds-total tracker) 0)))
+         round-budget (max 1 (long (or max-tool-rounds 24)))
+         budget-nudge-at (long (Math/ceil (* (double round-budget-nudge-ratio) round-budget)))
+         budget-stop-at (long (Math/ceil (* (double round-budget-stop-ratio) round-budget)))
          [hot-file hot-count] (when (seq file-edits*)
                                 (apply max-key val file-edits*))
          err-n (count (filter #(= :err %) outcomes*))
@@ -253,7 +268,8 @@
                :err-sig-streak err-streak*
                :started-at-ms started-at
                :last-progress-ms last-progress*
-               :pacing-nudged? (boolean (:pacing-nudged? tracker))}]
+               :pacing-nudged? (boolean (:pacing-nudged? tracker))
+               :rounds-total rounds-total*}]
      (cond
        (and (>= err-streak* (long repeated-error-stop)) (some? err-sig*))
        {:tracker base
@@ -349,6 +365,28 @@
         :reason :stagnant-plan
         :message (str "⚠️ Progress guard: " stagnant*
                       " tool rounds elapsed with no plan step completed. Either complete the current step with measured evidence or pause and report what is blocking it.")}
+
+       ;; Round-budget cliff: the prompt has advertised "round-budget cliff fires
+       ;; at 65% of max rounds" with no rung behind it. Measured on the 300-turn
+       ;; window 2026-12-30: 5 of 40 working turns held 45% of every tool round
+       ;; spent (one turn: 127 calls) against a 24-round default budget.
+       (and (not plan-active?) (>= rounds-total* budget-stop-at))
+       {:tracker base
+        :verdict :synthesize
+        :escalate? true
+        :reason :round-budget
+        :message (str "Progress guard: " rounds-total* " tool rounds used of " round-budget
+                      " budgeted this turn — the round-budget cliff. Stop exploring and close: deliver what landed, name the blocker.")}
+
+       (and (not plan-active?)
+            (>= rounds-total* budget-nudge-at)
+            (not (contains? nudged :round-budget)))
+       {:tracker (update base :nudged-reasons conj :round-budget)
+        :verdict :nudge
+        :escalate? true
+        :reason :round-budget
+        :message (str "⚠️ Round-budget cliff: " rounds-total* " of " round-budget
+                      " rounds used. Stop recon now — run one targeted check and land the deliverable.")}
 
        pacing-nudge-due?
        {:tracker (assoc base :pacing-nudged? true)

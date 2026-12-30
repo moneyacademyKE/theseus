@@ -6,12 +6,22 @@
    signature (`action-receipts/failure-key`):
    - Streak == nudge-at (default 2) -> :nudge (injects strategy-shift prompt)
    - Streak >= trip-at  (default 3) -> :trip  (halts runaway loop cleanly)
-   - Any clean :ok tool result resets the streak immediately."
+   - Any clean :ok tool result resets the streak immediately.
+
+   Two kinds of failure, two fuses (owner directive 2026-12-30). A round that
+   MUTATED THE WORLD, or tried to, keeps the 3-round fuse: repeating it corrupts
+   state. A round the runtime REJECTED BEFORE EXECUTION (preflight parse, script
+   shape, sandbox denial, mode lock) touched nothing and costs only a round, so it
+   gets a longer fuse (default 6) and a nudge naming the working call form instead
+   of strategy advice. Halting a whole turn on the third malformed `run_workflow`
+   threw away verified edits and taught the model nothing."
   (:require [bb-agent.action-receipts :as receipts]
             [clojure.string :as str]))
 
 (def default-nudge-at 2)
 (def default-trip-at 3)
+(def default-inert-nudge-at 2)
+(def default-inert-trip-at 6)
 
 (def read-only-tools
   "Pure inspection tools whose :ok outcome does not mutate state and therefore
@@ -21,15 +31,30 @@
     "search" "search_files" "read_memory" "search_memory"
     "git_status" "git_diff" "git_log" "web_search" "browser_read"})
 
+(def inert-repair
+  "Failure class -> the concrete working call form. An inert rejection needs a shape
+   fix, not source inspection: nothing ran, so there is no state left to go read."
+  {:syntax       "close every bracket in order (an open '[' wants its ']'), keep the script short and multi-line",
+   :script-shape "the body belongs in :script and the data in :args, as sibling keys; big strings go in :args and are read back from args",
+   :sandbox      "swap the refused call for its Code Mode form: slurp -> t/read-file, spit -> t/write-file, Thread/sleep -> t/shell, shell/bb_eval -> t/shell or bb-cmd",
+   :codemode     "the tool is fenced by :tools/mode; emit the working form named verbatim in the denial",
+   :edit-shape   "every edit entry needs :path, :old, :new; use (edit-many [{:path p :old a :new b}])",
+   :argv         "pass an argv vector, not a hand-quoted command line: (sh-argv [\"bb\" \"lint\"] {:cwd repo})",
+   :eval         "the script parsed but threw before any tool ran, so a symbol or arity is wrong; simplify the form and print intermediates instead of resending it"})
+
 (defn new-tracker
   ([] (new-tracker {}))
-  ([{:keys [nudge-at trip-at]
+  ([{:keys [nudge-at trip-at inert-nudge-at inert-trip-at]
      :or {nudge-at default-nudge-at
-          trip-at default-trip-at}}]
+          trip-at default-trip-at
+          inert-nudge-at default-inert-nudge-at
+          inert-trip-at default-inert-trip-at}}]
    {:last-key nil
     :streak 0
     :nudge-at (max 1 (long nudge-at))
-    :trip-at (max 2 (long trip-at))}))
+    :trip-at (max 2 (long trip-at))
+    :inert-nudge-at (max 1 (long inert-nudge-at))
+    :inert-trip-at (max 2 (long inert-trip-at))}))
 
 (defn- failed-result? [r]
   (or (= :error (:status r))
@@ -43,19 +68,92 @@
         txt (result-error-text r)]
     (receipts/failure-key (keyword tname) txt)))
 
+(defn inert-rejection?
+  "True when the runtime refused a call BEFORE executing anything: no `:exit/code`
+   (a real command ran and reported one), and either an explicit `:executed? false`
+   or a workflow that fired zero inner tool calls. Structural rather than
+   text-matched, so a genuine command failure whose stderr happens to mention a
+   delimiter keeps the short world-touching fuse."
+  [r]
+  (and (not (integer? (:exit/code r)))
+       (or (false? (:executed? r))
+           (and (integer? (:tool-calls r)) (zero? (long (:tool-calls r)))))))
+
+(defn- inert-class
+  "Coarse shape of an inert rejection. Keying the streak by CLASS instead of the
+   exact normalized hash lets differently-worded rejections of the same mistake
+   accumulate one streak rather than hiding in fresh signatures."
+  [r]
+  (let [m (str (or (:error/message r) "") " " (or (:stderr r) ""))
+        l (str/lower-case m)]
+    (cond
+      (or (str/includes? l "delimiter")
+          (str/includes? l "workflow parse failed")
+          (str/includes? l "unexpected token")
+          (str/includes? l "unclosed")
+          (str/includes? l "eof while reading"))
+      :syntax
+
+      (or (str/includes? l "requires a non-empty")
+          (str/includes? m ":script"))
+      :script-shape
+
+      (or (str/includes? l "sandbox denies")
+          (str/includes? l "unsafe path")
+          (str/includes? l "forbidden direct call"))
+      :sandbox
+
+      (or (str/includes? l "locked in")
+          (str/includes? l "mode-fence"))
+      :codemode
+
+      (str/includes? m "requires :path")
+      :edit-shape
+
+      (or (str/includes? l "argv")
+          (str/includes? m "sh-argv"))
+      :argv
+
+      (or (str/includes? l "unable to resolve")
+          (str/includes? l "no matching method")
+          (str/includes? l "cannot call")
+          (str/includes? l "could not find namespace")
+          (str/includes? l "wrong number of arguments"))
+      :eval
+
+      :else :inert)))
+
 (defn- nudge-message [fkey streak]
   (str "[System: Doom-loop warning — " streak " consecutive tool calls hit the same failure signature ("
        fkey "). Stop retrying variations of the same failing command. Read the underlying error, "
        "inspect the relevant source file, change strategy, or revert to a checkpoint before continuing.]"))
+
+(defn- inert-nudge-message [tool-name class streak trip-ceil]
+  (str "[System: repeated pre-execution rejection — " streak " consecutive `" tool-name
+       "` calls were refused before running, same " (name class)
+       " signature. NONE of them executed and nothing on disk changed, so inspecting source will not help. "
+       "Change the call form, not the wording: " (get inert-repair class (:eval inert-repair)) ". "
+       (- trip-ceil streak) " identical rejections left before this turn halts; if the corrected form "
+       "still fails, report the exact blocker instead of retrying.]"))
 
 (defn- trip-message [fkey streak]
   (str "🛑 Doom-loop circuit breaker tripped after " streak
        " consecutive tool failures with the same normalized signature (`" fkey "`). "
        "Halting turn to prevent wasted tokens — inspect the failing tool output above and adjust approach."))
 
+(defn- inert-trip-message [tool-name class streak]
+  (str "🛑 Halting turn after " streak " consecutive `" tool-name "` rejections of the same "
+       (name class) " call form. None of them ever executed, so nothing needs reverting — this is a "
+       "call-form wall, not a broken system. Report the exact blocker with the verbatim error, "
+       "and keep any edits already verified this turn."))
+
 (defn observe-results
   "Fold a round's `tool-results` into `tracker`.
-   Returns {:verdict :ok|:nudge|:trip :tracker tracker* :failure-key k :nudge str :message str}."
+   Returns {:verdict :ok|:nudge|:trip :tracker tracker* :failure-key k :nudge str
+   :message str :inert? bool}. An inert round nudges on EVERY round at or above its
+   nudge ceiling (countdown visible) rather than once, because each malformed retry
+   is cheap but otherwise silent; a world-touching round keeps the v1.32 behavior of
+   nudging exactly once at nudge-at."
   [tracker tool-results]
   (let [t (or tracker (new-tracker))
         results (or tool-results [])
@@ -67,28 +165,43 @@
        :tracker (if all-read-only?
                   t
                   (assoc t :last-key nil :streak 0))}
-      (let [fkey (result-failure-key (last failed))
+      (let [r (last failed)
+            tool-name (str (or (:tool/name r) "tool"))
+            inert? (inert-rejection? r)
+            class (when inert? (inert-class r))
+            fkey (if inert?
+                   (str tool-name ":inert:" (name class))
+                   (result-failure-key r))
+            nudge-ceil (if inert? (long (:inert-nudge-at t)) (long (:nudge-at t)))
+            trip-ceil (if inert? (long (:inert-trip-at t)) (long (:trip-at t)))
             streak (if (= fkey (:last-key t))
                      (inc (long (:streak t)))
                      1)
             t* (assoc t :last-key fkey :streak streak)]
         (cond
-          (>= streak (:trip-at t*))
+          (>= streak trip-ceil)
           {:verdict :trip
            :tracker t*
            :failure-key fkey
            :streak streak
-           :message (trip-message fkey streak)}
+           :inert? inert?
+           :message (if inert?
+                      (inert-trip-message tool-name class streak)
+                      (trip-message fkey streak))}
 
-          (= streak (:nudge-at t*))
+          (if inert? (>= streak nudge-ceil) (= streak nudge-ceil))
           {:verdict :nudge
            :tracker t*
            :failure-key fkey
            :streak streak
-           :nudge (nudge-message fkey streak)}
+           :inert? inert?
+           :nudge (if inert?
+                    (inert-nudge-message tool-name class streak trip-ceil)
+                    (nudge-message fkey streak))}
 
           :else
           {:verdict :ok
            :tracker t*
            :failure-key fkey
-           :streak streak})))))
+           :streak streak
+           :inert? inert?})))))

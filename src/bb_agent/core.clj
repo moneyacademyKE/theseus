@@ -1302,7 +1302,11 @@
                                                 (contains? active-cfg :stagnant-clock-nudge-ms)
                                                 (assoc :stagnant-clock-nudge-ms (:stagnant-clock-nudge-ms active-cfg))
                                                 (contains? active-cfg :pacing-nudge-ms)
-                                                (assoc :pacing-nudge-ms (:pacing-nudge-ms active-cfg)))})
+                                                (assoc :pacing-nudge-ms (:pacing-nudge-ms active-cfg))
+                                                :always (assoc :max-tool-rounds
+                                                               (or (:max-tool-rounds active-cfg)
+                                                                   (:max-rounds active-cfg)
+                                                                   default-max-tool-rounds)))})
                              _ (reset! progress-tracker (:tracker prog-res))
                              cycle-nudge (some (fn [req]
                                                  (let [obs (tool-repeat/observe! repeat-tracker
