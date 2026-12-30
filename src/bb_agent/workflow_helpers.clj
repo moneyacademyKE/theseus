@@ -167,6 +167,19 @@
             val))
     val))
 
+(def guards-and-traps-block
+  "Shared guards-and-traps register injected into both :hybrid and :codemode
+   prompt blocks so LLMs see the denial seams before burning a round on them."
+  (str "## GUARDS & TRAPS (each denial costs a whole round — switch forms, don't retry)\n"
+       "- `:codemode-lock`: `shell` and `bb_eval` are locked in `:codemode`; `discover_tools` cannot unlock them. Use `run_workflow` with `(t/shell {:commands [...] :cwd ...})` or `(sh-many [...] cwd)` (or `(t/shell {:cmd ... :cwd ...})` for one command).\n"
+       "- `:mode-fence`: `:codemode` advertises only `plan` + `run_workflow`; `:hybrid` allows direct `shell`/`edit_file`/`read_file` alongside `run_workflow`. Trust `## TURBO CODE MODE` in the harness block instead of probing a locked tool.\n"
+       "- `:shell-batch-gate`: after 4 single-command `shell` calls, batch with `shell {:commands [...]}` or `run_workflow`.\n"
+       "- `:repl-gate`: production `.clj`/`.cljc`/`.cljs`/`.bb` edits (including batched `:files`) require a substantive `repl_eval` first; test files are exempt.\n"
+       "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, and nested `run_workflow`; use `t/read-file`, `t/write-file`, `t/shell`, `t/repl-eval`.\n"
+       "- EDIT-SHAPE/ANCHOR: inside `run_workflow` use `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`; every entry needs `:path`. Re-read before matching `old_text`.\n"
+       "- `DELIM/SYNTAX`: keep `:script` short, multi-line and non-empty; prefer `sh-many`/`edit-many`.\n"
+       "- A denial is a receipt naming the working form — switch to it in the same turn.\n"))
+
 (defn codemode-prompt-block
   "Compact tool-discipline prompt block injected when `:tools/mode` is
    `:hybrid` or `:codemode`, or nil in `:classic` mode."
@@ -188,6 +201,7 @@
          "9. **Deliverables in Telegram:** whenever you generate a `.md` report, benchmark, or file deliverable inside a Telegram chat/topic, upload it directly with `telegram_send_file`.\n"
          "10. **Runtime Limits (plan within them):** `spawn_subagent` cap `300s` default / `600s` max (split big tasks into parallel `<5m` worktrees); `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); round-budget cliff fires at 65% of max rounds (stop recon and run targeted tests, not 60s full suites mid-turn); `blood_file_search` skips files >1 MB and early-exits at `limit + 1`.\n"
          "11. **Workflow script hygiene (top failure class):** keep `:script` short and multi-line, prefer `sh-many`/`edit-many` over hand-rolled loops, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` (all sandbox errors); an empty `:script` is also rejected.\n"
+         guards-and-traps-block
          "VERIFY ONCE, THEN CITE: if the receipt already carries the proof (commit sha, tag, test count), cite it — do not re-run the same check or the same `run_workflow`. An identical `run_workflow` in one turn is replayed automatically: a replay means you already have the answer.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
 
@@ -195,6 +209,7 @@
     (str "## TURBO CODE MODE (`:tools/mode codemode`)\n"
          "BE FAST: pack recon into ONE `run_workflow` (parallel reads + search + git-status), edits + `(verify-changed!)` into another. NEVER burn a round on a single read or `(t/help ...)`. Skip `beads`/`blackboard_ops`/`skill_manage` on small tasks.\n"
          "Narrate mid-turn: 1 sentence per tool round — learned, next.\n"
+         guards-and-traps-block
          "VERIFY ONCE, THEN CITE: cite the receipt you hold (sha, tag, test count); an identical `run_workflow` in one turn replays automatically — never re-run it.\n"
          "Pre-loaded bindings: `cwd` / `repo`, `str/*`, `set/*`, `edn/read-string`, `json/parse-string`, `json/generate-string`.\n"
          "Batch & CodeGraph (8-wide):\n"

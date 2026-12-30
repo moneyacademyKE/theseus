@@ -362,9 +362,10 @@
                       ;; run_workflow (t/shell / native Clojure) so discover_tools
                       ;; or prior-round schema memory cannot jailbreak back to raw loops.
                       (deny-result request :codemode-lock
-                                   {:reason (str "`" (:tool/name request) "` is locked in `:codemode` — run it inside "
-                                                 "`run_workflow` using `(t/shell {:commands [...]})` or native Babashka Clojure "
-                                                 "to batch work into one round.")})
+                                   {:reason (str "`" (:tool/name request) "` is locked in `:codemode` (`:codemode-lock`); "
+                                                 "`discover_tools` cannot unlock it. Run it inside `run_workflow` via "
+                                                 "`(t/shell {:commands [...] :cwd ...})` or `(sh-many [...] cwd)` — batch "
+                                                 "work into one round instead of retrying the top-level call.")})
 
                       (tool-efficiency/shell-batch-block-reason (:session/id cfg) (:tool/name request) (:tool/args request) cfg)
                       ;; ADR 0151: after 4 single-command shell calls in a session without
