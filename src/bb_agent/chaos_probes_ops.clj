@@ -145,7 +145,12 @@
                                                  {:role :assistant :content "" :tool/requests [{:tool/id "1" :tool/name "read_file" :tool/args {:path "a.txt"}}]}))]
                    (let [t ((requiring-resolve 'bb-agent.core/run-turn!)
                             {:provider :fake :model "m" :session/id "c-gmr" :cwd ws :approval/mode :auto-all
-                             :max-rounds 1 :nudge-final-rounds 0 :graceful-max-rounds? true}
+                             :max-rounds 1 :nudge-final-rounds 0 :graceful-max-rounds? true
+                             ;; the 65%/90% cliff fires at round 1 of max-rounds 1 and
+                             ;; synthesizes on its own terms; push it out of reach so
+                             ;; :graceful-max-rounds? is what produces the answer
+                             :progress-guard {:round-budget-nudge-ratio 99.0
+                                              :round-budget-stop-ratio 99.0}}
                             "go")]
                      (and (= "synthesized" (:assistant/final t)) (true? (:turn/max-rounds-synthesized? t)))))))
    (run-probe :infered-context-window-and-target-masking
