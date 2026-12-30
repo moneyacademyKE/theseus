@@ -4675,7 +4675,7 @@ Built via a 4-worker parallel **`theseus v2.91.0`** swarm with 100% disjoint fil
 - **V4 — skill economy** (`5dc2233`): `bb skill-economy` renders a claims-vs-reads ledger over goal workspaces (`:skills-used` claims against tool-level SKILL.md read receipts) and names prune candidates — skills claimed but never once read.
 - **V5 — durable goal queue + concurrency cap** (`72142c0`): a second `/goal` in a busy topic queues (`state/goal-queue.edn`, durable FIFO) instead of being refused; `:goal/max-concurrent` (default 2) caps simultaneous goals. Drains at goal end, authoring end, and poller boot — always by spawning the launcher, never authoring inline.
 - **V7 — daily owner digest** (`3606ee8`): at/after 08:00 local, once per calendar day, stats render into the owner's DM through the durable outbox. The poller cycle is the clock; no cron infrastructure to forget.
-- **`bb release`** (bk-5e88): changelog-driven release cutting — promotes `## Unreleased`, bumps `version.clj`, commits and tags; `--dry-run` prints the plan.
+- **`bb release`** (bk-5e88): changelog-driven release cutting — promotes `## v2.130.0 - 2026-12-30`, bumps `version.clj`, commits and tags; `--dry-run` prints the plan.
 
 ### Changed
 
