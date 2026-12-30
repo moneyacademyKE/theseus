@@ -43,12 +43,16 @@ current), and a model tap switches the session without typing anything.
    use). A tap never rewrites global `config.edn`: the button edits one topic's
    routing, which is what `model/effective-config` already merges per turn.
 4. **Telegram wiring.** `handle-chat-command` keeps returning a string (web/ACP
-   callers unchanged). The Telegram command lane attaches
-   `model-picker/command-keyboard` as `:reply-markup` for bare `/models` and
-   bare `/model`, sending through `delivery/send-html!` which already carries
-   `:reply-markup`. Callback taps ride the existing
-   `telegram_lifecycle` dispatch chain ahead of `approval-ui`, gated by
-   `guard/callback-allowed?`.
+   callers unchanged). `model-picker/command-menu` answers what the picker adds
+   to a command: bare `/models` and bare `/model` keep their own body (routing
+   summary / model list) and gain the provider keyboard as `:reply-markup`;
+   `/models filter <text>` draws the filtered page body plus its keyboard. The
+   command lane sends through `delivery/send-html!`, which already carries
+   `:reply-markup`. Callback taps ride the existing `telegram_lifecycle`
+   dispatch chain ahead of `approval-ui`, gated by
+   `guard/callback-allowed? cfg query` — the guard takes the callback_query
+   map, not the update envelope (passing the envelope reads the clicker as
+   anonymous and answers every tap "Not authorized"; the e2e test pins this).
 5. **Callback namespace.** `provider:<name>` (step 2), `mp:<page>|<provider>[|<filter>]`
    (paging), `model:<provider>|<model|#index>` (select), `noop` (page indicator).
    Mirrors OpenCrabs' payloads; the 64-byte cap is enforced at encode time.
