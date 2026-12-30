@@ -72,7 +72,7 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 - `bb memory search <query>` searches memory.
 - `bb model set <session-id> <provider> <model>` stores session model selection.
 - `bb model current <session-id>` prints effective model selection.
-- Telegram `/models` shows routing; `/models default <provider> <provider/model>` changes the default; `/models fallback <provider> <provider/model>` sets one fallback; `/models clear-fallback` removes it. Only Telegram-authorized senders reach the command lane, and every write keeps `config.last-good.edn`.
+- Telegram `/models` shows routing and carries the two-step picker (tap a provider, then a model — 20 per page, name filter via `/models filter <text>`); `/models default <provider> <provider/model>` changes the default; `/models fallback <provider> <provider/model>` sets one fallback; `/models clear-fallback` removes it. Only Telegram-authorized senders reach the command lane, and every write keeps `config.last-good.edn`.
 - `bb session list` lists session metadata.
 - `bb session current` prints current session metadata.
 - `bb session set-cwd <session-id> <cwd>` updates session working directory.
@@ -118,7 +118,11 @@ Send a task as an ordinary message. `/goal <task>` is a compatibility shortcut t
 | `/plan` | Shows the active checklist for this session, or lists resumable plans if there isn't one. |
 | `/plan archive` | Lists the ten most recent archived plans. |
 | `/plan clear` | Clears this session's checklist; it does not interrupt a running turn. |
-| `/models` | Shows the configured model defaults and fallback. |
+| `/models` | Draws the two-step model picker (tap a provider, then a model; 20 per page, ✓ marks the current one). |
+| `/models filter <text>` | Narrows the current provider's model page by name. |
+| `/models default <provider> <provider/model>` | Sets the default routing. |
+| `/models fallback <provider> <provider/model>` | Sets one fallback. |
+| `/models clear-fallback` | Removes the fallback. |
 | `/skills` | Lists available named skills. |
 
 ## State

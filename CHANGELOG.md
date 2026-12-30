@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added — the model picker learns to be tapped
+- **`/models` and `/model` carry a two-step inline picker.** Bare `/models` and bare `/model` keep their own body (routing summary / model list) and add one button per configured provider, `✓` on the session's current one. A provider tap edits that same message into one button per model, `✓` on the current model; a model tap persists the session's model through `model/save-session-model!` — the same per-session seam inline auto-switch reads — and settles the message. Config is never rewritten by a tap: one topic's routing should not move every other session (`docs/model-picker-parity.md`).
+- **The catalogue is live, the seed only orders it.** `model-commands/advertised-model-ids` replaces the private set-returning fetch and keeps `/v1/models` order, so `model/merge-catalogue` can put the configured seed (per-provider `:models`, fallbacks, vision chain, current model) first and append what the endpoint actually advertises. Order and dedupe matter: a long model id is encoded as its position on the rendered page (Telegram caps `callback_data` at 64 bytes), and positions have to stay stable.
+- **Paging and a name filter.** 20 models to a page with a `◀ Prev / n/N / Next ▶` row; an out-of-range page clamps to the last one that exists. `/models filter <text>` narrows the current provider by case-insensitive substring — a subcommand, not a bare argument, because `/models bogus` must keep parsing as `:help` (`telegram_docs_test` gates it).
+- **A one-model provider switches on the provider tap.** A catalogue of exactly one has nothing to pick; the tap the user just made is the choice.
+- **Stale position buttons refuse instead of guessing.** The rendered page is remembered per provider; if a position-encoded button outlives it (a daemon restart between render and tap), the tap answers "That button is stale — send /models again." rather than selecting from a catalogue that may have moved.
+- **Not built, on purpose:** locked/unconfigured providers (OpenCrabs keeps a provider registry; here `:providers` in `config.edn` *is* the inventory), an "agent-handled" provider branch, and a fallback that resolves an index against fresh config.
+- **The guard seam is `callback-allowed? cfg query`.** Passing the update envelope instead of the callback_query map reads the clicker as anonymous and answers every tap "Not authorized" — caught by the new e2e test and pinned by a unit test.
+
 ### Added — the orb leaves a witness in the log
 - **One line per orb state change**: `flow-orb: from=none to=searching frame=1` on stdout. `flow_orb` is pure data by contract — no IO, no clock, no Telegram — so the render path printed nothing at all, which made a quiet turn and a card that never rendered *the same silence*: `grep orb` on the poll log could neither confirm nor deny a render.
 - **The derivation is shared, not duplicated.** `orb-phase` produces the header state once; `phase-line` renders it and `note-orb-transition!` logs it. The alternative was a second hand-rolled `cond`, the three-copies shape this namespace was created to remove.

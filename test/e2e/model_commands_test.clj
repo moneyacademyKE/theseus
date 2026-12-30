@@ -10,7 +10,25 @@
          (model-commands/parse "/models default infered-local infered/auto")))
   (is (= {:op :fallback :args ["infered-router" "infered/auto"]}
          (model-commands/parse "/models fallback infered-router infered/auto")))
-  (is (= {:op :clear-fallback} (model-commands/parse "/models clear-fallback"))))
+  (is (= {:op :clear-fallback} (model-commands/parse "/models clear-fallback")))
+  (is (= {:op :filter :args ["claude" "opus"]}
+         (model-commands/parse "/models filter claude opus")))
+  (is (= {:op :help} (model-commands/parse "/models bogus"))
+      "an unknown subcommand must not be swallowed as a filter"))
+
+(deftest advertised-model-ids-keep-endpoint-order
+  (with-redefs [babashka.http-client/get
+                (fn [_ _] {:status 200
+                           :body "{\"data\":[{\"id\":\"b\"},{\"id\":\"a\"},{\"id\":\"b\"}]}"})]
+    (is (= ["b" "a"]
+           (model-commands/advertised-model-ids
+            {:providers {:p {:base-url "https://api.test/v1"}}} :p))
+        "the picker encodes button positions, so order and dedupe must survive"))
+  (is (nil? (model-commands/advertised-model-ids {:providers {}} :p))
+      "no base-url means no advertised ids, never invented ones")
+  (is (nil? (model-commands/advertised-model-ids
+             {:providers {:fake {:base-url "http://x/v1"}}} :fake))
+      "the fake fixture never calls out"))
 
 (deftest model-command-validation-is-fail-closed
   (let [cfg {:provider :fake
