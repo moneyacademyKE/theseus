@@ -29,3 +29,7 @@ Set `path` to the repository root. Q means `query` set to a qualified var. Reuse
 3. Run `{"path":".","graph_op":"changes","mode":"release","baseline":"bf1797d","candidate":"5af54ae"}`. Compare with the Git diff and inspect old callers for removed names.
 
 For truncated output narrow the query or raise `budget_chars`. For macros, dynamic dispatch or incomplete coverage, search registrations, read source and probe the live path. State gaps explicitly.
+
+## Code Mode (`run_workflow`) interaction
+
+Prefer the direct helpers over repeated `repo_map` calls: `(find-symbol sym)`, `(graph-context sym dir)`, `(graph-callees sym dir)`, `(graph-impact sym)`, `(call-path from to)`, `(file-outline p)`, `(read-with-callers p sym)`, `(affected-tests)`, `(diff-summary dir)`, `(verify-changed! dir)`, `(run-ns-tests ns-names)`. Use `repo_map` for `wiring`, `observations`, `relationships`, `changes`, `planning`, `metrics` or any op without a helper. Cap exploratory graph queries at two per decision; then commit to the concrete edit, source read, or blocker. Empty results are not proof of absence for macros, dynamic dispatch or generated registrations.

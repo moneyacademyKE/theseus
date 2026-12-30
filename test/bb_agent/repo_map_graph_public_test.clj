@@ -35,4 +35,7 @@
     (is (not= ops (entries (clojure.string/replace-first reference "- `" "- missing `"))))
     (is (every? (set (get-in props ["graph_op" :enum]))
                 ["architecture" "wiring" "siblings" "observations" "relationships" "changes" "metrics" "planning"]))
-    (is (every? (set (keys props)) ["targets" "mode" "baseline" "candidate"]))))
+    (is (every? (set (keys props)) ["targets" "mode" "baseline" "candidate"]))
+    (is (every? #(.contains % "Code Mode") [reference workflow]))
+    (is (every? #(.contains % "two per decision") [reference]))
+    (is (.contains workflow "one branch, not a checklist"))))
