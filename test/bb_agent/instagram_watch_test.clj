@@ -1,6 +1,7 @@
 (ns bb-agent.instagram-watch-test
   (:require [babashka.fs :as fs]
             [bb-agent.instagram-watch :as ig]
+            [clojure.string :as str]
             [cheshire.core :as json]
             [clojure.test :refer [deftest is testing]]))
 
@@ -43,6 +44,41 @@
     (testing "GraphVideo without video_url degrades cleanly to poster IMAGE + permalink"
       (is (= "IMAGE" (:media_type p2)))
       (is (= "https://instagram.fnbo10-1.fna.fbcdn.net/poster.jpg" (:media_url p2))))))
+
+(deftest public-embed-resolves-flagged-video-via-post-embed
+  (let [profile (sample-embed-html
+                  [{:shortcode_media
+                    {:__typename "GraphVideo"
+                     :id "301"
+                     :shortcode "VID999"
+                     :is_video true
+                     :taken_at_timestamp 1797589300
+                     :display_url "https://instagram.fnbo10-1.fna.fbcdn.net/poster.jpg"
+                     :edge_media_to_caption {:edges [{:node {:text "Reel"}}]}}}])
+        inner (json/generate-string
+                {:gql_data {:shortcode_media
+                 {:__typename "GraphVideo"
+                  :id "301"
+                  :shortcode "VID999"
+                  :is_video true
+                  :video_url "https://instagram.fnbo10-1.fna.fbcdn.net/real.mp4"
+                  :display_url "https://instagram.fnbo10-1.fna.fbcdn.net/poster.jpg"
+                  :taken_at_timestamp 1797589300
+                   :edge_media_to_caption {:edges [{:node {:text "Reel"}}]}}}})
+        post-html (str "<html>{\"contextJSON\":" (json/generate-string inner) "}</html>")
+        setter (fn [& args]
+                 (let [{:keys [uri]} (last args)]
+                   {:status 200
+                    :body (if (str/includes? (str uri) "/embed/captioned/")
+                            post-html
+                            profile)}))
+        feed (ig/fetch-public-embed! setter "rcnairobisouth")
+        post (first (:posts feed))
+        batch (first (ig/post-batches post))]
+    (is (= "VIDEO" (:media_type post)))
+    (is (= "https://instagram.fnbo10-1.fna.fbcdn.net/real.mp4" (:media_url post)))
+    (is (= "sendVideo" (:method batch)))
+    (is (= "https://instagram.fnbo10-1.fna.fbcdn.net/real.mp4" (get-in batch [:payload "video"])))))
 
 (deftest public-embed-rejects-malformed-profile-json
   (testing "Both the outer JSON string and its decoded profile fail with the same typed error"

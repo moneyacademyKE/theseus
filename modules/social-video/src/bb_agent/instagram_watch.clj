@@ -141,7 +141,7 @@
     {:account {:user-id user-id :username username}
      :posts (mapv normalize-embed-media raw-media)}))
 
-(defn- fetch-public-embed! [request-fn username]
+(defn fetch-public-embed! [request-fn username]
   (let [response
         (try
           (request-fn {:uri (str instagram-web-base "/" username "/embed/")
@@ -160,7 +160,21 @@
     (when-not (and (integer? status) (<= 200 status 299) (string? body))
       (fail "Instagram public embed returned a non-2xx response"
             {:reason :instagram-embed-http-error :status status}))
-    (parse-public-embed-html body username)))
+    (let [feed (parse-public-embed-html body username)
+          getter (fn [url opts]
+                   (request-fn (assoc opts :uri url :method :get :throw false)))
+          resolve-video (fn [post]
+                          (if (and (= "IMAGE" (:media_type post))
+                                   (:video-flag? post)
+                                   (:permalink post))
+                            (let [resolved (try
+                                             (media/fetch-post-with-request! getter (:permalink post))
+                                             (catch Exception _ nil))]
+                              (if (= "VIDEO" (:media_type resolved))
+                                (assoc post :media_type "VIDEO" :media_url (:media_url resolved))
+                                post))
+                            post))]
+      (update feed :posts #(mapv resolve-video %)))))
 
 (defn- request-json! [request-fn access-token path params]
   (let [response

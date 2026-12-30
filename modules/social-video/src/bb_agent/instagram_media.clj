@@ -69,6 +69,7 @@
               :caption caption-text
               :permalink (when (seq shortcode)
                            (str instagram-web-base "/p/" shortcode "/"))
+              :video-flag? (or (= "GraphVideo" typename) (true? (:is_video sm)))
               :timestamp (when (number? ts-sec)
                            (str (Instant/ofEpochSecond (long ts-sec))))}]
     (cond
@@ -195,13 +196,13 @@
     (cond-> (normalize-embed-media source)
       video? (assoc :media_type "VIDEO"))))
 
-(defn fetch-post!
-  "Read public post metadata from the fixed Instagram embed endpoint; no login."
-  [url]
+(defn fetch-post-with-request!
+  "Read one public post through an injectable HTTP getter; no login."
+  [request-fn url]
   (let [[_ shortcode] (re-matches #"https://www\.instagram\.com/(?:p|reel|tv)/([\w-]+)/" url)]
     (when-not shortcode (fail "Unsupported Instagram post link." {:reason :unsupported}))
     (let [response (try
-                     (http/get (str "https://www.instagram.com/p/" shortcode "/embed/captioned/")
+                     (request-fn (str "https://www.instagram.com/p/" shortcode "/embed/captioned/")
                                {:timeout 15000 :throw false
                                 :headers {"user-agent" browser-user-agent
                                          "accept-language" "en-US,en;q=0.9"}})
@@ -211,3 +212,8 @@
       (when-not (and (integer? status) (<= 200 status 299) (string? (:body response)))
         (fail "Instagram did not make this post publicly accessible." {:reason :unavailable}))
       (parse-post-embed-html (:body response) shortcode))))
+
+(defn fetch-post!
+  "Read public post metadata from the fixed Instagram embed endpoint; no login."
+  [url]
+  (fetch-post-with-request! http/get url))
