@@ -31,7 +31,12 @@
 (def ^:private models-http-client
   (delay (http/client {:connect-timeout 1500})))
 
-(defn- advertised-models
+(defn advertised-model-ids
+  "Model ids the provider's `/v1/models` endpoint advertises, in endpoint order.
+   nil when the provider has no base-url, is the fake fixture, or the call did
+   not answer 200 — the caller falls back to the configured seed rather than
+   inventing models. Order is the endpoint's own: the picker encodes button
+   positions against it."
   [cfg provider]
   (let [pcfg (get-in cfg [:providers provider])
         base-url (:base-url pcfg)
@@ -46,14 +51,14 @@
                                    (seq headers) (assoc :headers headers)))]
           (when (= 200 (:status response))
             (let [body (json/parse-string (:body response) true)]
-              (set (keep :id (:data body))))))
+              (vec (distinct (keep :id (:data body)))))))
         (catch Exception e (recovered/report! :bb-agent.model-commands/advertised-models e))))))
 
 (defn- model-advertised?
   [cfg provider model]
   (or (= :fake provider)
-      (let [models (advertised-models cfg provider)]
-        (and (set? models) (contains? models model)))))
+      (let [ids (advertised-model-ids cfg provider)]
+        (and (vector? ids) (some #{model} ids)))))
 
 (defn parse
   "Parse `/models` arguments into a bounded operation map.
@@ -69,6 +74,7 @@
         "default" {:op :default :args args}
         "fallback" {:op :fallback :args args}
         "clear-fallback" {:op :clear-fallback}
+        "filter" {:op :filter :args args}
         {:op :help})
       {:op :help})))
 
@@ -125,6 +131,7 @@
   [cfg {:keys [op args]}]
   (case op
     :status {:ok? true :reply (status cfg)}
+    :filter {:ok? true :reply (str "🤖 Filtering models by `" (str/join " " args) "`.")}
     :help {:ok? false :reply (str "Usage: /models [default|fallback|clear-fallback]\n\n"
                                   "Use /models to inspect current routing.")}
     :clear-fallback
