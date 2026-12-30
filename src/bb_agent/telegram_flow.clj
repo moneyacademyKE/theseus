@@ -36,6 +36,7 @@
           :session-id session-id
           :reply-to-id reply-to-id
           :reaction-tracker (delight/new-reaction-tracker)
+          :orb-phase-tracker (atom nil)
           :stream-preview ""
           :last-stream-edit-ms 0
           :last-sent-html nil
@@ -135,6 +136,10 @@
                         (not (str/blank? (str (:stream-preview state))))
                         (not (str/blank? (str (:reasoning-preview state)))))
                 (send-fresh-flow! flow telegram-cfg chat-id thread-id html)))
+            ;; Second form inside the try: a failed send/edit throws straight to
+            ;; the catch, so a line here means the card actually carries it.
+            ;; Derived from `state`, the same snapshot `render-flow` was given.
+            (delight/note-orb-transition! (:orb-phase-tracker state) (:entries state))
             (catch Exception e
               (let [n (inc (long (or (:consecutive-errors @flow) 0)))
                     {:keys [kind backoff-ms]} (classify-telegram-error e n)]

@@ -57,6 +57,42 @@
        (is (= :threw reply) "the error still propagates to the caller")
        (is (str/includes? (-> @sent last last) "❌ Failed") "failure settles the footer")))))
 
+(deftest flow-card-leaves-an-orb-witness-in-the-log
+  "The orb's render path is pure data by contract, so before this seam a quiet
+   turn and a card that never rendered were the same silence: `grep orb` on the
+   poll log returned nothing either way. Run a real turn through the faked
+   transport and require the line to exist -- then require it ONCE, because the
+   card is edited on every tool call and a line per edit is a flood, not a trace."
+  (fake-transport!
+   (fn []
+     (let [out (with-out-str
+                 (flow/with-flow! {:token "t"} 1 22
+                   (fn [emit]
+                     (emit {:status :tool/call :tool "read_file" :args {:path "src/x.clj"}})
+                     (emit {:status :tool/done :tool "read_file" :args {:ok? true}})
+                     (emit {:status :tool/call :tool "read_file" :args {:path "src/y.clj"}})
+                     (emit {:status :tool/done :tool "read_file" :args {:ok? true}})
+                     "read")))
+           lines (filter #(str/starts-with? % "flow-orb:") (str/split-lines out))]
+       (is (seq lines) (str "a rendered card logged its orb: " (pr-str out)))
+       (is (= 1 (count lines)) (str "four edits, one state, one line: " (pr-str lines)))
+       (is (re-find #"from=none to=searching frame=1" (first lines)) (pr-str lines))))))
+
+(deftest orb-log-trips-when-a-tool-fails
+  "`:tripped` is structural, not tool-derived: the newest entry failed. The card
+   wears it and the log must say so, which is the difference between 'the turn
+   went badly' and 'the turn went quiet' in a log nobody was watching."
+  (fake-transport!
+   (fn []
+     (let [out (with-out-str
+                 (flow/with-flow! {:token "t"} 1 22
+                   (fn [emit]
+                     (emit {:status :tool/call :tool "shell" :args {:cmd "false"}})
+                     (emit {:status :tool/done :tool "shell" :args {:ok? false}})
+                     "boom")))
+           lines (filter #(str/starts-with? % "flow-orb:") (str/split-lines out))]
+       (is (some #(str/includes? % "to=tripped") lines) (pr-str lines))))))
+
 (deftest render-flow-stays-under-telegram-limit
   (let [entries (vec (for [i (range 300)]
                        {:name (str "tool-" i) :context (str "/some/path/" i ".clj") :status :ok}))
