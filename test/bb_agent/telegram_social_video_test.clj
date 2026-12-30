@@ -720,3 +720,39 @@
 (deftest social-video-notices-cover-instagram-no-media
   (is (string? (get @#'social/notices :no-media)))
   (is (not= (get @#'social/notices :no-media) (get @#'social/notices :no-video))))
+
+(deftest instagram-video-url-without-flag-is-not-downgraded-to-image
+  (let [v "https://cdn.example/video.mp4"
+        p "https://cdn.example/poster.jpg"
+        html-for (fn [ctx]
+                   (str "<html><body>" (char 34) "contextJSON" (char 34) ":"
+                        (json/generate-string (json/generate-string ctx)) "</body></html>"))]
+    (testing "single post with video_url but no is_video/GraphVideo flag stays VIDEO"
+      (let [ctx {"gql_data" {"shortcode_media" {"__typename" "GraphImage"
+                                                 "shortcode" "VIDEO1"
+                                                 "id" "1"
+                                                 "display_url" p
+                                                 "video_url" v}}}
+            post (instagram/parse-post-embed-html (html-for ctx) "VIDEO1")]
+        (is (= "VIDEO" (:media_type post)))
+        (is (= v (:media_url post)))))
+    (testing "carousel child with video_url but no flag stays VIDEO, poster IMAGE stays IMAGE"
+      (let [ctx {"gql_data" {"shortcode_media" {"__typename" "GraphSidecar"
+                                                 "shortcode" "CAR1"
+                                                 "id" "2"
+                                                 "display_url" p
+                                                 "edge_sidecar_to_children"
+                                                 {"edges" [{"node" {"id" "3" "display_url" p "is_video" false "video_url" v}}
+                                                           {"node" {"id" "4" "display_url" p "is_video" false}}]}}}}
+            children (:data (:children (instagram/parse-post-embed-html (html-for ctx) "CAR1")))]
+        (is (= ["VIDEO" "IMAGE"] (mapv :media_type children)))
+        (is (= [v p] (mapv :media_url children)))))
+    (testing "blank video_url never upgrades an image"
+      (let [ctx {"gql_data" {"shortcode_media" {"__typename" "GraphImage"
+                                                 "shortcode" "IMG1"
+                                                 "id" "5"
+                                                 "display_url" p
+                                                 "video_url" "  "}}}
+            post (instagram/parse-post-embed-html (html-for ctx) "IMG1")]
+        (is (= "IMAGE" (:media_type post)))
+        (is (= p (:media_url post)))))))

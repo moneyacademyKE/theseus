@@ -36,17 +36,23 @@
                   (= ch \") (json/parse-string (subs html (dec start) (inc i)))
                   :else (recur (inc i) false))))))))))
 
+(defn- embed-video-url
+  "Positive video evidence on an Instagram embed node.
+
+   Instagram omits is_video/GraphVideo on some video posts; a missing flag must
+   never downgrade a real video_url to the poster image."
+  [node]
+  (let [url (:video_url node)]
+    (when (and (string? url) (not (str/blank? url)))
+      url)))
+
 (defn- normalize-embed-child [edge]
   (let [node (or (:node edge) edge)
-        video-url (:video_url node)
+        video-url (embed-video-url node)
         display-url (:display_url node)]
     {:id (str (:id node))
-     :media_type (if (and (:is_video node) (string? video-url) (not (str/blank? video-url)))
-                   "VIDEO"
-                   "IMAGE")
-     :media_url (or (when (and (:is_video node) (string? video-url) (not (str/blank? video-url)))
-                      video-url)
-                    display-url)}))
+     :media_type (if video-url "VIDEO" "IMAGE")
+     :media_url (or video-url display-url)}))
 
 (defn normalize-embed-media [item]
   (let [sm (or (:shortcode_media item) item)
@@ -54,7 +60,7 @@
         typename (:__typename sm)
         ts-sec (:taken_at_timestamp sm)
         caption-text (get-in sm [:edge_media_to_caption :edges 0 :node :text])
-        video-url (:video_url sm)
+        video-url (embed-video-url sm)
         display-url (:display_url sm)
         sidecar-edges (get-in sm [:edge_sidecar_to_children :edges])
         base {:id (str (:id sm))
@@ -71,8 +77,7 @@
              :media_type "CAROUSEL_ALBUM"
              :children {:data (mapv normalize-embed-child sidecar-edges)})
 
-      (and (or (= "GraphVideo" typename) (:is_video sm))
-           (string? video-url) (not (str/blank? video-url)))
+      (some? video-url)
       (assoc base :media_type "VIDEO" :media_url video-url)
 
       :else
@@ -173,7 +178,7 @@
                 (fail "Instagram returned unreadable post metadata." {:reason :no-media})))
         source (get-in ctx [:gql_data :shortcode_media])
         children (get-in source [:edge_sidecar_to_children :edges])
-        video? (or (= "GraphVideo" (:__typename source)) (:is_video source))]
+        video? (some? (embed-video-url source))]
     (when-not (and (map? source) (= shortcode (:shortcode source)))
       (fail (if removed?
               "Instagram says this post was removed or its link is broken."
