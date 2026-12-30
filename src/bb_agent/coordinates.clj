@@ -303,8 +303,11 @@
           {:path (nth m 1) :line (parse-long (nth m 2)) :sym (str/trim (nth m 3))})
         (re-seq claim-cite-re (str text))))
 
-(defn- index-view
-  "One walk of the index dirs, as the pair every resolver needs: :indexed and :by-base."
+(defn index-view
+  "One walk of the index dirs, as the pair every resolver needs: :indexed and :by-base.
+   Public since 2026-12-31: a caller that both AUDITS and COUNTS code files
+   (`bb knowledge guards`) must walk once. Measured live on the checkout:
+   index-view 93 ms + index-code-files 77 ms, the second walk pure waste."
 
   ;; History (2026-12-26): audit and the unsupported-claims it calls each
   ;; walked the tree themselves. Measured live before this change: 2 walks of
@@ -448,8 +451,8 @@
    file it pointed at grew or shrank. Neither is an error — both are facts
    the curator reads."
   ([dir index-dirs] (audit dir index-dirs {}))
-  ([dir index-dirs {:keys [root]}]
-   (let [{:keys [indexed by-base]} (index-view index-dirs)
+  ([dir index-dirs {:keys [root index]}]
+   (let [{:keys [indexed by-base]} (or index (index-view index-dirs))
          ;; ONE digest per tie member, memoized for the audit — not one per
          ;; indexed file. Identity is content, so a tie is still broken by bytes,
          ;; but digesting the whole index up front read every byte under

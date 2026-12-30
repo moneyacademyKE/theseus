@@ -1400,8 +1400,9 @@
    measurement cannot see that. It answers 'which rules are prose?', which is
    the question pantheon-seed measured before deciding to build checks."
   ([dir index-dirs] (guard-coverage dir index-dirs []))
-  ([dir index-dirs ledger-paths]
-  (let [a (coordinates/audit dir index-dirs)
+  ([dir index-dirs ledger-paths] (guard-coverage dir index-dirs ledger-paths nil))
+  ([dir index-dirs ledger-paths index]
+  (let [a (coordinates/audit dir index-dirs {:index index})
         ;; :external rows are left out on purpose — another repo's file can
         ;; never be a machine standing behind OUR rule.
         audit-rows (concat (:resolved a) (:dangling a) (:out-of-range a))
@@ -1451,15 +1452,19 @@
    `file-seq`, not `fs/glob \"**/*\"`: the glob form silently skips files one
    level under the root (measured 2026-10-19 in preflight, where it made every
    script invisible to the scan)."
-  [index-dirs]
-  (->> index-dirs
-       (mapcat #(when (fs/exists? (fs/path (str %)))
-                  (file-seq (io/file (str %)))))
-       (filter #(.isFile ^java.io.File %))
-       (filter #(contains? code-extensions (fs/extension (str %))))
-       (map str)
-       distinct
-       vec))
+  ([index-dirs] (index-code-files index-dirs nil))
+  ([index-dirs indexed]
+   ;; `indexed` is a walk the caller already paid for (coordinates/index-view).
+   ;; Its paths are already regular files, so .isFile is only asked of a raw walk.
+   (->> (or indexed
+            (mapcat #(when (fs/exists? (fs/path (str %)))
+                       (file-seq (io/file (str %))))
+                    index-dirs))
+        (filter #(or (string? %) (.isFile ^java.io.File %)))
+        (filter #(contains? code-extensions (fs/extension (str %))))
+        (map str)
+        distinct
+        vec)))
 
 (defn guard-coverage-summary
   "The loop metric: G = share of pages a machine stands behind. Data, so the
@@ -1468,10 +1473,14 @@
    something the reader cannot check (governed-evidence-stamps)."
   ([dir index-dirs] (guard-coverage-summary dir index-dirs []))
   ([dir index-dirs ledger-paths]
-  (let [rows (guard-coverage dir index-dirs ledger-paths)
+  (let [;; ONE walk, shared: audit resolves cites against it and
+        ;; index-code-files counts the denominator from the same vector.
+        ;; Before this, one `bb knowledge guards` run walked the home twice.
+        view (coordinates/index-view index-dirs)
+        rows (guard-coverage dir index-dirs ledger-paths view)
         n (count rows)
         backed (filterv #(seq (:machines %)) rows)
-        code-files (index-code-files index-dirs)]
+        code-files (index-code-files index-dirs (:indexed view))]
     {:pages n
      :index {:dirs (mapv str index-dirs)
              :code-files (count code-files)}

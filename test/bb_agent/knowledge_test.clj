@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.platform :as platform]
             [bb-agent.config :as config]
+            [bb-agent.coordinates :as coordinates]
             [bb-agent.knowledge :as k]
             [bb-agent.knowledge-routing :as routing]
             [bb-agent.tool.file :as tool-file]
@@ -1642,3 +1643,30 @@
           (is (= 1 (get-in r [:counts :accept])))
           (is (= 1 (:suppressed r))))))
     (fs/delete-tree home)))
+
+;; A report that both AUDITS and COUNTS code files must walk the index ONCE.
+;; Measured 2026-12-31 on the default index dirs ($THESEUS_HOME and
+;; $THESEUS_HOME/theseus): `coordinates/index-view` 21.9s plus
+;; `index-code-files` 19.2s over 232,911 files, the second walk pure waste.
+;; The guard is a CALL COUNT, not a timing, so it cannot pass by luck.
+(deftest guards-walk-the-index-once-test
+  (let [home (str (fs/create-temp-dir {:prefix "k-once"}))
+        kdir (str (fs/path home "brain" "knowledge"))
+        srcdir (str (fs/path home "src"))]
+    (fs/create-dirs kdir)
+    (fs/create-dirs srcdir)
+    (spit (str (fs/path kdir "p.md")) "# P\n")
+    (spit (str (fs/path srcdir "a.clj")) "(ns a)\n")
+    (try
+      (let [orig coordinates/index-view
+            calls (atom 0)]
+        (with-redefs [coordinates/index-view (fn [dirs] (swap! calls inc) (orig dirs))]
+          (let [s (k/guard-coverage-summary kdir [home])]
+            (is (= 1 @calls) "one index walk per guard-coverage-summary")
+            (is (= 1 (get-in s [:index :code-files])))))
+        (testing "the shared-walk denominator equals a fresh raw walk"
+          (let [v (coordinates/index-view [home])]
+            (is (= (k/index-code-files [home])
+                   (k/index-code-files [home] (:indexed v)))))))
+      (finally (fs/delete-tree home)))))
+
