@@ -19,28 +19,69 @@
 (defn- ratio [n d fmt]
   (format fmt (if (pos? d) (/ (double n) d) 0.0)))
 
-(defn- report [label xs]
+(defn- turn-outcome
+  "Canonical outcome key from session_ops/extract-turn-provenance. Provenance
+   wins whenever it carries :turn/outcome; legacy :turn/ok is only a fallback
+   for older turns written before provenance existed."
+  [turn]
+  (if-let [outcome (get-in turn [:turn/provenance :turn/outcome])]
+    outcome
+    (cond
+      (true? (:turn/ok turn)) :verified
+      (false? (:turn/ok turn)) :failed
+      :else :unverified)))
+
+(defn- turn-ok? [turn]
+  (= :verified (turn-outcome turn)))
+
+(defn- turn-failed? [turn]
+  (= :failed (turn-outcome turn)))
+
+(defn- report-row [label xs]
   (let [tr (mapcat :tool/results xs)
         reqs (mapcat :tool/requests xs)
         edits (count (filter #{"edit_file" "write_file" "clj_edit"} (map :tool/name reqs)))
         err (count (filter #(= :error (:status %)) tr))
         deny (count (filter #(= :denied (:status %)) tr))
-        ok (count (filter #(true? (:turn/ok %)) xs))
-        halt (count (filter #(false? (:turn/ok %)) xs))
-        ph (count (filter #(true? (:turn/progress-halted? %)) xs))]
+        ok (count (filter turn-ok? xs))
+        halt (count (filter turn-failed? xs))
+        ph (count (filter #(true? (:turn/progress-halted? %)) xs))
+        n (count xs)]
+    {:label label
+     :turns n
+     :tool_calls (count reqs)
+     :edits edits
+     :turns_per_edit (ratio n edits "%.3f")
+     :tools_per_edit (ratio (count tr) edits "%.2f")
+     :turn_ok ok
+     :turn_halted halt
+     :progress_halted ph
+     :outcome_rate_pct (pct ok n)
+     :halted_pct (pct halt n)
+     :error err
+     :denied deny
+     :error_denied_pct (pct (+ err deny) (count tr))}))
+
+(defn- report [label xs]
+  (let [{:keys [turns tool_calls edits turns_per_edit tools_per_edit
+                turn_ok turn_halted progress_halted outcome_rate_pct
+                halted_pct error denied error_denied_pct]} (report-row label xs)]
     (println label
-             "| turns=" (count xs)
-             "| tool_calls=" (count reqs)
+             "| turns=" turns
+             "| tool_calls=" tool_calls
              "| edits=" edits
-             "| turns_per_edit=" (ratio (count xs) edits "%.3f")
-             "| tools_per_edit=" (ratio (count tr) edits "%.2f")
-             "| turn_ok=" ok
-             "| turn_halted=" halt
-             "| progress_halted=" ph
-             "| outcome_rate_pct=" (pct ok (count xs))
-             "| halted_pct=" (pct halt (count xs))
-             "| error=" err "| denied=" deny
-             "| error_denied_pct=" (pct (+ err deny) (count tr)))))
+             "| turns_per_edit=" turns_per_edit
+             "| tools_per_edit=" tools_per_edit
+             "| turn_ok=" turn_ok
+             "| turn_halted=" turn_halted
+             "| progress_halted=" progress_halted
+             "| outcome_rate_pct=" outcome_rate_pct
+             "| halted_pct=" halted_pct
+             "| error=" error "| denied=" denied
+             "| error_denied_pct=" error_denied_pct)))
+
+(defn- prefix [s n]
+  (subs s 0 (min n (count s))))
 
 (defn- prefix [s n]
   (subs s 0 (min n (count s))))
@@ -70,11 +111,12 @@
     (println label "_BY_TOOL"
              (pr-str (take 8 (sort-by (comp - val) (frequencies (map :tool/name bad))))))))
 
-(let [{:keys [files turns]} (read-turns)
-      fresh (vec (sort-by :turn/started-at-ms (filterv #(some? (:turn/started-at-ms %)) turns)))
-      win (vec (take-last 200 fresh))]
-  (println "EDN_FILES=" files)
-  (report "ALL" turns)
-  (report "FRESH" fresh)
-  (report "LAST200" win)
-  (classes "LAST200" win 15))
+(when-not (= "true" (System/getProperty "turn.efficiency.baseline.no-main"))
+  (let [{:keys [files turns]} (read-turns)
+        fresh (vec (sort-by :turn/started-at-ms (filterv #(some? (:turn/started-at-ms %)) turns)))
+        win (vec (take-last 200 fresh))]
+    (println "EDN_FILES=" files)
+    (report "ALL" turns)
+    (report "FRESH" fresh)
+    (report "LAST200" win)
+    (classes "LAST200" win 15)))
