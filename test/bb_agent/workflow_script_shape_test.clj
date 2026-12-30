@@ -83,7 +83,10 @@
                 "(spit \"data.txt\" \"x\")"
                 "(Thread/sleep 1)"
                 "(Long/parseLong \"1\")"
-                "(java.util.regex.Pattern/quote \"a\")"]]
+                "(java.util.regex.Pattern/quote \"a\")"
+                "(run_workflow {:script \"(println :nested)\"})"
+                "(.toUpperCase \"x\")"
+                "(String/valueOf 1)"]]
     (let [calls (atom [])
           cfg {:workflow/call-tool (fn [nm args]
                                      (swap! calls conj [nm args])

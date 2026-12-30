@@ -215,8 +215,19 @@
     val))
 
 (def ^:private forbidden-workflow-symbols
-  '#{slurp spit load-file eval requiring-resolve resolve
+  '#{slurp spit load-file eval requiring-resolve resolve run_workflow run-workflow!
      Thread/sleep Long/parseLong java.util.regex.Pattern/quote})
+
+(defn- forbidden-java-interop-head?
+  "Recognize `.method`, `Class/static`, and `java.*` interop heads statically."
+  [h]
+  (and (symbol? h)
+       (let [n (name h)
+             ns (namespace h)]
+         (or (str/starts-with? n ".")
+             (and ns (some #(str/starts-with? ns %)
+                           ["java." "javax." "sun." "com.sun."]))
+             (boolean (re-matches #"^[A-Z][^/]*/.*" n))))))
 
 (defn- forbidden-workflow-call
   "Return the first statically forbidden invocation head in `forms`.
@@ -224,14 +235,15 @@
   [forms]
   (loop [stack (vec (reverse forms))]
     (when-let [form (first stack)]
-      (let [more (rest stack)]
+      (let [more (rest stack)
+            h (when (and (seq? form) (symbol? (first form))) (first form))]
         (cond
           (and (seq? form) (= 'quote (first form)))
           (recur more)
 
-          (and (seq? form) (symbol? (first form))
-               (contains? forbidden-workflow-symbols (first form)))
-          (first form)
+          (and h (or (contains? forbidden-workflow-symbols h)
+                     (forbidden-java-interop-head? h)))
+          h
 
           (coll? form)
           (recur (into more (reverse form)))
