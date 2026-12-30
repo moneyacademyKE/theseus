@@ -23,7 +23,10 @@
 
 (def bankai-actions
   "Actions `blood_bankai` accepts; each maps to one bloodbankai verb group."
-  #{"prime" "list" "ready" "show" "create" "pipeline" "formula-presets" "snapshot" "branch-list"})
+  #{"prime" "list" "ready" "show" "create" "pipeline" "formula-presets" "snapshot"
+    "branch-list" "claim" "complete" "update" "add-dep" "add_dep" "retrieve" "blocked"
+    "stale" "count" "search" "history" "dep-tree" "claim-next" "doctor" "health"
+    "setup-check" "wisp-list" "integration-report" "prime-query"})
 
 (def unison-actions
   "Actions `blood_unison` accepts; each maps to one bloodunison subcommand."
@@ -38,12 +41,23 @@
 ;; [canonical-key alias-keys]; the aliases are the spellings the dispatcher's
 ;; `first-present` accepts for the same value.
 
-(def ^:private bankai-required
+(def bankai-required
   {"show" [[:id [:id :task :task/id]]]
+   "retrieve" [[:id [:id :task :task/id]]]
+   "claim" [[:id [:id :task :task/id]]]
+   "complete" [[:id [:id :task :task/id]]]
+   "update" [[:id [:id :task :task/id]]]
+   "history" [[:id [:id :task :task/id]]]
+   "dep-tree" [[:id [:id :task :task/id]]]
+   "add-dep" [[:id [:id :task :task/id]]
+              [:depends-on [:depends-on :depends_on :target]]]
+   "add_dep" [[:id [:id :task :task/id]]
+              [:depends-on [:depends-on :depends_on :target]]]
    "create" [[:title [:title]]]
-   "snapshot" [[:name [:name :snapshot]]]})
+   "snapshot" [[:name [:name :snapshot]]]
+   "search" [[:query [:query :q]]]})
 
-(def ^:private unison-required
+(def unison-required
   {"eval" [[:expr [:expr :expression :code]]]
    "type" [[:expr [:expr :expression :code]]]
    "hash" [[:expr [:expr :expression :code]]]
@@ -66,22 +80,45 @@
     :function
     {:name "blood_bankai"
      :description (str "Drive the BloodBankAI task store: prime the store, list and "
-                       "ready its tasks, show one task, create a task, inspect the "
-                       "pipeline and formula presets, take a snapshot, and list branches.")
+                       "ready its tasks, inspect and create tasks, run the task "
+                       "lifecycle (claim, complete, update, add-dep, dep-tree), "
+                       "search, and read health/diagnostics.")
      :parameters
      {:type "object"
       :properties
       {"action" {:type "string"
                  :enum (vec (sort bankai-actions))
-                 :description "The bloodbankai action to run: branch-list, create, formula-presets, list, pipeline, prime, ready, show, snapshot."}
+                 :description "The bloodbankai action to run."}
        "title" {:type "string"
                 :description "Title of the task to create. Required for action `create`."}
        "id" {:type "string"
-             :description "Id of the task to show. Required for action `show`."}
+             :description "Id of the task. Required for actions `show`, `retrieve`, `claim`, `complete`, `update`, `history`, `dep-tree`, `add-dep`."}
        "name" {:type "string"
                :description "Name of the snapshot to create. Required for action `snapshot`."}
        "label" {:type "string"
-                :description "Label filter for actions `list` and `ready`."}
+                :description "Label filter for actions `list`, `ready`, `claim-next`."}
+       "labels" {:type "string"
+                 :description "Comma-separated labels for `create`, `update`, `claim-next`."}
+       "description" {:type "string"
+                      :description "Body text for actions `create` and `update`."}
+       "priority" {:type "integer"
+                   :description "Priority 0..5 for actions `create` and `update`."}
+       "status" {:type "string"
+                 :description "Status filter for `list`, or status positional for `update`."}
+       "assignee" {:type "string"
+                   :description "Claim holder for `claim` and `claim-next`; filter for `list`."}
+       "depends-on" {:type "string"
+                     :description "Target task id. Required for action `add-dep`."}
+       "query" {:type "string"
+                :description "BM25 query. Required for `search`, optional for `prime-query`."}
+       "compact" {:type "boolean"
+                  :description "Project read results to id/title/status/priority/kind/assignee."}
+       "limit" {:type "integer"
+                :description "Max rows for `list`, `ready`, `search`, `prime-query`."}
+       "offset" {:type "integer"
+                 :description "Row offset for `list` and `ready`."}
+       "days" {:type "integer"
+               :description "Lookback window for action `stale`."}
        "human?" {:type "boolean"
                  :description "Render the `list` output as human-readable text instead of JSON."}
        "bin" {:type "string"

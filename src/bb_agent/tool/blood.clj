@@ -14,6 +14,7 @@
   has an action enum, and both delegate to an adapter rather than to a native
   binary argv."
   (:require [bb-agent.blood-bankai :as bankai]
+            [bb-agent.blood-bankai-ops :as ops]
             [bb-agent.blood-brain-search :as brain-search]
             [bb-agent.blood-coords :as blood-coords]
             [bb-agent.blood-file-search :as blood-file-search]
@@ -118,23 +119,52 @@
   "Validate args for the action and delegate to the adapter. Returns a receipt
   map or a ready-made error result."
   [action args]
-  (let [opts (run-opts args)]
+  (let [opts (run-opts args)
+        resolved (select-keys args [:label :labels :human? :status :assignee
+                                    :limit :offset :compact :days :description
+                                    :priority :title :query])
+        id (first-present args [:id :task :task/id])
+        filtered #(ops/filter-receipt (bankai/list-tasks (merge args resolved)) args)]
     (case action
       "prime" (bankai/prime opts)
-      "list" (bankai/list-tasks args)
-      "ready" (bankai/ready opts)
+      "prime-query" (ops/prime-query (merge args opts))
+      "list" (filtered)
+      "ready" (ops/filter-receipt (bankai/ready opts) args)
+      "blocked" (ops/filter-receipt (bankai/blocked opts) args)
+      "stale" (ops/filter-receipt (bankai/stale (merge args opts)) args)
+      "count" (if (or (some? (:status args)) (some? (:assignee args)) (seq (ops/label-args (:labels args))))
+                (let [r (ops/filter-receipt (bankai/list-tasks (merge args resolved))
+                                            (assoc args :limit nil))]
+                  (assoc r :data (when (sequential? (:data r)) {:count (count (:data r))})))
+                (bankai/count-tasks opts))
       "pipeline" (bankai/pipeline opts)
       "formula-presets" (bankai/formula-presets opts)
       "branch-list" (bankai/branch-list opts)
-      "show" (if-let [id (first-present args [:id :task :task/id])]
-               (bankai/show id opts)
-               (missing-arg "blood_bankai" action :id))
-      "create" (if-let [title (first-present args [:title])]
-                 (bankai/create! (assoc args :title title))
-                 (missing-arg "blood_bankai" action :title))
+      "wisp-list" (ops/wisp-list opts)
+      ("doctor" "health" "setup-check") (ops/query-health action opts)
+      "integration-report" (ops/query-health "integration-report" opts)
+      ("show" "retrieve") (if id (bankai/show id opts) (missing-arg "blood_bankai" action :id))
+      "claim" (if id (bankai/claim! id (assoc opts :agent (or (:assignee args) "opencrabs")))
+                   (missing-arg "blood_bankai" action :id))
+      "complete" (if id (bankai/complete! id opts) (missing-arg "blood_bankai" action :id))
+      "update" (if id (bankai/update! (merge args resolved {:id id}))
+                    (missing-arg "blood_bankai" action :id))
+      ("add-dep" "add_dep") (if-let [dep (first-present args [:depends-on :depends_on :target])]
+                  (if id (bankai/add-dep! (merge opts {:id id :depends-on dep}))
+                       (missing-arg "blood_bankai" action :id))
+                  (missing-arg "blood_bankai" action :depends-on))
+      "history" (if id (bankai/history id opts) (missing-arg "blood_bankai" action :id))
+      "dep-tree" (if id (ops/dep-tree id opts) (missing-arg "blood_bankai" action :id))
+      "claim-next" (ops/claim-next! (assoc opts :labels (:labels args) :agent (:assignee args)))
+      "search" (if-let [q (first-present args [:query :q])]
+                 (bankai/search-tasks (merge opts {:query q :limit (:limit args)}))
+                 (missing-arg "blood_bankai" action :query))
       "snapshot" (if-let [nm (first-present args [:name :snapshot])]
                    (bankai/snapshot! nm opts)
-                   (missing-arg "blood_bankai" action :name)))))
+                   (missing-arg "blood_bankai" action :name))
+      "create" (if-let [title (first-present args [:title])]
+                 (bankai/create! (assoc args :title title))
+                 (missing-arg "blood_bankai" action :title)))))
 
 (defn run-blood-bankai-tool
   "Tool handler for `blood_bankai`. Delegates to `bb-agent.blood-bankai`.
