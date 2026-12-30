@@ -22,6 +22,7 @@
             [bb-agent.episodic :as episodic]
             [bb-agent.hooks :as hooks]
             [bb-agent.model-commands :as model-commands]
+            [bb-agent.model-picker :as picker]
             [bb-agent.modes :as modes]
             [bb-agent.orchestrator :as orchestrator]
             [bb-agent.outbox :as outbox]
@@ -1116,13 +1117,17 @@
                "🔒 Operator only: tool approvals require an operator.")
              {:thread-id thread-id})
             (if-let [cmd (chat-command text)]
-              (let [reply-text (handle-chat-command
-                                cmd session-id text chat-id thread-id
-                                {:operator? is-op?})
+              (let [menu (when (and is-op? (contains? #{:models :model} cmd))
+                           (picker/command-menu cfg session-id text))
+                    reply-text (or (:text menu)
+                                   (handle-chat-command
+                                    cmd session-id text chat-id thread-id
+                                    {:operator? is-op?}))
                   sent-all (delivery/send-html!
                             telegram-cfg chat-id (tr/to-html (str (or reply-text "")))
-                            {:thread-id thread-id
-                             :reply-to-message-id (:message_id message)})
+                            (cond-> {:thread-id thread-id
+                                     :reply-to-message-id (:message_id message)}
+                              (:keyboard menu) (assoc :reply-markup (:keyboard menu))))
                   sent (first sent-all)]
               ;; B2: command replies (goals/goal/usage/autonomy…) rode a
               ;; different send path and never reached the replies ledger,

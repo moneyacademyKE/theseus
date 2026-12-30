@@ -21,8 +21,9 @@
              :text text}})
 
 (defn- run-poll
-  ([updates] (run-poll updates nil))
-  ([updates setup-fn]
+  ([updates] (run-poll updates nil nil))
+  ([updates setup-fn] (run-poll updates setup-fn nil))
+  ([updates setup-fn config-extra]
    (let [home (fs/create-temp-dir {:prefix "theseus-cmd-"})
          calls (atom [])
          stop-server
@@ -46,13 +47,14 @@
          port (:local-port (meta stop-server))]
      (try
        (spit (str (fs/path home "config.edn"))
-             (pr-str {:provider :fake
-                      :model "fake-deterministic"
-                      :telegram {:token "TESTTOKEN"
-                                 :base-url (str "http://127.0.0.1:" port)
-                                 :react-ack false
-                                 :typing-indicator false
-                                 :allowed-user-ids [owner-id]}}))
+             (pr-str (merge {:provider :fake
+                             :model "fake-deterministic"
+                             :telegram {:token "TESTTOKEN"
+                                        :base-url (str "http://127.0.0.1:" port)
+                                        :react-ack false
+                                        :typing-indicator false
+                                        :allowed-user-ids [owner-id]}}
+                            config-extra)))
        (when setup-fn (setup-fn home))
        (let [result (with-redefs [config/home (fn [] (str home))]
                       (telegram/poll-once!))]
@@ -248,3 +250,61 @@
       (is (= :fake (:provider (edn/read-string (slurp (str home "/config.edn"))))))
       (finally
         (fs/delete-tree home)))))
+
+(defn- callback-update [update-id data]
+  {:update_id update-id
+   :callback_query {:id (str "cq-" update-id)
+                    :data data
+                    :from {:id owner-id :is_bot false :first_name "moe"}
+                    :message {:message_id 90
+                              :chat {:id owner-id :type "private"}}}})
+
+(defn- api-bodies [calls uri-fragment]
+  (->> calls
+       (filter #(str/includes? (:uri %) uri-fragment))
+       (mapv #(json/parse-string (:body %) keyword))))
+
+(defn- markup-of
+  "reply_markup arrives as a JSON string on sendMessage and as an object on
+   editMessageText — both are valid Telegram payloads."
+  [body]
+  (let [m (:reply_markup body)]
+    (if (string? m) (json/parse-string m keyword) m)))
+
+(deftest model-picker-keyboard-and-taps
+  (testing "bare /models draws provider buttons; a provider tap swaps the message
+             to the model page; a model tap persists the session's model"
+    (let [{:keys [home calls]}
+          (run-poll [(dm-message 1 90 "/models")
+                     (callback-update 2 "provider:infered-router")
+                     (callback-update 3 "model:infered-router|m-two")]
+                    nil
+                    {:provider :infered-router
+                     :model "m-one"
+                     :providers {:infered-router {:base-url "http://127.0.0.1:1/v1"
+                                                  :models ["m-one" "m-two"]}}})
+          [send & _] (api-bodies calls "sendMessage")
+          markup (markup-of send)
+          [edit & _] (api-bodies calls "editMessageText")
+          edit-markup (markup-of edit)
+          session-models (fs/path home "state" "session-models")
+          selections (when (fs/exists? session-models)
+                       (mapv #(edn/read-string (slurp (str %))) (fs/list-dir session-models)))]
+      (try
+        (is (str/includes? (:text send) "Model routing")
+            "the routing body survives — the keyboard is additive")
+        (is (= ["✓ infered-router"] (mapv #(get-in % [0 :text]) (:inline_keyboard markup))))
+        (is (= "provider:infered-router" (get-in markup [:inline_keyboard 0 0 :callback_data])))
+        (is (str/includes? (:text edit) "infered-router models")
+            "the provider tap edits the same message into step 2")
+        (is (= ["✓ m-one" "m-two"] (mapv #(get-in % [0 :text]) (:inline_keyboard edit-markup))))
+        (is (= "model:infered-router|m-two"
+               (get-in edit-markup [:inline_keyboard 1 0 :callback_data])))
+        (is (seq (api-bodies calls "answerCallbackQuery")) "every tap stops the spinner")
+        (is (= [{:session/id (str "telegram-" owner-id)
+                 :provider :infered-router
+                 :model "m-two"}]
+               selections)
+            "the model tap wrote this session's selection")
+        (finally
+          (fs/delete-tree home))))))

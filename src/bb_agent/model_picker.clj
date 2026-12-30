@@ -130,24 +130,30 @@
 ;; ── menus ────────────────────────────────────────────────────────────────────
 
 (defn providers-menu
-  "Step 1: one button per provider whose name fits Telegram's payload."
+  "Step 1: one button per provider whose name fits Telegram's payload.
+   No providers means no keyboard — the text says so instead of drawing an
+   empty inline keyboard."
   [providers current-provider current-model]
   (let [ps (sort-by name (remove nil? providers))
         tappable (filterv #(<= (utf8-len (provider-callback %)) max-callback-bytes) ps)
-        current (some-> current-provider name)]
-    {:text (str "🤖 *Model routing*\n"
-                "Current: `" current " / " current-model "`\n"
-                (count tappable) " provider(s) configured.\n\n"
-                "Tap a provider below (✓ = current)."
-                (when (< (count tappable) (count ps))
-                  "\n\nSome provider names exceed Telegram's 64-byte button payload — "
-                  "use `/model <provider>/<model>`."))
-     :keyboard {:inline_keyboard
-                (mapv (fn [p]
-                        [{:text (str (when (= (name p) current) "✓ ") (name p))
-                          :callback_data (provider-callback p)}])
-                      tappable)}
-     :providers (vec tappable)}))
+        current (some-> current-provider name)
+        head (str "🤖 *Model routing*\nCurrent: `" current " / " current-model "`\n")]
+    (if (empty? ps)
+      {:text (str head "\nNo providers configured — add `:providers` to config.edn.")
+       :keyboard nil
+       :providers []}
+      {:text (str head
+                  (count tappable) " provider(s) configured.\n\n"
+                  "Tap a provider below (✓ = current)."
+                  (when (< (count tappable) (count ps))
+                    (str "\n\nSome provider names exceed Telegram's 64-byte button payload — "
+                         "use `/model <provider>/<model>`.")))
+       :keyboard {:inline_keyboard
+                  (mapv (fn [p]
+                          [{:text (str (when (= (name p) current) "✓ ") (name p))
+                            :callback_data (provider-callback p)}])
+                        tappable)}
+       :providers (vec tappable)})))
 
 (defn page-text
   "Message body for one page: heading, current, page/filter status, hint. Never
@@ -226,9 +232,10 @@
      :catalogue (count all)}))
 
 (defn command-menu
-  "Picker menu for a chat command, or nil when the command keeps its text lane.
-   Bare `/models` and bare `/model` draw step 1; `/models filter <text>` draws
-   the filtered step 2 for the provider this session already runs on."
+  "Picker additions for a chat command, or nil when the command keeps its text
+   lane as it was. Bare `/models` and bare `/model` keep their own body (the
+   routing summary / model list) and only gain the provider keyboard;
+   `/models filter <text>` draws the filtered step 2, whose body is the page."
   [cfg session-id text]
   (let [tokens (vec (remove str/blank? (str/split (str (or text "")) #"\s+")))
         cmd (first tokens)
@@ -236,7 +243,7 @@
         sel (session-selection cfg session-id)]
     (cond
       (and (contains? #{"/models" "/model"} cmd) (empty? args))
-      (providers-menu (keys (:providers cfg)) (:provider sel) (:model sel))
+      {:keyboard (:keyboard (providers-menu (keys (:providers cfg)) (:provider sel) (:model sel)))}
 
       (and (= "/models" cmd) (= "filter" (first args)) (seq (rest args)) (:provider sel))
       (model-menu cfg session-id (:provider sel) {:filter (str/join " " (rest args))})
@@ -280,7 +287,7 @@
     (when-let [tap (parse-callback (:data query))]
       (let [tcfg (:telegram cfg)
             session-id (some-> (:message query) group/session-id)]
-        (if-not (guard/callback-allowed? cfg update)
+        (if-not (guard/callback-allowed? cfg query)
           (answer! tcfg query "Not authorized")
           (case (:op tap)
             :noop (answer! tcfg query "Page indicator")

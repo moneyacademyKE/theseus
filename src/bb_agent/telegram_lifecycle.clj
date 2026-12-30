@@ -18,6 +18,7 @@
             [bb-agent.doctor :as doctor]
             [bb-agent.what-changed :as what-changed]
             [bb-agent.log-cap :as log-cap]
+            [bb-agent.model-picker :as model-picker]
             [bb-agent.outbox :as outbox]
             [bb-agent.pending-turns :as pending-turns]
             [bb-agent.plan :as plan]
@@ -307,6 +308,7 @@
 
                      (:callback_query u)
                      (or (intake/handle-delight-callback! @live-cfg bot u)
+                         (model-picker/handle-callback! @live-cfg u)
                          (approval-ui/handle-callback! @live-cfg u))))
                  (mark-done! seen processed [u])))))))
      (when-not async?

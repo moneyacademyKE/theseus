@@ -178,6 +178,9 @@
   (with-redefs [commands/advertised-model-ids (fn [_ _] ["one" "two"])]
     (let [cfg (config)]
       (is (some? (picker/command-menu cfg "telegram-1" "/models")))
+      (is (some? (:keyboard (picker/command-menu cfg "telegram-1" "/models"))))
+      (is (nil? (:text (picker/command-menu cfg "telegram-1" "/models")))
+          "bare /models keeps its own routing body; only the keyboard is added")
       (is (some? (picker/command-menu cfg "telegram-1" "/model")))
       (is (nil? (picker/command-menu cfg "telegram-1" "/models default a b")))
       (is (nil? (picker/command-menu cfg "telegram-1" "/models clear-fallback")))
@@ -208,6 +211,22 @@
                   delivery/answer-callback-query! (fn [_ _ text] (swap! answers conj text))]
       (is (true? (picker/handle-callback! (config) (tap "provider:opencrabs"))))
       (is (= ["Not authorized"] @answers)))))
+
+(deftest handle-callback-authorizes-the-real-clicker-query
+  ;; The guard takes the callback_query map, not the update envelope: passing
+  ;; the envelope reads every actor as anonymous and refuses the owner.
+  (let [answers (atom []) saved (atom [])]
+    (with-redefs [commands/advertised-model-ids (constantly nil)
+                  model/load-session-model (constantly nil)
+                  model/save-session-model! (fn [& args] (swap! saved conj args))
+                  delivery/answer-callback-query! (fn [_ _ text] (swap! answers conj text))
+                  delivery/edit-message-text! (fn [& _] nil)]
+      (is (true? (picker/handle-callback!
+                  (assoc (config) :telegram {:allowed-user-ids [1608111860]})
+                  (tap "provider:opencrabs")))
+          "an allowlisted clicker reaches the picker")
+      (is (= 1 (count @saved)) "the one-model provider switches")
+      (is (not-any? #(= "Not authorized" %) @answers)))))
 
 (deftest provider-tap-edits-the-message-into-the-model-picker
   (picker/clear-rendered!)
