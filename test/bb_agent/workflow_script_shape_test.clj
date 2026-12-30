@@ -65,3 +65,67 @@
         (is (= :error (:status res)))
         (is (false? (:executed? res)))
         (is (str/includes? (:error/message res) "multi-line"))))))
+
+(deftest preflight-rejects-broken-or-forbidden-scripts-before-any-tool-fires
+  (let [calls (atom [])
+        cfg {:workflow/call-tool (fn [nm args]
+                                   (swap! calls conj [nm args])
+                                   {:status :ok :output "ok" :stdout "ok" :exit/code 0})}
+        script (str "(call-tool! \"shell\" {:cmd \"echo first\"})\n"
+                    "(let [x 1]")
+        res (workflow/run-workflow! {:script script} cfg)]
+    (is (= :error (:status res)))
+    (is (= false (:executed? res)))
+    (is (= 0 (:tool-calls res)))
+    (is (empty? @calls))
+    (is (str/includes? (:error/message res) "Unclosed")))
+  (doseq [expr ["(slurp \"data.txt\")"
+                "(spit \"data.txt\" \"x\")"
+                "(Thread/sleep 1)"
+                "(Long/parseLong \"1\")"
+                "(java.util.regex.Pattern/quote \"a\")"]]
+    (let [calls (atom [])
+          cfg {:workflow/call-tool (fn [nm args]
+                                     (swap! calls conj [nm args])
+                                     {:status :ok :output "ok" :stdout "ok" :exit/code 0})}
+          script (str "(call-tool! \"shell\" {:cmd \"echo first\"})\n" expr)
+          res (workflow/run-workflow! {:script script} cfg)]
+      (is (= :error (:status res)) expr)
+      (is (= :forbidden (:error/kind res)) expr)
+      (is (= false (:executed? res)) expr)
+      (is (empty? @calls) expr)))
+  (let [res (workflow/run-workflow! {:script "(quote (slurp \"data.txt\"))"} {})]
+    (is (= :ok (:status res))
+        "quoted data mentioning a denied fn is not a forbidden call")))
+
+(deftest sh-argv-helpers-quote-safely-and-normalize
+  (let [calls (atom [])
+        cfg {:cwd "/Users/moe/theseus/theseus"
+             :workflow/call-tool (fn [nm args]
+                                   (swap! calls conj [nm args])
+                                   {:status :ok :stdout "ok\n" :stderr "" :exit/code 0})}
+        script (str "[(sh-argv [\"bb\" \"rsi\" \"cycle\" \"--label\" \"a b|c\"] {:cwd cwd})\n"
+                    " (bb-cmd [\"lint\"] {:cwd cwd})\n"
+                    " (git-cmd [\"status\" \"--short\"] {:cwd cwd})]")
+        res (workflow/run-workflow! {:script script} cfg)]
+    (is (= :ok (:status res)) (:error/message res))
+    (is (= 3 (count @calls)))
+    (is (= "bb rsi cycle --label 'a b|c'" (:cmd (second (first @calls)))))
+    (is (= "/Users/moe/theseus/theseus" (:cwd (second (first @calls)))))
+    (is (= "bb lint" (:cmd (second (second @calls)))))
+    (is (= "git status --short" (:cmd (second (nth @calls 2)))))
+    (is (every? #(and (:ok? %) (= 0 (:exit %)) (= "ok\n" (:stdout %))) (:result res)))))
+
+(deftest sh-argv-failure-respects-allow-fail
+  (let [stub (fn [_ _] {:status :error :stdout "" :stderr "boom"
+                         :exit/code 2 :error/message "Shell command failed"})
+        cfg {:workflow/call-tool stub}
+        allowed (workflow/run-workflow! {:script "(sh-argv [\"false\"] {:allow-fail? true})"} cfg)
+        raised (workflow/run-workflow! {:script "(sh-argv [\"false\"])"} cfg)]
+    (is (= :ok (:status allowed)))
+    (is (= false (:ok? (:result allowed))))
+    (is (= 2 (:exit (:result allowed))))
+    (is (= "boom" (:stderr (:result allowed))))
+    (is (= :error (:status raised)))
+    (is (str/includes? (:error/message raised) "exit 2"))
+    (is (str/includes? (:error/message raised) "boom"))))

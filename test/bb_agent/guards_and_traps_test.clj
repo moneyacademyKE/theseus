@@ -12,7 +12,8 @@
         (doseq [needle [":codemode-lock" ":mode-fence" ":shell-batch-gate"
                         ":repl-gate" "sh-many" "edit-many" "t/read-file"
                         "`discover_tools` cannot unlock" "denial is a receipt"
-                        ":args" "edit_file"]]
+                        ":args" "edit_file" "sh-argv" "bb-cmd" "git-cmd"
+                        "Workflow parse failed" "sandbox denies direct"]]
           (is (str/includes? blk needle)
               (str "missing " needle " in " mode " prompt block"))))))
   (is (nil? (wf-helpers/codemode-prompt-block {:tools/mode :classic}))))

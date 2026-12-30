@@ -326,7 +326,9 @@
    primitives. Returns {:tool/name \"run_workflow\" :status :ok/:error ...}."
   [{:keys [script args description timeout-ms timeout_ms keep-sessions?]} cfg]
   (let [t0 (System/currentTimeMillis)
-        shape-err (wf-helpers/long-single-line-script-error (str script))]
+        healed-script (heal-invalid-string-escapes (str script))
+        shape-err (wf-helpers/long-single-line-script-error (str script))
+        preflight-err (wf-helpers/preflight-script healed-script)]
     (cond
       (pos? (long (or (:workflow/depth cfg) 0)))
       {:tool/name "run_workflow"
@@ -345,6 +347,15 @@
        :status :error
        :executed? false
        :error/message shape-err}
+
+      preflight-err
+      {:tool/name "run_workflow"
+       :status :error
+       :executed? false
+       :tool-calls 0
+       :error/kind (:kind preflight-err)
+       :error/message (:message preflight-err)
+       :hint (:hint preflight-err)}
 
       :else
       (let [parent-out *out*
@@ -492,7 +503,6 @@
                                     'parallel parallel-fn
                                     'pipeline pipeline-fn}
                                    helper-bindings)})
-            healed-script (heal-invalid-string-escapes (str script))
             delim-err (wf-helpers/check-delimiters healed-script)
             stdout-buf (StringWriter.)
             fut (future

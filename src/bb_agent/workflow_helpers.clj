@@ -3,6 +3,7 @@
    scripts (ADRs 0246, 0247, 0251) plus compact prompt-block generation."
   (:require [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-changes :as graph-changes]
+            [edamame.core :as edamame]
             [bb-agent.workflow-kit :as wf-kit]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -213,6 +214,91 @@
             val))
     val))
 
+(def ^:private forbidden-workflow-symbols
+  '#{slurp spit load-file eval requiring-resolve resolve
+     Thread/sleep Long/parseLong java.util.regex.Pattern/quote})
+
+(defn- forbidden-workflow-call
+  "Return the first statically forbidden invocation head in `forms`.
+   Skips quoted forms so prose/data mentioning a denied fn is not rejected."
+  [forms]
+  (loop [stack (vec (reverse forms))]
+    (when-let [form (first stack)]
+      (let [more (rest stack)]
+        (cond
+          (and (seq? form) (= 'quote (first form)))
+          (recur more)
+
+          (and (seq? form) (symbol? (first form))
+               (contains? forbidden-workflow-symbols (first form)))
+          (first form)
+
+          (coll? form)
+          (recur (into more (reverse form)))
+
+          :else
+          (recur more))))))
+
+(defn parse-script-forms
+  "Parse an entire workflow script before any form can fire a tool."
+  [s]
+  (try
+    {:forms (vec (edamame/parse-string-all (str s)
+                                           {:all true
+                                            :auto-resolve {:current 'user}
+                                            :readers (fn [_] identity)}))}
+    (catch Exception e
+      (let [d (or (ex-data e) {})
+            ln (long (or (:line d) 1))
+            col (long (or (:column d) 1))
+            msg (or (:message d) (.getMessage e) (str (class e)))
+            hint (long-line-script-advice s msg)]
+        {:error {:kind :parse
+                 :message (str "Workflow parse failed at line " ln ", col " col ": " msg hint)
+                 :hint hint}}))))
+
+(defn preflight-script
+  "Reject delimiter errors, unparsable forms, and forbidden direct calls
+   before SCI evaluation begins (no partial tool side effects)."
+  [s]
+  (if-let [delim-err (check-delimiters s)]
+    {:kind :delimiter
+     :message delim-err
+     :hint (long-line-script-advice s delim-err)}
+    (let [parsed (parse-script-forms s)]
+      (if-let [err (:error parsed)]
+        err
+        (if-let [sym (forbidden-workflow-call (:forms parsed))]
+          (let [msg (str "run_workflow sandbox denies direct `" sym "` calls. "
+                         "Use (t/read-file {:path ...}), (t/write-file ...), "
+                         "(t/shell ...), (sh-argv [...]), or (sh-many [...] cwd).")]
+            {:kind :forbidden :message msg :hint msg})
+          nil)))))
+
+(def ^:private safe-shell-arg-re #"^[A-Za-z0-9_./:=@%+-]+$")
+
+(defn shell-quote-arg
+  "Quote one argv element for POSIX shell consumption, avoiding inline
+   shell-escaping inside workflow :script strings."
+  [x]
+  (let [s (str x)]
+    (if (re-matches safe-shell-arg-re s)
+      s
+      (str "'" (str/replace s "'" "'\\''") "'"))))
+
+(defn normalize-shell-result
+  "Normalize a `shell` tool result into the argv-helper receipt shape."
+  [cmd res]
+  (let [res (or res {})
+        ok? (= :ok (:status res))
+        stderr (or (:stderr res) (when-not ok? (:error/message res)) "")]
+    {:cmd cmd
+     :exit (or (:exit/code res) (:exit res))
+     :stdout (or (:stdout res) "")
+     :stderr stderr
+     :ok? ok?
+     :status (:status res)}))
+
 (def guards-and-traps-block
   "Shared guards-and-traps register injected into both :hybrid and :codemode
    prompt blocks so LLMs see the denial seams before burning a round on them."
@@ -221,10 +307,11 @@
        "- `:mode-fence`: `:codemode` advertises only `plan` + `run_workflow`; `:hybrid` allows direct `shell`/`edit_file`/`read_file` alongside `run_workflow`. Trust `## TURBO CODE MODE` in the harness block instead of probing a locked tool.\n"
        "- `:shell-batch-gate`: after 4 single-command `shell` calls, batch with `shell {:commands [...]}` or `run_workflow`.\n"
        "- `:repl-gate`: production `.clj`/`.cljc`/`.cljs`/`.bb` edits (including batched `:files`) require a substantive `repl_eval` first; test files are exempt.\n"
-       "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, and nested `run_workflow`; use `t/read-file`, `t/write-file`, `t/shell`, `t/repl-eval`. For scratch file I/O use paths under the repo or `~/.opencrabs/state/tmp`; `/tmp` is denied as an unsafe path.\n"
+       "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, and nested `run_workflow` (`sandbox denies direct <sym>`); use `t/read-file`, `t/write-file`, `t/shell`, `t/repl-eval`. For scratch file I/O use paths under the repo or `~/.opencrabs/state/tmp`; `/tmp` is denied as an unsafe path.\n"
        "- EDIT-SHAPE/ANCHOR: inside `run_workflow` use `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`; every entry needs `:path`. Re-read before matching `old_text`.\n"
        "- BIG CONTENT: put large strings or payloads in `run_workflow`'s `:args` map and reference `args` from `:script` (no Clojure escaping), or call `edit_file` / `t/edit-file` directly with `:path`.\n"
-       "- `DELIM/SYNTAX`: keep `:script` short, multi-line and non-empty; prefer `sh-many`/`edit-many`.\n"
+       "- `DELIM/SYNTAX`: the whole `:script` is parsed before any tool fires (`Workflow parse failed` = zero inner tool calls); keep it short and multi-line, prefer `sh-many`/`edit-many`/`sh-argv`.\n"
+       "- SHELL-ARGV: prefer `(sh-argv [\"bb\" \"lint\"] {:cwd cwd})`, `(bb-cmd [\"lint\"] {:cwd cwd})`, or `(git-cmd [\"status\" \"--short\"] {:cwd cwd})` over hand-quoted shell strings. For a real pipeline, call `(t/shell {:cmd ... :cwd cwd})` explicitly.\n"
        "- A denial is a receipt naming the working form — switch to it in the same turn.\n"))
 
 (defn codemode-prompt-block
@@ -265,6 +352,7 @@
          "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])` | `(check-syntax [p])`\n"
          "- `(lint-changed dir)` (~150ms) | `(test-file p)` / `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
          "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
+         "- `(sh-argv [\"bb\" \"lint\"] {:cwd cwd})` | `(bb-cmd [\"lint\"] {:cwd cwd})` | `(git-cmd [\"status\" \"--short\"] {:cwd cwd})` — argv vectors, shell-quoted safely; pass `{:allow-fail? true}` for expected nonzero exits.\n"
          "Core `t/*` signatures:\n"
          "- `(t/read-file {:path p :start_line 1 :end_line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
          "- `(t/shell {:cmd \"...\" :cwd dir :timeout-ms 30000 :background false})` | `(t/shell {:commands [\"cmd1\" \"cmd2\"] :cwd dir})` | `(sh-many [\"cmd1\" \"cmd2\"] dir)` | `(t/job-output {:job_id id})` | `(t/job-kill {:job_id id})`\n"
@@ -296,6 +384,36 @@
                        (into {}
                              (map vector paths
                                   (parallel-fn paths #(call-tool-fn "read_file" {:path (str %)})))))
+        sh-argv-fn (fn sh-argv-fn
+                     ([argv] (sh-argv-fn argv {}))
+                     ([argv opts]
+                      (let [opts (or opts {})
+                            argv-vec (when (and (coll? argv) (not (map? argv)))
+                                       (mapv str argv))]
+                        (when-not (seq argv-vec)
+                          (throw (ex-info "sh-argv requires a non-empty argv vector of command parts."
+                                          {:argv argv})))
+                        (let [cmd (str/join " " (map shell-quote-arg argv-vec))
+                              call-opts (assoc (dissoc opts :allow-fail?)
+                                               :cmd cmd
+                                               :cwd (str (or (:cwd opts) (:cwd cfg) ".")))
+                              res (call-tool-fn "shell" call-opts)
+                              norm (normalize-shell-result cmd res)]
+                          (if (or (:allow-fail? opts) (:ok? norm))
+                            norm
+                            (throw (ex-info
+                                    (str "Shell command failed (exit " (:exit norm) "): " (:cmd norm)
+                                         (when (not-empty (:stderr norm))
+                                           (str " | " (:stderr norm))))
+                                    (assoc norm :tool/name "shell"))))))))
+        bb-cmd-fn (fn bb-cmd-fn
+                    ([args] (bb-cmd-fn args {}))
+                    ([args opts]
+                     (sh-argv-fn (into ["bb"] (map str args)) opts)))
+        git-cmd-fn (fn git-cmd-fn
+                     ([args] (git-cmd-fn args {}))
+                     ([args opts]
+                      (sh-argv-fn (into ["git"] (map str args)) opts)))
         sh-many-fn (fn sh-many-fn
                      ([cmds] (sh-many-fn cmds nil))
                      ([cmds cwd]
@@ -469,6 +587,9 @@
                                  :check-delimiters-fn check-delimiters})
      {'read-many read-many-fn
       'sh-many sh-many-fn
+      'sh-argv sh-argv-fn
+      'bb-cmd bb-cmd-fn
+      'git-cmd git-cmd-fn
       'grep-many grep-many-fn
       'edit-many edit-many-fn
       'inspect-repo inspect-repo-fn

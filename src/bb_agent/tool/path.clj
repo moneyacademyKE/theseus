@@ -263,8 +263,8 @@
     (str " — pass `:path` on the call, or on every entry of `:files` "
          "(e.g. `edit-many [{:path p :old a :new b}]` / "
          "`t/edit-file {:path p :old a :new b}`).")
-    (str " — pass `:path` on the call (use `t/read-file` / `t/write-file` "
-         "inside `run_workflow`).")))
+    (str " — pass `:path` on the call (inside `run_workflow` use "
+         "`t/read-file` / `t/write-file` / `edit-many` with `:path` on every entry).")))
 
 (defn checked-read-path [tool-name path]
   (cond
