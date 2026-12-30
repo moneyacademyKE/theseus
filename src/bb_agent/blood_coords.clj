@@ -228,7 +228,11 @@
     (let [{:keys [files_scanned refs_checked ok_count unsupported_count unsupported]} (:data receipt)
           hdr (str "blood-coords [" (name (:engine receipt)) "]: scanned "
                    files_scanned " files, " refs_checked " refs checked, "
-                   ok_count " ok, " unsupported_count " unsupported")
+                   ok_count " ok, " unsupported_count " unsupported"
+                   "\n  scope: every extracted ref is resolved; this adapter applies no "
+                   "EXTERNAL / UNDECIDABLE / OUTSIDE-INDEX taxonomy, so ok_count is NOT "
+                   "comparable to `bb coords` resolved and unsupported rows are NOT "
+                   "DANGLING rows. Verdict: `bb coords`. Speed: `--fast`.")
           shown (take 25 unsupported)]
       (if (empty? shown)
         hdr
