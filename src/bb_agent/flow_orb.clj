@@ -17,7 +17,14 @@
    `sprite-*` is the ASCII port: a ring of four glyphs per state, with a
    rotating window producing frames. Every glyph is a single BMP char, so a
    block stays rectangular in a monospace run. Pure data and pure functions:
-   no IO, no clock, no Telegram."
+   no IO, no clock, no Telegram.
+
+   The frame IS WIRED: `telegram-delight/phase-line` leads the live card header
+   with `sprite-line`, framed by ENTRY COUNT. Deliberately not built: a
+   wall-clock or edit-count frame (either one makes the payload differ on its
+   own, which defeats the `:last-sent-html` dedup gate in `telegram-flow` and
+   converts one quiet turn into an edit flood), and a per-state frame table
+   (nine 4-glyph rings plus `mod` is the same information)."
   (:require [clojure.string :as str]))
 
 (def states
@@ -55,7 +62,49 @@
    "plan"            :shaping
    "beads_task"      :shaping
    "escalate"        :shaping
-   "generate_image"  :shaping})
+   "generate_image"  :shaping
+
+   ;; Measured against `bb-agent.tools/definitions` (46 advertised tools): the
+   ;; table above stopped at 30 rows, so every tool added after it rendered as
+   ;; the generic ⚙️ "Tinkering with X…" and the card went grey for whole turns.
+   ;; A new tool must be given a row -- `every-registered-tool-wears-an-orb`
+   ;; fails the build when one is advertised without one.
+   ;; reading / inspecting
+   "git_status"         :searching
+   "git_log"            :searching
+   "git_diff"           :searching
+   "read_session_turns" :searching
+   "blood_file_search"  :searching
+   "blood_brain_search" :searching
+   "blood_session_scan" :searching
+   "blood_usage_stats"  :searching
+   "blood_coords"       :searching
+   ;; wiring to something else: a peer agent, a job that has to be read back
+   "a2a_task"      :connecting
+   "blood_unison"  :working
+   "job_output"    :working
+   "blood_shell_lexer" :working
+   ;; process control: something is being stopped or worked out
+   "job_kill"           :solving
+   "blood_unison_repl"  :solving
+   ;; batch and delegation: many hops in one call
+   "run_recipe"     :weaving
+   "spawn_subagent" :weaving
+   ;; producing an artefact that leaves the machine
+   "telegram_media"   :composing
+   "telegram_send_file" :composing
+   "web_send_file"      :composing
+   "tg_userbot"         :composing
+   "blackboard_ops"     :composing
+   ;; shaping the plan, the capability set, or the look
+   "beads"         :shaping
+   "blood_bankai"  :shaping
+   "skill_manage"  :shaping
+   "taste_profile" :shaping
+   ;; holding the wire open for the next message: the poll loop is the one thing
+   ;; that genuinely IS the listening state, which the table previously had no
+   ;; way to reach
+   "telegram_poll" :listening})
 
 (defn phase-of
   "Tool name -> orb state, or nil for an unmapped tool. Callers fall through to
@@ -220,10 +269,12 @@
                (format "%-10s %s" (name p) (sprite-strip p n))))))
 
 (comment
-  ;; Frame source, if this ever gets wired into a live card: bucket wall-clock
-  ;; off the turn's started-ms, e.g.
-  ;;   (int (/ (- (System/currentTimeMillis) started-ms) 400))
-  ;; NEVER derive the frame from :edit-count. A frame that changes the payload
-  ;; defeats the :last-sent-html dedup gate, which forces an edit, which bumps
-  ;; the counter, forever. That loop is a flood generator.
+  ;; Frame source, as wired: ENTRY COUNT, passed by `telegram-delight/phase-line`
+  ;;   (orb/sprite-line phase (count entries))
+  ;; NEVER wall-clock, and NEVER :edit-count. A frame that changes the payload on
+  ;; its own defeats the :last-sent-html dedup gate, which forces an edit, which
+  ;; bumps the counter, forever. That loop is a flood generator -- and a
+  ;; wall-clock frame has the same effect without the counter: every tick renders
+  ;; differently, so every tick edits. Entry count only moves when a real tool
+  ;; call happened, and that already forced the edit: the orb animates for free.
   (contact-sheet 4))
