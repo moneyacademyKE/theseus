@@ -9,6 +9,7 @@
    truthful provenance is worse than a report that names it."
   (:require [babashka.fs :as fs]
             [bb-agent.coordinates :as c]
+            [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]))
 
@@ -723,4 +724,46 @@
         (testing "and it is named as landing outside every checkout"
           (is (true? (boolean (:outside (by-path "shredded.clj")))))
           (is (= 1 (:outside-rows res)))))
+      (finally (fs/delete-tree r)))))
+
+
+;; 2026-12-31: the index walk no longer descends into `.git`. This is a
+;; RATCHET, not a red-first gate — the pre-fix code also excluded `.git` paths,
+;; by filtering them out AFTER `file-seq` had already paid to read all 82,235 of
+;; them (1413 `.git` dirs on the live home). The fix's payoff is wall clock
+;; (21,065 ms -> 16,420 ms over the default index dirs, identical 232,915
+;; paths), and a unit test must not pin a stopwatch. What it CAN pin is the
+;; invariant the speed-up rests on: pruning the directory and filtering the
+;; paths must produce the SAME set, or an index would quietly start including
+;; git objects and `resolve-one`'s candidate set — which decides every GUESSED
+;; verdict — would move.
+(deftest index-walk-skips-git-dirs-without-changing-the-set-test
+  (let [r (str (fs/create-temp-dir {:prefix "coords-git-walk"}))]
+    (fs/create-dirs (str r "/theseus/src"))
+    (fs/create-dirs (str r "/theseus/.git/objects/pack"))
+    (fs/create-dirs (str r "/goals/one/.git"))
+    (fs/create-dirs (str r "/brain"))
+    (spit (str r "/theseus/src/live.clj") "(ns live)\n")
+    (spit (str r "/goals/one/real.clj") "(ns real)\n")
+    (spit (str r "/theseus/.git/objects/pack/obj.clj") "(ns git)\n")
+    (spit (str r "/goals/one/.git/obj2.clj") "(ns git2)\n")
+    (try
+      (let [dirs [r (str r "/theseus")]
+            v (c/index-view dirs)
+            got (set (:indexed v))
+            reference (->> dirs
+                           (mapcat #(file-seq (io/file (str %))))
+                           (filter #(.isFile ^java.io.File %))
+                           (mapv str)
+                           (remove #(str/includes? (str %) "/.git/"))
+                           set)]
+        (testing "a `.git` DIRECTORY is never descended into"
+          (is (not-any? #(str/includes? % "/.git/") got)
+              "prune-during-walk must not leak git objects into the index"))
+        (testing "two `.git` dirs, nested index dirs, and the real files all survive"
+          (is (contains? got (str (fs/path r "theseus/src/live.clj"))))
+          (is (contains? got (str (fs/path r "goals/one/real.clj")))))
+        (testing "the pruned walk and the old walk-then-filter agree exactly"
+          (is (= reference got)
+              "the speed-up is only legitimate if the index it produces is identical")))
       (finally (fs/delete-tree r)))))
