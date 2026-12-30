@@ -599,13 +599,14 @@
   (let [now (or now (java.time.Instant/now))
         since (iso-day (.minus now (* 7 24 3600) java.time.temporal.ChronoUnit/SECONDS))
         seen (load-seen-rows)
-        found (->> (for [q (queries (config/load-config))
-                         :when (or force? (not (recent-zero-attempt? q {})))]
-                     (let [hits (search-fn {:query q :since since :limit 10})]
-                       (when (and (empty? hits) (not dry-run?))
-                         (record-attempt! {:target q :kind :query :outcome :zero :detail (str "since=" since)}))
-                       hits))
-                   (apply concat)
+        hits (vec (for [q (queries (config/load-config))
+                        :when (or force? (not (recent-zero-attempt? q {})))]
+                    (let [h (search-fn {:query q :since since :limit 10})]
+                      (when (and (empty? h) (not dry-run?))
+                        (record-attempt! {:target q :kind :query :outcome :zero :detail (str "since=" since)}))
+                      h)))
+        all-hits (vec (apply concat hits))
+        found (->> all-hits
                    ;; Within one pass the id is the better key too: two queries
                    ;; can return the same repo under two spellings.
                    (dedupe-by #(or (:id %) (str/lower-case (str (:full-name %)))))
@@ -668,7 +669,21 @@
                       (when (seq unreviewed)
                         {:unreviewed unreviewed}))]
     (spit (str path) (digest-markdown found {:since since}))
-    (when-not dry-run? (save-seen! (merge-seen seen found)))
+    ;; Seed immutable ids into legacy name-only rows using hits search ALREADY
+    ;; returned, then merge only the genuinely new finds. No name guessing,
+    ;; no duplicate rows, no extra API calls.
+    (when-not dry-run?
+      (let [ids-by-name (into {} (keep (fn [h]
+                                         (when (:id h)
+                                           [(str/lower-case (str (:full-name h))) (:id h)]))
+                                       all-hits))
+            seeded (mapv (fn [r]
+                           (if (and (nil? (:id r))
+                                    (get ids-by-name (row-name r)))
+                             (assoc r :id (get ids-by-name (row-name r)))
+                             r))
+                         seen)]
+        (save-seen! (merge-seen seeded found))))
     result))
 
 ;; ---------- propose ----------

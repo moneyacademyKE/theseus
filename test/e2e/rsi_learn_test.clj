@@ -639,6 +639,32 @@
       (is (= 99 (:id (first rows))) "the id survives normalization, or nothing downstream can use it")
       (is (= "someone/x" (:full-name (first rows)))))))
 
+(deftest fetch-seeds-ids-into-legacy-seen-rows-test
+  ;; 2026-12-30 (bd-9f24): the ledger held 177 name-only rows, so a rename
+  ;; could slip through unseen. Search already returns the immutable GitHub id
+  ;; for those very rows when they surface as hits; that fact belongs in the
+  ;; seen ledger, with no crawl and no name guessing.
+  (let [home (temp-home!)
+        rows (vec (for [i (range 3)]
+                    {:name (str "someone/seen-" i) :id nil}))
+        _ (fs/create-dirs (str home "/state/rsi/learn"))
+        _ (spit (str home "/state/rsi/learn/seen.edn") (pr-str rows))
+        hits [{:full-name "someone/seen-0" :id 101 :pushed-at "2026-12-29T00:00:00Z"}
+              {:full-name "someone/new-repo" :id 202 :pushed-at "2026-12-30T00:00:00Z"}]]
+    (with-redefs [bb-agent.config/home (constantly home)]
+      (let [{:keys [new]} (learn/fetch! {:now now :search-fn (fn [_] hits)
+                                        :readme-fn (fn [_] "readme")})]
+        (is (= 1 new) "only the genuinely new repo enters today's digest")
+        (let [after (learn/load-seen-rows)
+              by-name (into {} (map (juxt :name :id) after))]
+          (is (= 101 (get by-name "someone/seen-0"))
+              "the name-only row gains the immutable id search already returned")
+          (is (nil? (get by-name "someone/seen-1"))
+              "unseen legacy rows stay untouched — no crawl, no invented ids")
+          (is (= 202 (get by-name "someone/new-repo"))
+              "the new find is recorded with its id")
+          (is (= 4 (count after)) "no duplicate rows were added"))))))
+
 (deftest seen-identity-is-a-predicate-not-a-migration-test
   ;; Reached through `resolve` on purpose. A direct reference to a symbol that
   ;; does not exist yet aborts the whole namespace at analysis, so no test in
