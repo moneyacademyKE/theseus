@@ -3,7 +3,8 @@
    runtime-registered literal secrets (API keys, bot tokens, HMAC secrets,
    A2A tokens) so custom credentials are scrubbed before reaching the LLM,
    session history, or error logs."
-  (:require [clojure.string :as str]
+  (:require [bb-agent.blood-redact :as blood-redact]
+            [clojure.string :as str]
             [clojure.walk :as walk]))
 
 (def ^:private min-registered-secret-len 8)
@@ -76,17 +77,28 @@
       (let [^String lo (str/lower-case s)]
         (boolean (some #(>= (.indexOf lo ^String %) 0) ci-prefilter-needles)))))
 
+(defn redact-patterns-clj
+  "Pure-Clojure fallback scrubbing the 11 fixed `secret-patterns` with sound
+   JVM String.indexOf prefilters (ADR 0105)."
+  [^String text]
+  (if (and (pos? (.length text)) (has-secret-anchor? text))
+    (reduce (fn [acc pat] (str/replace acc pat "<REDACTED-SECRET>"))
+            text
+            secret-patterns)
+    text))
+
 (defn redact-secrets
   "Scrub both known secret regex patterns and runtime-registered literal
-   secrets from string s. Short-circuits on clean text via sound JVM
-   String.indexOf prefilters (ADR 0105)."
+   secrets from string s. Uses native `libblood_redact.dylib` via FFI when
+   available, falling back transparently to `redact-patterns-clj`."
   [s]
   (when (some? s)
     (let [^String text (if (string? s) s (str s))
-          step1 (if (and (pos? (.length text)) (has-secret-anchor? text))
-                  (reduce (fn [acc pat] (str/replace acc pat "<REDACTED-SECRET>"))
-                          text
-                          secret-patterns)
+          step1 (if (pos? (.length text))
+                  (or (when (blood-redact/available?)
+                        (try (blood-redact/redact-string text)
+                             (catch Throwable _ nil)))
+                      (redact-patterns-clj text))
                   text)
           literals (:sorted @registered-secrets)]
       (if (empty? literals)

@@ -362,6 +362,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0339 — Retire Unwired BloodUnison Policy Shadows & `go-sqlite3` Pod (`v2.151.0`)](adr/0339-v2-151-0-retire-unwired-bloodunison-policies-and-sqlite-pod.md)
 - [ADR 0340 — Retire Legacy `blood_repl` (Consolidated onto Marrow) & Dead `blood_usage_stats` (`v2.152.0`)](adr/0340-v2-152-0-retire-blood-repl-and-blood-usage-stats.md)
 - [ADR 0341 — Native Blood Wave 3 Component Replacements: `blood-file-list`, `blood-brain-search` & `blood-session-scan` (`v2.153.0`)](adr/0341-v2-153-0-blood-component-replacements-wave3.md)
+- [ADR 0342 — Wave 4 In-Process Blood `--cdylib` + `babashka.ffi 0.2.4` Engines: `clj_delims`, `shell_lexer` & `redact` (`v2.154.0`)](adr/0342-v2-154-0-blood-cdylib-in-process-ffi-engines.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

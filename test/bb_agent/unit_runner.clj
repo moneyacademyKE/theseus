@@ -153,6 +153,7 @@
             [bb-agent.blood-file-list-test]
             [bb-agent.blood-brain-wiring-test]
             [bb-agent.blood-session-scan-wiring-test]
+            [bb-agent.blood-redact-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -463,6 +464,7 @@
                      'bb-agent.blood-file-list-test
                      'bb-agent.blood-brain-wiring-test
                      'bb-agent.blood-session-scan-wiring-test
+                     'bb-agent.blood-redact-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test

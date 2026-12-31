@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.154.0 - 2026-12-31
+
+### Added — Wave 4 In-Process Blood `--cdylib` + `babashka.ffi 0.2.4` Engines (ADR 0342)
+
+- **`libblood_clj_delims.dylib` in-process FFI (`blood_clj_delims.clj`, `clj_delims.clj`).** Exported `@export("blood_clj_delims_diagnose")` in `/Users/moe/blood-clj-delims`, wired in-process via `babashka.ffi` (**`0.0127 ms/call`** on <1 KB — **`267×` faster than CLI**, **`62×` faster than Babashka** on `core.clj`), and dropped the 20 KB floor when `.dylib` is present so native Blood checks every Clojure edit.
+- **`libblood_shell_lexer.dylib` in-process FFI (`blood_shell_lexer.clj`).** Exported `@export("blood_shell_lex")` in `/Users/moe/blood-shell-lexer`, wired in-process via `babashka.ffi` (`:engine :blood :transport :ffi`, **`0.0370 ms/call`** — **`94×` faster than CLI**) with clean CLI/Babashka fallbacks.
+- **`libblood_redact.dylib` in-process FFI (`blood_redact.clj`, `redact.clj`).** Created `/Users/moe/blood-redact` (`--release --emit cdylib`), single-pass anchor bitmask + exact 11-pattern byte scanner with zero-copy `identical?` return on clean strings and **`40.43×` speedup** on 100 KB dirty tool output (`0.664 ms` vs `26.84 ms` Clojure), 52-case byte-for-byte parity.
+- **Rostered `test/bb_agent/blood_redact_test.clj` (`431/431`).**
+
 ## v2.153.0 - 2026-12-31
 
 ### Added & Replaced — Native Blood Wave 3 Component Replacements: `blood-file-list`, `blood-brain-search`, and `blood-session-scan` (ADR 0341)

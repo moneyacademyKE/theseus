@@ -105,15 +105,22 @@
 (defn diagnose-delimiters
   "Pure O(N) lexical delimiter stack scanner over Clojure `source`.
    Returns `{:ok? true}` or `{:ok? false :kind kw :line L :col C ...}`.
-   Delegates to the native Blood `blood-clj-delims` kernel only for large
-   sources `(>= (count s) 20000)` when the binary is available, falling back
+   When the native Blood FFI library is available (`blood-clj-delims/ffi-available?`),
+   delegates all non-empty inputs directly in-process. Otherwise delegates to the
+   CLI binary for large sources `(>= (count s) 20000)` when available, falling back
    cleanly to `diagnose-delimiters-bb`."
   [source]
   (let [s (str (or source ""))]
-    (if (and (>= (count s) fast-path-min-chars)
-             (blood-clj-delims/available?))
+    (cond
+      (and (pos? (count s)) (blood-clj-delims/ffi-available?))
       (or (blood-clj-delims/diagnose-delimiters s)
           (diagnose-delimiters-bb s))
+
+      (and (>= (count s) fast-path-min-chars) (blood-clj-delims/available?))
+      (or (blood-clj-delims/diagnose-delimiters s)
+          (diagnose-delimiters-bb s))
+
+      :else
       (diagnose-delimiters-bb s))))
 
 (defn enrich-parse-error

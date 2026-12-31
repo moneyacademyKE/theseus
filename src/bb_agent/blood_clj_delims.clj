@@ -1,13 +1,24 @@
 (ns bb-agent.blood-clj-delims
   "Babashka adapter over the native Blood `blood-clj-delims` kernel for
-   O(N) lexical Clojure delimiter diagnostics."
-  (:require [babashka.process :as p]
+   O(N) lexical Clojure delimiter diagnostics.
+
+   Prefers in-process FFI (`libblood_clj_delims.dylib` via `babashka.ffi`)
+   when available, falling back transparently to the CLI binary."
+  (:require [babashka.ffi :as ffi]
+            [babashka.fs :as fs]
+            [babashka.process :as p]
             [bb-agent.blood-bin :as blood-bin]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
 (def bin-env-var "BLOOD_CLJ_DELIMS_BIN")
+(def lib-env-var "BLOOD_CLJ_DELIMS_LIB")
+(def default-lib "/Users/moe/.local/lib/libblood_clj_delims.dylib")
 (def default-timeout-ms 15000)
+(def ^:private default-ffi-capacity 1024)
+
+(defn- non-blank [x]
+  (when (and (string? x) (not (str/blank? x))) x))
 
 (defn default-bin []
   (str (or (System/getProperty "user.home") (System/getenv "HOME"))
@@ -23,20 +34,74 @@
   ([opts] (resolve-info opts (System/getenv)))
   ([opts env] (blood-bin/resolve opts env bin-env-var default-bin)))
 
+(defn resolve-lib
+  "Precedence: (:lib opts) > $BLOOD_CLJ_DELIMS_LIB > default-lib."
+  ([] (resolve-lib {} (System/getenv)))
+  ([opts] (resolve-lib opts (System/getenv)))
+  ([opts env]
+   (or (non-blank (:lib opts))
+       (non-blank (get env lib-env-var))
+       default-lib)))
+
 (defn available?
-  "True when the resolved `blood-clj-delims` binary is an executable file."
+  "True when the resolved `blood-clj-delims` CLI binary is an executable file."
   ([] (available? {}))
   ([opts]
    (let [bin (resolve-bin opts)
          f (java.io.File. ^String (str bin))]
      (and (.exists f) (.isFile f) (.canExecute f)))))
 
+(defn ffi-available?
+  "True when the resolved `libblood_clj_delims` shared library exists on disk."
+  ([] (ffi-available? {}))
+  ([opts]
+   (let [path (resolve-lib opts)]
+     (boolean (and (non-blank path) (fs/regular-file? path))))))
+
+(def ^:private lib-cache* (atom {}))
+
+(defn- load-bindings! [lib-path]
+  (or (get @lib-cache* lib-path)
+      (let [lib (ffi/load-library lib-path)
+            b {:lib lib
+               :path lib-path
+               :enter (ffi/cfn lib "blood_thread_enter" [] :int32)
+               :leave (ffi/cfn lib "blood_thread_leave" [] :void)
+               :trap (ffi/cfn lib "blood_last_trap_code" [] :int32)
+               :diagnose (ffi/cfn lib "blood_clj_delims_diagnose"
+                                  [:pointer :uint64 :pointer :uint64]
+                                  :uint64)}]
+        (swap! lib-cache* assoc lib-path b)
+        b)))
+
+(defn- try-bindings [opts]
+  (let [path (resolve-lib opts)]
+    (when (and (non-blank path) (fs/regular-file? path))
+      (try (load-bindings! path) (catch Throwable _ nil)))))
+
+(defn- invoke-native! [{:keys [enter leave trap]} call-fn]
+  (when-not (zero? (enter))
+    (throw (ex-info "Unable to register thread with Blood runtime" {:error :thread-enter-failed})))
+  (try
+    (let [rc (call-fn)
+          code (trap)]
+      (when-not (zero? code)
+        (throw (ex-info (str "Blood runtime trap " code) {:error :runtime-trap :trap code})))
+      rc)
+    (finally (leave))))
+
+(defn- alloc-bytes [arena ^bytes bs]
+  (let [n (alength bs)
+        ptr (ffi/alloc arena (max 1 n))]
+    (when (pos? n) (ffi/write-array ptr :byte bs))
+    [ptr n]))
+
 (defn- str->char [s]
   (when (and (string? s) (pos? (count s)))
     (.charAt ^String s 0)))
 
 (defn- json->diag
-  "Convert parsed JSON output from `blood-clj-delims --json` into the exact
+  "Convert parsed JSON output from `blood-clj-delims` into the exact
    Clojure map shape returned by `bb-agent.clj-delims/diagnose-delimiters`."
   [m]
   (when (map? m)
@@ -60,25 +125,55 @@
             expected (assoc :expected expected)
             opened-at (assoc :opened-at opened-at)))))))
 
+(defn- diagnose-ffi [source opts]
+  (when-let [bindings (try-bindings opts)]
+    (try
+      (let [in-bytes (.getBytes (str (or source "")) "UTF-8")
+            init-cap (long (or (:capacity opts) default-ffi-capacity))]
+        (loop [cap init-cap attempts 0]
+          (let [res (with-open [arena (ffi/confined-arena)]
+                      (let [[in-ptr in-len] (alloc-bytes arena in-bytes)
+                            out-ptr (ffi/alloc arena (max 1 cap))
+                            needed (long (invoke-native! bindings
+                                                         #((:diagnose bindings) in-ptr in-len out-ptr cap)))]
+                        (if (> needed cap)
+                          {:overflow? true :needed needed}
+                          {:raw (if (pos? needed)
+                                  (String. ^bytes (ffi/read-array out-ptr :byte needed) "UTF-8")
+                                  "")})))]
+            (if (:overflow? res)
+              (when (< attempts 2)
+                (recur (:needed res) (inc attempts)))
+              (json->diag (json/parse-string (str/trim (:raw res)) true))))))
+      (catch Throwable _ nil))))
+
+(defn- diagnose-cli [source opts]
+  (let [bin (resolve-bin opts)
+        timeout-ms (long (or (:timeout-ms opts) default-timeout-ms))]
+    (when (available? opts)
+      (try
+        (let [proc (p/process {:in (str (or source ""))
+                               :out :string
+                               :err :string}
+                              bin "--json" "-")
+              res (deref proc timeout-ms ::timeout)]
+          (if (= ::timeout res)
+            (do (p/destroy-tree proc) nil)
+            (let [{:keys [exit out]} res]
+              (when (zero? (long (or exit 1)))
+                (json->diag (json/parse-string (str/trim (str out)) true))))))
+        (catch Exception _ nil)))))
+
 (defn diagnose-delimiters
   "Run the native Blood `blood-clj-delims` scanner over Clojure `source`.
-   Returns the exact Clojure map shape of `bb-agent.clj-delims/diagnose-delimiters`,
-   or `nil` if the binary is unavailable, times out, fails, or emits invalid JSON."
+   Prefers in-process FFI via `libblood_clj_delims.dylib` when available
+   (unless `:bin` is explicitly passed or `:no-ffi? true`), falling back
+   cleanly to the CLI binary. Returns `nil` if unavailable or on error."
   ([source] (diagnose-delimiters source {}))
   ([source opts]
    (let [opts (or opts {})
-         bin (resolve-bin opts)
-         timeout-ms (long (or (:timeout-ms opts) default-timeout-ms))]
-     (when (available? opts)
-       (try
-         (let [proc (p/process {:in (str (or source ""))
-                                :out :string
-                                :err :string}
-                               bin "--json" "-")
-               res (deref proc timeout-ms ::timeout)]
-           (if (= ::timeout res)
-             (do (p/destroy-tree proc) nil)
-             (let [{:keys [exit out]} res]
-               (when (zero? (long (or exit 1)))
-                 (json->diag (json/parse-string (str/trim (str out)) true))))))
-         (catch Exception _ nil))))))
+         use-ffi? (and (not (:no-ffi? opts))
+                       (not (contains? opts :bin))
+                       (ffi-available? opts))]
+     (or (when use-ffi? (diagnose-ffi source opts))
+         (diagnose-cli source opts)))))
