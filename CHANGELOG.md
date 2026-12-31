@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed — A Partial Batch Says So Instead of Pretending Nothing Happened
+
+- **A batch that applied some rows and failed others now reports `:partial` (`src/bb_agent/tool/common.clj`, `src/bb_agent/tool/file_edit.clj`, `src/bb_agent/tool/process.clj`).** The aggregate receipt collapsed "all rows failed" and "most rows applied" into one bare `:status :error`, so a caller reading only the status could not tell a batch that had done nothing from a batch that had changed twelve files. `common/partial-result` is the new constructor: `:applied-count`, `:failed-index` and `:failed-indexes` travel with the message, all-failed stays `:error`, and the four `:status` comparison sites in `core.clj`, `doom_loop.clj`, `eval_promote.clj` and `progress_guard.clj` now accept `:partial`.
+
+### Fixed — A Lane Hands Back the Promise, Not the Pool's Task
+
+- **`session-lane/submit!` returns the promise instead of the executor's `FutureTask` (`src/bb_agent/session_lane.clj`).** The rejection guard added in v2.140.0 wrapped the pool's `.submit` in a `try`, and the `try` became the function's return value. Every caller derefs that handle expecting the unit's value, so every deref timed out and the parallel-lane and chaos probes failed. Receipts: `session-lane-test` went 3 failures → 0 (13 assertions), and the chaos probe `:session-lane-fifo-and-parallel`, which asserts `(= :fast @par)`, started passing again. New test `submit-returns-a-promise-not-the-future-task`.
+
+### Changed — `document_read` Moves to Its Own Module
+
+- **`src/bb_agent/tool/process.clj` is back under the 500 LOC ceiling (`src/bb_agent/tool/document_read.clj`).** The release certification's LOC gate failed on `process.clj` at 513 lines. `document_read` has no coupling to the shell lane, so it moves to its own module and `process.clj` delegates: 513 → 442 LOC, `document_read.clj` 84 LOC, `check-loc-ceiling` → `:ok? true`, `:violations []`.
+
 ## v2.141.0 - 2026-12-31
 
 ### Fixed — A Failing Row in a Batch No Longer Discards the Rest of the Batch
