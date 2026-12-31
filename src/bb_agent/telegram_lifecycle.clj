@@ -151,6 +151,27 @@
         (state/save-seen! (into (state/load-seen) @seen))
         (state/save-offset! next-offset)))))
 
+(defn- lane-rejected?
+  "True when submit! delivered a pool rejection instead of running the unit
+   (SIGTERM window). The promise is the rejection channel: a promise realized
+   with a RejectedExecutionException proves nothing ran, so the update must be
+   DEFERRED for redelivery rather than acknowledged."
+  [p]
+  (and (realized? p)
+       (session-lane/rejection? (deref p))))
+
+(defn- defer-batch!
+  "Un-pin update ids that never reached a worker. Leaving the offset
+   un-advanced and the ids out of the seen ledger is what makes Telegram
+   redeliver them at next boot; at 06:47:56Z the shutdown acked them anyway
+   and two operator messages were answered by silence."
+  [ids]
+  (apply swap! in-flight-updates disj ids)
+  (binding [*out* *err*]
+    (println (str "telegram lane pool gone; deferring " (pr-str (vec ids))
+                  " for redelivery"))
+    (flush)))
+
 (defn- drain-outbox!
   "Re-attempt every persisted-but-unconfirmed outbound message through the
    same result-aware delivery ladder as a live send, with exponential backoff
@@ -265,7 +286,13 @@
                                     (when-not async? (throw t)))
                                   (finally
                                     (swap! in-flight-updates #(apply disj % batch-ids))))))]
-                       (swap! pending conj p))))))
+                       ;; A promise delivered with a pool rejection means the unit
+                       ;; NEVER ran: defer for redelivery instead of parking it
+                       ;; in @pending, where the sync drain below re-throws it
+                       ;; after mark-done! already decided the update was acked.
+                       (if (lane-rejected? p)
+                         (defer-batch! batch-ids)
+                         (swap! pending conj p)))))))
            (doseq [u chunk]
              (if (= :edited (media/update-kind u))
                (let [edited (media/edited-message u)
@@ -287,7 +314,9 @@
                                 (when-not async? (throw t)))
                               (finally
                                 (swap! in-flight-updates disj uid)))))]
-                   (swap! pending conj p)))
+                   (if (lane-rejected? p)
+                     (defer-batch! [uid])
+                     (swap! pending conj p))))
                (do
                  (case (kind u)
                    :social-video nil

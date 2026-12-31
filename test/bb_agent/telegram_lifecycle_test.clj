@@ -5,6 +5,7 @@
             [bb-agent.digest :as digest]
             [bb-agent.platform :as platform]
             [bb-agent.telegram-lifecycle :as lifecycle]
+            [bb-agent.session-lane :as lanes]
             [bb-agent.telegram-media :as media]
             [bb-agent.telegram-social-video :as social]
             [bb-agent.telegram-state :as state]
@@ -79,3 +80,36 @@
 (deftest reacquiring-own-lock-is-idempotent
   (is (true? (lifecycle/acquire-instance-lock!)))
   (is (true? (lifecycle/acquire-instance-lock!)) "a kickstart mid-shutdown must not deadlock"))
+
+(deftest a-shut-down-lane-pool-defers-the-update-instead-of-acking-it
+  ;; 06:47:56Z shutdown: submit! met a Terminated pool and threw out of
+  ;; poll-once!, leaving the update pinned in in-flight-updates forever (never
+  ;; redelivered, never answered). A dead pool must DEFER, not drop or wedge.
+  (let [u {:update_id 900
+           :message {:chat {:id -100123 :type "supergroup"}
+                     :message_id 4210 :message_thread_id 705
+                     :is_topic_message true
+                     :from {:id 293040805 :is_bot false}
+                     :date 1234567890
+                     :text "fix the drop class"}}
+        cfg {:telegram {:allowed-user-ids [293040805]}}
+        dead (lanes/make-lanes {:max-workers 1 :name-prefix "dead-pool"})]
+    (lanes/shutdown! dead)
+    (with-redefs-fn {#'config/load-config (constantly cfg)
+                     #'config/validate-telegram (constantly [])
+                     #'lifecycle/get-bot (constantly {})
+                     #'lifecycle/get-updates (constantly {:updates [u]})
+                     #'lifecycle/telegram-lanes dead
+                     #'social/kick! (constantly nil)
+                     #'lifecycle/drain-outbox! (constantly nil)
+                     #'digest/maybe-digest! (constantly nil)}
+      (fn []
+        (let [before (state/load-offset)
+              res (lifecycle/poll-once!)]
+          (is (map? res) "a dead pool must not abort the whole poll cycle")
+          (is (= before (state/load-offset))
+              "the getUpdates offset stays un-advanced so Telegram redelivers")
+          (is (not (contains? (state/load-seen) 900))
+              "an update that never ran must not enter the seen ledger")
+          (is (empty? @@#'lifecycle/in-flight-updates)
+              "a rejected update must not stay pinned in-flight (silent permanent drop)"))))))

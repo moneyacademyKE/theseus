@@ -45,9 +45,36 @@
           (deliver p t)))
       (recur))))
 
+(defn rejection?
+  "True for pool-rejection throwables (or a wrapper around one). Babashka
+   cannot import java.util.concurrent.RejectedExecutionException, so this
+   matches by class name up the superclass chain."
+  [t]
+  (loop [c (class t) depth 0]
+    (when (and c (<= depth 4))
+      (if (= "java.util.concurrent.RejectedExecutionException" (.getName c))
+        true
+        (recur (.getSuperclass c) (inc depth))))))
+
+(defn- reject-lane!
+  "Deliver every queued promise on `session-key` with `ex` and drop the lane
+   entry. A dead pool can never drain, so leaving `:running?` set would strand
+   every later submit! for that session behind a queue no thread will read."
+  [state-atom session-key ex]
+  (let [queued (volatile! nil)]
+    (swap! state-atom
+           (fn [m]
+             (vreset! queued (get-in m [session-key :queue] PersistentQueue/EMPTY))
+             (dissoc m session-key)))
+    (doseq [[_ p] @queued]
+      (when (not (realized? p))
+        (deliver p ex)))))
+
 (defn submit!
   "Enqueue zero-arg thunk `f` on `session-key`'s FIFO lane. Returns a
-  promise delivered with `(f)`'s return value (or Throwable on failure)."
+  promise delivered with `(f)`'s return value (or Throwable on failure).
+  A terminated pool never throws out of here: the rejection is delivered on
+  the promise, which is the caller's only portable failure channel."
   [{:keys [pool state] :as lanes} session-key f]
   (let [k (or session-key "default")
         p (promise)
@@ -61,10 +88,14 @@
                      (assoc-in m [k :queue] q))
                  (do (vreset! should-start? true)
                      (assoc m k {:running? true :queue q}))))))
-    (when @should-start?
-      (.submit ^java.util.concurrent.ExecutorService pool
-               ^Runnable (fn [] (drain-session! lanes k))))
-    p))
+    (if-not @should-start?
+      p
+      (try
+        (.submit ^java.util.concurrent.ExecutorService pool
+                 ^Runnable (fn [] (drain-session! lanes k)))
+        (catch Throwable ex
+          (if (rejection? ex)
+            (do (reject-lane! state k ex) p) (throw ex)))))))
 
 (defn active-count
   "Number of session lanes currently active."

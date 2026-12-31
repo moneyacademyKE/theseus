@@ -36,6 +36,7 @@
             [bb-agent.session :as session]
             [bb-agent.session-journal :as journal]
             [bb-agent.session-ops :as session-ops]
+            [bb-agent.session-lane :as session-lane]
             [bb-agent.skill :as skill]
             [bb-agent.stop-intent :as stop-intent]
             [bb-agent.tool-breaker :as tool-breaker]
@@ -847,9 +848,12 @@
                      (str " data=" (pr-str d)))))))
   (let [summary (session/redact-secrets (format-turn-failure e))
         notice-text (str "⚠️ Turn failed: " summary)]
+    ;; Durability FIRST. The emoji ack rides a future on the shared pool, and
+    ;; during the 06:47:56Z shutdown that pool was Terminated: reaction-async!
+    ;; threw RejectedExecutionException out of the try, the catch only printed,
+    ;; and the operator got silence for a message that was already acked. The
+    ;; outbox write is synchronous file I/O and must never sit behind it.
     (try
-      (when (:react-ack telegram-cfg true)
-        (presence/reaction-async! telegram-cfg chat-id message-id {:emoji "🤯"}))
       (delivery/send-or-enqueue! telegram-cfg chat-id
                                  notice-text
                                  {:thread-id thread-id
@@ -857,7 +861,11 @@
       (catch Exception notice-failure
         (binding [*out* *err*]
           (println (str "telegram failure notice failed: "
-                        (.getMessage notice-failure))))))))
+                        (ex-message notice-failure))))))
+    (try
+      (when (:react-ack telegram-cfg true)
+        (presence/reaction-async! telegram-cfg chat-id message-id {:emoji "🤯"}))
+      (catch Throwable _ nil))))
 
 (defn- approval-ask
   "The approval gate wired for one Telegram chat/topic."
@@ -1013,6 +1021,7 @@
                         :telegram/send-context {:chat-id chat-id
                                                 :thread-id thread-id}
                         :user/images (:user/images input-message))
+        shutting-down? (volatile! false)
         turn (try
                (presence/with-typing-heartbeat
                 telegram-cfg chat-id {:thread-id thread-id}
@@ -1021,10 +1030,19 @@
                    (assoc turn-cfg
                           :approval/ask (approver-for-turn turn-cfg telegram-cfg session-id chat-id thread-id))
                    prompt-str)))
+               (catch Throwable ex
+                 ;; Pool gone mid-turn = a SHUTDOWN, not a finished turn.
+                 ;; Rethrow so the caller defers the update, and let the
+                 ;; finally KEEP the pending-turns checkpoint for boot replay.
+                 (when (session-lane/rejection? ex)
+                   (vreset! shutting-down? true))
+                 (throw ex))
                (finally
                  (unregister-turn-cancel! session-id)
-                 (try (pending-turns/complete! session-id {:channel :telegram})
-                      (catch Exception e (recovered/report! :bb-agent.telegram-intake/clear-turn-state e)))))]
+                 (when-not @shutting-down?
+                   (try (pending-turns/complete! session-id {:channel :telegram})
+                        (catch Exception e
+                          (recovered/report! :bb-agent.telegram-intake/clear-turn-state e))))))]
     (flow/settle! turn-flow telegram-cfg chat-id (not (false? (:turn/ok turn))))
     (let [delivered (upload/deliver-turn-reply!
                      telegram-cfg chat-id
