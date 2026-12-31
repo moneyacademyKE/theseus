@@ -9,9 +9,12 @@
             [bb-agent.circuit-breaker :as cb]
             [bb-agent.config :as config]
             [bb-agent.core :as core]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.plan]
             [bb-agent.provider :as provider]
             [bb-agent.retry :as retry]
+            [bb-agent.session-journal :as journal]
+            [bb-agent.session-ops :as session-ops]
             [bb-agent.tool :as tool]
             [bb-agent.turn-integrity :as ti]
             [bb-agent.workflow-helpers]
@@ -581,3 +584,19 @@
                                        "go")]
               (is (= "Recovered cleanly at medium effort." (:assistant/final turn)))
               (is (= ["max" "medium"] @seen-efforts)))))))))
+
+(deftest run-turn-throw-releases-run-state-choke-point-test
+  (testing "a thrown turn must not leave the session :running or its pending entry behind"
+    (with-temp-home
+      (fn []
+        (let [sid "leak-session-1"
+              cc (ns-resolve 'bb-agent.core 'complete-chain)]
+          (pending-turns/record-start! {:session/id sid :channel :telegram :prompt "hi"})
+          (journal/set-run-state! sid :running)
+          (is (thrown? Exception
+                       (with-redefs-fn {cc (fn [_ _] (throw (ex-info "provider-exhausted" {})))}
+                         #(core/run-turn! {:provider :fake :model "m" :react-ack false
+                                           :session/id sid}
+                                          "go"))))
+          (is (= :idle (:run-state (session-ops/session-summary sid))))
+          (is (nil? (pending-turns/get-entry sid))))))))

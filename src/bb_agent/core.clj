@@ -14,6 +14,7 @@
             [bb-agent.loop-break :as loop-break]
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
+            [bb-agent.pending-turns :as pending-turns]
             [bb-agent.plan :as plan]
             [bb-agent.prefetch :as prefetch]
             [bb-agent.progress-guard :as progress-guard]
@@ -569,7 +570,7 @@
            (.isDirectory (java.io.File. ^String meta-cwd))) meta-cwd
       :else nil)))
 
-(defn run-turn! [cfg prompt]
+(defn run-turn-body! [cfg prompt]
   (redact/register-config-secrets! cfg)
   (let [turn-t0 (System/currentTimeMillis)
         cfg0 (model/effective-config cfg)
@@ -1784,3 +1785,23 @@
                                             (assoc turn* :turn/ok false)
                                             (or recon-only-stall-msg (reasoning-death-message streak))
                                             (:usage response)))))))))))))))))))))
+
+(defn run-turn!
+  "THE RUN-STATE CHOKE POINT (2026-12-31, topic 2370). `run-turn-body!` sets
+   :running at the top and only `finish-turn` clears it, so any throw that
+   escapes the body (provider-exhausted, 'Exceeded tool rounds', a bug) left
+   the session wedged at :running forever and the topic deaf. This wrapper is
+   the one door: whatever the body throws, the session goes back to :idle and
+   the pending-turns entry is cleared before the throw is re-thrown."
+  [cfg prompt]
+  (let [id (:session/id cfg)]
+    (try
+      (run-turn-body! cfg prompt)
+      (catch Throwable t
+        (when id
+          (try
+            (journal/set-run-state! id :idle)
+            (pending-turns/complete! id)
+            (catch Throwable _ nil)))
+        (throw t)))))
+
