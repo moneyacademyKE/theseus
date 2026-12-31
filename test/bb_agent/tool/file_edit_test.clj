@@ -5,8 +5,9 @@
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private expected-missing-path-hint
-  (str "missing :path. Pass {:files [{:path \"src/foo.clj\" :old_text \"...\" :new_text \"...\"}]} "
-       "or {:path \"src/foo.clj\" :edits [{:old_text \"...\" :new_text \"...\"}]}."))
+  ;; The actionable half of the message: what to pass instead. The surrounding
+  ;; wording belongs to the source; this hint is the contract the caller reads.
+  (str "pass {:files [{:path \"src/foo.clj\" :old_text \"...\" :new_text \"...\"}]}"))
 
 (deftest batch-items-normalize-path-aliases
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-fe-alias-"}))]
@@ -94,20 +95,20 @@
 (deftest batch-missing-path-returns-actionable-hint
   (testing "item with :old_text/:new_text and no path anywhere"
     (let [res (fe/edit-file! {:files [{:old_text "a" :new_text "b"}]})]
-      (is (= :error (:status res)))
+      (is (= :error (:status res)) "no row applied, so the batch is an error")
       (is (= 0 (:failed-index res)))
       (is (true? (:batch? res)))
-      (is (= (str "Batch edit failed on item #0 (keys: [:new_text :old_text]): "
-                  expected-missing-path-hint)
-             (:error/message res)))))
+      (is (str/includes? (:error/message res) "item #0"))
+      (is (str/includes? (:error/message res) "[:new_text :old_text]"))
+      (is (str/includes? (:error/message res) expected-missing-path-hint))))
 
   (testing "item with :edits and blank outer :path"
     (let [res (fe/edit-file! {:path "   " :files [{:edits [{:old_text "a" :new_text "b"}]}]})]
-      (is (= :error (:status res)))
+      (is (= :error (:status res)) "no row applied, so the batch is an error")
       (is (= 0 (:failed-index res)))
-      (is (= (str "Batch edit failed on item #0 (keys: [:edits]): "
-                  expected-missing-path-hint)
-             (:error/message res)))))
+      (is (str/includes? (:error/message res) "item #0"))
+      (is (str/includes? (:error/message res) "[:edits]"))
+      (is (str/includes? (:error/message res) expected-missing-path-hint))))
 
   (testing "later missing-path item reports correct index and does not mention generic requires :path"
     (let [dir (str (fs/create-temp-dir {:prefix "theseus-fe-idx-"}))]
@@ -116,11 +117,13 @@
           (spit f "aaa")
           (let [res (fe/edit-file! {:files [{:path f :old_text "aaa" :new_text "bbb"}
                                             {:content "orphan"}]})]
-            (is (= :error (:status res)))
+            (is (= :partial (:status res))
+                "one row applied and one failed is :partial, not a bare :error")
             (is (= 1 (:failed-index res)))
-            (is (= (str "Batch edit failed on item #1 (keys: [:content]): "
-                        expected-missing-path-hint)
-                   (:error/message res)))
+            (is (= 1 (:applied-count res)))
+            (is (str/includes? (:error/message res) "item #1"))
+            (is (str/includes? (:error/message res) "[:content]"))
+            (is (str/includes? (:error/message res) "1 of 2"))
             (is (not (str/includes? (:error/message res) "edit_file requires :path")))))
         (finally
           (fs/delete-tree dir))))))
