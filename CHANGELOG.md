@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added — In-process Blood cdylib FFI kernels: hashline, repo-symbols, brace-delims
+
+- **`libblood_hashline.dylib` in-process FFI (`blood_hashline.clj`, `hashline.clj`).** `annotate-lines` runs the per-line SHA-256 anchor pass natively — **`2.46–2.75×`** faster than the pure-Clojure reference on `core.clj`, byte-for-byte parity, with the pure path kept as a fallback.
+- **`libblood_repo_symbols.dylib` in-process FFI (`blood_repo_symbols.clj`).** Fuses `:ns` / `:symbols` / `:deps` extraction for the repo map — **`290` files, `0` mismatches** against the reference extractor.
+- **`libblood_brace_delims.dylib` in-process FFI (`blood_brace_delims.clj`).** Delimiter-balance check for `.blood` sources — **`218×`** on `main.blood`.
+- Three new rostered test namespaces; the hashline speedup gate is best-of-3 so scheduler noise cannot flake it.
+
+### Changed — LOC-ceiling debt retired by splitting, not by exempting (bd-366c, bd-2a7d)
+
+- **`tool/file_io.clj` 529 → 292** — `write_file` moved to `tool/file_write.clj` (272), the read-arg guard re-homed to `tool/read_args.clj`.
+- **`file_search.clj` 597 → 442** — the search-text cache became `file_search_cache.clj` (176).
+- **`repl.clj` 675 → 475** — batch orchestration became `repl_batch.clj` (112, handler injected as an argument so no require cycle) and ns-deps introspection + transitive dependent reload became `repl_inspect.clj` (120).
+- **`repo_map.clj` 528 → 467** — the pure extractors became `repo_map_extract.clj` (79).
+- **`loc-ceiling-exemptions` is now `{}`** and `loc-ceiling-monitored` tracks the repl trio — the ceiling bites nowhere behind a frozen `:max-loc`.
+
+### Fixed — workflow-script reads, and a retired-key test assertion
+
+- **`workflow_kit/read-range` passed kebab-case `:start-line`/`:end-line`** to a reader that destructures snake_case, so every bounded read in a `run_workflow` script silently returned the whole file.
+- **`read_file` silently dropped unknown argument keys**; the arg-key guard now sits at the dispatcher seam (`tool/file.clj`).
+- **`blood-telegram-read-only-test`** asserted the retired `:repl-session` key; it now pins the per-session id on `:session-id`.
+
 ## v2.158.0 - 2026-12-31
 
 ### Added — Wave 8 In-Process Blood `--cdylib` Fleet (17 Native Engines): `rsi_evidence`, `tg_html`, and `anti_slop` (ADR 0346)
