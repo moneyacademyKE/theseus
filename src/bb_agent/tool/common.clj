@@ -378,6 +378,22 @@
                            message)}
          body))
 
+(defn partial-result
+  "Receipt for a batch where some rows applied and some did not.
+
+   A bare :status :error cannot distinguish 'nothing happened' from 'the disk
+   moved': a caller reading only :status re-issued edits that had already
+   landed and reported a clean failure over a dirty tree (msg 3207/3210,
+   2026-12-31). Partial work gets its own status."
+  [name message body]
+  (merge {:tool/name name
+          :status :partial
+          :executed? true
+          :error/message (if (blank-message? message)
+                           (str name " partially applied with no error message")
+                           message)}
+         body))
+
 (defn safe-timeout-ms [value]
   (let [n (cond
             (integer? value) value

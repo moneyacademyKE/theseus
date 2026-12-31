@@ -57,7 +57,7 @@
     :inert-trip-at (max 2 (long inert-trip-at))}))
 
 (defn- failed-result? [r]
-  (or (= :error (:status r))
+  (or (contains? #{:error :partial} (:status r))
       (and (integer? (:exit/code r)) (not (zero? (:exit/code r))))))
 
 (defn- result-error-text [r]

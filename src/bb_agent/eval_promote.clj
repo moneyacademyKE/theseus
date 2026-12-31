@@ -20,8 +20,8 @@
        (let [steps (mapv (fn [r]
                            {:tool (or (:tool/name r) "unknown")
                             :status (:status r)
-                            :error? (= :error (:status r))
-                            :output (if (= :error (:status r))
+                            :error? (contains? #{:error :partial} (:status r))
+                            :output (if (contains? #{:error :partial} (:status r))
                                       (subs (str (or (:error/message r) "error")) 0
                                             (min 160 (count (str (or (:error/message r) "error")))))
                                       "ok")})

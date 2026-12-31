@@ -1318,7 +1318,7 @@
                                                      (:nudge obs))))
                                                tool-requests)
                              plan-escalate? (boolean (some :escalate-recommended? tool-results))
-                             _ (if (some #(= :error (:status %)) tool-results)
+                             _ (if (some #(contains? #{:error :partial} (:status %)) tool-results)
                                  (swap! tool-error-streak inc)
                                  (reset! tool-error-streak 0))
                              cur-tools-mode (or (:tools/mode active-cfg) :classic)

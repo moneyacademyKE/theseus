@@ -107,7 +107,7 @@
     (not (map? res)) false
     (= :ok (:status res)) true
     (= :denied (:status res)) false
-    (= :error (:status res))
+    (contains? #{:error :partial} (:status res))
     (not (re-find #"(?i)(denied|refus|not permitted|forbid|unsafe|gate|requir|missing|unchanged|not found|no match|invalid|unclosed|unbalanced|stale|changed since|too large)"
                   (str (:error/message res) (:message res) (:reason res))))
     :else false))

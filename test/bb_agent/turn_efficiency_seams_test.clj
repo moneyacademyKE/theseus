@@ -103,7 +103,7 @@
                 {:tool/name "shell"
                  :tool/args {:commands ["echo one" "exit 3" "echo three"] :cwd dir}}
                 cfg)]
-       (is (= :error (:status res)) "a failing command still marks the batch an error")
+       (is (= :partial (:status res)) "some commands succeeded is :partial, not a bare error")
        (is (= 3 (count (:results res)))
            "every command in the batch runs by default")
        (is (= [:ok :error :ok] (mapv :status (:results res))))
@@ -135,13 +135,74 @@
                                        {:path f3 :old_text "gamma" :new_text "GAMMA"}]}
                    :approval/policy :auto-all}
                   cfg)]
-         (is (= :error (:status res)) "a failed item still marks the batch an error")
+         (is (= :partial (:status res)) "some items applied is :partial, not a bare error")
          (is (= 3 (count (:files res))) "every item in the batch is attempted")
          (is (= [1] (:failed-indexes res)))
          (is (= "ALPHA" (str/trim (slurp f1))) "the item before the failure applied")
          (is (= "beta" (str/trim (slurp f2))) "the failing item leaves its file untouched")
          (is (= "GAMMA" (str/trim (slurp f3)))
              "the item after the failure still applies"))))))
+
+
+(deftest edit-file-batch-partial-application-reports-partial
+  ;; A batch where some rows applied and one failed is PARTIAL work. Reporting
+  ;; bare :status :error made a caller that reads only :status believe nothing
+  ;; happened, so it re-issued edits that had already landed (msg 3207/3210).
+  (with-temp-home
+   (fn [dir]
+     (let [f1 (str (fs/path dir "part-one.txt"))
+           f2 (str (fs/path dir "part-two.txt"))]
+       (spit f1 "alpha\n")
+       (spit f2 "beta\n")
+       (let [cfg {:session/id "edit-batch-partial" :approval/mode :auto-all :cwd dir}
+             res (tool/handle-tool-request
+                   {:tool/name "edit_file"
+                    :tool/args {:files [{:path f1 :old_text "alpha" :new_text "ALPHA"}
+                                        {:path f2 :old_text "NOT-THERE" :new_text "BETA"}]}
+                    :approval/policy :auto-all}
+                   cfg)]
+         (is (= :partial (:status res)) "one applied + one failed is :partial")
+         (is (= [1] (:failed-indexes res)))
+         (is (str/includes? (str (:error/message res)) "1 of 2")
+             "the message still names the failed item")
+         (is (= "ALPHA" (str/trim (slurp f1))) "the applied row really moved the disk")
+         (is (= "beta" (str/trim (slurp f2)))))))))
+
+(deftest edit-file-batch-all-items-failed-stays-error
+  (with-temp-home
+   (fn [dir]
+     (let [f1 (str (fs/path dir "af-one.txt"))
+           f2 (str (fs/path dir "af-two.txt"))]
+       (spit f1 "alpha\n")
+       (spit f2 "beta\n")
+       (let [cfg {:session/id "edit-batch-allfail" :approval/mode :auto-all :cwd dir}
+             res (tool/handle-tool-request
+                   {:tool/name "edit_file"
+                    :tool/args {:files [{:path f1 :old_text "NOPE-1" :new_text "X"}
+                                        {:path f2 :old_text "NOPE-2" :new_text "Y"}]}
+                    :approval/policy :auto-all}
+                   cfg)]
+         (is (= :error (:status res)) "nothing applied is still a plain error")
+         (is (= [0 1] (:failed-indexes res)))
+         (is (= "alpha" (str/trim (slurp f1)))))))))
+
+(deftest shell-batch-distinguishes-partial-from-all-failed
+  (with-temp-home
+   (fn [dir]
+     (let [cfg {:session/id "shell-batch-partial" :approval/mode :auto-all :cwd dir}
+           partial (tool/handle-tool-request
+                     {:tool/name "shell"
+                      :tool/args {:commands ["echo one" "exit 3"] :cwd dir}}
+                     cfg)
+           allfail (tool/handle-tool-request
+                     {:tool/name "shell"
+                      :tool/args {:commands ["exit 2" "exit 3"] :cwd dir}}
+                     cfg)]
+       (is (= :partial (:status partial)) "some commands succeeded is :partial")
+       (is (str/includes? (str (:stdout partial)) "one")
+           "the partial receipt still folds the output of what ran")
+       (is (= 3 (:exit/code partial)) "aggregate exit is the first non-zero one")
+       (is (= :error (:status allfail)) "every command failed stays :error")))))
 
 (deftest shell-batch-gate-still-denies-unbatched-fifth-single-command
   (with-temp-home

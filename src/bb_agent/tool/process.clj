@@ -123,17 +123,21 @@
                 failed (mapv #(nth acc %) failed-indexes)]
             (if (empty? failed)
               (common/ok-result "shell" (merge {:batch? true :count (count acc) :results acc} (batch-stream acc)))
-              (common/error-result "shell"
-                                   (str "Batch shell: " (count failed) " of " (count acc)
-                                        " command(s) failed (first at #" (inc (long (first failed-indexes))) ": "
-                                        (:cmd (first failed))
-                                        "). Every command ran; read :results per row.")
-                                   (merge {:batch? true
-                                           :failed-at (first failed-indexes)
-                                           :failed-indexes failed-indexes
-                                           :count (count acc)
-                                           :results acc}
-                                          (batch-stream acc)))))
+              ((fn [applied]
+                 ((if (pos? applied) common/partial-result common/error-result)
+                  "shell"
+                  (str "Batch shell: " (count failed) " of " (count acc)
+                       " command(s) failed, " applied " succeeded (first at #"
+                       (inc (long (first failed-indexes))) ": " (:cmd (first failed))
+                       "). Every command ran; read :results per row.")
+                  (merge {:batch? true
+                          :failed-at (first failed-indexes)
+                          :failed-indexes failed-indexes
+                          :applied-count applied
+                          :count (count acc)
+                          :results acc}
+                         (batch-stream acc))))
+               (- (count acc) (count failed-indexes)))))
           (let [c (nth cmds idx)
                 r (run-shell! {:cmd c :cwd cwd :timeout-ms timeout-ms})
                 row (merge {:cmd c

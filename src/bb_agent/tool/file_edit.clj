@@ -446,16 +446,19 @@
                     vcwd (or cwd (System/getProperty "user.dir"))
                     verify-info (when-not preview (run-timed-verify! vcmd vcwd))]
                 (common/ok-result "edit_file" (cond-> base verify-info (merge verify-info))))
-              (let [row (nth acc (first failed-indexes))]
-                (common/error-result
+              (let [row (nth acc (first failed-indexes))
+                    applied (- (count acc) (count failed-indexes))
+                    ctor (if (pos? applied) common/partial-result common/error-result)]
+                (ctor
                  "edit_file"
                  (str "Batch edit failed on item #" (first failed-indexes)
                       " (" (:path row) "): " (:error/message row)
                       " — " (count failed-indexes) " of " (count acc)
-                      " item(s) failed; the rest applied — read :files per row.")
+                      " item(s) failed, " applied " applied — read :files per row.")
                  (assoc base
                         :failed-index (first failed-indexes)
-                        :failed-indexes failed-indexes)))))
+                        :failed-indexes failed-indexes
+                        :applied-count applied)))))
           (let [item (first rem)
                 item-path (when (map? item) (or (extract-path item) parent-path))
                 item* (when (map? item)
