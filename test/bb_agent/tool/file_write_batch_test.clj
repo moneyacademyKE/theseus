@@ -1,7 +1,7 @@
 (ns bb-agent.tool.file-write-batch-test
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
-            [bb-agent.tool.file-io :as fio]
+            [bb-agent.tool.file-write :as fw]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -19,7 +19,7 @@
       (let [f1 (str (fs/path dir "alpha" "one.txt"))
             f2 (str (fs/path dir "beta" "two.txt"))
             f3 (str (fs/path dir "gamma" "three.clj"))
-            res (fio/write-file!
+            res (fw/write-file!
                  {:create-dirs? true
                   :cwd (str dir)
                   :files [{:path f1 :content "first file\n"}
@@ -39,7 +39,7 @@
       (let [f1 (str (fs/path dir "ok.clj"))
             f2 (str (fs/path dir "broken.clj"))
             f3 (str (fs/path dir "never.clj"))
-            res (fio/write-file!
+            res (fw/write-file!
                  {:create-dirs? true
                   :cwd (str dir)
                   :files [{:path f1 :content "(ns ok)\n(defn hi [] :ok)\n"}
@@ -62,7 +62,7 @@
             f2 (str (fs/path dir "b.txt"))
             marker (str (fs/path dir "verify-count.log"))
             cmd (str "test -f a.txt && test -f b.txt && echo ran >> " marker " && echo verified-ok")
-            res (fio/write-file!
+            res (fw/write-file!
                  {:create-dirs? true
                   :cwd (str dir)
                   :verify_cmd cmd
@@ -80,7 +80,7 @@
           (is (= ["ran"] (str/split-lines (slurp marker)))))))))
 
 (deftest batch-write-rejects-empty-files-vector
-  (let [res (fio/write-file! {:files []})]
+  (let [res (fw/write-file! {:files []})]
     (is (= :error (:status res)))
     (is (= "write_file :files must be a non-empty array of file objects"
            (:error/message res)))))
@@ -92,7 +92,7 @@
                           {:path (str (fs/path dir (str "f-" i ".txt")))
                            :content (str "n=" i)})
                         (range 15))
-            res (fio/write-file! {"files" items :cwd (str dir)})]
+            res (fw/write-file! {"files" items :cwd (str dir)})]
         (is (= :ok (:status res)))
         (is (= 12 (:count res)))
         (is (fs/exists? (fs/path dir "f-11.txt")))
