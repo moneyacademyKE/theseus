@@ -47,7 +47,7 @@
         (is (= :ok (:status deps)) (pr-str deps))
         (is (true? (:deps/bb-edn-exists? deps)))
         (is (contains? (:deps/deps deps) "com.github.kbosompem/bb-excel"))
-        (is (contains? (:deps/pods deps) "org.babashka/go-sqlite3"))
+        (is (contains? (:deps/pods deps) "org.babashka/buddy"))
         (is (string? (get-in deps [:deps/runtime :babashka])))
         (is (true? (:ok? all-l)))
         (is (= 2 (count (get-in all-l [:logs :telegram :lines]))))

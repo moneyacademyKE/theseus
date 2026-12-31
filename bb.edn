@@ -1,7 +1,6 @@
 {:paths ["src" "test"]
  :deps {com.github.kbosompem/bb-excel {:mvn/version "0.2.0"}}
- :pods {org.babashka/go-sqlite3 {:version "0.3.13"}
-        org.babashka/buddy {:version "0.3.4"}}
+ :pods {org.babashka/buddy {:version "0.3.4"}}
  :tasks
  {agent {:doc "Run one agent turn. Usage: bb agent \"say pong\""
          :requires ([bb-agent.cli :as cli])

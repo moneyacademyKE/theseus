@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.151.0 - 2026-12-31
+
+### Removed — Retire Unwired BloodUnison Policy Shadows & `go-sqlite3` Memory Pod (ADR 0339)
+
+- **Deleted 4 unwired BloodUnison policy shadow wrappers & their 4 test suites (`-3,500+` LOC).** Removed `blood_unison_policies.clj`, `blood_unison_guards.clj`, `blood_unison_progress.clj`, `blood_unison_routing.clj` and their 4 test files; pure Clojure originals (`flow_orb`, `doom_loop`, `tool_repeat`, `progress_guard`, `compression`, `fallback`, `taste_recall`) remain the single source of truth (`0.01 ms` vs `1.33 ms` IPC).
+- **Retired `:sqlite` memory backend & dropped `org.babashka/go-sqlite3` pod completely (`memory.clj`, `bb.edn`, `certification.clj`, `script/build-binary.sh`).** BloodDB `v0.9.0` (`theseus.bdb` + `libblooddb.dylib` FFI `0.055 ms/call`) is now the sole structured memory backend (with `:edn` as thin offline fallback); standalone binaries no longer ship or load `pod-babashka-go-sqlite3`.
+- **Updated regression suites (`phase6_test.clj`, `robustness_17_test.clj`, `elixir_steals_test.clj`, `unit_runner.clj`)** and verified `431/431` rostered (`0` never-run, `0` ghost, `0` run-but-not-required).
+
 ## v2.150.0 - 2026-12-31
 
 ### Fixed & Accelerated — FFI BloodDB Queries, Prefetch/Code Mode Graph-RAG, Boot Auto-Sync, Workspace `(str nil)` Bug & Session Bloat (ADR 0338)

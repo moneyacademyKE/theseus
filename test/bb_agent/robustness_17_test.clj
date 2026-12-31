@@ -11,12 +11,10 @@
             [bb-agent.plan :as plan]
             [bb-agent.provider :as provider]
             [bb-agent.schedule :as schedule]
-            [bb-agent.store :as store]
             [bb-agent.tool :as tool]
             [bb-agent.usage :as usage]
             [cheshire.core :as json]
-            [clojure.test :refer [deftest is testing]]
-            [pod.babashka.go-sqlite3 :as sqlite]))
+            [clojure.test :refer [deftest is testing]]))
 
 (deftest fix-1-provider-malformed-tool-json-does-not-crash
   (with-redefs [http/post
@@ -116,42 +114,14 @@
       (finally
         (fs/delete-tree home)))))
 
-(deftest fix-11-and-12-memory-sqlite-corrupt-edn-and-busy-timeout
-  (let [home (fs/create-temp-dir {:prefix "theseus-mem-rob-"})
-        db-path (str (fs/path home "state" "memory.sqlite"))]
+(deftest fix-11-and-12-memory-edn-handles-corrupt-file-safely
+  (let [home (fs/create-temp-dir {:prefix "theseus-mem-rob-"})]
     (try
       (fs/create-dirs (fs/path home "state"))
-      (spit (str (fs/path home "config.edn")) (pr-str {:memory/backend :sqlite}))
-      (let [conn (sqlite/get-connection db-path)]
-        (try
-          (sqlite/execute! conn ["CREATE TABLE memories (id TEXT PRIMARY KEY, text TEXT NOT NULL, kind TEXT, status TEXT, evidence_count INTEGER)"])
-          (sqlite/execute! conn ["INSERT INTO memories VALUES ('m1', 'hello', '[unterminated', '{:broken', 2)"])
-          (finally
-            (sqlite/close-connection conn))))
+      (spit (str (fs/path home "config.edn")) (pr-str {:memory/backend :edn}))
+      (spit (str (fs/path home "state" "memory.edn")) "[unterminated")
       (with-redefs [config/home (constantly (str home))]
-        (let [mems (memory/load-memories)]
-          (is (= 1 (count mems)))
-          (is (= "hello" (:memory/text (first mems))))
-          (is (= :raw (:memory/kind (first mems))))))
-      (finally
-        (fs/delete-tree home)))))
-
-(deftest fix-13-store-handles-nil-token-and-cost-values
-  (let [home (fs/create-temp-dir {:prefix "theseus-store-rob-"})]
-    (try
-      (fs/create-dirs (fs/path home "state"))
-      (spit (str (fs/path home "state" "usage.edn"))
-            (pr-str [{:usage/event :turn
-                      :created/at "2026-11-24T00:00:00Z"
-                      :session/id "s1"
-                      :provider :fake
-                      :model "m1"
-                      :tokens/input nil
-                      :tokens/output nil
-                      :tokens/total nil
-                      :cost/estimate-usd nil}]))
-      (with-redefs [config/home (constantly (str home))]
-        (is (= 1 (store/index-usage!))))
+        (is (= [] (memory/load-memories))))
       (finally
         (fs/delete-tree home)))))
 

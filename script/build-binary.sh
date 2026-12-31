@@ -20,8 +20,7 @@
 #
 # Usage: script/build-binary.sh [tag] [out-dir]
 # Env:   BB_BIN  bb binary to embed (default: $(command -v bb))
-# Pods:  go-sqlite3 (local ../.pods path, checkout-relative), buddy and
-#        fswatcher (registry, auto-download on first use) resolve at
+# Pods:  buddy (registry, auto-download on first use) resolves at
 #        pod-load time exactly as under plain bb — see BUILD-RECEIPT.
 set -euo pipefail
 
@@ -49,22 +48,9 @@ cat > "$STAGE/src/bb_agent/launcher.clj" <<'LAUNCHER'
   Packaging code only — deliberately NOT in the repo: the release tag stays
   frozen. Handles --version/--help locally, delegates everything else to
   bb-agent.cli exactly like: bb -m bb-agent.cli <args>."
-  (:require [babashka.fs :as fs]
-            [babashka.pods :as pods]
-            [bb-agent.version :as version]))
-
-(defn- load-runtime-pods!
-  []
-  (let [candidates (keep identity
-                         [(when-let [dir (System/getenv "BABASHKA_PODS_DIR")]
-                            (fs/path dir "pod-babashka-go-sqlite3"))
-                          (fs/path (System/getProperty "user.home") ".local" "bin" "pod-babashka-go-sqlite3")
-                          (fs/which "pod-babashka-go-sqlite3")])]
-    (when-let [pod (first (filter fs/executable? candidates))]
-      (pods/load-pod (str pod)))))
+  (:require [bb-agent.version :as version]))
 
 (defn -main [& args]
-  (load-runtime-pods!)
   (case (first args)
     "--version" (println (str "theseus " version/v))
     "--help" (do (println "theseus — standalone executable (bb app archive)")
@@ -109,12 +95,6 @@ fi
 BB_EXCEL_JAR="$(bb print-deps --format classpath | tr ':' '\n' | grep 'bb-excel-.*\.jar$' | head -1)"
 [ -n "$BB_EXCEL_JAR" ] || { echo "FATAL: bb-excel dependency not resolved" >&2; exit 1; }
 ( cd "$STAGE" && unzip -qo "$BB_EXCEL_JAR" -d app-deps && rm -rf app-deps/META-INF && cd app-deps && zip -qr "$APP" . )
-# The local sqlite pod is a native sidecar; ship it beside the archive and
-# point BABASHKA_PODS_DIR at that directory at runtime.
-POD_BIN="${BABASHKA_PODS_DIR:-$ROOT/../.pods}/pod-babashka-go-sqlite3"
-[ -x "$POD_BIN" ] || { echo "FATAL: sqlite pod missing: $POD_BIN" >&2; exit 1; }
-cp "$POD_BIN" "$OUT/pod-babashka-go-sqlite3"
-chmod +x "$OUT/pod-babashka-go-sqlite3"
 unzip -l "$APP" > "$APP.list"
 if ! grep "META-INF/MANIFEST.MF" "$APP.list" >/dev/null; then
   echo "FATAL: manifest missing from archive" >&2
@@ -146,13 +126,11 @@ fi
 
 # Smoke: empty env, throwaway THESEUS_HOME, no bb on PATH; assert the APP answered.
 T="$(mktemp -d)"
-PODS="$(mktemp -d)"
-cp "$OUT/pod-babashka-go-sqlite3" "$PODS/pod-babashka-go-sqlite3"
-V="$(env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" --version)"
+V="$(env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" PATH=/usr/bin:/bin "$EXE" --version)"
 [ "$V" = "theseus $VERSION" ] || { echo "FATAL: smoke failed: got '$V'" >&2; exit 1; }
-env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" --help >/dev/null
-env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" BABASHKA_PODS_DIR="$PODS" PATH=/usr/bin:/bin "$EXE" session list >/dev/null
-rm -rf "$T" "$PODS"
+env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" PATH=/usr/bin:/bin "$EXE" --help >/dev/null
+env -i THESEUS_HOME="$T" THESEUS_SOCIAL_VIDEO_DIR="$SOCIAL_MODULE" PATH=/usr/bin:/bin "$EXE" session list >/dev/null
+rm -rf "$T"
 
 shasum -a 256 "$EXE" | tee "$EXE.sha256"
 echo "OK: $EXE ($(file -b "$EXE" | cut -c1-50), $(du -h "$EXE" | cut -f1))"

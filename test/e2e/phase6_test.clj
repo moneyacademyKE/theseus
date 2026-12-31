@@ -7,8 +7,7 @@
             [bb-agent.tool.process]
             [bb-agent.ui :as ui]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is use-fixtures]]
-            [pod.babashka.go-sqlite3 :as sqlite]))
+            [clojure.test :refer [deftest is use-fixtures]]))
 
 (defn- temp-home []
   (str (fs/create-temp-dir {:prefix "bb-agent-phase6-"})))
@@ -30,45 +29,19 @@
 
 (use-fixtures :each with-temp-home)
 
-(deftest sqlite-memory-backend-switches-storage-file
-  (let [home (config/home)
-        config-path (fs/path home "config.edn")]
-    (spit (str config-path)
-          (pr-str {:provider :fake
-                   :model "fake-deterministic"
-                   :session/id "phase6-session"
-                   :memory/backend :sqlite}))
-    (let [entry (memory/add-memory! "sqlite-backed memory")
-          sqlite-path (fs/path home "state" "memory.sqlite")
-          default-path (fs/path home "state" "memory.edn")]
-      (is (= :sqlite (memory/backend)))
-      (is (= "sqlite-backed memory" (:memory/text entry)))
-      (is (fs/exists? sqlite-path))
-      (is (not (fs/exists? default-path)))
-      (is (= "sqlite-backed memory" (:memory/text (first (memory/load-memories)))))
-      (is (= "sqlite-backed memory"
-             (:text (first (sqlite/query (str sqlite-path) ["SELECT text FROM memories;"]))))))))
-
-(deftest sqlite-memory-preserves-special-chars-and-resists-injection
-  (let [home (config/home)
-        config-path (fs/path home "config.edn")
-        tricky-1 "line1\nline2\tcol2 'single' \"double\""
-        tricky-2 "'); DROP TABLE memories; --"]
-    (spit (str config-path)
-          (pr-str {:provider :fake
-                   :model "fake-deterministic"
-                   :session/id "phase6-session"
-                   :memory/backend :sqlite}))
-    (let [m1 (memory/add-memory! tricky-1)
-          m2 (memory/add-memory! tricky-2)]
-      (memory/curate-memory! (:memory/id m2))
-      (let [loaded (memory/load-memories)]
-        (is (= 2 (count loaded)))
-        (is (= (:memory/id m1) (:memory/id (first loaded))))
-        (is (= tricky-1 (:memory/text (first loaded))))
-        (is (= :raw (:memory/kind (first loaded))))
-        (is (= tricky-2 (:memory/text (second loaded))))
-        (is (= :curated (:memory/kind (second loaded))))))))
+(deftest blooddb-or-edn-memory-preserves-special-chars
+  (let [tricky-1 "line1\nline2\tcol2 'single' \"double\""
+        tricky-2 "'); DROP TABLE memories; --"
+        m1 (memory/add-memory! tricky-1)
+        m2 (memory/add-memory! tricky-2)]
+    (memory/curate-memory! (:memory/id m2))
+    (let [loaded (memory/load-memories)]
+      (is (= 2 (count loaded)))
+      (is (= (:memory/id m1) (:memory/id (first loaded))))
+      (is (= tricky-1 (:memory/text (first loaded))))
+      (is (= :raw (:memory/kind (first loaded))))
+      (is (= tricky-2 (:memory/text (second loaded))))
+      (is (= :curated (:memory/kind (second loaded)))))))
 
 (deftest browser-and-document-tools-execute
   (let [doc-path (fs/path (config/home) "sample.txt")]

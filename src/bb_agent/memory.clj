@@ -7,20 +7,14 @@
             [bb-agent.blood-db-query :as blood-db-query]
             [bb-agent.config :as config]
             [bb-agent.security :as sec]
-            [clojure.edn :as edn]
-            [clojure.string :as str]
-            [pod.babashka.go-sqlite3 :as sqlite]))
+            [clojure.string :as str]))
 
 (defn memory-file []
   (fs/path (config/home) "state" "memory.edn"))
 
-(defn sqlite-memory-file []
-  (fs/path (config/home) "state" "memory.sqlite"))
-
 (defn backend []
   (let [configured (:memory/backend (config/load-config))]
     (cond
-      (= configured :sqlite) :sqlite
       (= configured :edn) :edn
       (= configured :blooddb) (if (blood-db/available?) :blooddb :edn)
       (and (nil? configured) (blood-db/available?) (blood-db/db-exists?)) :blooddb
@@ -84,75 +78,10 @@
           (throw (ex-info (str "BloodDB save-memories! failed: " (:err res)) res)))
         v))))
 
-(defn- with-sqlite [f]
-  (let [path (sqlite-memory-file)]
-    (fs/create-dirs (fs/parent path))
-    (let [conn (sqlite/get-connection (str path))]
-      (try
-        (try (sqlite/execute! conn ["PRAGMA busy_timeout = 5000"])
-             (catch Exception e (recovered/report! :bb-agent.memory/set-busy-timeout e)))
-        (f conn)
-        (finally
-          (sqlite/close-connection conn))))))
-
-(defn- ensure-sqlite! [conn]
-  (sqlite/execute! conn ["CREATE TABLE IF NOT EXISTS memories (id TEXT PRIMARY KEY, text TEXT NOT NULL)"])
-  (doseq [sql ["ALTER TABLE memories ADD COLUMN kind TEXT"
-               "ALTER TABLE memories ADD COLUMN status TEXT"
-               "ALTER TABLE memories ADD COLUMN evidence_count INTEGER"]]
-    (try (sqlite/execute! conn [sql])
-         (catch Exception e (recovered/report! :bb-agent.memory/extend-schema e))))
-  nil)
-
-(defn- safe-read-edn-str [s default]
-  (if (and (string? s) (not (str/blank? s)))
-    (try (edn/read-string s)
-         (catch Exception _ default))
-    default))
-
-(defn- normalize-row [row]
-  (let [m (into {} (map (fn [[k v]] [(keyword k) v]) row))
-        status (safe-read-edn-str (:status m) nil)
-        ev (:evidence_count m)]
-    (cond-> {:memory/id (:id m)
-             :memory/text (or (:text m) "")
-             :memory/kind (or (safe-read-edn-str (:kind m) :raw) :raw)}
-      status (assoc :memory/status status)
-      (some? ev) (assoc :memory/evidence-count (long ev)))))
-
-(defn- sqlite-load-memories []
-  (with-sqlite
-    (fn [conn]
-      (ensure-sqlite! conn)
-      (->> (sqlite/query conn ["SELECT id, text, kind, status, evidence_count FROM memories ORDER BY rowid"])
-           (mapv normalize-row)))))
-
-(defn- sqlite-save-memories! [entries]
-  (with-sqlite
-    (fn [conn]
-      (ensure-sqlite! conn)
-      (sqlite/execute! conn ["BEGIN IMMEDIATE"])
-      (try
-        (sqlite/execute! conn ["DELETE FROM memories"])
-        (doseq [{:memory/keys [id text kind status evidence-count]} entries]
-          (sqlite/execute! conn ["INSERT INTO memories (id, text, kind, status, evidence_count) VALUES (?, ?, ?, ?, ?)"
-                                 (str id)
-                                 (or text "")
-                                 (when kind (pr-str kind))
-                                 (when status (pr-str status))
-                                 (when (some? evidence-count) (long evidence-count))]))
-        (sqlite/execute! conn ["COMMIT"])
-        (catch Exception e
-          (try (sqlite/execute! conn ["ROLLBACK"])
-               (catch Exception e (recovered/report! :bb-agent.memory/rollback e)))
-          (throw e)))
-      (vec entries))))
-
 (def ^:private memory-file-cache (atom nil))
 
 (defn load-memories []
   (case (backend)
-    :sqlite (sqlite-load-memories)
     :blooddb (blooddb-load-memories)
     (let [p (memory-file)
           p-str (str p)]
@@ -169,7 +98,6 @@
 
 (defn save-memories! [entries]
   (case (backend)
-    :sqlite (sqlite-save-memories! entries)
     :blooddb (blooddb-save-memories! entries)
     (let [p (memory-file)
           v (vec entries)]

@@ -17,7 +17,7 @@
   '#{com.github.kbosompem/bb-excel})
 
 (def grandfathered-pods
-  '#{org.babashka/go-sqlite3 org.babashka/buddy})
+  '#{org.babashka/buddy})
 
 (defn check-zero-new-deps
   "Verify bb.edn introduces zero unapproved :deps or :pods (AGENTS.md Rule 19)."
