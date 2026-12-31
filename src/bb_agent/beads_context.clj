@@ -59,7 +59,8 @@
     (try
       (let [root (beads/repo-root (str cwd))
             store (fs/path root ".beads" "tasks.edn")]
-        (when (fs/exists? store)
+        (when (and (fs/exists? (fs/path (str cwd) ".beads" "tasks.edn"))
+                   (fs/exists? store))
           (let [ws (str root)
                 in-progress (beads/list-beads ws {:status :in-progress})
                 ready (beads/ready-queue ws)]

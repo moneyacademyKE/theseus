@@ -4,6 +4,7 @@
             [bb-agent.aci :as aci]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.workspace :as workspace]
             [bb-agent.redact :as redact]
             [bb-agent.session-ops :as session-ops]
             [clojure.edn :as edn]
@@ -535,7 +536,7 @@
         metadata (merge {:session/id session-id
                          :created/at now}
                         existing
-                        {:cwd (or (:cwd existing) (:cwd cfg) (config/home))
+                        {:cwd (workspace/default-workspace {:cwd (or (:cwd existing) (:cwd cfg))})
                          :provider (:provider cfg)
                          :model (:model cfg)
                          :updated/at now})]

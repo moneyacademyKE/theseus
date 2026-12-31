@@ -10,6 +10,7 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.beads-ledger :as ledger]
+            [bb-agent.workspace :as workspace]
             [clojure.string :as str]))
 
 (def priority-order {:p0 0 :p1 1 :p2 2 :p3 3})
@@ -29,19 +30,10 @@
 (defn repo-root
   "Working repo for a beads call: an explicit path wins, then
    $THESEUS_BEADS_REPO, then the nearest ancestor of $PWD holding `.git`.
-   Falling back to $PWD keeps the call honest outside a checkout instead of
-   writing a task store somewhere surprising."
+   A data-home cwd (injected by tool.clj for topic sessions) is
+   normalized to the working repo so it cannot mint a second store."
   ([] (repo-root nil))
-  ([explicit]
-   (or (not-empty (str explicit))
-       (not-empty (str (System/getenv "THESEUS_BEADS_REPO")))
-       (let [start (fs/path (System/getProperty "user.dir"))]
-         (or (->> (iterate fs/parent start)
-                  (take-while some?)
-                  (filter #(fs/exists? (fs/path % ".git")))
-                  first
-                  str)
-             (str start))))))
+  ([explicit] (workspace/resolve-repo-root explicit)))
 
 (defn enum-keyword
   "Normalize an enum to a plain keyword; `:keywords`-named values print as `::p2`."
