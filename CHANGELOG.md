@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.142.0 - 2026-12-31
 
 ### Fixed — A Partial Batch Says So Instead of Pretending Nothing Happened
 
