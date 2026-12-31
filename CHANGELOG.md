@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.145.0 - 2026-12-31
+
+### Fixed — Eliminate Mid-Turn KV-Cache Prefix Busting & Pace Long-Turn Telegram Flow Card Edits (ADR 0333)
+
+- **Preserve tool-schema prefix across Round-3 `:codemode` auto-promotion (`src/bb_agent/core.clj`).** Across 95 recent Telegram turns (median 10.8m, p90 23.3m), 87/95 (91.6%) suffered a mid-turn KV-cache prefix shift when Round-3 `:codemode` auto-promotion shrank `provider/tools` from 41 to 3 and injected `cm-block` and `pressure-nudge` as `{:role :system}` messages — forcing full prefill recomputation (67,868 median / 128,760 max uncached input tokens). `round-tools` now stays equal to `active-tools` unless `discovered-tools` grew or opt-in `:tools/shrink-on-promote?` is set, while preserving `:codemode` enforcement and `:codemode/auto-promoted` telemetry.
+- **Move mid-turn `cm-block` and `pressure-nudge` to trailing `{:role :user}` messages (`src/bb_agent/core.clj`).** Keeps the system-prompt prefix immutable across rounds without weakening nudge visibility, and records `:cache/prefix-changes` on text-only `turn*` exits.
+- **Step up Telegram Flow Card edit intervals on long turns (`src/bb_agent/telegram_flow.clj`).** `async-edit-interval-ms` now steps monotonically from `400ms` (<=10) → `800ms` (<=30) → `1500ms` (<=45) → `2500ms` (<=60) → `4000ms` (>60), cutting `editMessageText` pressure and `request timed out` bursts on 60–111 frame turns by 2.67× while keeping short turns snappy.
+- **Rostered 2 new regression suites (`test/bb_agent/kv_cache_prefix_stability_test.clj`, `test/bb_agent/telegram_speed_pacing_test.clj`, `test/bb_agent/unit_runner.clj`).** Verified 0 `:cache/prefix-changes` across auto-promotion, opt-in shrink parity, monotonic edit-interval pacing, and `progress-guard` defaults (`428/428` rostered).
+
 ## v2.144.0 - 2026-12-31
 
 ### Fixed — Code Mode `read-range` Actually Bounds Its Read

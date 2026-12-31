@@ -69,8 +69,10 @@
            (is (true? (:turn/auto-hybrid? turn)))
            (is (some #(and (= :codemode/auto-promoted (:status %))
                            (= :codemode (:to %))) @events))
-           (is (= 3 (last @tool-counts))
-               "tool schema count must drop to pure :codemode (3 tools) hiding raw shell")))))))
+           (is (= (first @tool-counts) (last @tool-counts))
+               "tool schema list stays prefix-stable across auto-promotion to preserve provider KV cache")
+           (is (= 0 (:cache/prefix-changes turn))
+               "auto-promotion must not trigger a mid-turn KV-cache prefix shift")))))))
 
 (deftest shell-streak-nudger-fires-at-2-for-single-cmd-and-spares-batch
   (eff/reset-session! "s-sh2")

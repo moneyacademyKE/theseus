@@ -52,15 +52,17 @@
           :worker-running? false})))
 
 (defn async-edit-interval-ms
-  "Adaptive edit pacing for long turns: 400ms for the first 10 edits,
-   800ms for 11–30 edits, and 1500ms beyond 30 edits to prevent Telegram
-   429 flood waits while keeping early responsiveness crisp."
+  "Adaptive edit pacing for long turns: 400ms (0-10), 800ms (11-30),
+   1500ms (31-45), 2500ms (46-60), and 4000ms (61+) to prevent Telegram
+   429 flood waits and timeouts while keeping early responsiveness crisp."
   [edit-count]
   (let [n (long (or edit-count 0))]
     (cond
       (<= n 10) 400
       (<= n 30) 800
-      :else 1500)))
+      (<= n 45) 1500
+      (<= n 60) 2500
+      :else 4000)))
 
 (defn classify-telegram-error
   "Pure: classify a Telegram edit/send exception into :not-modified (benign

@@ -199,8 +199,10 @@
                           (= :hybrid (:from %))
                           (= :codemode (:to %)))
                     @events))
-          (is (= 3 (last @tool-counts))
-              "hybrid turn must drop to pure :codemode (3 tools) after threshold")))
+          (is (= (first @tool-counts) (last @tool-counts))
+              "hybrid auto-promotion preserves tool schema prefix stability for KV cache")
+          (is (= 0 (:cache/prefix-changes turn))
+              "hybrid auto-promotion must not bust the prompt KV cache")))
       (finally
         (fs/delete-tree dir)))))
 

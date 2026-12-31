@@ -873,8 +873,14 @@
                                                                           (boolean (or (turn-cancelled? active-cfg)
                                                                                        (deadline-expired?)))))
                                (seq discovered-tools) (assoc :tools/discovered discovered-tools))
+                   ;; Keep provider tool schemas prefix-stable across mid-turn
+                   ;; auto-promotion so we never bust the KV cache mid-turn;
+                   ;; tool.clj still enforces codemode-locked? via (:tools/mode cfg).
+                   ;; Recompute only when tools were newly discovered or the caller
+                   ;; explicitly opts into schema shrinking via :tools/shrink-on-promote?.
                    round-tools (if (or (seq discovered-tools)
-                                       (not= (:tools/mode round-cfg) (:tools/mode cfg)))
+                                       (and (:tools/shrink-on-promote? round-cfg)
+                                            (not= (:tools/mode round-cfg) (:tools/mode cfg))))
                                  (tools/active-definitions round-cfg)
                                  active-tools)
                    pressure-nudge (trunc/context-pressure-nudge (compression/count-chars messages) live-budget)
@@ -892,9 +898,14 @@
                    ;; stability; only append cm-block dynamically if :tools/mode promoted mid-turn.
                    cm-block (when (nil? init-cm-block)
                               (tools/codemode-prompt-block round-cfg))
+                   ;; Deliver mid-turn cm-block and pressure-nudge as trailing :user
+                   ;; messages (like nudge-msg above) so providers that hoist :system
+                   ;; messages into the top-level system prompt do not bust the KV cache.
+                   ;; budget-cliff-nudge stays :system (explicitly asserted by
+                   ;; bb-agent.round-budget-cliff-test/cliff-system-messages).
                    request-messages (cond-> messages
-                                      cm-block (conj {:role :system :content cm-block})
-                                      pressure-nudge (conj {:role :system :content pressure-nudge})
+                                      cm-block (conj {:role :user :content cm-block})
+                                      pressure-nudge (conj {:role :user :content pressure-nudge})
                                       budget-cliff-nudge (conj {:role :system :content budget-cliff-nudge}))
                    _ (let [fp (prefix-fingerprint request-messages round-tools)]
                        (when (not= fp (peek @prefix-fps))
@@ -1230,6 +1241,8 @@
                                                  discovered-tools
                                                  (or tool-results []))
                        turn* (let [base (cond-> (append-tool-round turn response (or tool-results []))
+                                          true
+                                          (assoc :cache/prefix-changes (max 0 (dec (count @prefix-fps))))
                                           (:fallback/tried response)
                                           (assoc :fallback/tried (:fallback/tried response))
                                           (:fallback/served-by response)
