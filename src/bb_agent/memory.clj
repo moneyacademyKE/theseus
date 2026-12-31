@@ -4,6 +4,7 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.beliefs :as beliefs]
             [bb-agent.blood-db :as blood-db]
+            [bb-agent.blood-db-query :as blood-db-query]
             [bb-agent.config :as config]
             [bb-agent.security :as sec]
             [clojure.edn :as edn]
@@ -245,17 +246,59 @@
     :low 2
     1))
 
+(defn blame-memory
+  "Return BloodDB provenance/blame for memory `id` when using the :blooddb backend."
+  ([id] (blame-memory id {}))
+  ([id opts]
+   (if-not (= :blooddb (backend))
+     {:ok? false :error :unsupported-backend :backend (backend)}
+     (let [id-s (str id)
+           full-id (if (str/starts-with? id-s "mem/") id-s (str "mem/" id-s))]
+       (blood-db-query/blame (blood-db/default-db-path) full-id opts)))))
+
+(defn- search-memories-scan [query limit]
+  (->> (load-memories)
+       (filter beliefs/active-entry?)
+       (map (fn [entry]
+              (assoc entry :memory/score (score-entry query entry))))
+       (filter #(pos? (:memory/score % 0)))
+       (sort-by (fn [entry] [(kind-rank entry) (conf-rank entry) (- (:memory/score entry)) (:memory/id entry)]))
+       (take limit)
+       vec))
+
+(defn- blooddb-search-memories [query limit]
+  (let [lim (max 15 (* 3 (long limit)))
+        res (blood-db-query/context!
+             (blood-db/default-db-path)
+             {:text query
+              :prefix "mem/"
+              :hops 0
+              :limit lim
+              :max-nodes lim
+              :where ["status!=retracted" "status!=superseded"]})]
+    (when (:ok? res)
+      (let [data (:data res)
+            nodes-by-id (into {} (map (juxt :id identity)) (:nodes data))
+            hits (->> (:seeds data)
+                      (keep (fn [{:keys [id score]}]
+                              (when-let [node (get nodes-by-id id)]
+                                (when (:found node true)
+                                  (let [entry (-> (blooddb-doc->memory node)
+                                                  (dissoc :memory/order))
+                                        s (double (or score 0.0))]
+                                    (when (and (beliefs/active-entry? entry) (pos? s))
+                                      (assoc entry :memory/score s)))))))
+                      (sort-by (fn [entry] [(kind-rank entry) (conf-rank entry) (- (:memory/score entry)) (:memory/id entry)]))
+                      (take limit)
+                      vec)]
+        (when (seq hits) hits)))))
+
 (defn search-memories
   ([query] (search-memories query 5))
   ([query limit]
-   (->> (load-memories)
-        (filter beliefs/active-entry?)
-        (map (fn [entry]
-               (assoc entry :memory/score (score-entry query entry))))
-        (filter #(pos? (:memory/score % 0)))
-        (sort-by (fn [entry] [(kind-rank entry) (conf-rank entry) (- (:memory/score entry)) (:memory/id entry)]))
-        (take limit)
-        vec)))
+   (or (when (and (= :blooddb (backend)) (not (str/blank? (str query))))
+         (blooddb-search-memories query limit))
+       (search-memories-scan query limit))))
 
 (defn attach-memories [prompt]
   (search-memories prompt 3))

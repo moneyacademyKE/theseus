@@ -356,6 +356,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0333 — KV-Cache Prefix Stability Across Mid-Turn Promotion & Long-Turn Telegram Flow Pacing (`v2.145.0`)](adr/0333-v2-145-0-kv-cache-prefix-stability-and-telegram-flow-pacing.md)
 - [ADR 0334 — BloodDB `v0.7.0` Local Store Migration for `memory` & `semantic_memory` (`v2.146.0`)](adr/0334-v2-146-0-blooddb-local-store-migration.md)
 - [ADR 0335 — Remove Usage Monitoring as a Nongoal (`v2.147.0`)](adr/0335-v2-147-0-remove-usage-monitoring.md)
+- [ADR 0336 — BloodDB `v0.9.0` & Babashka `v1.13.233` Capabilities: Graph-RAG Context, FFI Sessions, Dream Merge Gates & Exact AtomicMove (`v2.148.0`)](adr/0336-v2-148-0-blooddb-v090-and-babashka-ffi-capabilities.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

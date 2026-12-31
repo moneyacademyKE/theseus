@@ -16,6 +16,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.blood-db :as blood-db]
+            [bb-agent.blood-db-query :as blood-db-query]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [clojure.string :as str]))
@@ -200,14 +201,19 @@
 (defn- blooddb-semantic-search [query now-ms top-k]
   (let [db (blood-db/default-db-path)
         lim (max 20 (* 3 (long (or top-k 10))))
-        res (blood-db/search db query {:prefix "summary/" :limit lim})]
+        res (blood-db-query/context! db {:text query
+                                         :prefix "summary/"
+                                         :hops 0
+                                         :limit lim
+                                         :max-nodes lim})]
     (when (:ok? res)
-      (let [hits (get-in res [:data :hits])]
-        (->> hits
+      (let [data (:data res)
+            nodes-by-id (into {} (map (juxt :id identity)) (:nodes data))]
+        (->> (:seeds data)
              (keep (fn [{:keys [id score]}]
-                     (let [g (blood-db/get-doc db id)]
-                       (when (:ok? g)
-                         (let [rec (doc->summary-record {:id id :doc (:data g)})
+                     (when-let [node (get nodes-by-id id)]
+                       (when (:found node true)
+                         (let [rec (doc->summary-record node)
                                s (* (double (or score 0.0)) (recency-decay rec now-ms))]
                            (when (pos? s)
                              (assoc rec :score s)))))))

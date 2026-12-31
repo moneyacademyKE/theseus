@@ -708,6 +708,28 @@
                    :task (let [r (bdb/verify)]
                            (prn r)
                            (when-not (:ok? r) (System/exit 1)))}
+   blooddb:context {:doc "Single-call Graph-RAG context query over theseus.bdb. Usage: bb blooddb:context <query> [prefix]"
+                    :requires ([bb-agent.blood-db :as bdb]
+                               [bb-agent.blood-db-query :as bdbq])
+                    :task (let [[q prefix] *command-line-args*
+                                r (bdbq/context! (bdb/default-db-path) (cond-> {:text (or q "") :hops 1 :limit 5 :max-nodes 10}
+                                                                         prefix (assoc :prefix prefix)))]
+                            (prn r)
+                            (when-not (:ok? r) (System/exit 1)))}
+   blooddb:blame {:doc "Field-level JSON provenance for a key in theseus.bdb. Usage: bb blooddb:blame <key>"
+                  :requires ([bb-agent.blood-db :as bdb]
+                             [bb-agent.blood-db-query :as bdbq])
+                  :task (let [[k] *command-line-args*
+                              r (bdbq/blame (bdb/default-db-path) k)]
+                          (prn r)
+                          (when-not (:ok? r) (System/exit 1)))}
+   blooddb:export-parquet {:doc "Export theseus.bdb (or a prefix) to a typed Parquet file. Usage: bb blooddb:export-parquet <out.parquet> [prefix]"
+                           :requires ([bb-agent.blood-db :as bdb]
+                                      [bb-agent.blood-db-query :as bdbq])
+                           :task (let [[out-path prefix] *command-line-args*
+                                       r (bdbq/export-parquet! (bdb/default-db-path) out-path (cond-> {} prefix (assoc :prefix prefix)))]
+                                   (prn r)
+                                   (when-not (:ok? r) (System/exit 1)))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]

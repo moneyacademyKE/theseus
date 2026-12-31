@@ -143,6 +143,11 @@
             [bb-agent.orchestrator-test]
             [bb-agent.ops-observability-test]
             [bb-agent.anti-slop-test]
+            [bb-agent.atomic-io-move-test]
+            [bb-agent.blood-db-test]
+            [bb-agent.blood-db-query-test]
+            [bb-agent.blood-db-ffi-test]
+            [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
             [bb-agent.aci-test]
@@ -453,6 +458,10 @@
                      'bb-agent.flow-orb-test
                      'bb-agent.blood-bin-test
                      'bb-agent.blood-db-test
+                     'bb-agent.blood-db-query-test
+                     'bb-agent.blood-db-ffi-test
+                     'bb-agent.dream-branch-test
+                     'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test
                      'bb-agent.telegram-stickers-polls-zine-test
                      'bb-agent.autonomous-modes-parallel-delight-test

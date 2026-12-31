@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.148.0 - 2026-12-31
+
+### Added — BloodDB `v0.9.0` & Babashka `v1.13.233` Capabilities (ADR 0336)
+
+- **Single-call Graph-RAG `context`, `--where` predicates, `--explain`, `blame`, and Parquet export (`src/bb_agent/blood_db_query.clj`, `memory.clj`, `semantic_memory.clj`, `bb.edn`).** Collapsed `semantic_memory`'s N+1 `search` + `get-doc` loop into one `blooddb context` call (0 `get-doc` calls), pushed `--where` active-belief filters into compiled Blood in `memory/search-memories`, added `memory/blame-memory`, and exposed `bb blooddb:context`, `bb blooddb:blame`, and `bb blooddb:export-parquet`.
+- **In-process `libblooddb.dylib` persistent sessions via `babashka.ffi 0.2.4` (`src/bb_agent/blood_db_ffi.clj`).** Binds `blooddb_open`, `blooddb_handle_exec`, `blooddb_close`, and `blooddb_exec` in-process over `/Users/moe/.local/lib/libblooddb.dylib` (**0.055–0.073 ms/call** measured on 10 repeated gets) with transparent `:cli` fallback when the `.dylib` is absent.
+- **Branch-isolated `dream` consolidation with merge & overlap gates (`src/bb_agent/dream_branch.clj`, `dream.clj`).** `dream!` now writes consolidation summaries onto an isolated `dream-<ts>` branch, runs `blooddb review --overlap-threshold 0.85 --no-dangling-edges`, commits via guarded `merge --json-fields --no-dangling-edges`, and auto-rolls back by dropping the branch if any gate fails or `:dry-run?` is set.
+- **Exact `AtomicMoveNotSupportedException` fallback (`src/bb_agent/atomic_io.clj`).** Uses Babashka `v1.13.233`'s exposed `java.nio.file.AtomicMoveNotSupportedException` so cross-filesystem moves fall back cleanly while real `IOException`s propagate honestly.
+- **Rostered 4 new suites (`433/433`).** Registered `blood-db-query-test`, `blood-db-ffi-test`, `dream-branch-test`, and `atomic-io-move-test` in `test/bb_agent/unit_runner.clj`.
+
 ## v2.147.0 - 2026-12-31
 
 ### Removed — Usage Monitoring Retired as a Nongoal (ADR 0335)

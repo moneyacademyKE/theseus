@@ -10,7 +10,8 @@
   (:import (java.nio ByteBuffer)
            (java.nio.channels FileChannel)
            (java.nio.charset StandardCharsets)
-           (java.nio.file FileAlreadyExistsException Files OpenOption Paths
+           (java.nio.file AtomicMoveNotSupportedException
+                          FileAlreadyExistsException Files OpenOption Paths
                           StandardCopyOption StandardOpenOption)
            (java.nio.file.attribute FileAttribute PosixFilePermissions)
            (java.util.concurrent ConcurrentHashMap)
@@ -68,16 +69,31 @@
         (.write ch buf))
       (.force ch true))))
 
+(defn- files-move!
+  "Thin wrapper over `Files/move` so tests can exercise fallback and error paths."
+  [^java.nio.file.Path tmp ^java.nio.file.Path target opts]
+  (Files/move tmp target opts))
+
+(defn move-atomic-or-replace!
+  "Move `tmp` -> `target` with `ATOMIC_MOVE`. Falls back to `REPLACE_EXISTING`
+   only on `AtomicMoveNotSupportedException` or `UnsupportedOperationException`
+   so real I/O errors (disk full, permission denied) propagate honestly."
+  [^java.nio.file.Path tmp ^java.nio.file.Path target]
+  (try
+    (files-move! tmp target atomic-move-opts)
+    (catch AtomicMoveNotSupportedException _
+      (files-move! tmp target replace-move-opts))
+    (catch UnsupportedOperationException _
+      (files-move! tmp target replace-move-opts))))
+
 (defn- move-with-retry!
-  "Move tmp -> target atomically, falling back to REPLACE_EXISTING and retrying
-   briefly on transient Windows AccessDeniedException (Defender / indexer lock)."
+  "Move tmp -> target atomically, falling back to REPLACE_EXISTING only when
+   atomic move is unsupported, and retrying briefly on transient Windows
+   AccessDeniedException (Defender / indexer lock)."
   [^java.nio.file.Path tmp ^java.nio.file.Path target]
   (loop [attempt 0]
     (let [err (try
-                (try
-                  (Files/move tmp target atomic-move-opts)
-                  (catch Exception _
-                    (Files/move tmp target replace-move-opts)))
+                (move-atomic-or-replace! tmp target)
                 nil
                 (catch java.io.IOException e e))]
       (when err

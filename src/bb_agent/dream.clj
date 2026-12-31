@@ -7,8 +7,10 @@
    `brain/knowledge/` — at zero LLM cost."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-db :as bdb]
             [bb-agent.config :as config]
             [bb-agent.crystallizer :as cryst]
+            [bb-agent.dream-branch :as dream-branch]
             [bb-agent.session-search :as ssearch]
             [bb-agent.taste :as taste]
             [bb-agent.taste-loop :as taste-loop]
@@ -100,7 +102,12 @@
                   :last-summary summary}]
          (fs/create-dirs (fs/parent p))
          (aio/write-private-file! p (pr-str nxt))))
-     summary)))
+     (if (and (bdb/available?) (bdb/db-exists?))
+       (assoc summary :blooddb-branch
+              (dream-branch/record-summary! (bdb/default-db-path)
+                                            summary
+                                            {:dry-run? (boolean dry-run?)}))
+       summary))))
 
 (defn format-receipt [s]
   (str "🌙 Dream Consolidation" (when (:dream/dry-run? s) " (dry-run)")
