@@ -36,16 +36,24 @@
        (repo-from-path (str (config/home) "theseus"))
        (str (config/home)))))
 
+(defn- workspace-ish?
+  "A path that already carries a bead store or a git dir is a real
+   workspace, whatever else it may also be."
+  [p]
+  (or (fs/exists? (fs/path p ".beads"))
+      (fs/exists? (fs/path p ".git"))))
+
 (defn resolve-repo-root
   "Explicit path wins, then $THESEUS_BEADS_REPO, then the git root of $PWD,
    then the working repo. An explicit data-home cwd (injected by tool.clj for
-   topic sessions) is normalized so no orphan store can be created there."
+   topic sessions) that is not itself a workspace is normalized so no orphan
+   store can be created there; a data home that IS the workspace keeps it."
   [explicit]
   (let [home (str (config/home))
-        e (not-empty (str explicit))]
+        e (not-empty (str explicit))
+        env (not-empty (str (System/getenv "THESEUS_BEADS_REPO")))]
     (cond
-      (and e (not= e home)) e
-      (not-empty (str (System/getenv "THESEUS_BEADS_REPO")))
-      (System/getenv "THESEUS_BEADS_REPO")
+      (and e (or (not= e home) (workspace-ish? e))) e
+      env env
       :else (or (repo-from-path (System/getProperty "user.dir"))
                 (default-workspace)))))
