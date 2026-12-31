@@ -8,33 +8,12 @@
    git-tracked repo store went stale. This is the seam that names the repo."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
-            [clojure.edn :as edn]))
+            [clojure.edn :as edn]
+            [clojure.string :as str]))
 
-(defn- repo-from-path [p]
-  (when p
-    (let [start (fs/path (str p))]
-      (->> (iterate fs/parent start)
-           (take-while some?)
-           (filter #(fs/exists? (fs/path % ".git")))
-           first
-           str))))
-
-(defn- configured-cwd []
-  (when-let [f (fs/file (str (config/home)) "config.edn")]
-    (when (fs/exists? f)
-      (try (:cwd (edn/read-string (slurp (str f))))
-           (catch Exception _ nil)))))
-
-(defn default-workspace
-  "Explicit cfg `:cwd`, then configured `:cwd`, then `$PWD`'s git root, then
-   the canonical checkout `<home>/theseus`, else the data home."
-  ([] (default-workspace nil))
-  ([cfg]
-   (or (repo-from-path (:cwd cfg))
-       (repo-from-path (configured-cwd))
-       (repo-from-path (System/getProperty "user.dir"))
-       (repo-from-path (str (config/home) "theseus"))
-       (str (config/home)))))
+(defn- non-blank-path [p]
+  (let [s (some-> p str str/trim)]
+    (when (seq s) s)))
 
 (defn- workspace-ish?
   "A path that already carries a bead store or a git dir is a real
@@ -43,6 +22,43 @@
   (or (fs/exists? (fs/path p ".beads"))
       (fs/exists? (fs/path p ".git"))))
 
+(defn- repo-from-path [p]
+  (when-let [s (non-blank-path p)]
+    (let [start (fs/path s)]
+      (some-> (->> (iterate fs/parent start)
+                   (take-while some?)
+                   (filter #(fs/exists? (fs/path % ".git")))
+                   first)
+              str))))
+
+(defn- configured-cwd []
+  (when-let [f (fs/file (str (config/home)) "config.edn")]
+    (when (fs/exists? f)
+      (try (:cwd (edn/read-string (slurp (str f))))
+           (catch Exception _ nil)))))
+
+(defn- usable-explicit-cwd [p home]
+  (when-let [s (non-blank-path p)]
+    (when (or (not= s home) (workspace-ish? s))
+      s)))
+
+(defn default-workspace
+  "Explicit cfg `:cwd`, then configured `:cwd`, then `$PWD`'s git root, then
+   the canonical checkout `<home>/theseus`, else the data home.
+
+   Preserves an explicit non-home workspace path even when it is not a git
+   repository (e.g. a CLI thread workspace directory); normalizes a bare data
+   home that is not itself a workspace to the git repo so topic sessions do
+   not mint orphan stores."
+  ([] (default-workspace nil))
+  ([cfg]
+   (let [home (str (config/home))]
+     (or (usable-explicit-cwd (:cwd cfg) home)
+         (usable-explicit-cwd (configured-cwd) home)
+         (repo-from-path (System/getProperty "user.dir"))
+         (repo-from-path (fs/path home "theseus"))
+         home))))
+
 (defn resolve-repo-root
   "Explicit path wins, then $THESEUS_BEADS_REPO, then the git root of $PWD,
    then the working repo. An explicit data-home cwd (injected by tool.clj for
@@ -50,8 +66,8 @@
    store can be created there; a data home that IS the workspace keeps it."
   [explicit]
   (let [home (str (config/home))
-        e (not-empty (str explicit))
-        env (not-empty (str (System/getenv "THESEUS_BEADS_REPO")))]
+        e (non-blank-path explicit)
+        env (non-blank-path (System/getenv "THESEUS_BEADS_REPO"))]
     (cond
       (and e (or (not= e home) (workspace-ish? e))) e
       env env

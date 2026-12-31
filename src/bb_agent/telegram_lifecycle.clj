@@ -10,6 +10,8 @@
             [bb-agent.atomic-io :as aio]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.beads :as beads]
+            [bb-agent.blood-db :as blood-db]
+            [bb-agent.blood-db-codegraph :as blood-db-codegraph]
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.code-graph :as code-graph]
             [bb-agent.config :as config]
@@ -576,13 +578,20 @@
       (println (str "boot approval recovery: pruned " (count reconciled) " orphaned :telegram approval(s)")))
     (aw/boot-self-heal!)
     (bot-commands/register-safely!)
-    ;; Async CodeGraph warm so the first (verify-changed!) hits a warm index.
+    ;; Async CodeGraph warm so the first (verify-changed!) hits a warm index,
+    ;; then sync the warm graph into BloodDB when theseus.bdb is present.
     (when-let [cwd (or (:cwd boot-cfg) (System/getProperty "user.dir"))]
       (when (fs/directory? (fs/path cwd "src"))
         (future
-          (try (code-graph/index cwd)
-               (catch Exception e
-                 (recovered/report! :bb-agent.telegram-lifecycle/warm-code-graph e))))))
+          (when-let [g (try (code-graph/index cwd)
+                            (catch Exception e
+                              (recovered/report! :bb-agent.telegram-lifecycle/warm-code-graph e)
+                              nil))]
+            (when (and (blood-db/available?) (blood-db/db-exists?))
+              (try
+                (blood-db-codegraph/sync-graph! cwd (blood-db/default-db-path) {:graph g})
+                (catch Exception e
+                  (recovered/report! :bb-agent.telegram-lifecycle/sync-blood-db-code-graph e))))))))
     ;; bk-1825: doctor-lite at boot. Print every check; on errors, shout —
     ;; log line + owner DM via the durable outbox. Never throws: a health
     ;; check bug must not block polling.

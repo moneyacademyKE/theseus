@@ -165,7 +165,10 @@
       :else
       (try
         (let [base (load-config)
-              saved-cwd (when id (:cwd (session/load-metadata id)))
+              raw-saved-cwd (when id (:cwd (session/load-metadata id)))
+              saved-cwd (when (and (string? raw-saved-cwd)
+                                   (not (str/blank? raw-saved-cwd)))
+                          raw-saved-cwd)
               cfg (cond-> base
                     session-id (assoc :session/id session-id)
                     saved-cwd (assoc :cwd saved-cwd)

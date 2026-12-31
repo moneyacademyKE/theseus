@@ -3,10 +3,11 @@
 
   Pure argv builders + live wrappers layered over `bb-agent.blood-db`
   (`bdb/run-cmd!`, `bdb/default-db-path`, `bdb/db-exists?`,
-  `bdb/default-lock-timeout-ms`)."
+  `bdb/default-lock-timeout-ms`) and `bb-agent.blood-db-ffi` (`ffi/exec!`)."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.blood-db :as bdb]
+            [bb-agent.blood-db-ffi :as ffi]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
@@ -129,6 +130,11 @@
 
 ;; --- live wrappers ----------------------------------------------------------
 
+(defn- run-query! [argv opts]
+  (if (:bin opts)
+    (bdb/run-cmd! argv opts)
+    (ffi/exec! argv opts)))
+
 (defn context!
   "Single-call Graph-RAG query returning {:seeds [...] :nodes [...] :edges [...] :truncated bool}."
   ([opts] (context! (bdb/default-db-path) opts))
@@ -136,7 +142,7 @@
    (if-not (bdb/db-exists? db-path)
      {:ok? true :exit 0 :out "" :data {:seeds [] :nodes [] :edges [] :truncated false}
       :err "" :bin (bdb/resolve-bin opts)}
-     (bdb/run-cmd! (context-args db-path opts) opts))))
+     (run-query! (context-args db-path opts) opts))))
 
 (defn search
   "BM25/hybrid search with v0.9.0 `--where` filters and `--explain`."
@@ -145,7 +151,7 @@
   ([db-path query opts]
    (if-not (bdb/db-exists? db-path)
      {:ok? true :exit 0 :out "" :data {:hits []} :err "" :bin (bdb/resolve-bin opts)}
-     (bdb/run-cmd! (search-args db-path query opts) opts))))
+     (run-query! (search-args db-path query opts) opts))))
 
 (defn blame
   "Return provenance/blame metadata for `id`."
@@ -155,7 +161,7 @@
    (if-not (bdb/db-exists? db-path)
      {:ok? false :exit 1 :out "" :data nil :err "db does not exist"
       :error :not-found :bin (bdb/resolve-bin opts)}
-     (bdb/run-cmd! (blame-args db-path id opts) opts))))
+     (run-query! (blame-args db-path id opts) opts))))
 
 (defn review!
   "Pre-merge branch review with overlap detection and invariant guards."
@@ -165,7 +171,7 @@
    (if-not (bdb/db-exists? db-path)
      {:ok? false :exit 1 :out "" :data nil :err "db does not exist"
       :error :not-found :bin (bdb/resolve-bin opts)}
-     (bdb/run-cmd! (review-args db-path source opts) opts))))
+     (run-query! (review-args db-path source opts) opts))))
 
 (defn guarded-merge!
   "Merge `source` branch with v0.9.0 invariant guards and optional `--dry-run`."

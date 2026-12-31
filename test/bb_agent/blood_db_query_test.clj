@@ -1,6 +1,7 @@
 (ns bb-agent.blood-db-query-test
   (:require [babashka.fs :as fs]
             [bb-agent.blood-db :as bdb]
+            [bb-agent.blood-db-ffi :as ffi]
             [bb-agent.blood-db-query :as bq]
             [bb-agent.config :as config]
             [bb-agent.memory :as memory]
@@ -138,6 +139,22 @@
           (let [res (bq/blame db "mem/m1")]
             (is (:ok? res) (pr-str res))
             (is (map? (:data res)))))
+
+        (testing "context! and blame route through :ffi when available and fall back to :cli when :lib is missing"
+          (sup/live "libblooddb.dylib" (ffi/available?)
+            (let [ctx-ffi (bq/context! db {:text "clojure" :prefix "mem/" :limit 5})
+                  blame-ffi (bq/blame db "mem/m1")]
+              (is (:ok? ctx-ffi) (pr-str ctx-ffi))
+              (is (= :ffi (:engine ctx-ffi)))
+              (is (:ok? blame-ffi) (pr-str blame-ffi))
+              (is (= :ffi (:engine blame-ffi)))))
+          (let [ctx-cli (bq/context! db {:text "clojure" :prefix "mem/" :limit 5
+                                         :lib "/nonexistent/libblooddb.dylib"})
+                blame-cli (bq/blame db "mem/m1" {:lib "/nonexistent/libblooddb.dylib"})]
+            (is (:ok? ctx-cli) (pr-str ctx-cli))
+            (is (= :cli (:engine ctx-cli)))
+            (is (:ok? blame-cli) (pr-str blame-cli))
+            (is (= :cli (:engine blame-cli)))))
 
         (testing "export-parquet! writes non-empty parquet file"
           (let [res (bq/export-parquet! db parquet-out {:prefix "mem/"})]

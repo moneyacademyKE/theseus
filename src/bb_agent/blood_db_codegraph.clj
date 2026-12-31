@@ -19,7 +19,7 @@
 (def ^:private max-edge-key-bytes 240)
 
 (defn var-key [sym-id]
-  (str node-prefix (str sym-id)))
+  (str node-prefix sym-id))
 
 (defn- key->var-id [k]
   (if (and (string? k) (str/starts-with? k node-prefix))

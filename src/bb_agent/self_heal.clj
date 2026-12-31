@@ -393,7 +393,8 @@
 
 (defn compact-bloated-sessions!
   "Losslessly compact any hot session file exceeding `max-bytes` (default 512 KB)
-   by archiving raw tool payloads of turns older than `keep-full` (default 5)."
+   by archiving raw tool payloads of turns older than `keep-full` (default 5, or
+   1 when a file still exceeds 2 MB due to a few massive turns)."
   ([] (compact-bloated-sessions! {}))
   ([{:keys [max-bytes keep-full]
      :or {max-bytes (* 512 1024) keep-full 5}}]
@@ -403,9 +404,11 @@
        (let [results
              (vec
               (keep (fn [f]
-                      (when (> (fs/size f) (long max-bytes))
-                        (let [sid (str/replace (fs/file-name f) #"\.edn$" "")]
-                          (session/compact-session-file! sid {:keep-full keep-full}))))
+                      (let [sz (fs/size f)]
+                        (when (> sz (long max-bytes))
+                          (let [sid (str/replace (fs/file-name f) #"\.edn$" "")
+                                kf (if (> sz (* 2 1024 1024)) (min (long keep-full) 1) (long keep-full))]
+                            (session/compact-session-file! sid {:keep-full kf})))))
                     (fs/glob (str sdir) "*.edn")))]
          {:compacted (count (filter :compacted? results))
           :results results})))))

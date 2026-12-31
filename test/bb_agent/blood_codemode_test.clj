@@ -17,6 +17,7 @@
      brepl-eval! doctor! watch!
      scan-sessions! search-brain!
      audit-coords! search-files! usage-stats! lex-shell!
+     blooddb-context! blooddb-blame codegraph-context!
      helpers-doc})
 
 ;; ---------------------------------------------------------------------------

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.150.0 - 2026-12-31
+
+### Fixed & Accelerated — FFI BloodDB Queries, Prefetch/Code Mode Graph-RAG, Boot Auto-Sync, Workspace `(str nil)` Bug & Session Bloat (ADR 0338)
+
+- **In-process FFI for all BloodDB read/query paths (`src/bb_agent/blood_db_query.clj`).** Routed `context!`, `search`, `blame`, and `review!` through `blood_db_ffi/exec!` (`libblooddb.dylib`, `0.055–0.095 ms/call`) with transparent `:cli` fallback (and explicit `:bin` override preserved).
+- **Prefetch & Code Mode BloodDB Graph-RAG + boot auto-sync (`src/bb_agent/prefetch.clj`, `blood_codemode.clj`, `telegram_lifecycle.clj`).** Added BloodDB CodeGraph fallback to `prefetch` (`resolve-graph-impact`, `codegraph-prefetch-hint`), exposed `blooddb-context!`, `blooddb-blame`, and `codegraph-context!` in `run_workflow` Code Mode, and chained background `blood-db-codegraph/sync-graph!` after daemon boot CodeGraph warm-up.
+- **Fixed `bb agent --thread` workspace resume defect (`src/bb_agent/workspace.clj`, `cli_agent.clj`).** Fixed `(str nil)` → `""` in `workspace/repo-from-path` (which poisoned `:cwd ""` in non-git thread metadata), preserved explicit non-git `:cwd`, fixed missing path separator in `(fs/path home "theseus")`, and ignored blank `saved-cwd` in `cli_agent.clj` — `e2e.cli-agent-test` is now `11/11` PASS (`95` assertions).
+- **Cleared `:session-bloat` (`src/bb_agent/self_heal.clj`).** `compact-bloated-sessions!` now lowers `keep-full` to `1` for `> 2 MB` session files (compacted all 3 live bloated sessions: `4.4M → 1.4M`, all hot files now `<= 2 MB`).
+- **Zero-info lint hygiene & roster (`434/434`).** Removed redundant nested `str` calls in `blood_db.clj` and `blood_db_codegraph.clj`, and rostered `bb-agent.blood-db-prefetch-codemode-test`.
+
 ## v2.149.0 - 2026-12-31
 
 ### Added — CodeGraph ↔ BloodDB `v0.9.0` Graph-RAG & FFI Wiring (ADR 0337)

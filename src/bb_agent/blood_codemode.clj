@@ -27,6 +27,9 @@
             [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-brain-search :as brain-search]
             [bb-agent.blood-coords :as blood-coords]
+            [bb-agent.blood-db :as blood-db]
+            [bb-agent.blood-db-codegraph :as blood-db-codegraph]
+            [bb-agent.blood-db-query :as blood-db-query]
             [bb-agent.blood-file-search :as blood-file-search]
             [bb-agent.blood-usage-stats :as blood-usage-stats]
             [bb-agent.blood-shell-lexer :as blood-shell-lexer]
@@ -261,6 +264,28 @@
   ([cmd opts] (safely #(blood-shell-lexer/lex! cmd opts))))
 
 ;; ---------------------------------------------------------------------------
+;; BloodDB v0.9.0 - Graph-RAG context, provenance blame, and CodeGraph query
+;; ---------------------------------------------------------------------------
+
+(defn blooddb-context!
+  "Single-call Graph-RAG query over BloodDB (`theseus.bdb` by default)."
+  ([opts] (blooddb-context! (blood-db/default-db-path) opts))
+  ([db-path opts] (safely #(blood-db-query/context! db-path opts))))
+
+(defn blooddb-blame
+  "Return provenance/blame metadata for `id` in BloodDB (`theseus.bdb` by default)."
+  ([id] (blooddb-blame (blood-db/default-db-path) id {}))
+  ([db-path id] (blooddb-blame db-path id {}))
+  ([db-path id opts] (safely #(blood-db-query/blame db-path id opts))))
+
+(defn codegraph-context!
+  "Single-call BloodDB Graph-RAG query over persisted CodeGraph nodes
+  (`theseus.bdb` by default)."
+  ([query] (codegraph-context! (blood-db/default-db-path) query {}))
+  ([db-path query] (codegraph-context! db-path query {}))
+  ([db-path query opts] (safely #(blood-db-codegraph/query-context! db-path query opts))))
+
+;; ---------------------------------------------------------------------------
 ;; The helper list, the doc, and the injection map
 ;; ---------------------------------------------------------------------------
 
@@ -289,6 +314,9 @@
    ['search-files! "Binary-safe recursive literal search via native blood-file-search."]
    ['usage-stats! "Single-pass usage.edn telemetry aggregation via native blood-usage-stats."]
    ['lex-shell! "Lex a shell command into tokens, segments, and safety flags via native blood-shell-lexer."]
+   ['blooddb-context! "Single-call Graph-RAG context query over BloodDB (theseus.bdb)."]
+   ['blooddb-blame "Provenance/blame metadata lookup for a BloodDB record ID (theseus.bdb)."]
+   ['codegraph-context! "Fast Graph-RAG query over persisted CodeGraph nodes in BloodDB."]
    ['helpers-doc "This description of every helper."]])
 
 (def helpers-doc

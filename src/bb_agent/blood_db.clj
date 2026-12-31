@@ -341,7 +341,7 @@
                          memories))
            sum-ops (vec (for [[sid rec] summaries
                               :when (map? rec)]
-                          {:op "put" :id (str "summary/" (str sid)) :doc (summary->doc sid rec)}))
+                          {:op "put" :id (str "summary/" sid) :doc (summary->doc sid rec)}))
            all-ops (into mem-ops sum-ops)
            ensured (ensure-db! db-path opts)]
        (if-not (:ok? ensured)

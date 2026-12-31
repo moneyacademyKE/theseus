@@ -82,25 +82,55 @@
        :paths (vec (take max-prefetch-files hits))
        :exhaustive? (<= (count hits) max-prefetch-files)})))
 
+(defn- blooddb-codegraph-query [query]
+  (try
+    (when-let [q-fn (requiring-resolve 'bb-agent.blood-db-codegraph/query-context!)]
+      (let [r (q-fn query)]
+        (when (:ok? r) r)))
+    (catch Exception e
+      (binding [*out* *err*]
+        (println "[prefetch] blooddb codegraph fallback skipped:" (.getMessage e)))
+      nil)))
+
+(defn- format-blooddb-impact [sym {:keys [vars callers callees affected]}]
+  (let [lines (cond-> []
+                (seq vars) (conj (str "vars: " (str/join ", " vars)))
+                (seq callers) (conj (str "callers: " (str/join ", " callers)))
+                (seq callees) (conj (str "callees: " (str/join ", " callees)))
+                (seq affected) (conj (str "files: " (str/join ", " affected))))]
+    (when (seq lines)
+      (str "### CodeGraph impact (BloodDB): `" sym "`\n"
+           (str/join "\n" lines)))))
+
 (defn- resolve-graph-impact [base qsyms]
   (when (seq qsyms)
-    (try
-      (when-let [q-fn (requiring-resolve 'bb-agent.code-graph/query)]
-        (let [blocks (volatile! [])
-              paths (volatile! [])]
-          (doseq [sym (take 3 qsyms)]
-            (let [r (q-fn base {:graph_op "impact" :query sym :budget_chars 2400})]
-              (when (= :ok (:status r))
-                (let [out (str (or (:output r) ""))]
-                  (when-not (str/blank? out)
-                    (vswap! blocks conj (str "### CodeGraph impact: `" sym "`\n" out))
-                    (doseq [[_ fp] (re-seq #"\s((?:src|test)/[A-Za-z0-9_./-]+\.clj):\d+" out)]
-                      (vswap! paths conj fp)))))))
-          {:blocks @blocks :paths (vec (distinct @paths))}))
-      (catch Exception e
-        (binding [*out* *err*]
-          (println "[prefetch] codegraph impact skipped:" (.getMessage e)))
-        nil))))
+    (let [q-fn (try (requiring-resolve 'bb-agent.code-graph/query)
+                    (catch Exception _e nil))
+          blocks (volatile! [])
+          paths (volatile! [])]
+      (doseq [sym (take 3 qsyms)]
+        (let [cg-out (when q-fn
+                       (try
+                         (let [r (q-fn base {:graph_op "impact" :query sym :budget_chars 2400})]
+                           (when (= :ok (:status r))
+                             (let [out (str (or (:output r) ""))]
+                               (when-not (str/blank? out) out))))
+                         (catch Exception e
+                           (binding [*out* *err*]
+                             (println "[prefetch] codegraph impact skipped:" (.getMessage e)))
+                           nil)))]
+          (if cg-out
+            (do
+              (vswap! blocks conj (str "### CodeGraph impact: `" sym "`\n" cg-out))
+              (doseq [[_ fp] (re-seq #"\s((?:src|test)/[A-Za-z0-9_./-]+\.clj):\d+" cg-out)]
+                (vswap! paths conj fp)))
+            (when-let [bdb-res (blooddb-codegraph-query sym)]
+              (when-let [blk (format-blooddb-impact sym bdb-res)]
+                (vswap! blocks conj blk)
+                (doseq [fp (:affected bdb-res)
+                        :when (and (string? fp) (not (str/blank? fp)))]
+                  (vswap! paths conj fp)))))))
+      {:blocks @blocks :paths (vec (distinct @paths))})))
 
 (defn- extract-requires-from-file [base rel]
   (try
@@ -240,24 +270,55 @@
 (defn- codegraph-prefetch-hint [base paths]
   (let [clj-paths (filterv #(str/ends-with? (str %) ".clj") paths)]
     (when (seq clj-paths)
-      (try
-        (when-let [idx-fn (requiring-resolve 'bb-agent.code-graph/index)]
-          (when-let [rec-fn (requiring-resolve 'bb-agent.code-graph/recommendations)]
-            (let [g (idx-fn base)
-                  ids (->> (:defs g)
-                           (keep (fn [[id d]]
-                                   (when (some #(str/ends-with? (str (:file d)) (str %)) clj-paths)
-                                     id)))
-                           (take 24)
-                           vec)
-                  tests (when (seq ids) (->> (rec-fn g ids) (map :file) distinct (take 5) vec))]
-              (when (seq tests)
-                (str "### CodeGraph affected tests (Turn-0)\n"
-                     (str/join "\n" (map #(str "- " %) tests)))))))
-        (catch Exception e
-          (binding [*out* *err*]
-            (println "[prefetch] codegraph hint skipped:" (.getMessage e)))
-          nil)))))
+      (or
+        (try
+          (when-let [idx-fn (requiring-resolve 'bb-agent.code-graph/index)]
+            (when-let [rec-fn (requiring-resolve 'bb-agent.code-graph/recommendations)]
+              (let [g (idx-fn base)
+                    ids (->> (:defs g)
+                             (keep (fn [[id d]]
+                                     (when (some #(str/ends-with? (str (:file d)) (str %)) clj-paths)
+                                       id)))
+                             (take 24)
+                             vec)
+                    tests (when (seq ids) (->> (rec-fn g ids) (map :file) distinct (take 5) vec))]
+                (when (seq tests)
+                  (str "### CodeGraph affected tests (Turn-0)\n"
+                       (str/join "\n" (map #(str "- " %) tests)))))))
+          (catch Exception e
+            (binding [*out* *err*]
+              (println "[prefetch] codegraph hint skipped:" (.getMessage e)))
+            nil))
+        (let [query (->> clj-paths
+                         (take 3)
+                         (map #(-> (str %)
+                                   (str/replace #"^(?:src|test)/" "")
+                                   (str/replace #"\.clj$" "")
+                                   (str/replace "/" ".")
+                                   (str/replace "_" "-")))
+                         (str/join " "))
+              bdb-res (blooddb-codegraph-query query)
+              affected (vec (remove str/blank? (map str (:affected bdb-res))))
+              bdb-tests (->> affected
+                             (filter #(or (str/starts-with? % "test/")
+                                          (str/ends-with? % "_test.clj")))
+                             distinct
+                             (take 5)
+                             vec)
+              path-set (set clj-paths)
+              related (->> affected
+                           (remove path-set)
+                           distinct
+                           (take 5)
+                           vec)]
+          (cond
+            (seq bdb-tests)
+            (str "### CodeGraph affected tests (Turn-0, BloodDB)\n"
+                 (str/join "\n" (map #(str "- " %) bdb-tests)))
+
+            (seq related)
+            (str "### CodeGraph related files (Turn-0, BloodDB)\n"
+                 (str/join "\n" (map #(str "- " %) related)))))))))
 
 (defn- project-agents-guide [base]
   (let [agents-p (fs/path base "AGENTS.md")

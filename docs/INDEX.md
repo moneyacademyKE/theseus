@@ -358,6 +358,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0335 — Remove Usage Monitoring as a Nongoal (`v2.147.0`)](adr/0335-v2-147-0-remove-usage-monitoring.md)
 - [ADR 0336 — BloodDB `v0.9.0` & Babashka `v1.13.233` Capabilities: Graph-RAG Context, FFI Sessions, Dream Merge Gates & Exact AtomicMove (`v2.148.0`)](adr/0336-v2-148-0-blooddb-v090-and-babashka-ffi-capabilities.md)
 - [ADR 0337 — CodeGraph ↔ BloodDB `v0.9.0` Graph-RAG & FFI Wiring (`v2.149.0`)](adr/0337-v2-149-0-codegraph-blooddb-wiring.md)
+- [ADR 0338 — FFI BloodDB Queries, Prefetch/Code Mode Graph-RAG, Boot Auto-Sync, Workspace `(str nil)` Fix & Session Bloat (`v2.150.0`)](adr/0338-v2-150-0-ffi-queries-prefetch-codemode-workspace-and-session-bloat.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).
