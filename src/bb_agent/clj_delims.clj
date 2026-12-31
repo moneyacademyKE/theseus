@@ -5,10 +5,12 @@
    line/column locations for `:extra-close`, `:mismatch`, `:unclosed`, and
    `:unclosed-string` while respecting strings, `;` line comments, and `\\` char
    literals."
-  (:require [clojure.string :as str]))
+  (:require [bb-agent.blood-clj-delims :as blood-clj-delims]
+            [clojure.string :as str]))
 
 (def ^:private open->close {\( \) \[ \] \{ \}})
 (def ^:private close-chars #{\) \] \}})
+(def fast-path-min-chars 20000)
 
 (defn caret-snippet
   "Render a bounded 3-line numbered source window around 1-based `line` with a
@@ -32,8 +34,8 @@
                          [row]))))
            (str/join "\n")))))
 
-(defn diagnose-delimiters
-  "Pure O(N) lexical delimiter stack scanner over Clojure `source`.
+(defn diagnose-delimiters-bb
+  "Pure Babashka O(N) lexical delimiter stack scanner over Clojure `source`.
    Returns `{:ok? true}` or `{:ok? false :kind kw :line L :col C ...}`."
   [source]
   (let [s (str (or source ""))
@@ -99,6 +101,20 @@
                                 "' opened at line " (:line top) ", col " (:col top) ")")})))
 
             :else (recur (inc i) line (inc col) nil false stack)))))))
+
+(defn diagnose-delimiters
+  "Pure O(N) lexical delimiter stack scanner over Clojure `source`.
+   Returns `{:ok? true}` or `{:ok? false :kind kw :line L :col C ...}`.
+   Delegates to the native Blood `blood-clj-delims` kernel only for large
+   sources `(>= (count s) 20000)` when the binary is available, falling back
+   cleanly to `diagnose-delimiters-bb`."
+  [source]
+  (let [s (str (or source ""))]
+    (if (and (>= (count s) fast-path-min-chars)
+             (blood-clj-delims/available?))
+      (or (blood-clj-delims/diagnose-delimiters s)
+          (diagnose-delimiters-bb s))
+      (diagnose-delimiters-bb s))))
 
 (defn enrich-parse-error
   "Enrich an `edamame` parse exception with exact `:line`, `:col`, `:kind`,

@@ -343,7 +343,11 @@
             [bb-agent.workflow-ergonomics-test]
             [bb-agent.repl-gate-test]
             [bb-agent.tool.file-edit-test]
-            [bb-agent.tool.shell-jobs-test]))
+            [bb-agent.tool.shell-jobs-test]
+            [bb-agent.blood-session-search-test]
+            [bb-agent.blood-knowledge-test]
+            [bb-agent.blood-clj-delims-test]
+            [bb-agent.blood-unison-policies-test]))
 
 (defn run-unit! []
   (sup/reset-skips!)
@@ -686,6 +690,10 @@
                      'bb-agent.workflow-ergonomics-test
                      'bb-agent.repl-gate-test
                      'bb-agent.tool.file-edit-test
-                     'bb-agent.tool.shell-jobs-test)]
+                     'bb-agent.tool.shell-jobs-test
+                     'bb-agent.blood-session-search-test
+                     'bb-agent.blood-knowledge-test
+                     'bb-agent.blood-clj-delims-test
+                     'bb-agent.blood-unison-policies-test)]
     (println (sup/skip-suffix (sup/skip-count)))
     (when (pos? (+ fail error)) (System/exit 1))))

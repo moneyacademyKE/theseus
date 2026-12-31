@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.136.0 - 2026-12-31
+
+### Added — Babashka → Blood & BloodUnison Transpilation Wave 1 (ADR 0328)
+
+- **`blood-knowledge` (`src/bb_agent/blood_knowledge.clj`, `src/bb_agent/knowledge.clj`).** Native Blood `0.0.28` guard-audit kernel (`/Users/moe/blood-knowledge` `582854f`, `9/9` VM tests) wired into `guard-coverage-summary` with graceful Babashka fallback. Real-brain audit drops from **`2,362.83 ms` → `10.71 ms`** wired (**`220.6×` faster**; full CLI `bb knowledge guards` `2,538.41 ms` → `163.23 ms`, **`15.5×`**).
+- **`blood-session-search` (`src/bb_agent/blood_session_search.clj`, `src/bb_agent/session_search.clj`).** Native Blood `0.0.28` transcript search kernel (`/Users/moe/blood-session-search` `58139da`, `8/8` VM tests) with inline secret redaction (`sk-`, `ghp_`, `xoxb-`, `bot<id>:<token>`, `AIza`) and graceful fallback. Full-corpus scan (`475` `.edn` files / `66.6 MB`) drops from **`887.31 ms` warm Babashka → `87.75 ms` CLI / `109.43 ms` wired** (**`8.1×`–`18.2×` faster**).
+- **`blood-clj-delims` (`src/bb_agent/blood_clj_delims.clj`, `src/bb_agent/clj_delims.clj`).** Native Blood `0.0.28` Clojure lexical delimiter scanner (`/Users/moe/blood-clj-delims` `bfac064`, `10/10` VM tests) wired ONLY for sources `>= 20,000` chars (preserving `< 1 ms` in-proc Babashka for small files). `src/bb_agent/core.clj` (`113,249` chars) drops from **`37.46 ms` → `4.14 ms` median** (**`9.1×` faster**).
+- **BloodUnison Policy Pilot (`resources/bloodunison/flow_orb.bu`, `resources/bloodunison/context_budget.bu`, `src/bb_agent/blood_unison_policies.clj`).** Pure BloodUnison policy modules running over the persistent `bloodunison --json` session (**`1.333 ms` median**, `0.427 ms` min warm eval), deterministic content-addressed SHA hashes (`flow-orb-phase`, `cb-evaluate-budget`), 100% parity across all `57` mapped `flow_orb` tools and exact `Math/round` `context_budget` thresholds, and graceful Babashka fallback.
+- **4 new parity suites rostered (`412/412`).** Registered `bb-agent.blood-session-search-test`, `bb-agent.blood-knowledge-test`, `bb-agent.blood-clj-delims-test`, and `bb-agent.blood-unison-policies-test` in `test/bb_agent/unit_runner.clj`.
+
 ## v2.135.0 - 2026-12-31
 
 ### Fixed — Session-Log Blocker Fix Swarm (ADR 0327)

@@ -8,6 +8,7 @@
   (:require [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-knowledge :as blood-knowledge]
             [bb-agent.config :as config]
             [bb-agent.coordinates :as coordinates]
             [bb-agent.brain :as brain]
@@ -1466,30 +1467,51 @@
         distinct
         vec)))
 
+(defn guard-coverage-summary-bb
+  "Pure Babashka implementation of `guard-coverage-summary`."
+  ([dir index-dirs] (guard-coverage-summary-bb dir index-dirs []))
+  ([dir index-dirs ledger-paths]
+   (let [;; ONE walk, shared: audit resolves cites against it and
+         ;; index-code-files counts the denominator from the same vector.
+         ;; Before this, one `bb knowledge guards` run walked the home twice.
+         view (coordinates/index-view index-dirs)
+         rows (guard-coverage dir index-dirs ledger-paths view)
+         n (count rows)
+         backed (filterv #(seq (:machines %)) rows)
+         code-files (index-code-files index-dirs (:indexed view))]
+     {:pages n
+      :index {:dirs (mapv str index-dirs)
+              :code-files (count code-files)}
+      :machine-backed (count backed)
+      ;; a double, not a ratio: the report formats it and callers compare it.
+      :g (if (zero? n) 0.0 (double (/ (count backed) n)))
+      :wording-only (filterv #(empty? (:machines %)) rows)
+      :ghosted (filterv #(seq (:ghosts %)) rows)
+      :guessed (filterv #(seq (:guessed %)) rows)})))
+
+(def ^:private default-index-view
+  "Captured at load time so tests that `with-redefs [coordinates/index-view ...]`
+   to verify the Babashka single-walk invariant still exercise `guard-coverage-summary-bb`."
+  coordinates/index-view)
+
 (defn guard-coverage-summary
   "The loop metric: G = share of pages a machine stands behind. Data, so the
    report and any future comparison read the same number. Carries `:index` —
    the walk's own size — because a rate with no denominator is a claim about
-   something the reader cannot check (governed-evidence-stamps)."
+   something the reader cannot check (governed-evidence-stamps).
+
+   Uses the native Blood `blood-knowledge` fast path when installed, falling
+   back seamlessly to `guard-coverage-summary-bb` if absent, on error, or when
+   `coordinates/index-view` is rebound."
   ([dir index-dirs] (guard-coverage-summary dir index-dirs []))
   ([dir index-dirs ledger-paths]
-  (let [;; ONE walk, shared: audit resolves cites against it and
-        ;; index-code-files counts the denominator from the same vector.
-        ;; Before this, one `bb knowledge guards` run walked the home twice.
-        view (coordinates/index-view index-dirs)
-        rows (guard-coverage dir index-dirs ledger-paths view)
-        n (count rows)
-        backed (filterv #(seq (:machines %)) rows)
-        code-files (index-code-files index-dirs (:indexed view))]
-    {:pages n
-     :index {:dirs (mapv str index-dirs)
-             :code-files (count code-files)}
-     :machine-backed (count backed)
-     ;; a double, not a ratio: the report formats it and callers compare it.
-     :g (if (zero? n) 0.0 (double (/ (count backed) n)))
-     :wording-only (filterv #(empty? (:machines %)) rows)
-     :ghosted (filterv #(seq (:ghosts %)) rows)
-     :guessed (filterv #(seq (:guessed %)) rows)})))
+   (if (and (= coordinates/index-view default-index-view)
+            (blood-knowledge/available?))
+     (let [r (blood-knowledge/guards! dir index-dirs ledger-paths)]
+       (if (:ok? r)
+         (:data r)
+         (guard-coverage-summary-bb dir index-dirs ledger-paths)))
+     (guard-coverage-summary-bb dir index-dirs ledger-paths))))
 
 (defn- guards-report
   [s]

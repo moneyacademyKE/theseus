@@ -1,0 +1,144 @@
+; flow_orb.bu - Pure BloodUnison policy module for Theseus Flow Orb state derivation.
+; Transpiled from src/bb_agent/flow_orb.clj. Zero host I/O.
+
+(define flow-orb-tool-map
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "read_file" "searching")
+  (let m2 (map-assoc m1 "list_files" "searching")
+  (let m3 (map-assoc m2 "search" "searching")
+  (let m4 (map-assoc m3 "web_search" "searching")
+  (let m5 (map-assoc m4 "browser_read" "searching")
+  (let m6 (map-assoc m5 "discover_tools" "searching")
+  (let m7 (map-assoc m6 "memory" "searching")
+  (let m8 (map-assoc m7 "session_search" "searching")
+  (let m9 (map-assoc m8 "episodic_memory" "searching")
+  (let m10 (map-assoc m9 "git_status" "searching")
+  (let m11 (map-assoc m10 "git_log" "searching")
+  (let m12 (map-assoc m11 "git_diff" "searching")
+  (let m13 (map-assoc m12 "read_session_turns" "searching")
+  (let m14 (map-assoc m13 "blood_file_search" "searching")
+  (let m15 (map-assoc m14 "blood_brain_search" "searching")
+  (let m16 (map-assoc m15 "blood_session_scan" "searching")
+  (let m17 (map-assoc m16 "blood_usage_stats" "searching")
+  (let m18 (map-assoc m17 "blood_coords" "searching")
+  (let m19 (map-assoc m18 "repo_map" "connecting")
+  (let m20 (map-assoc m19 "query_graph" "connecting")
+  (let m21 (map-assoc m20 "a2a_task" "connecting")
+  (let m22 (map-assoc m21 "shell" "working")
+  (let m23 (map-assoc m22 "bb_eval" "working")
+  (let m24 (map-assoc m23 "blood_unison" "working")
+  (let m25 (map-assoc m24 "job_output" "working")
+  (let m26 (map-assoc m25 "blood_shell_lexer" "working")
+  (let m27 (map-assoc m26 "run_workflow" "weaving")
+  (let m28 (map-assoc m27 "codemode" "weaving")
+  (let m29 (map-assoc m28 "workflow" "weaving")
+  (let m30 (map-assoc m29 "run_recipe" "weaving")
+  (let m31 (map-assoc m30 "spawn_subagent" "weaving")
+  (let m32 (map-assoc m31 "repl_eval" "solving")
+  (let m33 (map-assoc m32 "self-heal" "solving")
+  (let m34 (map-assoc m33 "fallback" "solving")
+  (let m35 (map-assoc m34 "progress-guard" "solving")
+  (let m36 (map-assoc m35 "job_kill" "solving")
+  (let m37 (map-assoc m36 "blood_unison_repl" "solving")
+  (let m38 (map-assoc m37 "pacing" "breathing")
+  (let m39 (map-assoc m38 "write_file" "composing")
+  (let m40 (map-assoc m39 "edit_file" "composing")
+  (let m41 (map-assoc m40 "clj_edit" "composing")
+  (let m42 (map-assoc m41 "hashline_edit" "composing")
+  (let m43 (map-assoc m42 "patch_file" "composing")
+  (let m44 (map-assoc m43 "telegram_media" "composing")
+  (let m45 (map-assoc m44 "telegram_send_file" "composing")
+  (let m46 (map-assoc m45 "web_send_file" "composing")
+  (let m47 (map-assoc m46 "tg_userbot" "composing")
+  (let m48 (map-assoc m47 "blackboard_ops" "composing")
+  (let m49 (map-assoc m48 "plan" "shaping")
+  (let m50 (map-assoc m49 "beads_task" "shaping")
+  (let m51 (map-assoc m50 "escalate" "shaping")
+  (let m52 (map-assoc m51 "generate_image" "shaping")
+  (let m53 (map-assoc m52 "beads" "shaping")
+  (let m54 (map-assoc m53 "blood_bankai" "shaping")
+  (let m55 (map-assoc m54 "skill_manage" "shaping")
+  (let m56 (map-assoc m55 "taste_profile" "shaping")
+  (map-assoc m56 "telegram_poll" "listening")))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+(define flow-orb-row-glyph-map
+  (let g0 (map-empty)
+  (let g1 (map-assoc g0 "listening" "🎧")
+  (let g2 (map-assoc g1 "searching" "🔍")
+  (let g3 (map-assoc g2 "connecting" "🔗")
+  (let g4 (map-assoc g3 "working" "⚙️")
+  (let g5 (map-assoc g4 "weaving" "🧵")
+  (let g6 (map-assoc g5 "solving" "🧩")
+  (let g7 (map-assoc g6 "composing" "✍️")
+  (let g8 (map-assoc g7 "shaping" "🗺️")
+  (let g9 (map-assoc g8 "breathing" "🌬️")
+  (let g10 (map-assoc g9 "idle" "🌑")
+  (map-assoc g10 "tripped" "💥")))))))))))))
+
+(define flow-orb-reaction-map
+  (let r0 (map-empty)
+  (let r1 (map-assoc r0 "searching" "👀")
+  (let r2 (map-assoc r1 "connecting" "👀")
+  (let r3 (map-assoc r2 "composing" "⚡")
+  (let r4 (map-assoc r3 "working" "🧪")
+  (map-assoc r4 "weaving" "🧪")))))))
+
+(define flow-orb-composing-map
+  (let c0 (map-empty)
+  (let c1 (map-assoc c0 "write_file" 1)
+  (let c2 (map-assoc c1 "edit_file" 1)
+  (let c3 (map-assoc c2 "clj_edit" 1)
+  (let c4 (map-assoc c3 "hashline_edit" 1)
+  (map-assoc c4 "patch_file" 1)))))))
+
+; Tool name -> canonical orb phase string, or "" when unmapped.
+(define (flow-orb-tool-phase tool-name)
+  (map-get-or flow-orb-tool-map tool-name ""))
+
+; Derive effective orb phase from active tool, turn status, and tripped flag (0 or 1).
+(define (flow-orb-phase tool-name status tripped)
+  (if (== tripped 1)
+    "tripped"
+    (if (== status "tripped")
+      "tripped"
+      (if (== status "failed")
+        "tripped"
+        (if (== status "settled-fail")
+          "tripped"
+          (if (== status "idle")
+            "idle"
+            (if (== status "listening")
+              "listening"
+              (if (== tool-name "")
+                "idle"
+                (let p (flow-orb-tool-phase tool-name)
+                  (if (== p "")
+                    "working"
+                    p))))))))))
+
+; Card row glyph for a tool + status ("ok", "failed", or running).
+(define (flow-orb-row-glyph tool-name status)
+  (if (== status "ok")
+    "✅"
+    (if (== status "failed")
+      "❌"
+      (let p (flow-orb-tool-phase tool-name)
+        (let eff (if (== p "") "working" p)
+          (map-get-or flow-orb-row-glyph-map eff "⚙️"))))))
+
+; Coarse reaction glyph for tool + status, or "" when no reaction should be sent.
+(define (flow-orb-reaction-glyph tool-name status)
+  (if (== status "settled-ok")
+    "🔥"
+    (if (== status "settled-fail")
+      "💥"
+      (if (== status "failed")
+        "💥"
+        (if (== tool-name "generate_image")
+          "🎨"
+          (let p (flow-orb-tool-phase tool-name)
+            (map-get-or flow-orb-reaction-map p "")))))))
+
+; True (1) if tool-name is in the composing-tools set, else 0.
+(define (flow-orb-composing? tool-name)
+  (map-get-or flow-orb-composing-map tool-name 0))

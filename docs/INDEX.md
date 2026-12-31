@@ -348,6 +348,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0325 — BloodUnison JSON/String/List Stdlib, HOFs, `:save`/`:open`/`:test`, Host `eval` & Full Theseus Surface Parity (`v2.123.0`)](adr/0325-v2-123-0-bloodunison-stdlib-hofs-persist-and-surface-parity.md)
 - [ADR 0326 — Blood Fallback Honesty, Faster Coordinates, Nested Param Healing & 100% Roster Closure (`v2.134.0`)](adr/0326-v2-134-0-blood-fallback-honesty-coords-speed-and-runtime-guards.md)
 - [ADR 0327 — Session-Log Blocker Fix Swarm (`v2.135.0`)](adr/0327-v2-135-0-session-log-blocker-fix-swarm.md)
+- [ADR 0328 — Babashka → Blood & BloodUnison Transpilation Wave 1 (`v2.136.0`)](adr/0328-v2-136-0-blood-bloodunison-transpilation-wave1.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

@@ -6,6 +6,7 @@
    hard wall-clock deadline so mega-logs never stall or OOM."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-session-search :as blood-ss]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [bb-agent.tool.common :as common]
@@ -107,13 +108,78 @@
                          (rseq (vec lines)))]
               (recur (rest rem) (into hits (take (- room (count hits)) found))))))))))
 
+(defn- search-sessions-blood
+  "Fast-path using native `blood-session-search` to pre-filter matching `.edn`
+   files in mtime-descending order before EDN-parsing only the candidate hits.
+   Returns nil when native search is unavailable or fails so caller falls back."
+  [dir query files terms role-kw cap max-bytes deadline deadline-ms pfx include-archive? blood-opts]
+  (when (blood-ss/available? blood-opts)
+    (let [{:keys [eligible skipped-large]}
+          (reduce (fn [acc f]
+                    (let [sz (try (long (fs/size f)) (catch Exception _e 0))]
+                      (if (> sz max-bytes)
+                        (update acc :skipped-large inc)
+                        (update acc :eligible inc))))
+                  {:eligible 0 :skipped-large 0}
+                  files)]
+      (if (zero? eligible)
+        {:query (str query) :count 0 :files-scanned 0
+         :skipped-large skipped-large :skipped-corrupt 0
+         :timed-out? false :hits []}
+        (let [cand-limit (if (= role-kw :any) (max 50 (* 4 cap)) 500)
+              res (blood-ss/search! (str dir) (str query)
+                                    (merge blood-opts
+                                           {:limit cand-limit
+                                            :prefix pfx
+                                            :max-bytes max-bytes
+                                            :sort :mtime
+                                            :timeout-ms (long (or deadline-ms default-deadline-ms))}))]
+          (when (:ok? res)
+            (loop [rem (:hits res)
+                   hits []
+                   skipped-corrupt 0
+                   timed-out? false]
+              (cond
+                (or (empty? rem) (>= (count hits) cap))
+                (let [arch-hits (if (and include-archive? (< (count hits) cap) (<= (System/nanoTime) deadline))
+                                  (search-archive-jsonl dir pfx terms role-kw (- cap (count hits)) deadline)
+                                  [])
+                      all-hits (vec (take cap (into hits arch-hits)))]
+                  {:query (str query) :count (count all-hits) :files-scanned eligible
+                   :skipped-large skipped-large :skipped-corrupt skipped-corrupt
+                   :timed-out? timed-out? :hits all-hits})
+
+                (> (System/nanoTime) deadline)
+                {:query (str query) :count (count hits) :files-scanned eligible
+                 :skipped-large skipped-large :skipped-corrupt skipped-corrupt
+                 :timed-out? true :hits (vec (take cap hits))}
+
+                :else
+                (let [cand (first rem)
+                      f (:file cand)
+                      raw (try (slurp (str f)) (catch Exception _e ::read-err))]
+                  (if (= ::read-err raw)
+                    (recur (rest rem) hits (inc skipped-corrupt) timed-out?)
+                    (let [parsed (try (edn/read-string raw) (catch Exception _e ::edn-err))]
+                      (if (= ::edn-err parsed)
+                        (recur (rest rem) hits (inc skipped-corrupt) timed-out?)
+                        (let [sid (or (:session cand) (str/replace (str (fs/file-name f)) #"\.edn$" ""))
+                              found (rseq (search-parsed-turns sid (session-turns parsed) terms role-kw))
+                              room (- cap (count hits))]
+                          (recur (rest rem)
+                                 (into hits (take room found))
+                                 skipped-corrupt
+                                 timed-out?))))))))))))))
+
 (defn search-sessions
   "Search session transcripts under `sessions-dir` (default `<home>/state/sessions`)
    newest-first, falling through to `archive/*.edn.jsonl` when hits < limit.
+   Uses native `blood-session-search` as a fast pre-filter when available,
+   falling back transparently to pure Babashka otherwise.
    Returns `{:query :count :files-scanned :skipped-large :skipped-corrupt :timed-out? :hits}`."
   ([query] (search-sessions query {}))
-  ([query {:keys [sessions-dir session-prefix role limit max-file-bytes deadline-ms include-archive?]
-           :or {include-archive? true}}]
+  ([query {:keys [sessions-dir session-prefix role limit max-file-bytes deadline-ms include-archive? use-blood? blood-opts]
+           :or {include-archive? true use-blood? true}}]
    (let [terms (query-terms query)
          dir (fs/path (or sessions-dir (default-sessions-dir)))
          cap (max 1 (min max-limit (long (or limit default-limit))))
@@ -136,53 +202,56 @@
                         (sort-by (fn [p]
                                    (- (try (.toMillis (fs/last-modified-time p))
                                            (catch Exception _e 0))))))]
-         (loop [rem files
-                hits []
-                scanned 0
-                skipped-large 0
-                skipped-corrupt 0
-                timed-out? false]
-           (cond
-             (or (empty? rem) (>= (count hits) cap))
-             (let [arch-hits (if (and include-archive? (< (count hits) cap) (<= (System/nanoTime) deadline))
-                               (search-archive-jsonl dir pfx terms role-kw (- cap (count hits)) deadline)
-                               [])
-                   all-hits (vec (take cap (into hits arch-hits)))]
-               {:query (str query) :count (count all-hits) :files-scanned scanned
-                :skipped-large skipped-large :skipped-corrupt skipped-corrupt
-                :timed-out? timed-out? :hits all-hits})
+         (or (when use-blood?
+               (search-sessions-blood dir query files terms role-kw cap max-bytes
+                                      deadline deadline-ms pfx include-archive? (or blood-opts {})))
+             (loop [rem files
+                    hits []
+                    scanned 0
+                    skipped-large 0
+                    skipped-corrupt 0
+                    timed-out? false]
+               (cond
+                 (or (empty? rem) (>= (count hits) cap))
+                 (let [arch-hits (if (and include-archive? (< (count hits) cap) (<= (System/nanoTime) deadline))
+                                   (search-archive-jsonl dir pfx terms role-kw (- cap (count hits)) deadline)
+                                   [])
+                       all-hits (vec (take cap (into hits arch-hits)))]
+                   {:query (str query) :count (count all-hits) :files-scanned scanned
+                    :skipped-large skipped-large :skipped-corrupt skipped-corrupt
+                    :timed-out? timed-out? :hits all-hits})
 
-             (and (pos? scanned) (> (System/nanoTime) deadline))
-             {:query (str query) :count (count hits) :files-scanned scanned
-              :skipped-large skipped-large :skipped-corrupt skipped-corrupt
-              :timed-out? true :hits (vec (take cap hits))}
+                 (and (pos? scanned) (> (System/nanoTime) deadline))
+                 {:query (str query) :count (count hits) :files-scanned scanned
+                  :skipped-large skipped-large :skipped-corrupt skipped-corrupt
+                  :timed-out? true :hits (vec (take cap hits))}
 
-             :else
-             (let [f (first rem)
-                   sz (try (long (fs/size f)) (catch Exception _e 0))]
-               (if (> sz max-bytes)
-                 (recur (rest rem) hits scanned (inc skipped-large) skipped-corrupt timed-out?)
-                 (let [raw (try (slurp (str f)) (catch Exception _e ::read-err))]
-                   (cond
-                     (= ::read-err raw)
-                     (recur (rest rem) hits scanned skipped-large (inc skipped-corrupt) timed-out?)
+                 :else
+                 (let [f (first rem)
+                       sz (try (long (fs/size f)) (catch Exception _e 0))]
+                   (if (> sz max-bytes)
+                     (recur (rest rem) hits scanned (inc skipped-large) skipped-corrupt timed-out?)
+                     (let [raw (try (slurp (str f)) (catch Exception _e ::read-err))]
+                       (cond
+                         (= ::read-err raw)
+                         (recur (rest rem) hits scanned skipped-large (inc skipped-corrupt) timed-out?)
 
-                     (not (matches-all-terms? (str/lower-case raw) terms))
-                     (recur (rest rem) hits (inc scanned) skipped-large skipped-corrupt timed-out?)
+                         (not (matches-all-terms? (str/lower-case raw) terms))
+                         (recur (rest rem) hits (inc scanned) skipped-large skipped-corrupt timed-out?)
 
-                     :else
-                     (let [parsed (try (edn/read-string raw) (catch Exception _e ::edn-err))]
-                       (if (= ::edn-err parsed)
-                         (recur (rest rem) hits (inc scanned) skipped-large (inc skipped-corrupt) timed-out?)
-                         (let [sid (str/replace (str (fs/file-name f)) #"\.edn$" "")
-                               found (rseq (search-parsed-turns sid (session-turns parsed) terms role-kw))
-                               room (- cap (count hits))]
-                           (recur (rest rem)
-                                  (into hits (take room found))
-                                  (inc scanned)
-                                  skipped-large
-                                  skipped-corrupt
-                                  timed-out?)))))))))))))))
+                         :else
+                         (let [parsed (try (edn/read-string raw) (catch Exception _e ::edn-err))]
+                           (if (= ::edn-err parsed)
+                             (recur (rest rem) hits (inc scanned) skipped-large (inc skipped-corrupt) timed-out?)
+                             (let [sid (str/replace (str (fs/file-name f)) #"\.edn$" "")
+                                   found (rseq (search-parsed-turns sid (session-turns parsed) terms role-kw))
+                                   room (- cap (count hits))]
+                               (recur (rest rem)
+                                      (into hits (take room found))
+                                      (inc scanned)
+                                      skipped-large
+                                      skipped-corrupt
+                                      timed-out?))))))))))))))))
 
 (defn format-hits [{:keys [query count files-scanned skipped-large timed-out? hits]}]
   (str "Session Search for " (pr-str query) " — " count " hit(s) across " files-scanned " session(s)"
