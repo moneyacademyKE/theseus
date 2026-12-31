@@ -47,7 +47,7 @@
                       "             :ns/dependents (vec (take 64 deps)) "
                       "             :ns/dependent-count (count deps) "
                       "             :ns/truncated? (> (count deps) 64) "
-                      "             :ns/dependents-scope :loaded-nrepl}))")
+                      "             :ns/dependents-scope :loaded-nrepl})))")
             res (repl-session/eval-in-session! (assoc opts :code code))
             parsed (when (:ok? res)
                      (try (edn/read-string (edn/read-string (:value res)))
