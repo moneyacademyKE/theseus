@@ -35,17 +35,18 @@
 (def loc-ceiling-exemptions
   "Modules deliberately grandfathered over the 500-LOC ceiling, frozen at their
    recorded size. An exemption is not a waiver: growth past :max-loc puts the
-   file back in violation. Splitting debt is tracked by :debt-bead."
-  {"src/bb_agent/repl.clj"
-   {:reason "repl_eval session, reload and batch seams landed together in v2.143.0; split tracked by bd-366c"
-    :debt-bead "bd-366c"
-    :max-loc 675}
-})
+   file back in violation. Splitting debt is tracked by :debt-bead.
+
+   Empty as of bd-366c: no module is grandfathered any more."
+  {})
 
 (def loc-ceiling-monitored
-  "Every module currently exempted from the LOC ceiling; each one is monitored
-   for growth, so the exemption decays instead of hiding the debt."
-  ["src/bb_agent/repl.clj"])
+  "Modules tracked by the LOC ceiling gate. Every module listed here is held
+   under the 500 LOC ceiling with no exemption, so the gate keeps biting
+   instead of hiding the debt."
+  ["src/bb_agent/repl.clj"
+   "src/bb_agent/repl_batch.clj"
+   "src/bb_agent/repl_inspect.clj"])
 
 (def ^:private loc-ceiling-limit 500)
 

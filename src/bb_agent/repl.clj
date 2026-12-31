@@ -14,6 +14,8 @@
             [bb-agent.aci :as aci]
             [bb-agent.clj-delims :as clj-delims]
             [bb-agent.config :as config]
+            [bb-agent.repl-batch :as batch]
+            [bb-agent.repl-inspect :as repl-inspect]
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-retest :as repl-retest]
             [bb-agent.repl-session :as repl-session]
@@ -30,7 +32,6 @@
 (def ^:private default-timeout-ms 10000)
 (def ^:private max-timeout-ms 30000)
 (def ^:private max-output-chars 16000)
-(def ^:private max-batch-items 12)
 
 (defn clojure-file?
   "True when `path` targets a Clojure/Babashka source file."
@@ -216,19 +217,9 @@
               (bb-eval code* ns cwd t-ms)
               nrepl-res)))))))
 
-(defn- arg [m k]
-  (get m k (get m (name k))))
+(def ^:private arg batch/arg)
 
-(defn- opt-arg
-  "Return the first present value among `ks` (checking keyword and string forms), or `default`."
-  [m ks default]
-  (loop [rem ks]
-    (if-let [k (first rem)]
-      (cond
-        (contains? m k) (get m k)
-        (contains? m (name k)) (get m (name k))
-        :else (recur (next rem)))
-      default)))
+
 
 (defn- batch-file-path [item]
   (if (map? item)
@@ -367,202 +358,11 @@
                     (:qualified selection)
                     (assoc :test/run {:action "test" :vars names :reload? false}))))))))
 
-(defn- inspect-ns-deps!
-  "Live runtime namespace dependency & reverse-dependent introspection (ADR 0191).
-   Returns exact lexical `:ns/aliases`, non-core `:ns/refers`, and currently loaded
-   `:ns/dependents` in the active nREPL session. Accepts `:target` ns or `:file`."
-  [{:keys [target file cwd] :as opts}]
-  (let [file-path (when (and (string? file) (not (str/blank? file)))
-                    (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
-                      file
-                      (str (fs/path (or cwd ".") file))))
-        ns-s (if file (repl-ops/extract-file-ns file-path) (when (string? target) (str/trim target)))
-        err #(hash-map :ok? false :action :inspect :inspect/kind :ns-deps :error %)]
-    (if (or (and target file) (not (repl-ops/valid-sym-str? ns-s)) (str/includes? ns-s "/"))
-      (err "inspect ns-deps requires a namespace in :target or one Clojure :file, not both")
-      (let [code (str "(let [n '" ns-s " "
-                      "      already? (boolean (find-ns n))] "
-                      "  (when-not already? (require n)) "
-                      "  (let [tns (find-ns n) "
-                      "        aliases (into (sorted-map) (map (fn [[k v]] [(name k) (str (ns-name v))]) (ns-aliases tns))) "
-                      "        refers (->> (ns-refers tns) "
-                      "                    (keep (fn [[sym v]] "
-                      "                            (let [src (some-> v meta :ns ns-name str)] "
-                      "                              (when (and src (not= src \"clojure.core\")) [src (name sym)])))) "
-                      "                    (reduce (fn [acc [src s]] (update acc src (fnil conj []) s)) (sorted-map)) "
-                      "                    (into (sorted-map) (map (fn [[k vs]] [k (vec (sort vs))]))) "
-                      "                    (take 64) (into (sorted-map))) "
-                      "        deps (->> (all-ns) "
-                      "                  (keep (fn [other] "
-                      "                          (when (not= (ns-name other) n) "
-                      "                            (let [via-alias (some #(= n (ns-name %)) (vals (ns-aliases other))) "
-                      "                                  via-refer (some #(= tns (:ns (meta %))) (vals (ns-refers other)))] "
-                      "                              (when (or via-alias via-refer) (str (ns-name other))))))) "
-                      "                  sort vec)] "
-                      "    (pr-str {:ns/name (str n) :ns/loaded-before? already? "
-                      "             :ns/aliases aliases :ns/refers refers "
-                      "             :ns/dependents (vec (take 64 deps)) "
-                      "             :ns/dependent-count (count deps) "
-                      "             :ns/truncated? (> (count deps) 64) "
-                      "             :ns/dependents-scope :loaded-nrepl})))")
-            res (repl-session/eval-in-session! (assoc opts :code code))
-            parsed (when (:ok? res)
-                     (try (edn/read-string (edn/read-string (:value res)))
-                          (catch Exception e {:decode-error (ex-message e)})))
-            tags {:action :inspect :inspect/kind :ns-deps :inspect/target ns-s}]
-        (cond
-          (not (:ok? res)) (merge res tags)
-          (not (map? (:ns/aliases parsed)))
-          (merge (err "No readable ns-deps map returned by nREPL") tags
-                 (select-keys parsed [:decode-error]))
-          :else (merge (dissoc res :value) tags parsed))))))
 
-(defn- reload-with-dependents!
-  "Reload `ns` (or `:file`) and all transitive loaded reverse dependents in
-   topological BFS order (ADR 0195), preserving `defonce` state and stopping on
-   the first failing dependent."
-  [{:keys [ns file cwd] :as opts}]
-  (let [file-path (when (and (string? file) (not (str/blank? file)))
-                    (if (or (str/starts-with? file "/") (str/starts-with? file "~"))
-                      file
-                      (str (fs/path (or cwd ".") file))))
-        ns-s (or (some-> ns str str/trim not-empty)
-                 (when file-path (repl-ops/extract-file-ns file-path)))
-        err #(hash-map :ok? false :action :reload :reload-mode :reload-dependents :error %)]
-    (if-not (repl-ops/valid-sym-str? ns-s)
-      (err "reload requires a valid namespace symbol in :ns or a Clojure :file")
-      (let [code (str "(let [root '" ns-s " "
-                      "      sys? (fn [nm] (let [s (str nm)] "
-                      "                      (or (= s \"user\") (clojure.string/starts-with? s \"clojure.\") "
-                      "                          (clojure.string/starts-with? s \"babashka.\") (clojure.string/starts-with? s \"sci.\")))) "
-                      "      direct-deps (fn [target] "
-                      "                    (let [tns (find-ns target)] "
-                      "                      (->> (all-ns) "
-                      "                           (keep (fn [other] "
-                      "                                   (let [onm (ns-name other)] "
-                      "                                     (when (and (not= onm target) (not (sys? onm)) "
-                      "                                                (or (some #(= target (ns-name %)) (vals (ns-aliases other))) "
-                      "                                                    (some #(= tns (:ns (meta %))) (vals (ns-refers other))))) "
-                      "                                       onm)))) "
-                      "                           sort vec))) "
-                      "      order (loop [q [root] seen #{root} acc []] "
-                      "              (if (or (empty? q) (>= (count acc) 32)) "
-                      "                acc "
-                      "                (let [cur (first q) "
-                      "                      nxt (remove seen (direct-deps cur))] "
-                      "                  (recur (into (subvec q 1) nxt) (into seen nxt) (into acc (take (- 32 (count acc)) nxt))))))] "
-                      "  (require root :reload) "
-                      "  (loop [rem order done []] "
-                      "    (if-let [d (first rem)] "
-                      "      (let [fail (try (require d :reload) nil (catch Exception e (or (ex-message e) (str e))))] "
-                      "        (if fail "
-                      "          (pr-str {:reloaded-ns (str root) :reloaded-dependents done :dependent-count (count done) "
-                      "                   :failed-dependent {:ns (str d) :error fail}}) "
-                      "          (recur (next rem) (conj done (str d))))) "
-                      "      (pr-str {:reloaded-ns (str root) :reloaded-dependents done :dependent-count (count done) "
-                      "               :failed-dependent nil}))))")
-            res (repl-session/eval-in-session! (assoc opts :code code))
-            parsed (when (:ok? res)
-                     (try (edn/read-string (edn/read-string (:value res)))
-                          (catch Exception e {:decode-error (ex-message e)})))
-            tags {:action :reload :reloaded-ns ns-s :reload-mode :reload-dependents}]
-        (cond
-          (not (:ok? res)) (merge res tags)
-          (not (vector? (:reloaded-dependents parsed)))
-          (merge (err "No readable reload-dependents receipt returned by nREPL") tags
-                 (select-keys parsed [:decode-error]))
-          (:failed-dependent parsed)
-          (merge (dissoc res :value) tags parsed
-                 {:ok? false :error (str "Dependent reload failed for " (get-in parsed [:failed-dependent :ns])
-                                         ": " (get-in parsed [:failed-dependent :error]))})
-          :else (merge (dissoc res :value) tags parsed))))))
+
+
 
 (declare run-repl-tool!)
-
-(defn- inherit-batch-opts
-  "Carry top-level `:cwd`, `:ns`, `:timeout-ms`, `:timeout_ms`, `:nrepl-port`,
-   `:auto-start?`, and `:session/id` into a batch step without overriding values
-   already present on `step`."
-  [base step]
-  (let [cleaned (dissoc step :codes "codes" :batch "batch" :fail_fast "fail_fast" :fail-fast "fail-fast")
-        with-keys (reduce (fn [acc k]
-                            (let [v (arg base k)]
-                              (if (and (some? v) (nil? (arg acc k)))
-                                (assoc acc k v)
-                                acc)))
-                          cleaned
-                          [:cwd :ns :timeout-ms :timeout_ms :nrepl-port :auto-start?])]
-    (if (and (contains? base :session/id) (not (contains? with-keys :session/id)))
-      (assoc with-keys :session/id (:session/id base))
-      with-keys)))
-
-(defn- run-repl-batch!
-  "Execute a sequential batch of `:codes` (code strings) or `:batch` (action maps)
-   through `run-repl-tool!`, carrying top-level context and respecting `:fail_fast`
-   (default `true`)."
-  [mode items args]
-  (let [n (count items)
-        mode-name (name mode)]
-    (cond
-      (zero? n)
-      (common/error-result "repl_eval"
-                           (str "repl_eval :" mode-name " must not be empty")
-                           {:batch? true :count 0 :all-ok? false :results []})
-
-      (> n max-batch-items)
-      (common/error-result "repl_eval"
-                           (str "repl_eval :" mode-name " accepts at most " max-batch-items " items (got " n ")")
-                           {:batch? true :count n :all-ok? false :results []})
-
-      :else
-      (let [fail-fast? (not= false (opt-arg args [:fail_fast :fail-fast] true))
-            base (dissoc args :codes "codes" :batch "batch" :fail_fast "fail_fast" :fail-fast "fail-fast"
-                         :code "code" :action "action")]
-        (loop [idx 0
-               rem items
-               results []
-               first-failed-idx nil
-               first-err-msg nil]
-          (if-let [item (first rem)]
-            (let [step-res (case mode
-                             :codes (if (string? item)
-                                      (run-repl-tool! (inherit-batch-opts base {:action "eval" :code item}))
-                                      (common/error-result "repl_eval"
-                                                           (str "repl_eval :codes item at index " idx " must be a string")
-                                                           {:index idx}))
-                             :batch (if (map? item)
-                                      (run-repl-tool! (inherit-batch-opts base item))
-                                      (common/error-result "repl_eval"
-                                                           (str "repl_eval :batch item at index " idx " must be a map")
-                                                           {:index idx})))
-                  err? (= :error (:status step-res))
-                  results* (conj results step-res)
-                  failed-idx* (if (and err? (nil? first-failed-idx)) idx first-failed-idx)
-                  err-msg* (if (and err? (nil? first-err-msg))
-                             (or (:error/message step-res) (str "Step " idx " failed"))
-                             first-err-msg)]
-              (if (and err? fail-fast?)
-                (common/error-result "repl_eval"
-                                     (str "repl_eval :" mode-name " failed at index " failed-idx* ": " err-msg*)
-                                     {:batch? true
-                                      :count (count results*)
-                                      :all-ok? false
-                                      :failed-index failed-idx*
-                                      :results results*})
-                (recur (inc idx) (next rem) results* failed-idx* err-msg*)))
-            (if (some? first-failed-idx)
-              (common/error-result "repl_eval"
-                                   (str "repl_eval :" mode-name " failed at index " first-failed-idx ": " first-err-msg)
-                                   {:batch? true
-                                    :count (count results)
-                                    :all-ok? false
-                                    :failed-index first-failed-idx
-                                    :results results})
-              (common/ok-result "repl_eval"
-                                {:batch? true
-                                 :count (count results)
-                                 :all-ok? true
-                                 :results results}))))))))
 
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:
@@ -586,10 +386,10 @@
                            {:batch? true :all-ok? false :results []})
 
       (sequential? codes)
-      (run-repl-batch! :codes codes args)
+      (batch/run-repl-batch! run-repl-tool! :codes codes args)
 
       (sequential? batch)
-      (run-repl-batch! :batch batch args)
+      (batch/run-repl-batch! run-repl-tool! :batch batch args)
 
       :else
       (let [action (some-> (or (arg args :action) "eval") name str/lower-case (str/replace "_" "-"))
@@ -615,7 +415,7 @@
                   "reload" (let [opts {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
                                        :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
                              (if (boolean (arg args :dependents?))
-                               (reload-with-dependents! opts)
+                               (repl-inspect/reload-with-dependents! opts)
                                (repl-ops/reload-ns! opts)))
                   "test" (test-request args scope {:cwd cwd :session-id sid
                                                     :timeout-ms (or t-ms 15000) :nrepl-port port})
@@ -629,7 +429,7 @@
                               (case k-norm
                                 "tests" (inspect-tests! (assoc opts :file (arg args :file)
                                                                :query (arg args :query) :limit (arg args :limit)))
-                                "ns-deps" (inspect-ns-deps! (assoc opts :file (arg args :file)))
+                                "ns-deps" (repl-inspect/inspect-ns-deps! (assoc opts :file (arg args :file)))
                                 "bench" (repl-retest/inspect-bench! (assoc opts :iterations (arg args :limit)))
                                 "callers" (repl-retest/inspect-callers! (assoc opts :limit (arg args :limit)))
                                 "spec" (repl-retest/inspect-spec! opts)
