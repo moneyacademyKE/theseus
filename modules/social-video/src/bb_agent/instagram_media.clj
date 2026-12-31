@@ -46,6 +46,15 @@
     (when (and (string? url) (not (str/blank? url)))
       url)))
 
+(defn video-post?
+  "True when an Instagram post is a video, even if the embed exposed no video_url.
+
+   Some video posts carry only is_video/GraphVideo plus a poster display_url;
+   dispatch must key on the flag, never on a media URL being present."
+  [post]
+  (or (= "VIDEO" (:media_type post))
+      (true? (:video-flag? post))))
+
 (defn- normalize-embed-child [edge]
   (let [node (or (:node edge) edge)
         video-url (embed-video-url node)

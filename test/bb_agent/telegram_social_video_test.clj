@@ -756,3 +756,11 @@
             post (instagram/parse-post-embed-html (html-for ctx) "IMG1")]
         (is (= "IMAGE" (:media_type post)))
         (is (= p (:media_url post)))))))
+
+(deftest instagram-video-flag-without-url-is-still-a-video-post
+  (testing "a post flagged is_video/GraphVideo with no video_url still dispatches as a video"
+    (is (true? (instagram/video-post? {:media_type "IMAGE" :video-flag? true}))))
+  (testing "a decoded video post is a video post"
+    (is (true? (instagram/video-post? {:media_type "VIDEO"}))))
+  (testing "a plain image post is not a video post"
+    (is (false? (instagram/video-post? {:media_type "IMAGE" :video-flag? false})))))

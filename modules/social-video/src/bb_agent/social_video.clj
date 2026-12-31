@@ -280,7 +280,7 @@
                               (#{:no-media :network :unavailable} (:reason (ex-data e))))
                        nil
                        (throw e))))]
-        (if (and post (not= "VIDEO" (:media_type post)))
+        (if (and post (not (instagram/video-post? post)))
           (do
             (instagram/inspect-post-caption! post)
             (instagram/post-batches post)
