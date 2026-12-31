@@ -20,7 +20,7 @@
 ### Fixed — workflow-script reads, and a retired-key test assertion
 
 - **`workflow_kit/read-range` passed kebab-case `:start-line`/`:end-line`** to a reader that destructures snake_case, so every bounded read in a `run_workflow` script silently returned the whole file.
-- **`read_file` silently dropped unknown argument keys**; the arg-key guard now sits at the dispatcher seam (`tool/file.clj`).
+- **`read_file` silently dropped unknown argument keys**; the guard now lives in `tool/read_args.clj` and names the offending key.
 - **`blood-telegram-read-only-test`** asserted the retired `:repl-session` key; it now pins the per-session id on `:session-id`.
 
 ## v2.158.0 - 2026-12-31
