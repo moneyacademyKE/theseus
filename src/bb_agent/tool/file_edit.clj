@@ -417,8 +417,30 @@
       (when res
         {:verify res :verify/ms ms}))))
 
+(defn- extract-path
+  "Return the first non-blank string path across common path key aliases."
+  [m]
+  (when (map? m)
+    (some (fn [k]
+            (let [v (get m k)]
+              (when (and (string? v) (not (str/blank? v)))
+                v)))
+          [:path :file :file_path :filepath :target
+           "path" "file" "file_path" "filepath" "target"])))
+
+(defn- missing-batch-path-error [idx item acc]
+  (let [sorted-keys (pr-str (vec (sort-by str (keys item))))]
+    (common/error-result
+     "edit_file"
+     (str "Batch edit failed on item #" idx
+          " (keys: " sorted-keys "): missing :path. "
+          "Pass {:files [{:path \"src/foo.clj\" :old_text \"...\" :new_text \"...\"}]} "
+          "or {:path \"src/foo.clj\" :edits [{:old_text \"...\" :new_text \"...\"}]}.")
+     {:batch? true :failed-index idx :applied acc})))
+
 (defn- edit-files-batch! [{:keys [files preview verify_cmd cwd] :as args}]
-  (let [items (vec (take 12 files))]
+  (let [items (vec (take 12 files))
+        parent-path (extract-path args)]
     (if (empty? items)
       (common/error-result "edit_file" "edit_file :files must be a non-empty array of file edit objects" {})
       (loop [rem items idx 0 acc []]
@@ -430,36 +452,34 @@
                               (cond-> {:batch? true :count (count acc) :files acc}
                                 verify-info (merge verify-info))))
           (let [item (first rem)
-                parent-path (or (:path args) (:file args))
-                item* (cond-> item
-                        (and (map? item) (nil? (:path item)) (string? (:file item)))
-                        (assoc :path (:file item))
-                        (and (map? item) (nil? (:path item)) (nil? (:file item)) (string? parent-path))
-                        (assoc :path parent-path)
-                        (and (map? item) (nil? (:content item)) (string? (:text item)))
-                        (assoc :content (:text item)))
-                res (cond
-                      (not (map? item*))
-                      (common/error-result "edit_file" "Every item in edit_file :files must be an object with :path" {})
+                item-path (when (map? item) (or (extract-path item) parent-path))
+                item* (when (map? item)
+                        (cond-> item
+                          item-path (assoc :path item-path)
+                          (and (nil? (:content item)) (string? (:text item)))
+                          (assoc :content (:text item))))]
+            (cond
+              (not (map? item))
+              (common/error-result "edit_file"
+                                   (str "Batch edit failed on item #" idx ": Every item in edit_file :files must be an object with :path")
+                                   {:batch? true :failed-index idx :applied acc})
 
-                      (string? (:content item*))
-                      (write-batch-entry! (assoc item* :preview preview :session/id (:session/id args)))
+              (nil? item-path)
+              (missing-batch-path-error idx item acc)
 
-                      :else
-                      (edit-file! (-> item*
-                                      (dissoc :verify_cmd "verify_cmd" :files :file)
-                                      (assoc :cwd cwd
-                                             :session/id (:session/id args)
-                                             :preview preview))))]
-            (if (= :error (:status res))
-              (let [target-desc (if (and (map? item*) (not (str/blank? (str (:path item*)))))
-                                  (:path item*)
-                                  (str "item #" idx
-                                       (when (map? item*) (str " (keys: " (pr-str (vec (sort-by str (keys item*)))) ")"))))]
-                (common/error-result "edit_file"
-                                     (str "Batch edit failed on " target-desc ": " (:error/message res))
-                                     {:batch? true :failed-index idx :applied acc :failed res}))
-              (recur (rest rem) (inc idx) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))
+              :else
+              (let [res (if (string? (:content item*))
+                          (write-batch-entry! (assoc item* :preview preview :session/id (:session/id args)))
+                          (edit-file! (-> item*
+                                          (dissoc :verify_cmd "verify_cmd" :files :file)
+                                          (assoc :cwd cwd
+                                                 :session/id (:session/id args)
+                                                 :preview preview))))]
+                (if (= :error (:status res))
+                  (common/error-result "edit_file"
+                                       (str "Batch edit failed on " (:path item*) ": " (:error/message res))
+                                       {:batch? true :failed-index idx :applied acc :failed res})
+                  (recur (rest rem) (inc idx) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))))
 
 (defn edit-file! [{:keys [path preview] :as args}]
   (cond

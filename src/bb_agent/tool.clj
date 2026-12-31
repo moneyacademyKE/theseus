@@ -323,7 +323,7 @@
                                                            (contains? (:result res) :lint)
                                                            (contains? (:result res) :ok?)))
                                                   (some #(and (= :ok (:status %))
-                                                              (contains? #{"repl_eval" "bb_eval"} (:tool/name %)))
+                                                              (contains? #{"repl_eval" "bb_eval" "run-ns-tests" "verify-changed!"} (:tool/name %)))
                                                         (:workflow/inner-calls res))))
                                          (and (= "repl_eval" (:tool/name req))
                                               (let [act (some-> (or (get-in req [:tool/args :action])
@@ -392,7 +392,7 @@
                                                      (some->> (get-in request [:tool/args :files])
                                                               (mapv (fn [f] (or (:path f) (:file f))))
                                                               (filterv some?)))
-                                                 ".")})
+                                                 ". Call repl_eval {:code \"...\"} (or inside run_workflow: (t/repl-eval {:code \"...\"})) to verify your hypothesis, then retry.")})
 
                       skill-gate-hit
                       (assoc (deny-result request :skill-gate

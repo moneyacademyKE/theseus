@@ -37,6 +37,9 @@
   (let [s (str/lower-case (str (or path "")))]
     (boolean (some #(str/ends-with? s %) clojure-exts))))
 
+(defn- normalize-path-lc [path]
+  (str/lower-case (str/replace (str (or path "")) "\\" "/")))
+
 (def ^:private test-path-re
   "Clojure/Babashka source paths that live under a `test/` directory segment."
   #"(?:^|/)test/.*\.(?:clj|cljc|cljs|bb)$")
@@ -51,7 +54,28 @@
   [path]
   (let [s (str (or path ""))]
     (boolean (and (clojure-file? s)
-                  (re-find test-path-re (str/lower-case (str/replace s "\\" "/")))))))
+                  (re-find test-path-re (normalize-path-lc s))))))
+
+(def ^:private scratch-or-probe-path-re
+  "Clojure/Babashka scratch/probe paths exempt from `:repl-gate`:
+   - `/tmp/...` and `/private/tmp/...`
+   - `state/tmp/...` (any segment)
+   - `scratch/...` (any segment)
+   - `scripts/probe*.{clj,cljc,cljs,bb}` (any segment)"
+  #"(?:^/tmp/|^/private/tmp/|(?:^|/)state/tmp/|(?:^|/)scratch/|(?:^|/)scripts/probe[^/]*\.(?:clj|cljc|cljs|bb)$)")
+
+(defn scratch-or-probe-clojure-file?
+  "True when `path` is a Clojure/Babashka scratch or probe file exempt from
+   `:repl-gate`: `/tmp/...`, `/private/tmp/...`, `state/tmp/...`, `scratch/...`,
+   or `scripts/probe*.{clj,cljc,cljs,bb}`."
+  [path]
+  (let [s (str (or path ""))]
+    (boolean (and (clojure-file? s)
+                  (re-find scratch-or-probe-path-re (normalize-path-lc s))))))
+
+(defn- repl-gate-exempt-file? [path]
+  (or (test-clojure-file? path)
+      (scratch-or-probe-clojure-file? path)))
 
 
 (defn parse-check-clojure
@@ -194,7 +218,8 @@
 (defn repl-gate-blocked?
   "True when `:repl/enforce` is enabled, `tool-name` is a mutating file tool
    targeting a production Clojure source file (excluding read-only `clj_edit`
-   `list_forms`/`read_form` and files under `test/`, see `test-clojure-file?`),
+   `list_forms`/`read_form`, files under `test/`, see `test-clojure-file?`,
+   and scratch/probe files, see `scratch-or-probe-clojure-file?`),
    and no successful `repl_eval` has run yet in this turn."
   ([cfg tool-name path] (repl-gate-blocked? cfg tool-name path nil))
   ([cfg tool-name path args]
@@ -210,8 +235,7 @@
       (and (:repl/enforce cfg)
            (contains? gated-tools tool-name)
            (not read-only-clj?)
-           (not (test-clojure-file? path))
-           (some (fn [p] (and (clojure-file? p) (not (test-clojure-file? p)))) paths)
+           (some (fn [p] (and (clojure-file? p) (not (repl-gate-exempt-file? p)))) paths)
            (let [evals (:repl/evals cfg)]
              (or (nil? evals) (zero? (long @evals)))))))))
 

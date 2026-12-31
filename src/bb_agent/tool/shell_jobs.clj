@@ -228,6 +228,16 @@
 (defn- number-arg [n fallback]
   (or (when (integer? n) n) (when (string? n) (parse-long n)) fallback))
 
+(defn- file-byte-length [path]
+  (try
+    (let [f (fs/file path)]
+      (if (.exists f) (long (.length f)) 0))
+    (catch Exception _ 0)))
+
+(defn- combined-log-bytes [dir]
+  (+ (file-byte-length (fs/path dir "stdout.log"))
+     (file-byte-length (fs/path dir "stderr.log"))))
+
 (defn output! [{:keys [max_chars wait_ms] :as args}]
   (if-let [job-id (extract-job-id args)]
     (let [dir (job-dir-for job-id)
@@ -243,13 +253,29 @@
                                        :cached? true)))
           (common/error-result "job_output" (str "No such job: " job-id) {:job/id job-id}))
         (let [wait-budget (max 0 (min 30000 (long (number-arg wait_ms 0))))
+              wait-for-exit? (boolean (or (:wait_for_exit args) (get args "wait_for_exit")))
+              initial-bytes (when (and (pos? wait-budget) (not wait-for-exit?))
+                              (combined-log-bytes dir))
               t0 (System/currentTimeMillis)
               deadline (+ t0 wait-budget)
-              st (loop [cur (job-status dir)]
-                   (if (and (= :running (:status cur)) (< (System/currentTimeMillis) deadline))
-                     (do (Thread/sleep (min 150 (max 10 (- deadline (System/currentTimeMillis)))))
-                         (recur (job-status dir)))
-                     cur))
+              [st woke?] (loop [cur (job-status dir)]
+                           (cond
+                             (not= :running (:status cur))
+                             [cur false]
+
+                             (and (some? initial-bytes)
+                                  (> (combined-log-bytes dir) initial-bytes))
+                             (let [coalesce (min 250 (max 0 (- deadline (System/currentTimeMillis))))]
+                               (when (pos? coalesce) (Thread/sleep coalesce))
+                               (let [after (job-status dir)]
+                                 [after (= :running (:status after))]))
+
+                             (< (System/currentTimeMillis) deadline)
+                             (do (Thread/sleep (min 150 (max 10 (- deadline (System/currentTimeMillis)))))
+                                 (recur (job-status dir)))
+
+                             :else
+                             [cur false]))
               waited (- (System/currentTimeMillis) t0)
               body (merge {:job/id job-id
                            :job/state (:status st)
@@ -260,7 +286,8 @@
             (cache-completed-job! job-id body))
           (common/ok-result "job_output"
                             (cond-> body
-                              (pos? wait-budget) (assoc :waited_ms waited))))))
+                              (pos? wait-budget) (assoc :waited_ms waited)
+                              woke? (assoc :woke_on_output? true))))))
     (common/error-result "job_output" "job_output requires a valid :id" {:executed? false})))
 
 (defn- kill-tree!

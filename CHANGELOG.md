@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.135.0 - 2026-12-31
+
+### Fixed — Session-Log Blocker Fix Swarm (ADR 0327)
+
+- **Workflow SCI ergonomics (`workflow_helpers.clj`, `workflow.clj`).** `run-ns-tests` now adds `<cwd>/src` and `<cwd>/test` to the classpath, falls back to `load-file`, and executes on a fresh host daemon `Thread.` (`run-in-host-ctx!`) to escape Babashka's pinned SCI context. Added bounded `(sleep-ms ms)` (`0..5000` ms) with single-shot `Thread/sleep` hints. `build-tools-ns` now gates `t/*` with `(not (tools/chat-unbound? cfg nm))`, hiding `telegram_send_file` from `t/list`, `t/search`, `t/help`, and `t/telegram-send-file` on non-Telegram turns; Code Mode prompts explicitly scope `telegram_send_file` to live Telegram chats/topics with a `t/write-file` fallback.
+- **REPL gate ergonomics (`repl.clj`, `tool.clj`).** Exempted scratch/probe `.clj`/`.cljc`/`.cljs`/`.bb` files (`/tmp`, `/private/tmp`, `state/tmp`, `scratch`, `scripts/probe*`) from `:repl-gate`, closed a batched top-level exempt `:path` bypass, enriched denial reasons with the exact `repl_eval` unlock snippet, and credited `run-ns-tests`/`verify-changed!` workflow inner calls toward `:repl/evals`.
+- **Batch edit path normalization (`tool/file_edit.clj`).** Normalized `:path`, `:file`, `:file_path`, `:filepath`, and `:target` (plus string keys), propagated outer `:path` into `:files` items carrying `:edits`, `:old_text`/`:new_text`, or `:content`/`:text`, and emitted exact expected-shape errors when `:path` is missing.
+- **Early `job_output` wakeup (`tool/shell_jobs.clj`).** Wakes immediately (after a `250 ms` coalesce window) with `:woke_on_output? true` when new bytes appear in `stdout.log` or `stderr.log`, eliminating the unconditional `30s` blocking floor unless `:wait_for_exit` is set.
+- **4 new absence-gated test suites rostered (`408/408`).** Registered `bb-agent.workflow-ergonomics-test`, `bb-agent.repl-gate-test`, `bb-agent.tool.file-edit-test`, and `bb-agent.tool.shell-jobs-test` in `test/bb_agent/unit_runner.clj`.
+- **Verified:** `bb lint` (`0/0`), `bb test:bb-agent` (`2201` tests / `14234` assertions, `0/0`), `bb test-roster` (`408/408`), `bb certify` **`100/100 (Grade A+)`**. *Known pre-existing unrelated failure:* `bb test` stopped at `e2e.history-test` (`5 fail, 1 err`) due to `## TURN-0 PREFETCH` injection not stripped by `history_test.clj`.
+
 ## v2.134.0 - 2026-12-31
 
 ### Fixed & Changed — Blood Fallback Honesty, Faster Coordinates, Nested Param Healing & 100% Roster Closure (ADR 0326)

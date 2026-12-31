@@ -96,6 +96,10 @@
        :helper/bound? (when known? bound?)
        :hint (str " `" sym "` "
                   (cond
+                    (= "Thread/sleep" sym)
+                    (str "is denied in the workflow sandbox. Use (sleep-ms ms) (clamped 0..5000ms) or "
+                         "(t/job-output {:job_id id}) to poll background jobs.")
+
                     (not known?)
                     (str "could not be matched against the helper map from here; it is unresolved either way, so read "
                          "bb-agent.workflow-helpers/build-bindings before retrying instead of guessing a variant.")
@@ -270,13 +274,16 @@
 (defn- build-tools-ns
   "Auto-generate the `t` SCI namespace directly from `tools/definitions` so
    Code Mode scripts call `(t/read-file {:path ...})`, `(t/list)`, `(t/search ...)`,
-   `(t/help \"read_file\")`, and `(t/ok! ...)` with zero SDK drift (ADR 0140)."
-  [call-tool-fn]
+   `(t/help \"read_file\")`, and `(t/ok! ...)` with zero SDK drift (ADR 0140).
+   Excludes chat-bound tools (e.g. `telegram_send_file`) when `cfg` has no chat binding."
+  [call-tool-fn cfg]
   (let [entries (->> tools/definitions
                      (keep (fn [d]
                              (let [f (:function d)
                                    nm (:name f)]
-                               (when (and nm (not= "run_workflow" nm))
+                               (when (and nm
+                                          (not= "run_workflow" nm)
+                                          (not (tools/chat-unbound? cfg nm)))
                                  {:name nm
                                   :fn (str "t/" (tool-fn-sym nm))
                                   :sym (tool-fn-sym nm)
@@ -560,7 +567,7 @@
                                'edn wf-helpers/static-edn-ns
                                'cheshire.core wf-helpers/static-json-ns
                                'json wf-helpers/static-json-ns
-                               't (build-tools-ns call-tool-fn)}
+                               't (build-tools-ns call-tool-fn cfg)}
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
                   :bindings (merge {'args (or args {})
@@ -648,9 +655,13 @@
 
             :else
             (let [raw-err (str (or (:err outcome) ""))
-                  hint (when (re-find #"(?i)\b(?:slurp|spit|babashka\.fs|clojure\.java\.io)\b" raw-err)
-                         " (Hint: run_workflow is sandboxed — use (t/read-file {:path ...}), (t/list-files ...), (t/write-file ...), or (t/list) to see available SDK fns.)")
-                  expl (explain-eval-error raw-err)]
+                  expl (explain-eval-error raw-err)
+                  hint (cond
+                         (and (re-find #"(?i)Thread/sleep" raw-err)
+                              (not= "Thread/sleep" (:helper/symbol expl)))
+                         " (Hint: run_workflow denies Thread/sleep — use (sleep-ms ms) (clamped 0..5000ms) or (t/job-output {:job_id id}) to poll background jobs.)"
+                         (re-find #"(?i)\b(?:slurp|spit|babashka\.fs|clojure\.java\.io)\b" raw-err)
+                         " (Hint: run_workflow is sandboxed — use (t/read-file {:path ...}), (t/list-files ...), (t/write-file ...), or (t/list) to see available SDK fns.)")]
               (cond-> {:tool/name "run_workflow"
                        :status :error
                        :executed? true

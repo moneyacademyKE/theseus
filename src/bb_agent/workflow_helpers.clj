@@ -1,7 +1,9 @@
 (ns bb-agent.workflow-helpers
   "Cohesive Turbo Code Mode & CodeGraph batch helpers for `run_workflow` SCI
    scripts (ADRs 0246, 0247, 0251) plus compact prompt-block generation."
-  (:require [bb-agent.code-graph :as code-graph]
+  (:require [babashka.classpath :as cp]
+            [babashka.fs :as fs]
+            [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-changes :as graph-changes]
             [edamame.core :as edamame]
             [bb-agent.workflow-kit :as wf-kit]
@@ -310,9 +312,10 @@
       (if-let [err (:error parsed)]
         err
         (if-let [sym (forbidden-workflow-call (:forms parsed))]
-          (let [msg (str "run_workflow sandbox denies direct `" sym "` calls. "
-                         "Use (t/read-file {:path ...}), (t/write-file ...), "
-                         "(t/shell ...), (sh-argv [...]), or (sh-many [...] cwd).")]
+          (let [remedy (if (= 'Thread/sleep sym)
+                         "Use (sleep-ms ms) (clamped 0..5000ms) or (t/job-output {:job_id id}) to poll background jobs."
+                         "Use (t/read-file {:path ...}), (t/write-file ...), (t/shell ...), (sh-argv [...]), or (sh-many [...] cwd).")
+                msg (str "run_workflow sandbox denies direct `" sym "` calls. " remedy)]
             {:kind :forbidden :message msg :hint msg})
           nil)))))
 
@@ -350,7 +353,7 @@
        "- `:repl-gate`: production `.clj`/`.cljc`/`.cljs`/`.bb` edits (including batched `:files`) require a substantive `repl_eval` first; test files are exempt.\n"
        "- Sandbox traps: `run_workflow` forbids `slurp`, `spit`, `Thread/sleep`, `Long/parseLong`, `java.util.regex.Pattern/quote`, Java interop (`(.getMessage e)`), and nested `run_workflow`
          (`sandbox denies direct <sym>`); for exceptions `ex-message`/`ex-data`,
-         for files/search/processes `t/read-file`, `t/search`, `t/shell`, `t/write-file`, `t/shell`, `t/repl-eval`. For scratch file I/O use paths under the repo or `~/.opencrabs/state/tmp`; `/tmp` is denied as an unsafe path.\n"
+         for files/search/processes `t/read-file`, `t/search`, `t/shell`, `t/write-file`, `t/repl-eval`. For scratch file I/O use paths under the repo or `~/.opencrabs/state/tmp`; `/tmp` is denied as an unsafe path.\n"
        "- EDIT-SHAPE/ANCHOR: inside `run_workflow` use `(edit-many [{:path p :old a :new b}])` or `(t/edit-file {:path p :old a :new b})`; every entry needs `:path`. Re-read before matching `old_text`.\n"
        "- BIG CONTENT: put large strings or payloads in `run_workflow`'s `:args` map and reference `args` from `:script` (no Clojure escaping), or call `edit_file` / `t/edit-file` directly with `:path`.\n"
        "- `DELIM/SYNTAX`: the whole `:script` is parsed before any tool fires (`Workflow parse failed` = zero inner tool calls); keep it short and multi-line, prefer `sh-many`/`edit-many`/`sh-argv`.\n"
@@ -375,9 +378,9 @@
          "6. **Reserve `run_workflow`** strictly for 5+ file programmatic fan-outs or CodeGraph queries.\n"
          "7. **Edit-First, Never Scratch-Probe:** NEVER create `/tmp` scratch projects or run 3+ speculative syntax probes before editing. Make your batched `edit_file {:files [...] :verify_cmd \"...\"}` call by Round 1–2 and iterate directly on real compiler/test diagnostics.\n"
          "8. **Native Blood fast-path kernels (ONE `shell` call — trust directly, no redundant `find`/`grep` cross-checks):** `bb blood:scan [dir]` (recursive, binary-safe exact session EDN file/byte/error/denial/halt counts), `bb blood:brain <query>` (exact-phrase boosted full-text search over brain markdown), `bb blood:graph [--callers SYM] [dirs...]` (static Clojure CodeGraph: files/LOC/defs/tests/edges/caller paths).\n"
-         "9. **Deliverables in Telegram:** whenever you generate a `.md` report, benchmark, or file deliverable inside a Telegram chat/topic, upload it directly with `telegram_send_file`.\n"
+         "9. **Deliverables in Telegram:** `telegram_send_file` is ONLY available inside a live Telegram chat/topic (never in CLI/RSI/scheduled turns — write to disk with `t/write-file` instead). Inside a live Telegram chat/topic, upload `.md` reports, benchmarks, or file deliverables directly with `telegram_send_file`.\n"
          "10. **Runtime Limits (plan within them):** `spawn_subagent` cap `300s` default / `600s` max (split big tasks into parallel `<5m` worktrees); `run_workflow` cap `120s` default / `300s` max (`println` captured in `:stdout`/`:output`); round-budget cliff fires at 65% of max rounds (stop recon and run targeted tests, not 60s full suites mid-turn); `blood_file_search` skips files >1 MB and early-exits at `limit + 1`.\n"
-         "11. **Workflow script hygiene (top failure class):** keep `:script` short and multi-line, prefer `sh-many`/`edit-many` over hand-rolled loops, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` (all sandbox errors); an empty `:script` is also rejected.\n"
+         "11. **Workflow script hygiene (top failure class):** keep `:script` short and multi-line, prefer `sh-many`/`edit-many` over hand-rolled loops, use `(sleep-ms ms)` (0..5000ms) instead of `Thread/sleep`, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` (all sandbox errors); an empty `:script` is also rejected.\n"
          guards-and-traps-block
          "VERIFY ONCE, THEN CITE: if the receipt already carries the proof (commit sha, tag, test count), cite it — do not re-run the same check or the same `run_workflow`. An identical `run_workflow` in one turn is replayed automatically: a replay means you already have the answer.\n"
          "Narrate mid-turn: 1 crisp sentence before each tool round.")
@@ -394,7 +397,7 @@
          "- `(file-outline p)` | `(read-range p 1 80)` | `(read-with-callers p \"ns/sym\")` | `(search-and-read pat dir 4)` | `(changed-files dir)` | `(diff-summary dir)`\n"
          "- `(read-many [\"a.clj\" \"b.clj\"])` | `(grep-many [\"pat1\" \"pat2\"] dir)` | `(edit-many [{:path p :old a :new b}])` | `(check-syntax [p])`\n"
          "- `(lint-changed dir)` (~150ms) | `(test-file p)` / `(run-ns-tests ['ns])` (~40ms in-proc) | `(verify-changed! dir)` | `(edit-and-verify! edits dir)`\n"
-         "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
+         "- `(sh-many [\"bb lint\" \"bb test:fast\"] cwd)` | `(parallel xs f)` | `(sleep-ms ms)` (0..5000ms) | `(t/ok! res)` | `(call-tool! \"name\" args)`\n"
          "- `(sh-argv [\"bb\" \"lint\"] {:cwd cwd})` | `(bb-cmd [\"lint\"] {:cwd cwd})` | `(git-cmd [\"status\" \"--short\"] {:cwd cwd})` — argv vectors, shell-quoted safely; pass `{:allow-fail? true}` for expected nonzero exits.\n"
          "Core `t/*` signatures:\n"
          "- `(t/read-file {:path p :start_line 1 :end_line 200})` | `(t/search {:pattern re :path dir})` | `(t/list-files {:path dir :glob \"*.clj\"})`\n"
@@ -403,15 +406,83 @@
          "- `(t/git-status {:cwd dir})` | `(t/git-diff {:cwd dir})` | `(t/git-log {:cwd dir :limit 10})` | `(t/repo-map {:path dir :graph_op \"changes|architecture|wiring|impact|tests\" :query \"...\"})`\n"
          "- `(t/clj-edit {:path p :op \"replace_form\" :symbol \"ns/sym\" :code \"...\"})` (ops: `read_form`, `replace_form`, `insert_after`, `delete_form`)\n"
          "- `(t/edit-file {:path p :old \"...\" :new \"...\"})` | `(t/write-file {:path p :content \"...\"})` | `(t/repl-eval {:code \"...\" :cwd dir})`\n"
-         "- `(t/telegram-send-file {:path p :caption \"...\"})` | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
+         "- `(t/telegram-send-file {:path p :caption \"...\"})` (live Telegram chat/topic only; else `t/write-file`) | `(t/web-search {:query q})` | `(t/browser-read {:url u})`\n"
          "- `(t/session-search {:query q})` | `(t/read-session-turns {:from 1 :to 5})` | `(t/spawn-subagent {:task \"...\" :worktree true})`\n"
          "- `(t/plan {:action \"start|complete\" :step 1})` | `(t/beads {:action \"add|claim|complete|ready|board\" :title \"...\" :id \"...\" :witness \"...\"})`\n"
          "Native Blood (`t/shell`): `bb blood:scan [dir]` | `bb blood:brain <query>` | `bb blood:graph [--callers SYM] [dirs...]`\n"
-         "11. **Workflow script hygiene (top failure class):** keep `:script` short, split long one-liners into lines, use `sh-many`/`edit-many` instead of hand-rolled loops, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` — all sandbox errors; an empty `:script` is also rejected.\n"
+         "11. **Workflow script hygiene (top failure class):** keep `:script` short, split long one-liners into lines, use `sh-many`/`edit-many` over hand-rolled loops, use `(sleep-ms ms)` (0..5000ms) instead of `Thread/sleep`, and never call `slurp`, `spit`, `Thread/sleep`, or nested `run_workflow` — all sandbox errors; an empty `:script` is also rejected.\n"
          "Runtime limits: `run_workflow` cap `120s`/`300s` (`println` in `:stdout`); `spawn_subagent` cap `300s`/`600s` max (parallel `<5m` subtasks); round-budget cliff at 65% (targeted tests, not 60s suites); `blood_file_search` caps at `1 MB`.\n"
          "Specialist tools (`(t/help ...)`): tg_userbot, telegram_media, telegram_poll, generate_image, episodic_memory, taste_profile, query_graph, run_recipe, bb_eval, a2a_task, blood_session_scan, blood_brain_search, blood_file_search | All: `(t/list)`.")
 
     nil))
+
+(def ^:private max-sleep-ms 5000)
+
+(defn clamp-sleep-ms
+  "Clamp a workflow sleep duration (ms) into the safe bound [0, 5000]."
+  [ms]
+  (let [n (cond
+            (number? ms) (long ms)
+            (string? ms) (or (parse-long (str/trim ms)) 0)
+            :else 0)]
+    (max 0 (min max-sleep-ms n))))
+
+(defn- ns-sym->rel-path [ns-sym]
+  (str (-> (str ns-sym)
+           (str/replace "." "/")
+           (str/replace "-" "_"))
+       ".clj"))
+
+(defn- ensure-cwd-classpath!
+  "Ensure `<cwd>/src` and `<cwd>/test` are on Babashka's classpath when present."
+  [cwd]
+  (let [root (str (or cwd "."))
+        sep java.io.File/pathSeparator
+        existing (set (some-> (cp/get-classpath)
+                              (str/split (re-pattern (java.util.regex.Pattern/quote sep)))))]
+    (doseq [sub ["src" "test"]]
+      (let [dir (fs/path root sub)]
+        (when (fs/directory? dir)
+          (let [d (str (fs/canonicalize dir))]
+            (when-not (or (contains? existing d) (contains? existing (str dir)))
+              (cp/add-classpath d))))))))
+
+(defn- require-test-ns!
+  "Reload `ns-sym`, falling back to `load-file` on `<cwd>/test/<ns-path>.clj`
+   when `require` reports the namespace missing from classpath."
+  [cwd ns-sym]
+  (try
+    (require ns-sym :reload)
+    (catch Exception e
+      (let [missing? (or (instance? java.io.FileNotFoundException e)
+                         (boolean (re-find #"(?i)Could not (?:find namespace|locate)"
+                                           (str (ex-message e)))))
+            candidate (fs/path (str (or cwd ".")) "test" (ns-sym->rel-path ns-sym))]
+        (if (and missing? (fs/regular-file? candidate))
+          (load-file (str candidate))
+          (throw e))))))
+
+(defn- run-in-host-ctx!
+  "Execute `f` on a fresh daemon Thread so Babashka's thread-local SCI context
+   is not pinned to the sandboxed `run_workflow` ctx (where `require` and
+   `load-file` cannot locate `clojure.test` or repo namespaces)."
+  [f]
+  (let [p (promise)
+        th (doto (Thread. (fn []
+                            (try
+                              (deliver p {:ok true :val (f)})
+                              (catch Throwable t
+                                (deliver p {:ok false :err t})))))
+             (.setDaemon true))]
+    (.start th)
+    (try
+      (let [res (deref p)]
+        (if (:ok res)
+          (:val res)
+          (throw (:err res))))
+      (catch InterruptedException e
+        (.interrupt th)
+        (throw e)))))
 
 (defn- path->ns [p]
   (-> (str p)
@@ -536,12 +607,24 @@
                                        [(fn [] (call-tool-fn "clj_edit" {:path (str path) :op "read_form" :symbol (str sym)}))
                                         (fn [] (code-graph/query d {:graph_op "callers" :query (str sym)}))])]
                                   {:path (str path) :symbol (str sym) :form form :callers callers})))
+        sleep-ms-fn (fn [ms]
+                      (check-cancel!)
+                      (let [n (clamp-sleep-ms ms)]
+                        (when (pos? n)
+                          (Thread/sleep (long n)))
+                        {:slept-ms n}))
         run-ns-tests-fn (fn [ns-names]
-                          (let [syms (mapv #(symbol (str %)) ns-names)
+                          (let [cwd (:cwd cfg)
+                                syms (mapv #(symbol (str %)) ns-names)
                                 out (java.io.StringWriter.)
-                                summary (binding [*out* out]
-                                          (doseq [s syms] (require s :reload))
-                                          (apply clj-test/run-tests syms))
+                                summary (run-in-host-ctx!
+                                         (fn []
+                                           (binding [*out* out
+                                                     clj-test/*test-out* out]
+                                             (ensure-cwd-classpath! cwd)
+                                             (doseq [s syms]
+                                               (require-test-ns! cwd s))
+                                             (apply clj-test/run-tests syms))))
                                 ok? (and (zero? (:fail summary 0)) (zero? (:error summary 0)))]
                             (swap! inner-calls conj {:tool/name "repl_eval"
                                                      :tool/args {:action "test" :namespaces (mapv str syms)}
@@ -643,6 +726,7 @@
       'affected-tests affected-tests-fn
       'read-with-callers read-with-callers-fn
       'run-ns-tests run-ns-tests-fn
+      'sleep-ms sleep-ms-fn
       'lint-changed lint-changed-fn
       'verify-changed! verify-changed-fn
       'edit-and-verify! edit-and-verify-fn})))
