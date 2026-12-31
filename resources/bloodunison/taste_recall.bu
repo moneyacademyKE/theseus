@@ -1,0 +1,387 @@
+; taste_recall.bu - Pure BloodUnison policy module for Theseus Taste Recall.
+; Transpiled from src/bb_agent/taste_recall.clj: word-boundary term matching,
+; scope gating, half-life calculation, overlap scoring, and bounded preference
+; ranking. Zero host I/O.
+
+(define (tr-max a b)
+  (if (> a b) a b))
+
+(define (tr-min a b)
+  (if (< a b) a b))
+
+(define (tr-ge a b)
+  (if (< a b) 0 1))
+
+(define (tr-le a b)
+  (if (> a b) 0 1))
+
+(define (tr-or a b)
+  (if (== a 0) (if (== b 0) 0 1) 1))
+
+(define (tr-and a b)
+  (if (== a 0) 0 (if (== b 0) 0 1)))
+
+(define (tr-not a)
+  (if (== a 0) 1 0))
+
+; Word characters matching (?<![A-Za-z0-9_]) and (?![A-Za-z0-9_]) on lowercased text.
+(define tr-word-chars
+  (list "a" "b" "c" "d" "e" "f" "g" "h" "i" "j" "k" "l" "m"
+        "n" "o" "p" "q" "r" "s" "t" "u" "v" "w" "x" "y" "z"
+        "0" "1" "2" "3" "4" "5" "6" "7" "8" "9" "_"))
+
+; True (1) when lower-str starts with ch, else 0.
+(define (tr-starts-with? s ch)
+  (if (== (len s) 0)
+    0
+    (if (str-contains? s ch)
+      (let parts (str-split s ch)
+        (if (== (nth parts 0) "") 1 0))
+      0)))
+
+; True (1) when lower-str ends with ch, else 0.
+(define (tr-ends-with? s ch)
+  (if (== (len s) 0)
+    0
+    (if (str-contains? s ch)
+      (let parts (str-split s ch)
+        (if (== (nth parts (- (len parts) 1)) "") 1 0))
+      0)))
+
+; True (1) when non-empty lowercased string starts with [a-z0-9_].
+(define (tr-starts-word? s)
+  (if (== (len s) 0)
+    0
+    (list-fold
+      (lam (acc ch) (if (== acc 1) 1 (tr-starts-with? s ch)))
+      0
+      tr-word-chars)))
+
+; True (1) when non-empty lowercased string ends with [a-z0-9_].
+(define (tr-ends-word? s)
+  (if (== (len s) 0)
+    0
+    (list-fold
+      (lam (acc ch) (if (== acc 1) 1 (tr-ends-with? s ch)))
+      0
+      tr-word-chars)))
+
+; Exact word-boundary case-insensitive term presence matching taste_recall/term-present?:
+;   (?i)(?<![A-Za-z0-9_])Q(?![A-Za-z0-9_])
+(define (tr-term-present? text term)
+  (let low-text (str-lower text)
+  (let low-term (str-lower term)
+    (if (== (len low-term) 0)
+      1
+      (if (== (str-contains? low-text low-term) 0)
+        0
+        (let parts (str-split low-text low-term)
+        (let k (len parts)
+          (list-fold
+            (lam (found i)
+              (if (== found 1)
+                1
+                (let raw-left (nth parts i)
+                (let raw-right (nth parts (+ i 1))
+                (let left (if (tr-and (> i 0) (== raw-left "")) low-term raw-left)
+                (let right (if (tr-and (< (+ i 1) (- k 1)) (== raw-right "")) low-term raw-right)
+                  (tr-and (tr-not (tr-ends-word? left))
+                          (tr-not (tr-starts-word? right)))))))))
+            0
+            (range 0 (- k 1))))))))))
+
+; Filter terms list to those present in text (preserving order).
+(define (tr-matching-terms-list text terms)
+  (list-filter (lam (t) (tr-term-present? text t)) terms))
+
+; JSON entrypoint for word-boundary term filtering.
+(define (tr-matching-terms text terms-json)
+  (json-encode (tr-matching-terms-list text (json-parse terms-json))))
+
+; Tiered half-life in days (ADR 0207):
+;   pinned == 1 -> -1 (immortal / nil)
+;   explicit    -> min(365, 180 + 30 * max(0, reinforcements - 1))
+;   distilled   -> min(365,  60 + 30 * max(0, reinforcements - 1))
+(define (tr-half-life-days pinned source reinforcements)
+  (if (== pinned 1)
+    (- 0 1)
+    (let base (if (== source "explicit") 180 60)
+    (let extra (* 30 (tr-max 0 (- reinforcements 1)))
+      (tr-min 365 (+ base extra))))))
+
+; Scope problem check matching taste_recall/scope-problem:
+; Returns {"decision":"excluded"|"missing-required"|"ok", "term":"..."}
+(define (tr-scope-problem-map query exclude-terms require-terms)
+  (let ex-hit (list-fold
+                (lam (acc t)
+                  (if (> (len acc) 0)
+                    acc
+                    (if (tr-term-present? query t) t "")))
+                ""
+                exclude-terms)
+    (if (> (len ex-hit) 0)
+      (map-assoc (map-assoc (map-empty) "decision" "excluded") "term" ex-hit)
+      (let req-miss (list-fold
+                      (lam (acc t)
+                        (if (> (len acc) 0)
+                          acc
+                          (if (== (tr-term-present? query t) 0) t "")))
+                      ""
+                      require-terms)
+        (if (> (len req-miss) 0)
+          (map-assoc (map-assoc (map-empty) "decision" "missing-required") "term" req-miss)
+          (map-assoc (map-assoc (map-empty) "decision" "ok") "term" ""))))))
+
+(define (tr-scope-problem query exclude-json require-json)
+  (json-encode (tr-scope-problem-map query (json-parse exclude-json) (json-parse require-json))))
+
+; Exact integer round(25.0 * confidence) from confidence_bp = round(confidence * 10000).
+(define (tr-violation-penalty conf-bp)
+  (let num (* 25 (tr-max 0 conf-bp))
+    (/ (+ (* 2 num) 10000) 20000)))
+
+; Count verbatim :bad exemplar matches (>= 6 trimmed chars, case-insensitive substring).
+(define (tr-count-bad-exemplars low-text rules)
+  (list-fold
+    (lam (acc r)
+      (let bads (map-get-or r "bad_exemplars" (list))
+        (+ acc
+           (list-fold
+             (lam (c ex)
+               (let needle (str-trim ex)
+                 (if (tr-and (tr-ge (len needle) 6)
+                             (str-contains? low-text (str-lower needle)))
+                   (+ c 1)
+                   c)))
+             0
+             bads))))
+    0
+    rules))
+
+; Score a single candidate text against a parsed list of rule maps.
+; Each rule map: {"id":..., "confidence_bp":7000, "avoid_terms":[...],
+;                 "prefer_terms":[...], "bad_exemplars":[...]}
+(define (tr-score-output-map text rules)
+  (let low-text (str-lower text)
+  (let v-res (list-fold
+               (lam (st r)
+                 (let rid (map-get-or r "id" "")
+                 (let conf-bp (map-get-or r "confidence_bp" 7000)
+                 (let pen (tr-violation-penalty conf-bp)
+                 (let avoids (map-get-or r "avoid_terms" (list))
+                   (list-fold
+                     (lam (st2 t)
+                       (if (tr-term-present? text t)
+                         (let item (map-assoc (map-assoc (map-assoc (map-empty) "rule_id" rid) "term" t) "penalty" pen)
+                         (let items (list-concat (map-get st2 "items") (list item))
+                         (let total (+ (map-get-or st2 "penalty" 0) pen)
+                           (map-assoc (map-assoc st2 "items" items) "penalty" total))))
+                         st2))
+                     st
+                     avoids))))))
+               (map-assoc (map-assoc (map-empty) "items" (list)) "penalty" 0)
+               rules)
+  (let violations (map-get v-res "items")
+  (let total-pen (map-get-or v-res "penalty" 0)
+  (let matched-prefers (list-fold
+                         (lam (acc r)
+                           (let rid (map-get-or r "id" "")
+                           (let prefers (map-get-or r "prefer_terms" (list))
+                             (list-fold
+                               (lam (acc2 t)
+                                 (if (tr-term-present? text t)
+                                   (let item (map-assoc (map-assoc (map-empty) "rule_id" rid) "term" t)
+                                     (list-concat acc2 (list item)))
+                                   acc2))
+                               acc
+                               prefers))))
+                         (list)
+                         rules)
+  (let bad-cnt (tr-count-bad-exemplars low-text rules)
+  (let score (tr-max 0 (- 100 total-pen))
+  (let eff-score (tr-max 0 (- score (* 15 bad-cnt)))
+  (let passed (if (== (len violations) 0) 1 0)
+  (let eff-passed (tr-and passed (if (== bad-cnt 0) 1 0))
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "score" score)
+  (let m2 (map-assoc m1 "effective_score" eff-score)
+  (let m3 (map-assoc m2 "passed" passed)
+  (let m4 (map-assoc m3 "effective_passed" eff-passed)
+  (let m5 (map-assoc m4 "violations" violations)
+  (let m6 (map-assoc m5 "violations_count" (len violations))
+  (let m7 (map-assoc m6 "matched_prefers" matched-prefers)
+  (let m8 (map-assoc m7 "matched_prefers_count" (len matched-prefers))
+  (let m9 (map-assoc m8 "bad_exemplar_count" bad-cnt)
+    (map-assoc m9 "checked_rules" (len rules)))))))))))))))))))))))
+
+; JSON entrypoint for scoring one text against a JSON list of rules.
+(define (tr-score-output text rules-json)
+  (json-encode (tr-score-output-map text (json-parse rules-json))))
+
+; Comparator for candidate ranking: returns 1 if row a strictly precedes row b.
+; Order: effective_score DESC, matched_prefers_count DESC, violations_count ASC, candidate_index ASC.
+(define (tr-rank-row-lt? a b)
+  (let ea (map-get-or a "effective_score" 0)
+  (let eb (map-get-or b "effective_score" 0)
+    (if (> ea eb)
+      1
+      (if (< ea eb)
+        0
+        (let pa (map-get-or a "matched_prefers_count" 0)
+        (let pb (map-get-or b "matched_prefers_count" 0)
+          (if (> pa pb)
+            1
+            (if (< pa pb)
+              0
+              (let va (map-get-or a "violations_count" 0)
+              (let vb (map-get-or b "violations_count" 0)
+                (if (< va vb)
+                  1
+                  (if (> va vb)
+                    0
+                    (< (map-get-or a "candidate_index" 0)
+                       (map-get-or b "candidate_index" 0)))))))))))))))
+
+(define (tr-insert-rank-row sorted item)
+  (let step (list-fold
+              (lam (st cur)
+                (let inserted (map-get-or st "inserted" 0)
+                (let out (map-get st "out")
+                  (if (tr-and (== inserted 0) (tr-rank-row-lt? item cur))
+                    (let m0 (map-assoc st "inserted" 1)
+                      (map-assoc m0 "out" (list-concat out (list item cur))))
+                    (map-assoc st "out" (list-concat out (list cur)))))))
+              (map-assoc (map-assoc (map-empty) "inserted" 0) "out" (list))
+              sorted)
+  (let out (map-get step "out")
+    (if (== (map-get-or step "inserted" 0) 0)
+      (list-concat out (list item))
+      out))))
+
+; Rank 2..8 candidate drafts against rules-json (exact parity with taste_recall/rank-outputs).
+(define (tr-rank-outputs candidates-json rules-json)
+  (let candidates (json-parse candidates-json)
+  (let rules (json-parse rules-json)
+  (let n (len candidates)
+  (let rows (list-map
+              (lam (i)
+                (let text (nth candidates i)
+                (let res (tr-score-output-map text rules)
+                (let m0 (map-empty)
+                (let m1 (map-assoc m0 "candidate_index" (+ i 1))
+                (let m2 (map-assoc m1 "score" (map-get-or res "score" 0))
+                (let m3 (map-assoc m2 "effective_score" (map-get-or res "effective_score" 0))
+                (let m4 (map-assoc m3 "passed" (map-get-or res "effective_passed" 0))
+                (let m5 (map-assoc m4 "violations_count" (map-get-or res "violations_count" 0))
+                (let m6 (map-assoc m5 "bad_exemplar_count" (map-get-or res "bad_exemplar_count" 0))
+                  (map-assoc m6 "matched_prefers_count" (map-get-or res "matched_prefers_count" 0))))))))))))
+              (range 0 n))
+  (let ranked (list-fold (lam (acc r) (tr-insert-rank-row acc r)) (list) rows)
+  (let winner (if (> (len ranked) 0) (map-get-or (nth ranked 0) "candidate_index" 0) 0)
+  (let tie (if (tr-ge (len ranked) 2)
+             (let top (nth ranked 0)
+             (let nxt (nth ranked 1)
+               (tr-and (== (map-get-or top "effective_score" 0) (map-get-or nxt "effective_score" 0))
+                       (tr-and (== (map-get-or top "matched_prefers_count" 0) (map-get-or nxt "matched_prefers_count" 0))
+                               (== (map-get-or top "violations_count" 0) (map-get-or nxt "violations_count" 0))))))
+             0)
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "winner_index" winner)
+  (let m2 (map-assoc m1 "tie" tie)
+  (let m3 (map-assoc m2 "checked_rules" (len rules))
+  (let m4 (map-assoc m3 "ranking" ranked)
+    (json-encode m4))))))))))))))
+
+; Comparator for eligible rule recall ordering:
+; tier ASC (0=pinned, 1=cue, 2=term, 3=phrase), match_count DESC, eff_conf_bp DESC, id_rank ASC.
+(define (tr-eligible-lt? a b)
+  (let ta (map-get-or a "tier" 9)
+  (let tb (map-get-or b "tier" 9)
+    (if (< ta tb)
+      1
+      (if (> ta tb)
+        0
+        (let ma (map-get-or a "match_count" 0)
+        (let mb (map-get-or b "match_count" 0)
+          (if (> ma mb)
+            1
+            (if (< ma mb)
+              0
+              (let ca (map-get-or a "eff_conf_bp" 0)
+              (let cb (map-get-or b "eff_conf_bp" 0)
+                (if (> ca cb)
+                  1
+                  (if (< ca cb)
+                    0
+                    (< (map-get-or a "id_rank" 0)
+                       (map-get-or b "id_rank" 0)))))))))))))))
+
+(define (tr-insert-eligible sorted item)
+  (let step (list-fold
+              (lam (st cur)
+                (let inserted (map-get-or st "inserted" 0)
+                (let out (map-get st "out")
+                  (if (tr-and (== inserted 0) (tr-eligible-lt? item cur))
+                    (let m0 (map-assoc st "inserted" 1)
+                      (map-assoc m0 "out" (list-concat out (list item cur))))
+                    (map-assoc st "out" (list-concat out (list cur)))))))
+              (map-assoc (map-assoc (map-empty) "inserted" 0) "out" (list))
+              sorted)
+  (let out (map-get step "out")
+    (if (== (map-get-or step "inserted" 0) 0)
+      (list-concat out (list item))
+      out))))
+
+; Rank eligible rules for query (exact parity with taste_recall/rank-eligible).
+; Input rules JSON items:
+;   {"id":"...", "id_rank":0, "pinned":0|1, "eff_conf_bp":8000,
+;    "recall_terms":[...], "terms":[...], "exclude_terms":[...],
+;    "require_terms":[...], "phrase_matches":[...]}
+(define (tr-rank-eligible query rules-json)
+  (let rules (json-parse rules-json)
+  (let eligible (list-fold
+                  (lam (acc r)
+                    (let scope (tr-scope-problem-map query
+                                                     (map-get-or r "exclude_terms" (list))
+                                                     (map-get-or r "require_terms" (list)))
+                      (if (== (map-get-or scope "decision" "ok") "ok")
+                        (let pinned (map-get-or r "pinned" 0)
+                        (let recall-terms (map-get-or r "recall_terms" (list))
+                        (let terms (map-get-or r "terms" (list))
+                        (let phrase-matches (map-get-or r "phrase_matches" (list))
+                        (let ev (if (== pinned 1)
+                                  (map-assoc (map-assoc (map-assoc (map-empty) "reason" "pinned") "tier" 0) "matches" (list))
+                                  (if (> (len recall-terms) 0)
+                                    (let m (tr-matching-terms-list query recall-terms)
+                                      (if (> (len m) 0)
+                                        (map-assoc (map-assoc (map-assoc (map-empty) "reason" "cue") "tier" 1) "matches" m)
+                                        (map-empty)))
+                                    (if (> (len terms) 0)
+                                      (let m (tr-matching-terms-list query terms)
+                                        (if (> (len m) 0)
+                                          (map-assoc (map-assoc (map-assoc (map-empty) "reason" "term") "tier" 2) "matches" m)
+                                          (map-empty)))
+                                      (if (> (len phrase-matches) 0)
+                                        (map-assoc (map-assoc (map-assoc (map-empty) "reason" "phrase") "tier" 3) "matches" phrase-matches)
+                                        (map-empty)))))
+                          (if (map-has? ev "reason")
+                            (let matches (map-get-or ev "matches" (list))
+                            (let entry (map-assoc
+                                         (map-assoc
+                                           (map-assoc
+                                             (map-assoc
+                                               (map-assoc
+                                                 (map-assoc (map-empty) "rule_id" (map-get-or r "id" ""))
+                                                 "reason" (map-get ev "reason"))
+                                               "tier" (map-get-or ev "tier" 9))
+                                             "matches" matches)
+                                           "match_count" (len matches))
+                                         "eff_conf_bp" (map-get-or r "eff_conf_bp" 0))
+                            (let entry2 (map-assoc entry "id_rank" (map-get-or r "id_rank" 0))
+                              (list-concat acc (list entry2)))))
+                            acc))))))
+                        acc)))
+                  (list)
+                  rules)
+  (let sorted (list-fold (lam (acc e) (tr-insert-eligible acc e)) (list) eligible)
+    (json-encode sorted)))))

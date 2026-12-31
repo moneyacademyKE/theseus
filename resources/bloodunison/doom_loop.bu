@@ -1,0 +1,211 @@
+; doom_loop.bu - Pure BloodUnison policy module for Theseus Doom-Loop Circuit Breaker.
+; Transpiled from src/bb_agent/doom_loop.clj. Zero host I/O.
+
+(define dl-default-nudge-at 2)
+(define dl-default-trip-at 3)
+(define dl-default-inert-nudge-at 2)
+(define dl-default-inert-trip-at 6)
+
+(define (dl-max a b)
+  (if (> a b) a b))
+
+(define (dl-ge a b)
+  (if (< a b) 0 1))
+
+(define (dl-or2 a b)
+  (if a 1 (if b 1 0)))
+
+(define (dl-or3 a b c)
+  (dl-or2 a (dl-or2 b c)))
+
+(define (dl-or5 a b c d e)
+  (dl-or2 (dl-or3 a b c) (dl-or2 d e)))
+
+; Read-only tools whose :ok outcome must NOT reset an active failure streak (ADR 0060).
+(define dl-read-only-map
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "read_file" 1)
+  (let m2 (map-assoc m1 "list_files" 1)
+  (let m3 (map-assoc m2 "grep" 1)
+  (let m4 (map-assoc m3 "glob" 1)
+  (let m5 (map-assoc m4 "find_files" 1)
+  (let m6 (map-assoc m5 "search" 1)
+  (let m7 (map-assoc m6 "search_files" 1)
+  (let m8 (map-assoc m7 "read_memory" 1)
+  (let m9 (map-assoc m8 "search_memory" 1)
+  (let m10 (map-assoc m9 "git_status" 1)
+  (let m11 (map-assoc m10 "git_diff" 1)
+  (let m12 (map-assoc m11 "git_log" 1)
+  (let m13 (map-assoc m12 "web_search" 1)
+  (map-assoc m13 "browser_read" 1))))))))))))))))
+
+; Failure class -> concrete working call form for inert pre-execution rejections.
+(define dl-inert-repair-map
+  (let r0 (map-empty)
+  (let r1 (map-assoc r0 "syntax" "close every bracket in order (an open '[' wants its ']'), keep the script short and multi-line")
+  (let r2 (map-assoc r1 "script-shape" "the body belongs in :script and the data in :args, as sibling keys; big strings go in :args and are read back from args")
+  (let r3 (map-assoc r2 "sandbox" "swap the refused call for its Code Mode form: slurp -> t/read-file, spit -> t/write-file, Thread/sleep -> t/shell, shell/bb_eval -> t/shell or bb-cmd")
+  (let r4 (map-assoc r3 "codemode" "the tool is fenced by :tools/mode; emit the working form named verbatim in the denial")
+  (let r5 (map-assoc r4 "edit-shape" "every edit entry needs :path, :old, :new; use (edit-many [{:path p :old a :new b}])")
+  (let r6 (map-assoc r5 "argv" "pass an argv vector, not a hand-quoted command line: (sh-argv [\"bb\" \"lint\"] {:cwd repo})")
+  (map-assoc r6 "eval" "the script parsed but threw before any tool ran, so a symbol or arity is wrong; simplify the form and print intermediates instead of resending it")))))))))
+
+; 1 if tool-name is a pure read-only tool, else 0.
+(define (dl-read-only? tool-name)
+  (map-get-or dl-read-only-map tool-name 0))
+
+; Concrete repair hint for an inert rejection class (defaults to "eval").
+(define (dl-inert-repair cls)
+  (let fallback (map-get-or dl-inert-repair-map "eval" "")
+    (map-get-or dl-inert-repair-map cls fallback)))
+
+; Structural pre-execution rejection predicate matching doom_loop/inert-rejection?.
+; Arguments are 0/1 flags + integer tool-calls count.
+(define (dl-inert-rejection? has-exit-code executed-false has-tool-calls tool-calls)
+  (if (== has-exit-code 1)
+    0
+    (if (== executed-false 1)
+      1
+      (if (== has-tool-calls 1)
+        (if (== tool-calls 0) 1 0)
+        0))))
+
+; Classify an inert rejection by coarse failure shape, matching doom_loop/inert-class.
+(define (dl-classify-inert err-msg stderr)
+  (let m (concat (concat err-msg " ") stderr)
+  (let l (str-lower m)
+    (if (dl-or5 (str-contains? l "delimiter")
+                (str-contains? l "workflow parse failed")
+                (str-contains? l "unexpected token")
+                (str-contains? l "unclosed")
+                (str-contains? l "eof while reading"))
+      "syntax"
+      (if (dl-or2 (str-contains? l "requires a non-empty")
+                  (str-contains? m ":script"))
+        "script-shape"
+        (if (dl-or3 (str-contains? l "sandbox denies")
+                    (str-contains? l "unsafe path")
+                    (str-contains? l "forbidden direct call"))
+          "sandbox"
+          (if (dl-or2 (str-contains? l "locked in")
+                      (str-contains? l "mode-fence"))
+            "codemode"
+            (if (str-contains? m "requires :path")
+              "edit-shape"
+              (if (dl-or2 (str-contains? l "argv")
+                          (str-contains? m "sh-argv"))
+                "argv"
+                (if (dl-or5 (str-contains? l "unable to resolve")
+                            (str-contains? l "no matching method")
+                            (str-contains? l "cannot call")
+                            (str-contains? l "could not find namespace")
+                            (str-contains? l "wrong number of arguments"))
+                  "eval"
+                  "inert"))))))))))
+
+(define (dl-nudge-message fkey streak)
+  (concat
+    (concat "[System: Doom-loop warning — " (json-encode streak))
+    (concat
+      (concat " consecutive tool calls hit the same failure signature (" fkey)
+      "). Stop retrying variations of the same failing command. Read the underlying error, inspect the relevant source file, change strategy, or revert to a checkpoint before continuing.]")))
+
+(define (dl-inert-nudge-message tool-name cls streak trip-ceil)
+  (let left (- trip-ceil streak)
+  (let repair (dl-inert-repair cls)
+    (concat
+      (concat "[System: repeated pre-execution rejection — " (json-encode streak))
+      (concat
+        (concat " consecutive `" tool-name)
+        (concat
+          (concat "` calls were refused before running, same " cls)
+          (concat
+            (concat " signature. NONE of them executed and nothing on disk changed, so inspecting source will not help. Change the call form, not the wording: " repair)
+            (concat
+              (concat ". " (json-encode left))
+              " identical rejections left before this turn halts; if the corrected form still fails, report the exact blocker instead of retrying.]"))))))))
+
+(define (dl-trip-message fkey streak)
+  (concat
+    (concat "🛑 Doom-loop circuit breaker tripped after " (json-encode streak))
+    (concat
+      (concat " consecutive tool failures with the same normalized signature (`" fkey)
+      "`). Halting turn to prevent wasted tokens — inspect the failing tool output above and adjust approach.")))
+
+(define (dl-inert-trip-message tool-name cls streak)
+  (concat
+    (concat "🛑 Halting turn after " (json-encode streak))
+    (concat
+      (concat " consecutive `" tool-name)
+      (concat
+        (concat "` rejections of the same " cls)
+        " call form. None of them ever executed, so nothing needs reverting — this is a call-form wall, not a broken system. Report the exact blocker with the verbatim error, and keep any edits already verified this turn."))))
+
+; Full pure doom-loop breaker decision for one round.
+; Returns JSON map with verdict ("ok"|"nudge"|"trip"), next tracker state, and messages.
+(define (dl-decide has-last-key last-key prev-streak nudge-at trip-at inert-nudge-at inert-trip-at
+                   has-failure all-read-only tool-name
+                   has-exit-code executed-false has-tool-calls tool-calls
+                   err-msg stderr failure-key)
+  (let eff-nudge (dl-max 1 nudge-at)
+  (let eff-trip (dl-max 2 trip-at)
+  (let eff-inert-nudge (dl-max 1 inert-nudge-at)
+  (let eff-inert-trip (dl-max 2 inert-trip-at)
+    (if (== has-failure 0)
+      (let next-has-key (if (== all-read-only 1) has-last-key 0)
+      (let next-key (if (== all-read-only 1) last-key "")
+      (let next-streak (if (== all-read-only 1) prev-streak 0)
+      (let m0 (map-empty)
+      (let m1 (map-assoc m0 "verdict" "ok")
+      (let m2 (map-assoc m1 "has_failure" 0)
+      (let m3 (map-assoc m2 "next_has_key" next-has-key)
+      (let m4 (map-assoc m3 "next_key" next-key)
+      (let m5 (map-assoc m4 "next_streak" next-streak)
+      (let m6 (map-assoc m5 "nudge_at" eff-nudge)
+      (let m7 (map-assoc m6 "trip_at" eff-trip)
+      (let m8 (map-assoc m7 "inert_nudge_at" eff-inert-nudge)
+      (let m9 (map-assoc m8 "inert_trip_at" eff-inert-trip)
+        (json-encode m9))))))))))))))
+      (let inert-flag (dl-inert-rejection? has-exit-code executed-false has-tool-calls tool-calls)
+      (let inert-cls (if (== inert-flag 1) (dl-classify-inert err-msg stderr) "")
+      (let fkey (if (== inert-flag 1)
+                  (concat (concat tool-name ":inert:") inert-cls)
+                  failure-key)
+      (let nudge-ceil (if (== inert-flag 1) eff-inert-nudge eff-nudge)
+      (let trip-ceil (if (== inert-flag 1) eff-inert-trip eff-trip)
+      (let same-key (if (== has-last-key 1) (== fkey last-key) 0)
+      (let streak (if (== same-key 1) (+ prev-streak 1) 1)
+      (let is-trip (dl-ge streak trip-ceil)
+      (let is-nudge (if (== is-trip 1)
+                      0
+                      (if (== inert-flag 1)
+                        (dl-ge streak nudge-ceil)
+                        (== streak nudge-ceil)))
+      (let verdict (if (== is-trip 1) "trip" (if (== is-nudge 1) "nudge" "ok"))
+      (let msg (if (== is-trip 1)
+                 (if (== inert-flag 1)
+                   (dl-inert-trip-message tool-name inert-cls streak)
+                   (dl-trip-message fkey streak))
+                 "")
+      (let nudge (if (== is-nudge 1)
+                   (if (== inert-flag 1)
+                     (dl-inert-nudge-message tool-name inert-cls streak trip-ceil)
+                     (dl-nudge-message fkey streak))
+                   "")
+      (let m0 (map-empty)
+      (let m1 (map-assoc m0 "verdict" verdict)
+      (let m2 (map-assoc m1 "has_failure" 1)
+      (let m3 (map-assoc m2 "failure_key" fkey)
+      (let m4 (map-assoc m3 "streak" streak)
+      (let m5 (map-assoc m4 "inert" inert-flag)
+      (let m6 (map-assoc m5 "inert_class" inert-cls)
+      (let m7 (map-assoc m6 "next_has_key" 1)
+      (let m8 (map-assoc m7 "next_key" fkey)
+      (let m9 (map-assoc m8 "next_streak" streak)
+      (let m10 (map-assoc m9 "nudge_at" eff-nudge)
+      (let m11 (map-assoc m10 "trip_at" eff-trip)
+      (let m12 (map-assoc m11 "inert_nudge_at" eff-inert-nudge)
+      (let m13 (map-assoc m12 "inert_trip_at" eff-inert-trip)
+      (let m14 (map-assoc m13 "nudge" nudge)
+      (let m15 (map-assoc m14 "message" msg)
+        (json-encode m15)))))))))))))))))))))))))))))))))))

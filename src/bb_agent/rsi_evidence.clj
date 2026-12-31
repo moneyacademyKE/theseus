@@ -3,6 +3,8 @@
   (:require [babashka.fs :as fs]
             [bb-agent.action-receipts :as receipts]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-rsi-evidence :as blood-rsi]
+            [cheshire.core :as json]
             [clojure.string :as str])
   (:import [java.time Instant ZoneId]
            [java.time.temporal ChronoUnit]))
@@ -52,9 +54,8 @@
                        (fnil inc 0)))
           {} rows))
 
-(defn- reconcile-receipts [sample window-tools window-receipts]
-  (let [usage (outcome-counts window-tools :tool/name :ok)
-        ledger (outcome-counts window-receipts :tool :ok?)]
+(defn- reconcile-receipts-from-ledger [sample window-tools ledger]
+  (let [usage (outcome-counts window-tools :tool/name :ok)]
     (into (sorted-map)
           (for [tool (into (set (keys usage)) (keys ledger))
                 :let [{:keys [status] :as coverage} (coverage-for sample tool)
@@ -65,6 +66,9 @@
                          (or (some (fn [[session ok?]] (or (nil? session) (not (boolean? ok?)))) (keys u))
                              (not= u r)))
                     (assoc :status :attribution-mismatch))]))))
+
+(defn- reconcile-receipts [sample window-tools window-receipts]
+  (reconcile-receipts-from-ledger sample window-tools (outcome-counts window-receipts :tool :ok?)))
 
 (defn- compare-signatures [before after]
   (let [b (:counts before)
@@ -261,6 +265,131 @@
         chain-ok? (not (false? (:chain-ok? receipt-sample)))]
     #(measure %1 %2 tools receipt-rows (:complete? receipt-sample) chain-ok? aggregate-tools)))
 
+(defn- measure-from-precomputed [start end tools precomputed complete? chain-ok? aggregate-tools]
+  (let [window-tools (in-window tools start end)
+        counts (aggregate-tools window-tools)
+        complete-tools? (and (every? first tools)
+                             (every? observed-tool-outcome? window-tools))
+        sample (assoc (when (and complete? chain-ok?) (:signature-sample precomputed))
+                      :receipt-source-complete? complete?
+                      :receipt-chain-ok? chain-ok?
+                      :usage-calls (when complete-tools?
+                                     (into {} (map (fn [[tool row]] [tool (:calls row)])) counts)))]
+    {:start (str start) :end (str end)
+     :tools counts
+     :tool-sample-complete? complete-tools?
+     :signature-sample (assoc sample :coverage (reconcile-receipts-from-ledger
+                                                sample window-tools
+                                                (or (:ledger-outcomes precomputed) {})))}))
+
+(defn- excluded-session? [prefixes session-id]
+  (when (seq prefixes)
+    (let [s (str session-id)]
+      (boolean (some #(str/starts-with? s %) prefixes)))))
+
+(defn scan-receipt-windows-bb
+  "Pure-Babashka multi-file receipt JSONL window scanner matching
+   `blood-rsi-evidence` output."
+  ([receipts-dir windows] (scan-receipt-windows-bb receipts-dir windows {}))
+  ([receipts-dir windows {:keys [exclude-prefixes]}]
+   (let [prefixes (vec (remove str/blank? (or exclude-prefixes [])))
+         wins (if (seq windows)
+                (mapv (fn [[s e]] [(long s) (long e)]) windows)
+                [[0 Long/MAX_VALUE]])
+         paths (if (fs/directory? receipts-dir)
+                 (->> (fs/glob receipts-dir "*.jsonl")
+                      (remove #(str/starts-with? (fs/file-name %) "."))
+                      (sort-by str)
+                      vec)
+                 [])
+         state (reduce
+                (fn [acc p]
+                  (reduce
+                   (fn [st line]
+                     (if (str/blank? line)
+                       st
+                       (let [st (update st :total-lines inc)
+                             parsed (try
+                                      (let [m (json/parse-string line true)]
+                                        (when (map? m) m))
+                                      (catch Exception _ nil))]
+                         (if-not parsed
+                           (update st :corrupt-lines inc)
+                           (let [st (update st :valid-rows inc)
+                                 at (:at parsed)
+                                 at-ok? (and (integer? at) (pos? at))
+                                 st (if at-ok? st (update st :undated-rows inc))]
+                             (if (excluded-session? prefixes (:session/id parsed))
+                               (update st :excluded-rows inc)
+                               (if at-ok?
+                                 (update st :rows conj parsed)
+                                 st)))))))
+                   acc
+                   (str/split-lines (slurp (str p)))))
+                {:files-scanned (count paths)
+                 :total-lines 0 :valid-rows 0 :excluded-rows 0
+                 :corrupt-lines 0 :undated-rows 0 :rows []}
+                paths)
+         rows (:rows state)
+         out-wins (mapv (fn [[s e]]
+                          (let [wr (filterv (fn [r]
+                                              (let [at (:at r)]
+                                                (and (<= s at) (< at e))))
+                                            rows)]
+                            {:start-ms s
+                             :end-ms e
+                             :total-receipts (count wr)
+                             :signature-sample (signature-sample wr)
+                             :ledger-outcomes (outcome-counts wr :tool :ok?)}))
+                        wins)]
+     {:engine :babashka
+      :files-scanned (:files-scanned state)
+      :total-lines (:total-lines state)
+      :valid-rows (:valid-rows state)
+      :excluded-rows (:excluded-rows state)
+      :corrupt-lines (:corrupt-lines state)
+      :undated-rows (:undated-rows state)
+      :complete? (and (zero? (:corrupt-lines state))
+                      (zero? (:undated-rows state)))
+      :windows out-wins})))
+
+(defn scan-receipt-windows
+  "Scan `receipts-dir` (`*.jsonl`) across `windows` (`[[start-ms end-ms] ...]`).
+   Uses the native Blood `blood-rsi-evidence` kernel when available (unless
+   `:use-blood? false`), transparently falling back to pure Babashka when
+   the binary is absent or fails."
+  ([receipts-dir windows] (scan-receipt-windows receipts-dir windows {}))
+  ([receipts-dir windows {:keys [use-blood? blood-opts exclude-prefixes] :as opts}]
+   (let [bopts (cond-> (or blood-opts {})
+                 (seq exclude-prefixes) (assoc :exclude-prefixes exclude-prefixes))]
+     (if-let [res (when (and (not (false? use-blood?))
+                             (blood-rsi/available? bopts))
+                    (let [r (blood-rsi/scan-windows! receipts-dir windows bopts)]
+                      (when (:ok? r) r)))]
+       (assoc (:data res) :engine :blood)
+       (scan-receipt-windows-bb receipts-dir windows opts)))))
+
+(defn- snapshot-fn-for-windows
+  [{:keys [tool-rows receipt-sample receipts-dir receipt-chain-ok?
+           exclude-prefixes aggregate-tools use-blood? blood-opts] :as inputs}
+   windows]
+  (if (and receipts-dir (nil? receipt-sample) (seq windows))
+    (let [tools (time-index #(parse-instant (:created/at %)) tool-rows)
+          win-ms (mapv (fn [[^Instant s ^Instant e]] [(.toEpochMilli s) (.toEpochMilli e)]) windows)
+          scanned (scan-receipt-windows receipts-dir win-ms
+                                        {:exclude-prefixes exclude-prefixes
+                                         :use-blood? use-blood?
+                                         :blood-opts blood-opts})
+          by-win (into {} (map (fn [w] [[(:start-ms w) (:end-ms w)] w])) (:windows scanned))
+          complete? (:complete? scanned)
+          chain-ok? (not (false? receipt-chain-ok?))]
+      (fn [^Instant start ^Instant end]
+        (let [pre (or (get by-win [(.toEpochMilli start) (.toEpochMilli end)])
+                      {:signature-sample {:tools {} :counts {} :signature-owners (sorted-map)}
+                       :ledger-outcomes {}})]
+          (measure-from-precomputed start end tools pre complete? chain-ok? aggregate-tools))))
+    (snapshot-fn inputs)))
+
 (defn- activation-cut [activation]
   (or (parse-instant activation)
       (throw (ex-info "Expected an ISO-8601 instant" {:invalid-activation? true}))))
@@ -272,9 +401,10 @@
         ready (.plus cut 1 ChronoUnit/DAYS)]
     (if (.isBefore now ready)
       {:status :pending :ready-at (str ready)}
-      (assoc (compare-windows cut (snapshot-fn inputs))
-             :status :measured-window
-             :interpretation "Observational only; receipt counts are not usage counts or proof of causation."))))
+      (let [windows [[(.minus cut 1 ChronoUnit/DAYS) cut] [cut ready]]]
+        (assoc (compare-windows cut (snapshot-fn-for-windows inputs windows))
+               :status :measured-window
+               :interpretation "Observational only; receipt counts are not usage counts or proof of causation.")))))
 
 (defn- signature-coverage [sample tool]
   (or (get-in sample [:coverage tool]) (coverage-for sample tool)))
@@ -365,7 +495,16 @@
   (when-not (and (integer? days) (<= 1 days 7))
     (throw (ex-info "--days must be an integer from 1 to 7" {:invalid-days? true})))
   (let [^Instant cut (activation-cut activation)
-        snapshot (delay (snapshot-fn inputs))
+        needed-windows (into []
+                             (mapcat (fn [offset]
+                                       (let [before-end (.minus cut offset ChronoUnit/DAYS)
+                                             after-start (.plus cut offset ChronoUnit/DAYS)
+                                             end (.plus after-start 1 ChronoUnit/DAYS)]
+                                         (when-not (.isBefore now end)
+                                           [[(.minus before-end 1 ChronoUnit/DAYS) before-end]
+                                            [after-start end]]))))
+                             (range days))
+        snapshot (delay (snapshot-fn-for-windows inputs needed-windows))
         pairs (mapv (fn [offset]
                       (let [before-end (.minus cut offset ChronoUnit/DAYS)
                             after-start (.plus cut offset ChronoUnit/DAYS)
@@ -401,14 +540,32 @@
   "Compare the last two complete Nairobi days plus any registered fix windows.
    Persist aggregate snapshots only; a finished fix keeps its original readout."
   [state-dir {:keys [^Instant now persist?] :as inputs}]
-  (let [snapshot (snapshot-fn inputs)
-        zone (ZoneId/of "Africa/Nairobi")
+  (let [zone (ZoneId/of "Africa/Nairobi")
         day (.toLocalDate (.atZone now zone))
         end (.toInstant (.atStartOfDay day zone))
         dir (evidence-dir state-dir)
-        daily (compare-windows (.minus end 1 ChronoUnit/DAYS) snapshot)
+        daily-cut (.minus end 1 ChronoUnit/DAYS)
         fixes-dir (fs/path dir "fixes")
-        paths (when (fs/directory? fixes-dir) (sort-by str (fs/glob fixes-dir "*.edn")))]
+        paths (when (fs/directory? fixes-dir) (sort-by str (fs/glob fixes-dir "*.edn")))
+        fix-windows (into []
+                          (mapcat (fn [p]
+                                    (let [{:keys [id deployed-at]} (aio/read-edn-safe p nil)
+                                          ^Instant cut (parse-instant deployed-at)]
+                                      (when (and id cut)
+                                        (let [full-end (.plus cut 1 ChronoUnit/DAYS)
+                                              min-end (.plus cut 30 ChronoUnit/MINUTES)
+                                              cached (aio/read-edn-safe (fs/path dir "results" (fs/file-name p)) nil)
+                                              full-ready? (not (.isBefore now full-end))]
+                                          (when (and (not (and full-ready? (:window-complete? cached) cached))
+                                                     (not (.isBefore now min-end)))
+                                            [[(.minus cut 1 ChronoUnit/DAYS) cut]
+                                             [cut (if full-ready? full-end now)]]))))))
+                          paths)
+        all-windows (into [[(.minus daily-cut 1 ChronoUnit/DAYS) daily-cut]
+                           [daily-cut end]]
+                          fix-windows)
+        snapshot (snapshot-fn-for-windows inputs all-windows)
+        daily (compare-windows daily-cut snapshot)]
     (when persist?
       (save! (fs/path dir "daily" (str (.minusDays day 1) ".edn")) daily))
     {:daily daily :fixes (mapv #(fix-evidence dir now snapshot persist? %) paths)}))

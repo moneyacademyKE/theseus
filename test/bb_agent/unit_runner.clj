@@ -347,7 +347,11 @@
             [bb-agent.blood-session-search-test]
             [bb-agent.blood-knowledge-test]
             [bb-agent.blood-clj-delims-test]
-            [bb-agent.blood-unison-policies-test]))
+            [bb-agent.blood-unison-policies-test]
+            [bb-agent.blood-unison-guards-test]
+            [bb-agent.blood-unison-progress-test]
+            [bb-agent.blood-unison-routing-test]
+            [bb-agent.blood-rsi-evidence-test]))
 
 (defn run-unit! []
   (sup/reset-skips!)
@@ -694,6 +698,10 @@
                      'bb-agent.blood-session-search-test
                      'bb-agent.blood-knowledge-test
                      'bb-agent.blood-clj-delims-test
-                     'bb-agent.blood-unison-policies-test)]
+                     'bb-agent.blood-unison-policies-test
+                     'bb-agent.blood-unison-guards-test
+                     'bb-agent.blood-unison-progress-test
+                     'bb-agent.blood-unison-routing-test
+                     'bb-agent.blood-rsi-evidence-test)]
     (println (sup/skip-suffix (sup/skip-count)))
     (when (pos? (+ fail error)) (System/exit 1))))

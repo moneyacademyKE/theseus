@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.137.0 - 2026-12-31
+
+### Added — Babashka → Blood & BloodUnison Transpilation Wave 2 (ADR 0329)
+
+- **`blood-rsi-evidence` (`src/bb_agent/blood_rsi_evidence.clj`, `src/bb_agent/rsi_evidence.clj`).** Native Blood `0.0.28` multi-window JSONL receipt scanner (`/Users/moe/blood-rsi-evidence` `fe9b234`, `8/8` VM tests) wired into `collect!`, `activation-report`, and `activation-series` with graceful Babashka fallback. Real-home 14-window scan (`18 MB`, `81,651` rows) drops from **`1,061.7 ms` → `61.8 ms`** (**`12.1×–17.2×` faster**, 100% deep equality).
+- **BloodUnison Guardrail Policies (`resources/bloodunison/doom_loop.bu`, `tool_repeat.bu`, `src/bb_agent/blood_unison_guards.clj`).** Pure BloodUnison failure-signature doom-loop and consecutive-repeat detectors (`1.373 ms` median warm eval), deterministic content-addressed hashes (`dl-decide`, `tr-decide`), 100% parity + Babashka fallback.
+- **BloodUnison Progress & Compression Policies (`resources/bloodunison/progress_guard.bu`, `compression_budget.bu`, `src/bb_agent/blood_unison_progress.clj`).** Pure BloodUnison stall/churn watchdog and compaction budget arithmetic (`2.157 ms` median warm eval), deterministic hashes (`pg-decide-verdict`, `comp-evaluate-budget`), 100% parity + Babashka fallback.
+- **BloodUnison Routing & Taste Recall Policies (`resources/bloodunison/routing_policy.bu`, `taste_recall.bu`, `src/bb_agent/blood_unison_routing.clj`).** Pure BloodUnison fallback/retry policy algebra and word-boundary preference recall scoring, deterministic hashes (`rp-retry-decision`, `tr-rank-outputs`), 100% parity + Babashka fallback.
+- **4 new parity suites rostered (`416/416`).** Registered `bb-agent.blood-unison-guards-test`, `bb-agent.blood-unison-progress-test`, `bb-agent.blood-unison-routing-test`, and `bb-agent.blood-rsi-evidence-test` in `test/bb_agent/unit_runner.clj`.
+
 ## v2.136.0 - 2026-12-31
 
 ### Added — Babashka → Blood & BloodUnison Transpilation Wave 1 (ADR 0328)

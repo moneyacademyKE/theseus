@@ -1,0 +1,197 @@
+; progress_guard.bu - Pure BloodUnison policy module for Theseus Progress Guard.
+; Transpiled from src/bb_agent/progress_guard.clj. Zero host I/O.
+; Uses exact integer/rational arithmetic for 100% parity with Clojure/JVM math.
+
+(define (pg-max a b)
+  (if (> a b) a b))
+
+(define (pg-min a b)
+  (if (< a b) a b))
+
+(define (pg-ge a b)
+  (if (< a b) 0 1))
+
+(define (pg-le a b)
+  (if (> a b) 0 1))
+
+(define (pg-not x)
+  (if (== x 0) 1 0))
+
+(define (pg-and a b)
+  (if (== a 0) 0 (if (== b 0) 0 1)))
+
+(define (pg-or a b)
+  (if (== a 0) (if (== b 0) 0 1) 1))
+
+; Bitmask test: returns 1 if bit with power-of-two value `bit-val` is set in `mask`, else 0.
+(define (pg-bit-set? mask bit-val)
+  (let q (/ mask bit-val)
+    (- q (* (/ q 2) 2))))
+
+; Exact ceiling of (ratio-ppm * n) / 1000000 for non-negative inputs.
+(define (pg-ceil-ratio ratio-ppm n)
+  (let num (* ratio-ppm n)
+    (if (pg-le num 0)
+      0
+      (/ (+ num 999999) 1000000))))
+
+; Tool classification tables.
+(define pg-edit-tool-map
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "edit_file" 1)
+  (let m2 (map-assoc m1 "clj_edit" 1)
+  (let m3 (map-assoc m2 "write_file" 1)
+  (let m4 (map-assoc m3 "hashline_edit" 1)
+    (map-assoc m4 "patch_file" 1)))))))
+
+(define pg-syntax-tool-map
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "clj_edit" 1)
+    (map-assoc m1 "repl_eval" 1))))
+
+(define pg-delivery-tool-map
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "telegram_send_file" 1)
+    (map-assoc m1 "web_send_file" 1))))
+
+(define pg-plan-action-map
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "complete" 1)
+  (let m2 (map-assoc m1 "skip" 1)
+  (let m3 (map-assoc m2 "init" 1)
+    (map-assoc m3 "verify_all" 1))))))
+
+(define (pg-edit-tool? tool-name)
+  (map-get-or pg-edit-tool-map tool-name 0))
+
+(define (pg-syntax-tool? tool-name)
+  (map-get-or pg-syntax-tool-map tool-name 0))
+
+(define (pg-delivery-tool? tool-name)
+  (map-get-or pg-delivery-tool-map tool-name 0))
+
+(define (pg-plan-progress-action? action)
+  (map-get-or pg-plan-action-map (str-lower action) 0))
+
+; Classify a tool name into edit / syntax / delivery flags as JSON.
+(define (pg-classify-tool tool-name)
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "edit" (pg-edit-tool? tool-name))
+  (let m2 (map-assoc m1 "syntax" (pg-syntax-tool? tool-name))
+  (let m3 (map-assoc m2 "delivery" (pg-delivery-tool? tool-name))
+    (json-encode m3))))))
+
+; Exact rational error-thrashing breaker:
+;   syntax-streak >= syntax-threshold
+;   OR (outcome-count >= error-window AND err-n / outcome-count >= err-ratio-ppm / 1000000)
+(define (pg-error-thrashing? syntax-streak syntax-threshold err-n outcome-count error-window err-ratio-ppm)
+  (if (pg-ge syntax-streak syntax-threshold)
+    1
+    (if (pg-and (pg-ge outcome-count error-window) (> outcome-count 0))
+      (pg-ge (* err-n 1000000) (* err-ratio-ppm outcome-count))
+      0)))
+
+; Encode verdict result as JSON map.
+(define (pg-verdict-json verdict escalate reason nudge-add pacing-set
+                         stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                         thrashing budget-nudge-at budget-stop-at)
+  (let m0 (map-empty)
+  (let m1 (map-assoc m0 "verdict" verdict)
+  (let m2 (map-assoc m1 "escalate" escalate)
+  (let m3 (map-assoc m2 "reason" reason)
+  (let m4 (map-assoc m3 "nudge_add" nudge-add)
+  (let m5 (map-assoc m4 "pacing_set" pacing-set)
+  (let m6 (map-assoc m5 "stagnant_clock_hit" stagnant-clock-hit)
+  (let m7 (map-assoc m6 "stagnant_nudge_due" stagnant-nudge-due)
+  (let m8 (map-assoc m7 "pacing_nudge_due" pacing-nudge-due)
+  (let m9 (map-assoc m8 "thrashing" thrashing)
+  (let m10 (map-assoc m9 "budget_nudge_at" budget-nudge-at)
+  (let m11 (map-assoc m10 "budget_stop_at" budget-stop-at)
+    (json-encode m11))))))))))))))
+
+; Pure halt/nudge/ok ladder mirroring bb-agent.progress-guard/observe-round.
+; nudged-mask bits:
+;   1  = :repeated-error-signature
+;   2  = :stagnant-clock
+;   4  = :same-file-edit-churn
+;   8  = :error-thrash
+;   16 = :stagnant-plan
+;   32 = :round-budget
+(define (pg-decide-verdict err-streak has-err-sig rep-err-nudge rep-err-stop
+                           stagnant-ms stagnant-nudge-ms max-stagnant-ms
+                           elapsed-ms pacing-nudge-ms pacing-nudged
+                           hot-count edit-nudge edit-stop
+                           syntax-streak syntax-threshold err-n outcome-count error-window err-ratio-ppm
+                           plan-active stagnant-plan plan-nudge plan-stop
+                           rounds-total max-tool-rounds nudge-ratio-ppm stop-ratio-ppm
+                           nudged-mask)
+  (let round-budget (pg-max 1 max-tool-rounds)
+  (let budget-nudge-at (pg-ceil-ratio nudge-ratio-ppm round-budget)
+  (let budget-stop-at (pg-ceil-ratio stop-ratio-ppm round-budget)
+  (let thrashing (pg-error-thrashing? syntax-streak syntax-threshold err-n outcome-count error-window err-ratio-ppm)
+  (let nudged-rep (pg-bit-set? nudged-mask 1)
+  (let nudged-clock (pg-bit-set? nudged-mask 2)
+  (let nudged-churn (pg-bit-set? nudged-mask 4)
+  (let nudged-thrash (pg-bit-set? nudged-mask 8)
+  (let nudged-plan (pg-bit-set? nudged-mask 16)
+  (let nudged-budget (pg-bit-set? nudged-mask 32)
+  (let stagnant-clock-hit (pg-and (> max-stagnant-ms 0) (pg-ge stagnant-ms max-stagnant-ms))
+  (let stagnant-nudge-due (pg-and (pg-and (> stagnant-nudge-ms 0) (pg-ge stagnant-ms stagnant-nudge-ms))
+                                  (pg-and (pg-not stagnant-clock-hit) (pg-not nudged-clock)))
+  (let pacing-nudge-due (pg-and (pg-not pacing-nudged)
+                                (pg-and (> pacing-nudge-ms 0) (pg-ge elapsed-ms pacing-nudge-ms)))
+    (if (pg-and (pg-ge err-streak rep-err-stop) has-err-sig)
+      (pg-verdict-json "synthesize" 1 "repeated-error-signature" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and (pg-and (pg-ge err-streak rep-err-nudge) has-err-sig) (pg-not nudged-rep))
+      (pg-verdict-json "nudge" 0 "repeated-error-signature" "repeated-error-signature" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if stagnant-nudge-due
+      (pg-verdict-json "nudge" 0 "stagnant-clock" "stagnant-clock" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if stagnant-clock-hit
+      (pg-verdict-json "synthesize" 1 "stagnant-clock" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and (> hot-count 0) (pg-ge hot-count edit-stop))
+      (pg-verdict-json "synthesize" 1 "same-file-edit-churn" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and thrashing nudged-thrash)
+      (pg-verdict-json "synthesize" 1 "error-thrash" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and plan-active (pg-ge stagnant-plan plan-stop))
+      (pg-verdict-json "synthesize" 1 "stagnant-plan" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and (pg-and (> hot-count 0) (pg-ge hot-count edit-nudge)) (pg-not nudged-churn))
+      (pg-verdict-json "nudge" 1 "same-file-edit-churn" "same-file-edit-churn" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and thrashing (pg-not nudged-thrash))
+      (pg-verdict-json "nudge" 1 "error-thrash" "error-thrash" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and (pg-and plan-active (pg-ge stagnant-plan plan-nudge)) (pg-not nudged-plan))
+      (pg-verdict-json "nudge" 1 "stagnant-plan" "stagnant-plan" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and (pg-not plan-active) (pg-ge rounds-total budget-stop-at))
+      (pg-verdict-json "synthesize" 1 "round-budget" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if (pg-and (pg-and (pg-not plan-active) (pg-ge rounds-total budget-nudge-at)) (pg-not nudged-budget))
+      (pg-verdict-json "nudge" 1 "round-budget" "round-budget" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+    (if pacing-nudge-due
+      (pg-verdict-json "nudge" 0 "pacing-nudge" "" 1
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at)
+      (pg-verdict-json "ok" 0 "" "" 0
+                       stagnant-clock-hit stagnant-nudge-due pacing-nudge-due
+                       thrashing budget-nudge-at budget-stop-at))))))))))))))))))))))))))))
