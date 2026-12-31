@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.156.0 - 2026-12-31
+
+### Added — Wave 6 In-Process Blood `--cdylib` Fleet (10 Native Engines): `brain_search`, `file_list`, and `session_scan` (ADR 0344)
+
+- **`libblood_brain_search.dylib` in-process FFI (`blood_brain_search.clj`).** Exported `@export("blood_brain_search")` in `/Users/moe/blood-brain-search` (`--release --emit cdylib`, `:engine :blood :transport :ffi`) — **`0.076–0.160 ms/call`** (**`22–44×` faster than CLI**), eliminating per-turn CLI forks in `brain/recall-lessons`.
+- **`libblood_file_list.dylib` in-process FFI (`blood_file_list.clj`).** Exported `@export("blood_file_list")` in `/Users/moe/blood-file-list` (`--release --emit cdylib`, `:engine :blood :transport :ffi`) — **`0.644 ms/call`** on `src/bb_agent` (**`6.6×` faster than CLI**, **`2.8×` faster than Babashka `fs/glob`**).
+- **`libblood_session_scan.dylib` in-process FFI (`blood_session_scan.clj`).** Exported `@export("blood_session_scan")` in `/Users/moe/blood-session-scan` (`--release --emit cdylib`, `:engine :blood :transport :ffi`) — **`0.093 ms/call`** (**`37.5×` faster than CLI**).
+
 ## v2.155.0 - 2026-12-31
 
 ### Added — Wave 5 In-Process Blood `--cdylib` + `babashka.ffi` Engines: `aci`, `security`, and `file_search` (ADR 0343)

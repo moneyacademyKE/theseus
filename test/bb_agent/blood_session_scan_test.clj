@@ -1,7 +1,7 @@
 (ns bb-agent.blood-session-scan-test
-  (:require [bb-agent.test-support :refer [live]]
-            [babashka.fs :as fs]
+  (:require [babashka.fs :as fs]
             [bb-agent.blood-session-scan :as scan]
+            [bb-agent.test-support :refer [live]]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -20,6 +20,16 @@
          (scan/resolve-bin {:bin "  "} {scan/bin-env-var "/opt/env"})))
   (is (= (scan/default-bin)
          (scan/resolve-bin {} {scan/bin-env-var "  "}))))
+
+(deftest resolve-lib-precedence-test
+  (is (= "/opt/custom.dylib"
+         (scan/resolve-lib {:lib "/opt/custom.dylib"} {scan/lib-env-var "/opt/env.dylib"})))
+  (is (= "/opt/env.dylib"
+         (scan/resolve-lib {:lib "  "} {scan/lib-env-var "/opt/env.dylib"})))
+  (is (= scan/default-lib
+         (scan/resolve-lib {} {scan/lib-env-var "  "})))
+  (is (false? (scan/ffi-available? {:lib "/nonexistent/libblood_session_scan.dylib"})))
+  (is (boolean? (scan/ffi-available?))))
 
 (deftest fallback-scan-counts-markers-test
   (with-tmp-dir
@@ -59,3 +69,60 @@
             (is (= :blood (:engine native)))
             (is (= (:data native) (:data fallback))))
           (is (str/includes? (scan/format-summary native) "[blood]")))))))
+
+(deftest ffi-transport-parity-overflow-and-speedup-test
+  (is (scan/ffi-available?) "expected libblood_session_scan.dylib to be installed")
+  (live (and (scan/ffi-available?) (scan/available?))
+    (with-tmp-dir
+      (fn [dir]
+        (fs/create-dirs (fs/path dir "nested"))
+        (fs/create-dirs (fs/path dir ".hidden"))
+        (let [top-file (str (fs/path dir "a.edn"))]
+          (spit top-file sample-edn)
+          (spit (str (fs/path dir "nested" "b.edn")) sample-edn)
+          (spit (str (fs/path dir ".hidden" "ignored.edn")) sample-edn)
+          (testing "default scan! uses :transport :ffi and :no-ffi? true uses :transport :cli"
+            (let [ffi-r (scan/scan! dir)
+                  cli-r (scan/scan! dir {:no-ffi? true})
+                  bb-r  (scan/scan! dir {:bin "/nonexistent/blood-session-scan"})]
+              (is (:ok? ffi-r))
+              (is (= :blood (:engine ffi-r)))
+              (is (= :ffi (:transport ffi-r)))
+              (is (:ok? cli-r))
+              (is (= :blood (:engine cli-r)))
+              (is (= :cli (:transport cli-r)))
+              (is (= 2 (get-in ffi-r [:data :files])))
+              (is (= (:data ffi-r) (:data cli-r) (:data bb-r)))))
+          (testing "FFI matches CLI & Babashka on :flat? true, single file, and overflow retry"
+            (doseq [[target opts]
+                    [[dir {:flat? true}]
+                     [top-file {}]
+                     [dir {:capacity 16}]]]
+              (let [ffi-r (scan/scan! target opts)
+                    cli-r (scan/scan! target (assoc opts :no-ffi? true))
+                    bb-r  (scan/scan! target (assoc opts :bin "/nonexistent/blood-session-scan"))]
+                (is (:ok? ffi-r))
+                (is (= :ffi (:transport ffi-r)))
+                (is (= (:data ffi-r) (:data cli-r) (:data bb-r))))))
+          (testing "FFI handles missing path with :not-found"
+            (let [r (scan/scan! "/nonexistent/blood-session-scan-path")]
+              (is (false? (:ok? r)))
+              (is (= :blood (:engine r)))
+              (is (= :ffi (:transport r)))
+              (is (= :not-found (:error r)))))
+          (testing "FFI is at least 20x faster than CLI per call"
+            ;; Warm up dylib loading and caches
+            (is (:ok? (scan/scan! dir)))
+            (is (:ok? (scan/scan! dir {:no-ffi? true})))
+            (let [ffi-iters 50
+                  cli-iters 10
+                  t0 (System/nanoTime)
+                  _ (dotimes [_ ffi-iters] (scan/scan! dir))
+                  ffi-ns (/ (double (- (System/nanoTime) t0)) ffi-iters)
+                  t1 (System/nanoTime)
+                  _ (dotimes [_ cli-iters] (scan/scan! dir {:no-ffi? true}))
+                  cli-ns (/ (double (- (System/nanoTime) t1)) cli-iters)
+                  speedup (/ cli-ns (max 1.0 ffi-ns))]
+              (is (>= speedup 20.0)
+                  (format "expected >=20x FFI speedup over CLI, got %.1fx (ffi=%.3fms cli=%.3fms)"
+                          speedup (/ ffi-ns 1e6) (/ cli-ns 1e6))))))))))
