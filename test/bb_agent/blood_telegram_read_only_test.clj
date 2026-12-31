@@ -152,8 +152,10 @@
 (deftest operator-lines-never-lose-the-repl-session
   (let [[_ calls] (with-blood-handler
                     (fn [_] (intake-run "/blood repl 1 + 1" "s-repl" {:operator? true})))]
-    (is (some? (:repl-session (second (first calls))))
-        "/blood repl keeps its per-session definitions")))
+    (is (= "s-repl" (:session-id (second (first calls))))
+        "/blood repl pins the per-session id so per-session definitions stay bound")
+    (is (nil? (:repl-session (second (first calls))))
+        "the retired :repl-session key stays retired — Marrow keys on :session-id")))
 
 (deftest a-non-operator-sync-never-writes
   (doseq [text ["/blood sync" "/blood sync --apply"]]
