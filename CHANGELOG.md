@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed — Code Mode `read-range` Actually Bounds Its Read
+
+- **`src/bb_agent/workflow_kit.clj` handed `read_file` kebab-case `:start-line`/`:end-line` keys.** The tool destructures snake_case `start_line`/`end_line`, so every bounded read in a `run_workflow` script silently returned the WHOLE file — a 100-line slice request came back as 100 of 100 lines and 5655 bytes. That flooded the turn's context and is what stranded a whole turn at the round ceiling. Keys fixed to `:start_line` / `:end_line`.
+- **`test/bb_agent/workflow_kit_test.clj` absence-gates the seam**: passes snake_case bounds, coerces them to longs, and asserts the kebab-case keys are absent.
+
 ## v2.143.1 - 2026-12-31
 
 ### Fixed — The LOC Ceiling Grandfathers a Module Instead of Pretending It Fits

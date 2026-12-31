@@ -42,8 +42,8 @@
                                                                  :mode :combined})))))
         read-range-fn (fn [path start-line end-line]
                         (call-tool-fn "read_file" {:path (str path)
-                                                   :start-line (long start-line)
-                                                   :end-line (long end-line)}))
+                                                   :start_line (long start-line)
+                                                   :end_line (long end-line)}))
         test-file-fn (fn [path]
                        (let [ns-sym (symbol (path->test-ns path))
                              out (java.io.StringWriter.)
