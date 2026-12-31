@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.141.0 - 2026-12-31
+
+### Fixed — A Failing Row in a Batch No Longer Discards the Rest of the Batch
+
+- **`shell {:commands [...]}` no longer fails fast by default (`src/bb_agent/tool/process.clj`).** `fail_fast` defaulted to true, so one non-zero exit skipped every command behind it and the caller paid a whole extra round re-requesting work the tool had already been told to do. The default is now false: every command runs, each row carries its own status, and `:failed-indexes` names the rows that failed. The error path previously dropped the folded `:stdout`/`:stderr` aggregate too, so output from commands that had already run was invisible; it now carries them plus `:exit/code`, `:failed-at`, `:count` and `:results`.
+- **`edit_file {:files [...]}` attempts every item instead of stopping at the first bad one (`src/bb_agent/tool/file_edit.clj`).** A 12-item batch used to apply zero edits when item 3 had a stale `old_text`. Every item is now attempted, the batch is an error only because a row is, the message names the failing index, and `:failed-index`/`:failed-indexes` point at it while applied rows stay in `:files`.
+- **Schema text updated to match (`src/bb_agent/workspace_tool_schemas.clj`).**
+- **Two regression tests (`test/bb_agent/turn_efficiency_seams_test.clj`).** `batch-shell-default-runs-past-a-failing-command-and-carries-aggregate-output` and `edit-file-batch-applies-the-rest-when-one-item-fails`, both red first (`(count (:results res))` = 2 not 3; folded `:stdout` empty; `(:files res)` = 0 with `three.txt` still `gamma`). Green: 22 tests / 123 assertions / 0 failures, `bb lint` clean.
+
 ## v2.140.0 - 2026-12-31
 
 ### Fixed — Counted Updates Are Never Dropped on a Shut-Down Telegram Lane Pool (msg 3174/3176, msg 3179)
