@@ -89,7 +89,7 @@
                    ["src/bb_agent/repl_session.clj" "nrepl-sessions"]
                    ["src/bb_agent/tool/file_io.clj" "fully-read-paths"]
                    ["src/bb_agent/tool/file_io.clj" "read-line-ranges"]
-                   ["src/bb_agent/tool/file_search.clj" "search-text-cache"]
+                   ["src/bb_agent/tool/file_search_cache.clj" "search-text-cache"]
                    ["src/bb_agent/telegram_intake.clj" "active-turn-cancels"]
                    ["src/bb_agent/core.clj" "sticky-fallbacks"]
                    ["src/bb_agent/provider.clj" "connect-clients"]
