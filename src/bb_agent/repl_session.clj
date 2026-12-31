@@ -216,7 +216,12 @@
                   ret-ns' (or ns-s ret-ns)
                   err' (or ex-s err)
                   new-sid' (or nsid new-sid)
-                  all-st' (into all-st statuses)]
+                  all-st' (into all-st statuses)
+                  err-msg (cond
+                            (re-find #"\S" (str ex-s)) ex-s
+                            (re-find #"\S" (str err)) err
+                            (contains? all-st' "error") "nREPL reported an error with no message"
+                            :else nil)]
               (if (contains? statuses "done")
                 (let [ms (long (/ (- (System/nanoTime) started) 1000000))]
                   {:ok? (nil? err')
@@ -228,7 +233,7 @@
                    :stdout (bound-str (apply str stdout'))
                    :stderr (bound-str (apply str stderr'))
                    :error (when err'
-                            (bound-str (str err' (when (seq stderr') (str ": " (apply str stderr'))))))
+                            (bound-str (str err-msg (when (seq stderr') (str ": " (apply str stderr'))))))
                    :new-session new-sid'
                    :statuses all-st'})
                 (recur stdout' stderr' val' ret-ns' err' new-sid' all-st'))))))

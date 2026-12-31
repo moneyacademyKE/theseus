@@ -164,6 +164,48 @@
     (is (true? (:ok? r)) (str "nested require must not fail analysis: " (:error r)))
     (is (= "\"A\"" (str (:value r))))))
 
+;; ---------------------------------------------------------------------------
+;; Blank error messages (msg 3150, 2026-12-31)
+;;
+;; The nREPL bencode loop treated a present-but-empty ex field as a message
+;; ((or ex-s err) where ex-s was ""), so repl_eval returned :ok? false with
+;; :error "" and the model got an error result with no words in it. These two
+;; tests pin the seam (repl_session) and the choke point (common/error-result).
+;; ---------------------------------------------------------------------------
+
+(deftest blank-nrepl-ex-field-cannot-produce-a-blank-error-message-test
+  (let [dir (fs/create-temp-dir {:prefix "theseus-nrepl-blank-ex-"})
+        ss (java.net.ServerSocket. 0 1 (java.net.InetAddress/getByName "127.0.0.1"))
+        port (.getLocalPort ss)
+        server-fut (future
+                     (try
+                       (with-open [sock (.accept ss)
+                                   in (java.io.PushbackInputStream. (.getInputStream sock))
+                                   out (.getOutputStream sock)]
+                         (let [_req (bencode/read-bencode in)]
+                           (bencode/write-bencode out {"ex" ""})
+                           (bencode/write-bencode out {"status" ["done" "error"]})
+                           (.flush out)))
+                       (catch java.net.SocketException e
+                         (when-not (.isClosed ss) (throw e)))))]
+    (try
+      (spit (str (fs/path dir ".nrepl-port")) (str port))
+      (let [res (repl/eval-code! {:code "(+ 1 1)" :cwd (str dir)})]
+        (is (false? (:ok? res)))
+        (is (not (str/blank? (str (:error res))))
+            (str "blank :error reached the model: " (pr-str res))))
+      (finally
+        (.close ss)
+        @server-fut
+        (fs/delete-tree dir)))))
+
+(deftest error-result-never-emits-a-blank-error-message-test
+  (doseq [m [nil "" "   " "\n"]]
+    (let [r (common/error-result "repl_eval" m {:detail 1})]
+      (is (= :error (:status r)))
+      (is (not (str/blank? (str (:error/message r))))
+          (str "blank error/message for input " (pr-str m))))))
+
 (deftest require-in-a-do-block-is-hoisted-test
   (let [r (repl/eval-code! {:code "(do (require '[clojure.set :as st]) (st/union #{1} #{2}))"
                             :cwd (str (fs/cwd))

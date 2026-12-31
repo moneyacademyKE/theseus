@@ -331,11 +331,20 @@
           :executed? true}
          body))
 
+;; A present-but-empty error message is not an error message. The nREPL bencode loop
+;; used to hand back :error "" (a present-but-empty `ex` field is truthy), so the
+;; model received an error result with no words in it and nothing to act on
+;; (msg 3150, 2026-12-31). The choke point guarantees words.
+(defn- blank-message? [m]
+  (not (and (string? m) (boolean (re-find #"\S" m)))))
+
 (defn error-result [name message body]
   (merge {:tool/name name
           :status :error
           :executed? true
-          :error/message message}
+          :error/message (if (blank-message? message)
+                           (str name " failed with no error message")
+                           message)}
          body))
 
 (defn safe-timeout-ms [value]
