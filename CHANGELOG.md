@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.140.0 - 2026-12-31
+
+### Fixed — Counted Updates Are Never Dropped on a Shut-Down Telegram Lane Pool (msg 3174/3176, msg 3179)
+
+- **A lane-pool `RejectedExecutionException` now defers the update instead of acking it (`src/bb_agent/telegram_lifecycle.clj`, `src/bb_agent/session_lane.clj`).** During the 06:47:56Z shutdown the terminated `ThreadPoolExecutor` rejected the lane task, `poll-once!` threw out of the cycle, and the failing lane batch was never recoverable. `session-lane/submit!` now catches the rejection from `.submit` and delivers the throwable through the promise failure channel to every queued promise on that session key (`reject-lane!`, clearing `:running?` so a dead pool cannot pin the session), and `poll-once!` calls `defer-batch!` on both dispatch sites: update ids are unpinned, the offset and seen ledger are left untouched, and Telegram redelivers at the next boot.
+- **`run-telegram-turn!` keeps its pending-turns checkpoint on a shutdown-class throw (`src/bb_agent/telegram_intake.clj`).** The `finally` called `pending-turns/complete!` unconditionally, so an interruption erased the only record boot auto-resume could replay; a lane rejection now sets a `shutting-down?` flag and rethrows, leaving the pending entry in place.
+- **`notify-turn-failure!` writes to the durable outbox before touching the dying pool (`src/bb_agent/telegram_intake.clj`).** `delivery/send-or-enqueue!` (synchronous file I/O) now runs before `presence/reaction-async!`, which rode the same terminated executor and threw out of the `try` before the notice was ever sent.
+- **New regression test `a-shut-down-lane-pool-defers-the-update-instead-of-acking-it` (`test/bb_agent/telegram_lifecycle_test.clj`).** Shuts the lane pool down mid-cycle and asserts four things: `poll-once!` returns instead of aborting, `state/load-offset` is byte-identical, the update never enters the seen ledger, and `@in-flight-updates` is empty.
+
 ## v2.139.0 - 2026-12-31
 
 ### Added — Marrow Introspection, Persistent Session & nREPL Bencode/TCP Bridge (ADR 0331)
