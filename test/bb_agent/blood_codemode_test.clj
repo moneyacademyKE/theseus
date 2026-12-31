@@ -13,7 +13,7 @@
   "The helper surface this namespace promises to inject."
   '#{bbk-prime bbk-ready bbk-create! bbk-presets
      bbk-sync-plan bbk-sync!
-     bu-eval bu-type bu-hash bu-lsp bu-verify bu-repl-eval!
+     bu-eval bu-type bu-hash bu-lsp bu-verify bu-repl-eval! marrow-eval!
      brepl-eval! doctor! watch!
      scan-sessions! search-brain!
      audit-coords! search-files! usage-stats! lex-shell!

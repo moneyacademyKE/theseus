@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.139.0 - 2026-12-31
+
+### Added — Marrow Introspection, Persistent Session & nREPL Bencode/TCP Bridge (ADR 0331)
+
+- **Marrow introspection, reload & multi-line (`/Users/moe/bloodunison` `b4c1da9e`, `565/565` native tests).** Added `marrow_introspect.blood` with `:apropos <query>`, `:deps <sym>`, `:diff` (branch vs parent fork diff with hash + escrow delta), `:reload [file]`, trunk `:fork`, full 28-command `:help`, and delimiter-balanced multi-line S-expr accumulation (`... ` prompt) in `marrow_run_stdio()`.
+- **Pooled warm Marrow session & Code Mode `marrow-eval!` (`src/bb_agent/blood_marrow_session.clj`, `src/bb_agent/blood_codemode.clj`).** Persistent `bloodunison marrow --json` NDJSON pool (`0.079 ms` median / `0.077 ms` min over 50 calls — dead heat with `bb nrepl-server`) with `doc!`, `where!`, `callers!`, `xray!`, `load-file!`, `break!`, `fork!`, `back!`, and `reset!`.
+- **Zero-dep Marrow nREPL bencode/TCP server (`src/bb_agent/blood_marrow_nrepl.clj`, `bb blood:nrepl`).** Serves standard nREPL over `127.0.0.1:<port>` (`describe`, `clone`, `eval`, `info`, `load-file`, `completions`, `close`) backed by per-session `bloodunison marrow --json` processes, writing `.marrow-nrepl-port`.
+- **Rostered 2 new suites (`418/418`).** Registered `bb-agent.blood-marrow-session-test` and `bb-agent.blood-marrow-nrepl-test` in `test/bb_agent/unit_runner.clj`.
+
 ## v2.138.0 - 2026-12-31
 
 ### Changed — Merge Bloodbender Ideas into Marrow & Retire Bloodbender (ADR 0330)

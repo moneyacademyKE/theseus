@@ -596,6 +596,9 @@
                                (let [[next-session ok?] (run-line session line)]
                                  (when-not ok? (System/exit 1))
                                  (recur next-session)))))))))}
+   blood:nrepl {:doc "Start a bencode-over-TCP nREPL server backed by persistent `bloodunison marrow --json` sessions. Usage: bb blood:nrepl [port] (default 7890; writes .marrow-nrepl-port)"
+                :requires ([bb-agent.blood-marrow-nrepl :as marrow-nrepl])
+                :task (apply marrow-nrepl/-main *command-line-args*)}
    blood:sync {:doc "Sync Beads tasks into the BloodBankai store. Dry run by default: the Beads file is read, never written. Usage: bb blood:sync [--beads-file PATH] [--apply] [--limit N] [--help]"
               :requires ([bb-agent.blood-sync-cli :as sync-cli])
               :task (System/exit (apply sync-cli/-main *command-line-args*))}

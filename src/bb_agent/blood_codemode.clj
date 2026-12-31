@@ -19,6 +19,7 @@
             [bb-agent.blood-bankai-sync :as bbsync]
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-unison-repl :as unison-repl]
+            [bb-agent.blood-marrow-session :as marrow-session]
             [bb-agent.blood-verify :as bv]
             [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]
@@ -153,6 +154,17 @@
   ([session expr opts] (safely #(brepl/eval! session expr opts))))
 
 ;; ---------------------------------------------------------------------------
+;; blood-marrow-session - persistent warm Marrow NDJSON session
+;; ---------------------------------------------------------------------------
+
+(defn marrow-eval!
+  "Evaluate an expression or Marrow command (`:doc`, `:where`, `:callers`,
+  `:xray`, `:break`, `:fork`, `:back`, `:reset`, ...) in a persistent warm
+  `bloodunison marrow --json` session."
+  ([expr] (marrow-eval! expr {}))
+  ([expr opts] (safely #(marrow-session/eval! expr opts))))
+
+;; ---------------------------------------------------------------------------
 ;; blood-doctor - operator health
 ;; ---------------------------------------------------------------------------
 
@@ -268,6 +280,7 @@
    ['bu-verify "Verify one named snippet inside source."]
    ['bu-repl-eval! "Evaluate one or more lines in the BloodUnison NDJSON REPL."]
    ['brepl-eval! "Evaluate a Blood expression in a REPL session."]
+   ['marrow-eval! "Evaluate an expression or command in a persistent warm Marrow session."]
    ['doctor! "Health and latency report for the Blood toolchain."]
    ['watch! "Check the hybrid toolchain against a saved latency baseline."]
    ['scan-sessions! "Scan Theseus session logs for forensic counts."]

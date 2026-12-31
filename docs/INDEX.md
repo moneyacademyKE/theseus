@@ -351,6 +351,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0328 — Babashka → Blood & BloodUnison Transpilation Wave 1 (`v2.136.0`)](adr/0328-v2-136-0-blood-bloodunison-transpilation-wave1.md)
 - [ADR 0329 — Babashka → Blood & BloodUnison Transpilation Wave 2 (`v2.137.0`)](adr/0329-v2-137-0-blood-bloodunison-transpilation-wave2.md)
 - [ADR 0330 — Merge Bloodbender Ideas into Marrow & Retire Bloodbender (`v2.138.0`)](adr/0330-v2-138-0-merge-bloodbender-ideas-into-marrow-and-retire-bloodbender.md)
+- [ADR 0331 — Marrow Introspection, Persistent Session & nREPL Bencode/TCP Bridge (`v2.139.0`)](adr/0331-v2-139-0-marrow-introspection-session-and-nrepl-bridge.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).
