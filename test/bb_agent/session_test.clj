@@ -128,3 +128,57 @@
       (is (= 1 (count rows)))
       (is (= "good-session" (:session/id (first rows)))))
     (is (nil? (session/load-metadata "broken")))))
+
+;; ── msg 3170 / topic 2370: a re-appended turn doubled whole replies ─────────
+(deftest re-appending-the-same-turn-start-is-a-no-op
+  (let [turn {:session/id "dup-1" :turn/started-at-ms 111
+              :user/input "same" :assistant/final "answer"
+              :tool/requests [{:tool/name "shell"}]}]
+    (session/append-turn! "dup-1" turn)
+    (session/append-turn! "dup-1" turn)
+    (let [turns (session/load-turns "dup-1")]
+      (is (= 1 (count turns)) "the same :turn/started-at-ms never lands twice")
+      (is (= [111] (mapv :turn/started-at-ms turns))))))
+
+(deftest duplicate-start-keeps-the-richer-copy
+  (session/append-turn! "dup-2" {:session/id "dup-2" :turn/started-at-ms 222
+                                 :user/input "q" :assistant/final "a"})
+  (session/append-turn! "dup-2" {:session/id "dup-2" :turn/started-at-ms 222
+                                 :user/input "q" :assistant/final "a"
+                                 :tool/requests [{:tool/name "shell"} {:tool/name "read_file"}]
+                                 :tool/results [{:tool/name "shell" :status :ok}]})
+  (is (= 1 (count (session/load-turns "dup-2"))) "one turn per start")
+  (is (= 2 (count (:tool/requests (first (session/load-turns "dup-2")))))
+      "the copy carrying :tool/requests wins over the lean one")
+  (is (= 1 (count (:tool/results (first (session/load-turns "dup-2"))))))
+  (session/append-turn! "dup-2" {:session/id "dup-2" :turn/started-at-ms 222
+                                 :user/input "q" :assistant/final "a"})
+  (is (= 2 (count (:tool/requests (first (session/load-turns "dup-2")))))
+      "a later lean re-append never demotes the richer copy"))
+
+(deftest edit-retry-with-a-new-start-still-appends
+  (session/append-turn! "dup-3" {:session/id "dup-3" :turn/started-at-ms 333 :user/input "first"})
+  (session/drop-last-turn! "dup-3")
+  (session/append-turn! "dup-3" {:session/id "dup-3" :turn/started-at-ms 444 :user/input "second"})
+  (is (= [444] (mapv :turn/started-at-ms (session/load-turns "dup-3")))
+      "the edit-retry path (drop-last + new start) is untouched"))
+
+(deftest turns-without-a-start-are-never-deduped
+  (session/append-turn! "dup-4" {:session/id "dup-4" :source :command :user/input "/models"})
+  (session/append-turn! "dup-4" {:session/id "dup-4" :source :command :user/input "/stop"})
+  (is (= 2 (count (session/load-turns "dup-4")))
+      "command turns carry no start and must all survive"))
+
+(deftest dedupe-collapses-an-already-duplicated-file
+  (let [p (session/session-file "dup-5")]
+    (fs/create-dirs (fs/parent p))
+    (spit (str p)
+          (pr-str [{:turn/started-at-ms 10 :user/input "a"}
+                   {:turn/started-at-ms 20 :user/input "b"}
+                   {:turn/started-at-ms 10 :user/input "a" :tool/requests [{:tool/name "shell"}]
+                    :assistant/final "full"}]))
+    (session/dedupe-turns-by-start! "dup-5")
+    (let [turns (session/load-turns "dup-5")]
+      (is (= [10 20] (mapv :turn/started-at-ms turns)) "duplicate collapse, order kept")
+      (is (= 1 (count (:tool/requests (first turns)))) "the richer copy survives in place"))))
+

@@ -348,6 +348,44 @@
     (str (subs s 0 slim-text-cap) "\n… [slimmed " (- (count s) slim-text-cap) " chars; full turn in archive]")
     s))
 
+(defn- turn-richness
+  "How much of a turn survives persistence: tool requests, then results, then
+   total keys. Decides which copy of a duplicated turn wins."
+  [turn]
+  [(count (or (:tool/requests turn) []))
+   (count (or (:tool/results turn) []))
+   (count turn)])
+
+(defn- richer-turn
+  "The copy of a duplicated turn that carries more: an archive copy has capped
+   :tool/results, so whole-map equality cannot decide which one is real."
+  [a b]
+  (if (neg? (compare (turn-richness a) (turn-richness b))) b a))
+
+(defn- merge-by-start
+  "Collapse turns sharing a :turn/started-at-ms into the first one's slot,
+   keeping the richer copy. A turn's identity is its start time — not whole-map
+   equality, which flagged survivors as missing when a capped :tool/results
+   differed (msg 3170). Turns with no start (command turns) have no identity
+   and are never collapsed."
+  [turns]
+  (let [{:keys [out]}
+        (reduce (fn [{:keys [out idx]} t]
+                  (let [s (:turn/started-at-ms t)]
+                    (if (nil? s)
+                      {:out (conj out t) :idx idx}
+                      (if-let [i (get idx s)]
+                        {:out (assoc out i (richer-turn (nth out i) t)) :idx idx}
+                        {:out (conj out t) :idx (assoc idx s (count out))}))))
+                {:out [] :idx {}} turns)]
+    out))
+
+(defn dedupe-turns-by-start!
+  "Collapse duplicate turns already in a session file; append-turn! guards the
+   same seam so duplicates never land in the first place."
+  [session-id]
+  (atomic-mutate-session! session-id merge-by-start))
+
 (declare compact-session-file!)
 
 (defn append-turn! [session-id turn]
@@ -355,7 +393,7 @@
         bounded (->> (assoc turn :turn/provenance prov)
                      (cap-tool-results session-id)
                      (cap-tool-requests session-id))
-        updated (atomic-mutate-session! session-id #(conj % bounded))
+        updated (atomic-mutate-session! session-id #(merge-by-start (conj % bounded)))
         uncompacted (count (remove :session/compacted? updated))]
     (when (and (>= uncompacted auto-slim-uncompacted-threshold)
                (> (count updated) auto-slim-keep-full))
