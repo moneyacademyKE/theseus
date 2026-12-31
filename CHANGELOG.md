@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.159.0 - 2027-01-01
 
 ### Added — In-process Blood cdylib FFI kernels: hashline, repo-symbols, brace-delims
 
