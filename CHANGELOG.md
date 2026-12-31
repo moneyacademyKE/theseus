@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.152.1 - 2026-12-31
+
+### Fixed — Idempotent CodeGraph BloodDB Sync & Stale `:sending` Social-Video Reconciliation
+
+- **Skip unchanged CodeGraph BloodDB re-syncs (`src/bb_agent/blood_db_codegraph.clj`).** Records `cg/meta/head` (`{:git_sha ...}`) and skips re-appending 25,842 unchanged rows on every daemon restart when `HEAD` has not moved.
+- **Reconcile stale `:sending` social-video jobs (`src/bb_agent/self_heal.clj`).** `reconcile-stale-sending-social-jobs!` transitions orphaned `:sending` jobs older than 1 hour to `:unconfirmed` (never requeuing), clearing the persistent `[WARN] :social-video` doctor warning.
+- **Removed 8 orphaned `resources/bloodunison/*.bu` policy files** and 2 stale `blood_usage_stats` docstring mentions in `tools.clj`.
+
 ## v2.152.0 - 2026-12-31
 
 ### Removed — Retire Legacy `blood_repl` (Consolidated onto Marrow) & Dead `blood_usage_stats` (ADR 0340)

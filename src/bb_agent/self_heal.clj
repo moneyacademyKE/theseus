@@ -23,7 +23,7 @@
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
-(declare archive-stale-plans! prune-terminal-social-jobs! compact-bloated-sessions!
+(declare archive-stale-plans! reconcile-stale-sending-social-jobs! prune-terminal-social-jobs! compact-bloated-sessions!
          prune-tool-outputs-lru! heal-session-hygiene!)
 
 (def ^:private known-edn-schemas
@@ -307,6 +307,7 @@
              ;; upload might already be visible on Telegram; never requeue it.
              ep-cons (episodic/consolidate! {:now-ms now-ms})
              stale-plans (archive-stale-plans! {:now-ms now-ms})
+             reconciled-sv (reconcile-stale-sending-social-jobs! {:now-ms now-ms})
              pruned-sv (prune-terminal-social-jobs!)
              compacted-sess (compact-bloated-sessions!)
              lru-outs (prune-tool-outputs-lru!)
@@ -329,6 +330,7 @@
                   :swept-leases (long (:swept lease-sweep))
                   :episodic-consolidated ep-cons
                   :archived-stale-plans (:archived stale-plans)
+                  :reconciled-social-sending (:reconciled reconciled-sv)
                   :pruned-social-jobs (:archived pruned-sv)
                   :compacted-sessions (:compacted compacted-sess)
                   :session-hygiene sess-hygiene
@@ -358,6 +360,37 @@
                                :archived-at (long now-ms))))
                (swap! archived conj (or (:session/id p) (fs/file-name f))))))
          {:archived (count @archived) :ids @archived})))))
+
+(defn- parse-iso-ms [s]
+  (when (and (string? s) (not (str/blank? s)))
+    (try (.toEpochMilli (java.time.Instant/parse s))
+         (catch java.time.format.DateTimeParseException e
+           (binding [*out* *err*] (println "[self-heal] bad ISO timestamp:" (ex-message e)))
+           nil))))
+
+(defn reconcile-stale-sending-social-jobs!
+  "Transition stale `:sending` social-video jobs older than `max-age-ms` (default 1h)
+   to `:unconfirmed` (NEVER requeue — an interrupted upload may already be on Telegram)."
+  ([] (reconcile-stale-sending-social-jobs! {}))
+  ([{:keys [now-ms max-age-ms] :or {now-ms (System/currentTimeMillis) max-age-ms (* 3600 1000)}}]
+   (let [jobs-path (str (fs/path (config/home) "state" "social-video" "jobs.edn"))
+         cutoff (- (long now-ms) (long max-age-ms))]
+     (if-not (fs/regular-file? jobs-path)
+       {:reconciled 0}
+       (let [jobs (aio/read-edn-safe jobs-path nil)]
+         (if-not (map? jobs)
+           {:reconciled 0}
+           (let [n (atom 0)
+                 updated (reduce-kv
+                          (fn [acc k v]
+                            (let [ts (or (parse-iso-ms (:sent-at v)) (parse-iso-ms (:started-at v)))]
+                              (if (and (map? v) (= :sending (:status v)) ts (< ts cutoff))
+                                (do (swap! n inc)
+                                    (assoc acc k (assoc v :status :unconfirmed :reconciled-from :sending)))
+                                (assoc acc k v))))
+                          {} jobs)]
+             (when (pos? @n) (aio/write-private-file! jobs-path (pr-str updated)))
+             {:reconciled @n})))))))
 
 (defn prune-terminal-social-jobs!
   "Archive excess terminal (:sent/:failed) social-video jobs beyond `keep-recent`
