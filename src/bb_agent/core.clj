@@ -35,8 +35,6 @@
             [bb-agent.tools :as tools]
             [bb-agent.truncation :as trunc]
             [bb-agent.turn-integrity :as ti]
-            [bb-agent.turn-signals :as turn-signals]
-            [bb-agent.usage :as usage]
             [clojure.string :as str]))
 
 (def ^:private default-max-tool-rounds 24)
@@ -383,7 +381,7 @@
     (seq (:tool/requests response)) (conj (tool-call-message (:tool/requests response)))
     (seq tool-results) (conj (tool-result-message tool-results))))
 
-(defn- finish-turn [id cfg prompt memory-matches semantic-ctx turn final-content usage]
+(defn- finish-turn [id cfg prompt memory-matches semantic-ctx turn final-content _usage]
   (let [completed (cond-> (assoc turn
                                  :session/id id
                                  :user/input prompt
@@ -403,34 +401,6 @@
     (when (and (semantic-memory/enabled? cfg)
                (not (:session/shared? cfg)))
       (semantic-memory/index-session! id))
-    ;; Test doubles are not usage: a :fake provider turn stays out of the
-    ;; live ledger. 441 fixture events once rode test-suite runs into the
-    ;; real usage.edn and bent every rate the RSI digest computed — the
-    ;; goal runner's own act gates wrote them, 12 per attempt.
-    (when (not= :fake (or (:provider turn) (:provider cfg)))
-      (let [prev-prompts (when id
-                           (mapv :user/input (take-last 4 (butlast (session/load-turns id)))))
-            signals (turn-signals/extract-turn-signals
-                     {:prompt prompt
-                      :prev-prompts prev-prompts
-                      :tool-results (:tool/results completed)})]
-        (usage/append-event!
-         (cond-> (usage/event {:session-id id
-                               :provider (or (:provider turn) (:provider cfg))
-                               :model (or (:fallback/model turn) (:model cfg))
-                               :prompt prompt
-                               :final final-content
-                               :usage usage
-                               :fallback-tried (not-empty (:fallback/tried turn))
-                               :fallback-served (:fallback/served-by turn)
-                               :fallback-model (:fallback/model turn)
-                               :self-healed (:turn/self-healed? completed)
-                               :self-heal-attempts (:turn/self-heal-attempts completed)
-                               :ok (:turn/ok completed true)
-                               :signals signals})
-           (:turn/archetype completed) (assoc :turn/archetype (:turn/archetype completed))
-           true (assoc :tools/mode (or (:tools/mode cfg) :classic)
-                       :tool/calls (count (:tool/results completed)))))))
     (aw/on-turn-finished! cfg prompt completed)
     completed))
 

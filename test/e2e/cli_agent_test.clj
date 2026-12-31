@@ -222,15 +222,14 @@
           (is (= "test-model" (:model body)))
           (is (= "say pong" (get-in body [:messages 0 :content]))))
         (let [turns (edn/read-string (slurp (str session-file)))
-              usage-events (edn/read-string (slurp (str (fs/path home "state" "usage.edn"))))
               turn (first turns)]
           (is (= 1 (count turns)))
           (is (= "http-provider" (:session/id turn)))
           (is (= :openai-compatible (:provider turn)))
           (is (= "test-model" (:model turn)))
           (is (= "pong-http" (:assistant/final turn)))
-          (is (= 11 (:tokens/input (first usage-events))))
-          (is (= 7 (:tokens/output (first usage-events))))))
+          (is (not (fs/exists? (fs/path home "state" "usage.edn")))
+              "usage monitoring is a nongoal; turns must not write state/usage.edn")))
       (finally
         (stop-server)
         (fs/delete-tree home)))))
@@ -387,11 +386,8 @@
         ;; was given", not "did the OS spell it the same way twice".
         (is (= (str (fs/canonicalize workspace))
                (str (fs/canonicalize (fs/path (:cwd (edn/read-string (:out set-cwd))))))))
-        (let [report (edn/read-string (:out usage-result))]
-          (is (zero? (:usage/events report))
-              "the fake provider is a fixture, not a billable turn")
-          (is (zero? (:tokens/total report))
-              "test-double tokens must not contaminate usage metrics")))
+        (is (str/includes? (:out usage-result) "Usage monitoring has been removed"))
+        (is (not (fs/exists? (fs/path home "state" "usage.edn")))))
       (finally
         (fs/delete-tree home)))))
 

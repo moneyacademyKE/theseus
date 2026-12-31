@@ -89,29 +89,14 @@
         (finally
           (fs/delete-tree home))))))
 
-(deftest usage-reports-tokens
-  (testing "/usage answers with token totals without an LLM turn"
+(deftest usage-reports-retired
+  (testing "/usage reports that usage monitoring has been removed"
     (let [{:keys [home calls]} (run-poll [(dm-message 1 20 "hello")
-                                          (dm-message 2 21 "/usage")]
-                                          (fn [home]
-                                            (fs/create-dirs (fs/path home "state"))
-                                            (spit (str (fs/path home "state" "usage.edn"))
-                                                 (pr-str [{:usage/event :turn
-                                                           :session/id "usage-test"
-                                                           :provider :fake
-                                                           :model "fake-deterministic"
-                                                           :tokens/input 1
-                                                           :tokens/output 1
-                                                           :tokens/cache-read 0
-                                                           :tokens/cache-write 0
-                                                           :tokens/total 2
-                                                           :cost/estimate-usd 0.0
-                                                           :created/at "2026-11-09T00:00:00Z"}]))))
+                                          (dm-message 2 21 "/usage")])
           replies (replies calls)
           usage-reply (last replies)]
       (try
-        (is (str/includes? usage-reply "tokens") "usage reply mentions tokens")
-        (is (str/includes? usage-reply "fake") "names the provider")
+        (is (str/includes? (str/lower-case usage-reply) "removed"))
         (finally
           (fs/delete-tree home))))))
 

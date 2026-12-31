@@ -6,7 +6,6 @@
             [bb-agent.blood-codemode :as cm]
             [bb-agent.blood-coords :as blood-coords]
             [bb-agent.blood-file-search :as blood-search]
-            [bb-agent.blood-usage-stats :as blood-usage]
             [bb-agent.coordinates :as coords]
             [bb-agent.stats :as stats]
             [bb-agent.tool.file-search :as fsearch]
@@ -55,12 +54,10 @@
         (finally
           (fs/delete-tree tmp))))))
 
-(deftest stats-fast-usage-summary-uses-blood-usage-stats
-  (let [r (stats/fast-usage-summary)]
+(deftest stats-summary-reports-outbox-without-usage
+  (let [r (stats/summary)]
     (is (map? (:outbox r)))
-    (is (true? (get-in r [:usage :ok?])))
-    (live (blood-usage/available?)
-      (is (= :blood (get-in r [:usage :engine]))))))
+    (is (not (contains? r :usage)))))
 
 (deftest codemode-exposes-all-four-tier1-blood-helpers
   (let [m (cm/bindings-map)]

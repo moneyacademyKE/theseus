@@ -20,7 +20,6 @@
             [bb-agent.session :as session]
             [bb-agent.session-ops :as session-ops]
             [bb-agent.state-hygiene :as state-hygiene]
-            [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -311,8 +310,7 @@
              pruned-sv (prune-terminal-social-jobs!)
              compacted-sess (compact-bloated-sessions!)
              lru-outs (prune-tool-outputs-lru!)
-             sess-hygiene (heal-session-hygiene!)
-             compacted-usage (usage/compact-usage-file!)]
+             sess-hygiene (heal-session-hygiene!)]
          (cond-> {:applied? true
                   :dry-run? false
                   :created-dirs (:missing-dirs diag)
@@ -334,7 +332,6 @@
                   :pruned-social-jobs (:archived pruned-sv)
                   :compacted-sessions (:compacted compacted-sess)
                   :session-hygiene sess-hygiene
-                  :archived-usage-tools (:archived compacted-usage)
                   :replayed-dead replayed
                   :remaining-dead (outbox/dead-count {})}
            ret-summary (assoc :retention ret-summary)))))))

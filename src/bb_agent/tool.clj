@@ -1,9 +1,7 @@
 (ns bb-agent.tool
   (:require [bb-agent.graph-advice :as graph]
             [bb-agent.graph-runtime :as runtime]
-            [bb-agent.recovered-failure :as recovered]
             [babashka.fs :as fs]
-            [bb-agent.bash-failure :as bash-failure]
             [bb-agent.clj-edit :as clj-edit]
             [bb-agent.config :as config]
             [bb-agent.datalog :as datalog]
@@ -35,7 +33,6 @@
             [bb-agent.tool.process :as process]
             [bb-agent.tool.telegram :as telegram]
             [bb-agent.tool.web :as web]
-            [bb-agent.usage :as usage]
             [bb-agent.userbot :as userbot]
             [bb-agent.autonomy-wiring :as aw]
             [bb-agent.workflow :as workflow]
@@ -52,8 +49,6 @@
   ([request source] (infer-denial-attribution (common/deny-result request source)))
   ([request source policy-decision]
    (infer-denial-attribution (common/deny-result request source policy-decision))))
-
-(def ^:private telemetry-outcome tool-telemetry/telemetry-outcome)
 
 (def ^:private handlers
   (merge file/handlers process/handlers telegram/handlers goal/handlers
@@ -179,8 +174,7 @@
   execute once through the wrapped handler."
   ([request] (handle-tool-request request {}))
   ([request cfg]
-   (let [started-at (System/nanoTime)
-         requested-policy (:approval/policy request)
+   (let [requested-policy (:approval/policy request)
          request (-> request normalize-request heal-tool-request)
          request (cond-> request
                    (and (:cwd cfg)
@@ -423,32 +417,6 @@
                   (:suspicious? scan)
                   (assoc :security/spotlight (sec/spotlight-note scan)
                          :security/signals (:signals scan)))]
-     ;; THE funnel: one recording site for every tool outcome — ok, error,
-     ;; or denied with its denial source (approval vs constitution). The
-     ;; RSI digest builds its tool-failure table from these events; a
-     ;; tool that errors on 20%+ of ≥5 calls becomes a named opportunity.
-     ;; Telemetry is best-effort: a ledger failure must never fail the
-     ;; tool call it measures. Attribution is required (see usage/tool-event!).
-     (try
-       (let [result* (infer-denial-attribution result)
-             {:keys [status ok]} (telemetry-outcome (:tool/name request) result*)
-             err-str (when (= :error status)
-                       (str (:error/message result*)
-                            (when-let [se (:stderr result*)] (str "\nSTDERR:\n" se))))
-             rec? (when (= :error status)
-                    (bash-failure/recoverable-tool-failure? (:tool/name request) err-str))]
-         (usage/tool-event! {:tool (:tool/name request)
-                             :session-id (or (:session/id cfg) (:session/id request))
-                             :status status
-                             :executed? (boolean (:executed? result*))
-                             :ms (quot (- (System/nanoTime) started-at) 1000000)
-                             :ok ok
-                             :recoverable? rec?
-                             :denial-source (:denial/source result*)
-                             :denial-rule (:denial/rule result*)
-                             :denial-category (:denial/category result*)
-                             :denial-reason (:denial/reason result*)}))
-       (catch Exception e (recovered/report! :bb-agent.tool/handle-tool-request e)))
      (aw/post-tool-pipeline request
                             (hints/attach-next-step request (rtk/apply request result cfg))
                             cfg))))

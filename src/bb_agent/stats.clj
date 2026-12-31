@@ -4,12 +4,9 @@
    one plain map. `bb stats` prints it."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
-            [bb-agent.blood-usage-stats :as blood-usage]
             [bb-agent.config :as config]
             [bb-agent.fallback :as fallback]
-            [bb-agent.usage :as usage]
-            [clojure.edn :as edn]
-            [clojure.string :as str]))
+            [clojure.edn :as edn]))
 
 (defn- outbox-dir []
   (fs/path (config/home) "state" "outbox"))
@@ -21,64 +18,22 @@
         dead (if (fs/exists? dead-root) (count (fs/glob (str dead-root) "*.edn")) 0)]
     {:outbox/pending pending :outbox/dead dead}))
 
-(defn fast-usage-summary
-  "Native Blood single-pass usage.edn aggregation (~14ms vs ~165ms Babashka)
-  paired with outbox counts, with graceful pure-Babashka fallback."
-  ([] (fast-usage-summary {}))
-  ([opts]
-   (let [path (str (usage/usage-file))
-         res (blood-usage/aggregate! path opts)]
-     {:usage res
-      :outbox (outbox-summary)})))
-
-(defn print-fast-summary!
-  "Print a fast native-Blood ops summary (usage.edn + outbox). Returns nil."
-  ([] (print-fast-summary! {}))
-  ([opts]
-   (let [{:keys [usage outbox]} (fast-usage-summary opts)]
-     (println "== Theseus stats (fast) ==")
-     (println (str "home:       " (config/home)))
-     (println (str "usage:      " (blood-usage/format-summary usage)))
-     (println (format "outbox:     %d pending, %d dead-lettered"
-                      (:outbox/pending outbox) (:outbox/dead outbox))))))
-
 (defn summary []
-  {:usage (usage/report)
-   :outbox (outbox-summary)})
+  {:outbox (outbox-summary)})
 
 (defn print-summary!
   "Human one-screen rendering of `summary`. Returns nil."
   []
-  (let [{:keys [usage outbox]} (summary)]
+  (let [{:keys [outbox]} (summary)]
     (println "== Theseus stats ==")
     (println (str "home:       " (config/home)))
-    ;; The dollar figure names its own coverage. Before 2026-11-03 this printed
-    ;; `$0.0000 est` for 34.5M tokens across 773 events whose provider has no
-    ;; catalog entry — 773 zeros summed into a confident number. Now an unpriced
-    ;; ledger says `unpriced` and names the providers; a partly priced one says
-    ;; how much of it is priced. Report only, exit 0: a measurement with a named
-    ;; evidence class, not a gate.
-    (println (format "usage:      %d events, %d tokens, %s"
-                     (:usage/events usage) (:tokens/total usage)
-                     (let [est (:cost/estimate-usd usage)
-                           unpriced (or (:cost/unpriced-events usage) 0)]
-                       (cond
-                         (nil? est)
-                         (str "unpriced — no catalog entry for "
-                              (if (seq (:cost/unpriced-providers usage))
-                                (str/join ", " (:cost/unpriced-providers usage))
-                                "any provider")
-                              " (not $0: the cost is unknown)")
-
-                         (zero? unpriced)
-                         (format "$%.4f est" est)
-
-                         :else
-                         (format "$%.4f est over %d priced event(s); %d unpriced (%s)"
-                                 est (:cost/priced-events usage) unpriced
-                                 (str/join ", " (:cost/unpriced-providers usage)))))))
     (println (format "outbox:     %d pending, %d dead-lettered"
                      (:outbox/pending outbox) (:outbox/dead outbox)))))
+
+(defn print-fast-summary!
+  "Backwards-compatible alias for `print-summary!` (usage monitoring removed)."
+  ([] (print-summary!))
+  ([_opts] (print-summary!)))
 
 (defn- percentile [sorted-xs p]
   (when (seq sorted-xs)

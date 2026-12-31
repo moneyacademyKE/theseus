@@ -22,7 +22,6 @@
             [bb-agent.bot-commands :as bot-commands]
             [bb-agent.telegram-lifecycle :as telegram]
             [bb-agent.ui :as ui]
-            [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -65,11 +64,8 @@
 
       (usage! "Usage: bb session list | current | set-cwd <session-id> <cwd> | history THREAD [--from INDEX] [--limit N] [--query TEXT] | find QUERY [--limit N] [--after THREAD]" 2))))
 
-(defn- handle-usage-command [args]
-  (let [[subcommand] args]
-    (case subcommand
-      "report" (println (pr-str (usage/report)))
-      (usage! "Usage: bb usage report" 2))))
+(defn- handle-usage-command [_args]
+  (println "Usage monitoring has been removed (nongoal)."))
 
 (defn- handle-memory-command [args]
   (let [[subcommand & rest-args] args

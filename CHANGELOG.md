@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.147.0 - 2026-12-31
+
+### Removed — Usage Monitoring Retired as a Nongoal (ADR 0335)
+
+- **Stopped all live `usage.edn` recording (`src/bb_agent/core.clj`, `src/bb_agent/tool.clj`, `src/bb_agent/telegram_lifecycle.clj`, `src/bb_agent/self_heal.clj`).** Turns and tool calls no longer append to `state/usage.edn`, eliminating per-call ledger write overhead, shutdown flush hooks, and compaction churn.
+- **Deleted SQLite usage-index store (`src/bb_agent/store.clj`, `test/e2e/store_test.clj`, `bb.edn`).** Removed `bb usage:index`, `bb usage:query`, `bb stats:slow`, `bb stats:fast`, and `test:e2e:store`.
+- **Retired operator usage-monitoring surfaces (`src/bb_agent/doctor.clj`, `src/bb_agent/stats.clj`, `src/bb_agent/cli.clj`, `src/bb_agent/telegram_intake.clj`).** Removed `:usage-store` and `check-usage-bloat` from `doctor`; simplified `stats` to outbox + turn-speed scorecard; `/usage` and `bb usage` now report that usage monitoring has been removed.
+- **Updated E2E regression suites** (`doctor_test.clj`, `cli_agent_test.clj`, `telegram_commands_test.clj`, `ops_stats_test.clj`, `blood_fastpath_wiring_test.clj`) and removed live `state/usage.edn`, `usage-index.db`, and `usage-archive.edn*`.
+
 ## v2.146.0 - 2026-12-31
 
 ### Added — BloodDB `v0.7.0` Local Store Migration for `memory` & `semantic_memory` (ADR 0334)

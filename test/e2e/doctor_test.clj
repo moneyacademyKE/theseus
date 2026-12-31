@@ -125,7 +125,7 @@
         (is (= 0 (:exit result)) (:out result))
         (doseq [check-id [:config-file :config-parse :telegram-config :home-dir :home-writable
                           :provider-config :session-model-drift :memory-store
-                          :semantic-store :usage-store :provider-reachable]]
+                          :semantic-store :blooddb :provider-reachable]]
           (is (str/includes? (:out result) (str "[OK] " check-id))))
         (is (str/includes? (:out result) "Fake provider responds status=ok")))
       (finally

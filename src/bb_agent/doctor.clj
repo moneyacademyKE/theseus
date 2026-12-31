@@ -11,7 +11,6 @@
             [bb-agent.platform :as platform]
             [bb-agent.provider :as provider]
             [bb-agent.semantic-memory :as semantic-memory]
-            [bb-agent.usage :as usage]
             [bb-agent.version :as version]
             [bb-agent.what-changed :as what-changed]
             [clojure.edn :as edn]
@@ -312,19 +311,6 @@
           {:status :ok :check :session-bloat
            :message "All hot session files <= 2 MB"})))))
 
-(defn check-usage-bloat
-  "Warn when hot state/usage.edn exceeds 5 MB (causes per-tool-call rewrite latency)."
-  []
-  (let [p (usage/usage-file)]
-    (if-not (fs/regular-file? p)
-      {:status :ok :check :usage-bloat :message "No usage.edn yet"}
-      (let [sz (fs/size p)]
-        (if (> sz (* 5 1024 1024))
-          {:status :warning :check :usage-bloat
-           :message (format "usage.edn is %.1f MB (> 5 MB) — run compact-usage-file!" (/ sz 1048576.0))}
-          {:status :ok :check :usage-bloat
-           :message (format "usage.edn is %.2f MB (<= 5 MB)" (/ sz 1048576.0))})))))
-
 (defn check-state-hygiene
   "Report stale .lock files (>1h) and total archive disk footprint in state/."
   []
@@ -425,11 +411,9 @@
                               (if (:ok? r)
                                 {:check :blooddb :status :ok :message (str "theseus.bdb ok (rev=" (:latest_rev (:data r)) ", pages=" (:pages (:data r)) ", bytes=" (:bytes (:data r)) ")")}
                                 {:check :blooddb :status :error :message (str "theseus.bdb verify failed: " (:err r))}))))
-                  (check-edn-file :usage-store (usage/usage-file))
                   (check-plan-health)
                   (check-social-video-health)
                   (check-session-bloat)
-                  (check-usage-bloat)
                   (check-state-hygiene)
                   (check-codegraph-cache)
                   (check-eval-trajectories)

@@ -40,9 +40,7 @@
 
 (deftest summary-counts-from-fixtures
   (seed-ledgers!)
-  (let [{:keys [usage outbox]} (stats/summary)]
-    (is (= 2 (:usage/events usage)))
-    (is (= 17 (:tokens/total usage)))
+  (let [{:keys [outbox]} (stats/summary)]
     (is (= {:outbox/pending 2 :outbox/dead 1} outbox))))
 
 (deftest empty-home-is-all-zeros

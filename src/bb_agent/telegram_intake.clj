@@ -59,7 +59,6 @@
             [bb-agent.telegram-voice :as voice]
             [bb-agent.time-travel :as time-travel]
             [bb-agent.turn-diagnostics :as turn-diag]
-            [bb-agent.usage :as usage]
             [clojure.string :as str]))
 
 (def ^:private default-max-turn-images 6)
@@ -762,15 +761,7 @@
                 (if (:ok? res)
                   (str "🌿 Forked " (:turns res) " turn(s) → `" (:dst-id res) "`")
                   (str "🚫 Fork failed: " (:error res))))))
-    :usage (let [r (usage/report)
-                 by-provider (->> (:by-provider r)
-                                  (map (fn [[p v]] (str (some-> p name) ": "
-                                                        (:tokens/total v) " tok")))
-                                  (str/join ", "))]
-             (str "📊 Usage: " (:usage/events r) " events, "
-                  (:tokens/total r) " tokens"
-                  (format ", ~$%.4f" (double (or (:cost/estimate-usd r) 0)))
-                  (when (seq by-provider) (str " (" by-provider ")"))))
+    :usage "Usage monitoring has been removed (nongoal)."
     :autonomy (autonomy/report (autonomy/granted-tier)
                                (autonomy/load-ledger))
     :model (let [cfg (config/load-config)
