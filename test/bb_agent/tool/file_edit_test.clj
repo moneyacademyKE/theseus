@@ -127,3 +127,56 @@
             (is (not (str/includes? (:error/message res) "edit_file requires :path")))))
         (finally
           (fs/delete-tree dir))))))
+
+(deftest single-file-edit-normalizes-path-aliases
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-fe-single-alias-"}))]
+    (try
+      (testing "search-replace edits accept :file_path, :filepath, :target, and \"file_path\""
+        (let [f-file-path (str (fs/path dir "a.txt"))
+              f-filepath (str (fs/path dir "b.txt"))
+              f-target (str (fs/path dir "c.txt"))
+              f-str-file-path (str (fs/path dir "d.txt"))]
+          (spit f-file-path "one")
+          (spit f-filepath "two")
+          (spit f-target "three")
+          (spit f-str-file-path "four")
+
+          (let [r1 (fe/edit-file! {:file_path f-file-path :old_text "one" :new_text "ONE"})
+                r2 (fe/edit-file! {:filepath f-filepath :old_text "two" :new_text "TWO"})
+                r3 (fe/edit-file! {:target f-target :old_text "three" :new_text "THREE"})
+                r4 (fe/edit-file! {"file_path" f-str-file-path :old_text "four" :new_text "FOUR"})]
+            (is (= :ok (:status r1)) (:error/message r1))
+            (is (= :ok (:status r2)) (:error/message r2))
+            (is (= :ok (:status r3)) (:error/message r3))
+            (is (= :ok (:status r4)) (:error/message r4))
+            (is (= "ONE" (slurp f-file-path)))
+            (is (= "TWO" (slurp f-filepath)))
+            (is (= "THREE" (slurp f-target)))
+            (is (= "FOUR" (slurp f-str-file-path))))))
+
+      (testing ":content writes accept :file_path, :filepath, :target, and \"file_path\""
+        (let [f-file-path (str (fs/path dir "w-a.txt"))
+              f-filepath (str (fs/path dir "w-b.txt"))
+              f-target (str (fs/path dir "w-c.txt"))
+              f-str-file-path (str (fs/path dir "w-d.txt"))
+              r1 (fe/edit-file! {:file_path f-file-path :content "W1"})
+              r2 (fe/edit-file! {:filepath f-filepath :content "W2"})
+              r3 (fe/edit-file! {:target f-target :content "W3"})
+              r4 (fe/edit-file! {"file_path" f-str-file-path :content "W4"})]
+          (is (= :ok (:status r1)) (:error/message r1))
+          (is (= :ok (:status r2)) (:error/message r2))
+          (is (= :ok (:status r3)) (:error/message r3))
+          (is (= :ok (:status r4)) (:error/message r4))
+          (is (= "W1" (slurp f-file-path)))
+          (is (= "W2" (slurp f-filepath)))
+          (is (= "W3" (slurp f-target)))
+          (is (= "W4" (slurp f-str-file-path)))))
+
+      (testing "blank :path falls through to non-blank alias on single-file edit"
+        (let [f-fallback (str (fs/path dir "single-fallback.txt"))]
+          (spit f-fallback "before")
+          (let [res (fe/edit-file! {:path "   " :file_path f-fallback :old_text "before" :new_text "after"})]
+            (is (= :ok (:status res)) (:error/message res))
+            (is (= "after" (slurp f-fallback))))))
+      (finally
+        (fs/delete-tree dir)))))

@@ -361,7 +361,10 @@
             [bb-agent.tool.file-write-batch-test]
             [bb-agent.repl-batch-test]
             [bb-agent.plan-batch-test]
-            [bb-agent.usage-isolation-test]))
+            [bb-agent.usage-isolation-test]
+            [bb-agent.beads-topic-cwd-test]
+            [bb-agent.loc-ceiling-exemption-test]
+            [bb-agent.workflow-kit-test]))
 
 (defn run-unit! []
   (sup/reset-skips!)
@@ -722,7 +725,10 @@
                      'bb-agent.tool.file-write-batch-test
                      'bb-agent.repl-batch-test
                      'bb-agent.plan-batch-test
-                     'bb-agent.usage-isolation-test)]
+                     'bb-agent.usage-isolation-test
+                     'bb-agent.beads-topic-cwd-test
+                     'bb-agent.loc-ceiling-exemption-test
+                     'bb-agent.workflow-kit-test)]
           (usage/flush-pending!)
           (println (sup/skip-suffix (sup/skip-count)))
           (when (pos? (+ fail error)) (System/exit 1))))

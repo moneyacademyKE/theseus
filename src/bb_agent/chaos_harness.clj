@@ -440,8 +440,12 @@
            :duration-ms (quot (- (System/nanoTime) t0) 1000000)
            :results results}))
       (finally
-        (try (usage/flush-pending!) (catch Throwable _ nil))
-        (try (fs/delete-tree iso-home) (catch Throwable _ nil))))))
+        (try (usage/flush-pending!)
+             (catch Throwable e
+               (binding [*out* *err*] (println "[chaos] flush cleanup:" (.getMessage e)))))
+        (try (fs/delete-tree iso-home)
+             (catch Throwable e
+               (binding [*out* *err*] (println "[chaos] temp cleanup:" (.getMessage e)))))))))
 
 (defn format-chaos-report [{:keys [passed failed duration-ms results]}]
   (str "⚡ Chaos Harness: " passed "/" (+ passed failed) " probes passed (" duration-ms "ms)\n"

@@ -368,7 +368,9 @@
         fo? (boolean files_only)
         ctx-raw (common/parse-opt-long context_lines)
         offset (page-arg offset 0)
-        limit (page-arg max_results common/max-search-results)
+        raw-limit (page-arg max_results common/max-search-results)
+        clamped-max-results? (and (integer? raw-limit) (> raw-limit common/max-search-results))
+        limit (if clamped-max-results? common/max-search-results raw-limit)
         compiled (when (and regex (not (str/blank? query)))
                    (try {:re (if ci?
                                (java.util.regex.Pattern/compile query java.util.regex.Pattern/CASE_INSENSITIVE)
@@ -384,8 +386,8 @@
       (not (and (integer? offset) (<= 0 offset Long/MAX_VALUE)))
       (common/error-result "search" "offset must be a non-negative integer" {})
 
-      (not (and (integer? limit) (<= 1 limit common/max-search-results)))
-      (common/error-result "search" (str "max_results must be an integer from 1 to " common/max-search-results) {})
+      (not (and (integer? raw-limit) (pos? raw-limit)))
+      (common/error-result "search" (str "max_results must be a positive integer (max " common/max-search-results ")") {})
 
       (:err compiled)
       (common/error-result "search" (:err compiled) {:query query})
@@ -424,7 +426,9 @@
                                           (>= (count files) blood-search-min-files))))
             blood-hit (when blood-eligible?
                         (try-blood-search-fastpath base query ci? glob limit))]
-        (or blood-hit
+        (or (when blood-hit
+              (cond-> blood-hit
+                clamped-max-results? (assoc :clamped-max-results? true)))
             (let [matching-paths (fn [q q-lower compiled-re matcher]
                                    (keep (fn [{:keys [file mtime size]}]
                                            (when (file-matches? file mtime size q q-lower compiled-re matcher)
@@ -445,6 +449,7 @@
                                            regex (assoc :regex true)
                                            ci? (assoc :case-insensitive true)
                                            (and (not fo?) (pos? ctx-lines)) (assoc :context-lines ctx-lines)
+                                           clamped-max-results? (assoc :clamped-max-results? true)
                                            glob (assoc :glob glob)
                                            zm-hint (merge zm-hint)))))))))
 
@@ -489,6 +494,7 @@
                        :count (count matches)}
                 (:files-only res) (assoc :files-only true :files (:files res))
                 (:truncated? res) (assoc :truncated? true)
+                (:clamped-max-results? res) (assoc :clamped-max-results? true)
                 (:path res) (assoc :path (:path res))
                 (:glob res) (assoc :glob (:glob res))))
             {:query q
@@ -570,31 +576,22 @@
         (fs/walk-file-tree
          base-p
          {:max-depth depth
-          :pre-visit-dir
-          (fn [dir _attrs]
-            (let [dname (str (fs/file-name dir))]
-              (if (and (not= dir base-p)
-                       (or (= ".git" dname)
-                           (contains? default-ignored-search-dirs dname)))
-                :skip-subtree
-                :continue)))
-          :visit-file
-          (fn [file attrs]
-            (when (visit-file-candidate? file attrs check-secrets? false)
-              (let [rel (fs/relativize base-p file)]
-                (when (or (nil? matchers)
-                          (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))
-                  (.add found (platform/posix-slashes rel)))))
-            :continue)
+          :pre-visit-dir (fn [dir _attrs]
+                           (let [dname (str (fs/file-name dir))]
+                             (if (and (not= dir base-p) (or (= ".git" dname) (contains? default-ignored-search-dirs dname)))
+                               :skip-subtree :continue)))
+          :visit-file (fn [file attrs]
+                        (when (visit-file-candidate? file attrs check-secrets? false)
+                          (let [rel (fs/relativize base-p file)]
+                            (when (or (nil? matchers) (some #(.matches ^java.nio.file.PathMatcher % rel) matchers))
+                              (.add found (platform/posix-slashes rel)))))
+                        :continue)
           :visit-file-failed (fn [_ _] :continue)})
         (let [all-sorted (vec (sort found))
               total (count all-sorted)
               truncated? (> total cap)
               kept (if truncated? (subvec all-sorted 0 cap) all-sorted)]
           (common/ok-result "list_files"
-                            (cond-> {:path (str base-p)
-                                     :files kept
-                                     :total-seen total
-                                     :max-depth depth}
+                            (cond-> {:path (str base-p) :files kept :total-seen total :max-depth depth}
                               truncated? (assoc :truncated? true)
                               glob (assoc :glob glob))))))))

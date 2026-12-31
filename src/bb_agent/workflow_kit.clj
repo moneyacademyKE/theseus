@@ -1,7 +1,8 @@
 (ns bb-agent.workflow-kit
   "Extended CodeGraph, outline, fast-test, and search-and-read helpers for
    Turbo Code Mode `run_workflow` scripts (v2.55.0, ADR 0257)."
-  (:require [babashka.fs :as fs]
+  (:require [babashka.classpath :as cp]
+            [babashka.fs :as fs]
             [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-changes :as graph-changes]
             [clojure.string :as str]
@@ -32,6 +33,73 @@
       (str/replace "/" ".")
       (str/replace "_" "-")))
 
+(defn- ns-sym->rel-path [ns-sym]
+  (str (-> (str ns-sym)
+           (str/replace "." "/")
+           (str/replace "-" "_"))
+       ".clj"))
+
+(defn- ensure-cwd-classpath!
+  "Ensure `<cwd>/src` and `<cwd>/test` are on Babashka's classpath when present."
+  [cwd]
+  (let [root (str (or cwd "."))
+        sep java.io.File/pathSeparator
+        existing (set (some-> (cp/get-classpath)
+                              (str/split (re-pattern (java.util.regex.Pattern/quote sep)))))]
+    (doseq [sub ["src" "test"]]
+      (let [dir (fs/path root sub)]
+        (when (fs/directory? dir)
+          (let [d (str (fs/canonicalize dir))]
+            (when-not (or (contains? existing d) (contains? existing (str dir)))
+              (cp/add-classpath d))))))))
+
+(defn- resolve-test-file-candidate [cwd path ns-sym]
+  (let [p (fs/path (str path))
+        root (str (or cwd "."))
+        candidates (if (fs/absolute? p)
+                     [p (fs/path root "test" (ns-sym->rel-path ns-sym))]
+                     [(fs/path root (str path))
+                      (fs/path root "test" (ns-sym->rel-path ns-sym))
+                      p])]
+    (first (filter fs/regular-file? candidates))))
+
+(defn- require-test-ns!
+  "Reload `ns-sym`, falling back to `load-file` on the resolved test file path
+   when `require` reports the namespace missing from classpath."
+  [cwd path ns-sym]
+  (try
+    (require ns-sym :reload)
+    (catch Exception e
+      (let [missing? (or (instance? java.io.FileNotFoundException e)
+                         (boolean (re-find #"(?i)Could not (?:find namespace|locate)"
+                                           (str (ex-message e)))))
+            candidate (resolve-test-file-candidate cwd path ns-sym)]
+        (if (and missing? candidate)
+          (load-file (str candidate))
+          (throw e))))))
+
+(defn- run-in-host-ctx!
+  "Execute `f` on a fresh daemon Thread so Babashka's thread-local SCI context
+   is not pinned to the sandboxed `run_workflow` ctx (where `require` and
+   `load-file` cannot locate `clojure.test` or repo namespaces)."
+  [f]
+  (let [p (promise)
+        th (doto (Thread. (fn []
+                            (try
+                              (deliver p {:ok true :val (f)})
+                              (catch Throwable t
+                                (deliver p {:ok false :err t})))))
+             (.setDaemon true))]
+    (.start th)
+    (try
+      (let [res (deref p)]
+        (if (:ok res)
+          (:val res)
+          (throw (:err res))))
+      (catch InterruptedException e
+        (.interrupt th)
+        (throw e)))))
+
 (defn build-kit-bindings
   "Build extended CodeGraph/outline/test/search-and-read SCI bindings."
   [{:keys [cfg call-tool-fn parallel-fn inner-calls check-delimiters-fn]}]
@@ -45,11 +113,16 @@
                                                    :start_line (long start-line)
                                                    :end_line (long end-line)}))
         test-file-fn (fn [path]
-                       (let [ns-sym (symbol (path->test-ns path))
+                       (let [cwd (:cwd cfg)
+                             ns-sym (symbol (path->test-ns path))
                              out (java.io.StringWriter.)
-                             summary (binding [*out* out]
-                                       (require ns-sym :reload)
-                                       (clj-test/run-tests ns-sym))
+                             summary (run-in-host-ctx!
+                                      (fn []
+                                        (binding [*out* out
+                                                  clj-test/*test-out* out]
+                                          (ensure-cwd-classpath! cwd)
+                                          (require-test-ns! cwd path ns-sym)
+                                          (clj-test/run-tests ns-sym))))
                              ok? (and (zero? (:fail summary 0)) (zero? (:error summary 0)))]
                          (swap! inner-calls conj {:tool/name "repl_eval"
                                                   :tool/args {:action "test" :file (str path)}

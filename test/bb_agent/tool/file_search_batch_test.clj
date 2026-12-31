@@ -153,5 +153,40 @@
       (let [res (file-search/search! {:path dir :query "qux"})]
         (is (= :ok (:status res)))
         (is (nil? (:batch? res)))
+        (is (nil? (:clamped-max-results? res)))
         (is (= "qux" (:query res)))
         (is (= 1 (count (:matches res))))))))
+
+(deftest single-query-max-results-clamping-test
+  (with-tmp-dir
+    (fn [dir]
+      (spit (str (fs/path dir "bulk.txt"))
+            (str/join "\n" (map #(str "needle line " %) (range 1 70))))
+      (testing "max_results > 50 clamps cleanly to 50 with :clamped-max-results? true"
+        (let [res (file-search/search! {:path dir :query "needle" :max_results 100})]
+          (is (= :ok (:status res)))
+          (is (true? (:clamped-max-results? res)))
+          (is (= 50 (count (:matches res))))
+          (is (true? (:truncated? res)))
+          (is (= 50 (:next-offset res)))))
+
+      (testing "max_results <= 50 does not set :clamped-max-results?"
+        (let [res (file-search/search! {:path dir :query "needle" :max_results 50})]
+          (is (= :ok (:status res)))
+          (is (nil? (:clamped-max-results? res)))
+          (is (= 50 (count (:matches res))))))
+
+      (testing "non-positive and non-integer max_results still return :error"
+        (doseq [bad [0 -1 "bad" 1.5]]
+          (is (= :error (:status (file-search/search! {:path dir :query "needle" :max_results bad})))
+              (pr-str bad))))
+
+      (testing "context_lines > 10 clamps to 10 and < 0 clamps to 0"
+        (let [hi (file-search/search! {:path dir :query "needle line 30" :context_lines 25})
+              lo (file-search/search! {:path dir :query "needle line 30" :context_lines -3})]
+          (is (= :ok (:status hi)))
+          (is (= 10 (:context-lines hi)))
+          (is (= 10 (count (:context/before (first (:matches hi))))))
+          (is (= :ok (:status lo)))
+          (is (nil? (:context-lines lo)))
+          (is (not (contains? (first (:matches lo)) :context/before))))))))

@@ -493,15 +493,16 @@
             (recur (rest rem) (conj acc row))))))))
 
 (defn edit-file! [{:keys [path preview] :as args}]
-  (cond
-    (sequential? (:files args))
-    (edit-files-batch! args)
+  (let [path (or (extract-path args) path)]
+    (cond
+      (sequential? (:files args))
+      (edit-files-batch! args)
 
-    (and (or (string? (:content args)) (string? (:text args)))
-         (nil? (:old_text args))
-         (nil? (:edits args)))
-    (let [content (or (:content args) (:text args))
-          res (write-batch-entry! (assoc args :content content :preview preview))
+      (and (or (string? (:content args)) (string? (:text args)))
+           (nil? (:old_text args))
+           (nil? (:edits args)))
+      (let [content (or (:content args) (:text args))
+            res (write-batch-entry! (assoc args :path path :content content :preview preview))
           vcmd (or (:verify_cmd args) (get args "verify_cmd"))
           vcwd (or (:cwd args) (System/getProperty "user.dir"))]
       (if (and (= :ok (:status res)) (not preview))
@@ -634,4 +635,4 @@
                                                          (or (:cwd args) (System/getProperty "user.dir"))
                                                          (:session/id args)))))
                              (when-let [snap (:snapshot guard)]
-                               {:snapshot snap}))))))))))))))
+                               {:snapshot snap})))))))))))))))

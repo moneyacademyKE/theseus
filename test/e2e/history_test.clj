@@ -34,12 +34,15 @@
 (defn- last-messages [] (last @captured))
 
 (defn- conversation
-  "The captured wire without the harness grounding note(s): the grounding
-   system message (CANONICAL ROOTS) is injected after the prompt by design, so
-   a test about history ordering must not fail when that note changes shape."
+  "The captured wire without harness system grounding/prefetch notes:
+   CANONICAL ROOTS and TURN-0 PREFETCH system messages are injected around
+   the prompt by design, so tests about history ordering and compaction must
+   not fail when those notes change shape."
   [msgs]
   (vec (remove #(and (= :system (:role %))
-                     (str/includes? (str (:content %)) "CANONICAL ROOTS"))
+                     (let [c (str (:content %))]
+                       (or (str/includes? c "CANONICAL ROOTS")
+                           (str/includes? c "## TURN-0 PREFETCH"))))
                msgs)))
 
 (deftest prior-turns-are-replayed-before-the-prompt
@@ -52,7 +55,8 @@
                                             :assistant/final "first answer"})
             (session/append-turn! "hist-1" {:user/input "second question"
                                             :assistant/final "second answer"})
-            (core/run-turn! {:provider :fake :model "m" :session/id "hist-1"}
+            (core/run-turn! {:provider :fake :model "m" :session/id "hist-1"
+                             :prefetch/enabled? false}
                             "third question")
             (is (= [{:role :user :content "first question"}
                     {:role :assistant :content "first answer"}
@@ -77,7 +81,10 @@
                 :assistant/final (str "answer " i " with " (str/join (repeat 120 "y")))}))
             (core/run-turn! {:provider :fake :model "m" :session/id "hist-2"
                              :outbox-root (fs/path home "outbox")
-                             :history-budget-chars 400}
+                             :history-budget-chars 400
+                             :compression/async? false
+                             :compression/min-delta-turns 1
+                             :prefetch/enabled? false}
                             "new question")
             (let [msgs (conversation (last-messages))
                   ;; Compare dialogue to dialogue; grounding is not replayed history.
@@ -105,7 +112,8 @@
       (let [home (fs/create-temp-dir {:prefix "theseus-hist-fresh-"})]
         (try
           (with-redefs [config/home (constantly (str home))]
-            (core/run-turn! {:provider :fake :model "m" :session/id "hist-3"}
+            (core/run-turn! {:provider :fake :model "m" :session/id "hist-3"
+                             :prefetch/enabled? false}
                             "fresh question")
             (is (= [{:role :user :content "fresh question"}]
                    (conversation (last-messages)))
@@ -140,13 +148,19 @@
         ;; First over-budget turn (budget 1400 -> tail budget 350) keeps turn 5
         ;; verbatim (~252 chars) and summarizes turns 0..4 once.
         (core/run-turn! {:provider :fake :model "m" :session/id "hist-ckpt"
-                         :history-budget-chars 1400}
+                         :history-budget-chars 1400
+                         :compression/async? false
+                         :compression/min-delta-turns 1
+                         :prefetch/enabled? false}
                         "short follow-up 1")
         (is (= 1 (count @summarize-calls)) "first over-budget turn summarizes once")
         ;; Turn 5 (~252 chars) + turn 6 (~35 chars) both fit inside the 350-char tail:
         ;; watermark does not advance -> 0 extra summarizer calls!
         (core/run-turn! {:provider :fake :model "m" :session/id "hist-ckpt"
-                         :history-budget-chars 1400}
+                         :history-budget-chars 1400
+                         :compression/async? false
+                         :compression/min-delta-turns 1
+                         :prefetch/enabled? false}
                         "short follow-up 2")
         (is (= 1 (count @summarize-calls))
             "checkpoint reused with zero extra summarizer calls when watermark did not advance")
@@ -157,7 +171,10 @@
          {:user/input (str "big " (str/join (repeat 300 "z")))
           :assistant/final (str "big-ans " (str/join (repeat 300 "w")))})
         (core/run-turn! {:provider :fake :model "m" :session/id "hist-ckpt"
-                         :history-budget-chars 1400}
+                         :history-budget-chars 1400
+                         :compression/async? false
+                         :compression/min-delta-turns 1
+                         :prefetch/enabled? false}
                         "after big turn")
         (is (= 2 (count @summarize-calls)) "delta turn triggers exactly one incremental summary")
         (is (str/includes? (second @summarize-calls) "summary #1")

@@ -50,9 +50,14 @@
             (is (= [["unit-00.txt" 2] ["unit-01.txt" 1]]
                    (mapv (juxt (comp str fs/file-name :path) :line/number) (:matches crossing))))
             (is (= 3 (:next-offset crossing)))))
-        (testing "invalid bounds are rejected and an exhausted page is not a case mismatch"
-          (doseq [args [{:offset -1} {:offset "bad"} {:offset 1.5} {:max_results 0} {:max_results 51}]]
+        (testing "invalid bounds are rejected, >50 max_results clamps cleanly, and an exhausted page is not a case mismatch"
+          (doseq [args [{:offset -1} {:offset "bad"} {:offset 1.5} {:max_results 0}]]
             (is (= :error (:status (run f args))) (pr-str args)))
+          (let [clamped (run f {:case_insensitive true :max_results 51})]
+            (is (= :ok (:status clamped)))
+            (is (true? (:clamped-max-results? clamped)))
+            (is (= 50 (count (:matches clamped))))
+            (is (true? (:truncated? clamped))))
           (is (nil? (:hint (run f {:offset 1}))))
           (is (some? (:hint (run f {}))))))
       (finally (fs/delete-tree tmp)))))
