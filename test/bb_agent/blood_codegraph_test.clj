@@ -18,6 +18,14 @@
   (is (= "/opt/env" (bcg/resolve-bin {:bin "  "} {bcg/bin-env-var "/opt/env"})))
   (is (= (bcg/default-bin) (bcg/resolve-bin {} {bcg/bin-env-var "  "}))))
 
+(deftest resolve-lib-precedence-test
+  (is (= "/opt/libcg.dylib"
+         (bcg/resolve-lib {:lib "/opt/libcg.dylib"} {bcg/lib-env-var "/env/libcg.dylib"})))
+  (is (= "/env/libcg.dylib"
+         (bcg/resolve-lib {:lib "  "} {bcg/lib-env-var "/env/libcg.dylib"})))
+  (is (= bcg/default-lib (bcg/resolve-lib {} {bcg/lib-env-var "  "})))
+  (is (false? (bcg/ffi-available? {:lib "/nonexistent/libblood_codegraph.dylib"}))))
+
 (deftest fallback-counts-files-defs-tests-and-callers-test
   (with-tmp-dir
     (fn [dir]
@@ -62,3 +70,50 @@
             (is (= (get-in native [:data :tests]) (get-in fallback [:data :tests])))
             (is (= (get-in native [:data :caller_hits]) (get-in fallback [:data :caller_hits]))))
           (is (str/includes? (bcg/format-summary native) "[blood]")))))))
+
+(deftest live-blood-ffi-parity-and-speed-test
+  (live (and (bcg/ffi-available?) (bcg/available?))
+    (testing "in-process FFI, :no-ffi? CLI fallback, overflow retry, and exact parity on src/bb_agent"
+      (let [dir "src/bb_agent"
+            ffi-res (bcg/scan! [dir])
+            cli-res (bcg/scan! [dir] {:no-ffi? true})
+            retry-res (bcg/scan! [dir] {:capacity 16})]
+        (is (:ok? ffi-res))
+        (is (= :blood (:engine ffi-res)))
+        (is (= :ffi (:transport ffi-res)))
+        (is (:ok? cli-res))
+        (is (= :blood (:engine cli-res)))
+        (is (= :cli (:transport cli-res)))
+        (is (:ok? retry-res))
+        (is (= :ffi (:transport retry-res)))
+        (is (pos? (get-in ffi-res [:data :files])))
+        (is (pos? (get-in ffi-res [:data :edges])))
+        (is (= (:data cli-res) (:data ffi-res)))
+        (is (= (:data cli-res) (:data retry-res)))))
+    (testing "exact parity with :callers and overflow retry on src/bb_agent"
+      (let [dir "src/bb_agent"
+            opts {:callers "resolve-bin"}
+            ffi-res (bcg/scan! [dir] opts)
+            cli-res (bcg/scan! [dir] (assoc opts :no-ffi? true))
+            retry-res (bcg/scan! [dir] (assoc opts :capacity 16))]
+        (is (:ok? ffi-res))
+        (is (= :ffi (:transport ffi-res)))
+        (is (:ok? cli-res))
+        (is (= :cli (:transport cli-res)))
+        (is (:ok? retry-res))
+        (is (= :ffi (:transport retry-res)))
+        (is (pos? (get-in ffi-res [:data :caller_hits])))
+        (is (= (:data cli-res) (:data ffi-res)))
+        (is (= (:data cli-res) (:data retry-res)))))
+    (testing "FFI vs CLI speedup on src/bb_agent"
+      (let [dir "src/bb_agent"
+            _ (bcg/scan! [dir])
+            _ (bcg/scan! [dir] {:no-ffi? true})
+            time-ms (fn [f]
+                      (let [t0 (System/nanoTime)]
+                        (dotimes [_ 20] (f))
+                        (/ (- (System/nanoTime) t0) 1e6)))
+            ffi-ms (time-ms #(bcg/scan! [dir]))
+            cli-ms (time-ms #(bcg/scan! [dir] {:no-ffi? true}))]
+        (is (< ffi-ms cli-ms)
+            (format "expected FFI (%.2fms) faster than CLI (%.2fms)" ffi-ms cli-ms))))))

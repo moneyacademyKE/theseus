@@ -365,6 +365,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0342 — Wave 4 In-Process Blood `--cdylib` + `babashka.ffi 0.2.4` Engines: `clj_delims`, `shell_lexer` & `redact` (`v2.154.0`)](adr/0342-v2-154-0-blood-cdylib-in-process-ffi-engines.md)
 - [ADR 0343 — Wave 5 In-Process Blood `--cdylib` + `babashka.ffi` Engines: `aci`, `security` & `file_search` (`v2.155.0`)](adr/0343-v2-155-0-blood-cdylib-wave5-aci-security-file-search.md)
 - [ADR 0344 — Wave 6 In-Process Blood `--cdylib` Fleet (10 Native Engines): `brain_search`, `file_list` & `session_scan` (`v2.156.0`)](adr/0344-v2-156-0-blood-cdylib-wave6-ten-engine-fleet.md)
+- [ADR 0345 — Wave 7 In-Process Blood `--cdylib` Fleet (14 Native Engines): `session_search`, `codegraph`, `coords` & `knowledge` (`v2.157.0`)](adr/0345-v2-157-0-blood-cdylib-wave7-fourteen-engine-fleet.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).

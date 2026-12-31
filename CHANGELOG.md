@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.157.0 - 2026-12-31
+
+### Added — Wave 7 In-Process Blood `--cdylib` Fleet (14 Native Engines): `session_search`, `codegraph`, `coords`, and `knowledge` (ADR 0345)
+
+- **`libblood_session_search.dylib` in-process FFI (`blood_session_search.clj`).** Exported `@export("blood_session_search")` in `/Users/moe/blood-session-search` (`--release --emit cdylib`, `245K`, `:engine :blood :transport :ffi`) with grow-and-retry buffer allocation — **`0.124 ms/call`** vs `3.611 ms/call` (**`29.2×` faster than CLI**), exact parity across filters/sort, and clean CLI fallback.
+- **`libblood_codegraph.dylib` in-process FFI (`blood_codegraph.clj`).** Exported `@export("blood_codegraph")` in `/Users/moe/blood-codegraph` (`--release --emit cdylib`, `229K`, `:engine :blood :transport :ffi`) — **`14.41 ms/call`** vs `18.55 ms/call` (**`1.29×` faster than CLI** on a full 281-file / 1,732-edge `src/bb_agent` scan, eliminating subprocess fork overhead) with exact CLI & Babashka parity.
+- **`libblood_coords.dylib` in-process FFI (`blood_coords.clj`).** Exported `@export("blood_coords")` in `/Users/moe/blood-coords` (`--release --emit cdylib`, `262K`, `:engine :blood :transport :ffi`), switched directory walks to `std.sys.FileKind`, and cleared the pre-existing `clj-kondo` info in `normalize-roots` — **`0.148–0.164 ms/call`** vs `3.429–3.607 ms/call` (**`21.4×–23.2×` faster than CLI**).
+- **`libblood_knowledge.dylib` in-process FFI (`blood_knowledge.clj`).** Exported `@export("blood_knowledge_guards")` in `/Users/moe/blood-knowledge` (`--release --emit cdylib`, `359K`, `:engine :blood :transport :ffi`) and cleared 2 pre-existing `lint[empty_catch_swallow]` findings — **`13.14 ms/call`** vs `24.97 ms/call` (**`1.90×` faster than CLI** across full brain + `src` guards).
+
 ## v2.156.0 - 2026-12-31
 
 ### Added — Wave 6 In-Process Blood `--cdylib` Fleet (10 Native Engines): `brain_search`, `file_list`, and `session_scan` (ADR 0344)
