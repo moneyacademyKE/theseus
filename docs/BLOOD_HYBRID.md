@@ -762,13 +762,19 @@ binary, with the Babashka path kept as the fallback rather than deleted.
 Rebuilt on `0.0.28` on 2026-12-30. The port cost exactly one source fix: `scan_path` had
 called `scan_path_opts(path, true)` without `?`, which `0.0.23` let slide and the `0.0.28`
 effects checker refuses (kernel commit `698fab2`). The prior builds live in
-`state/blood-023-backup/`; all seven kernels emit byte-identical stdout on both toolchains (re-proven
-2026-12-30 by `cmp` on real inputs against the kept `0.0.23` builds: 7 PASS / 0 FAIL, receipt
-`state/blood-028/parity2.txt`). Each kernel manifest now pins `toolchain: "0.0.28"` explicitly.
-The upgrade ladder itself rewrites no sources: `BLOOD_TOOLCHAIN=local blood rewrite --to
-0.0.28 --from 0.0.23` previews the pin bump only, because the bundled migrations for this
-range (`to-0.0.24/0.0.26/0.0.27/0.0.28.blood`) rename `std.*` items and note `openssl`/`tls`/
-`ui` changes these kernels never touch.
+`/Users/moe/theseus/state/blood-023-backup/`; all seven kernels emit byte-identical stdout on both
+toolchains (re-verified 2026-12-31 by live `cmp` on real inputs against the kept `0.0.23` builds,
+including a real query on `blood-brain-search`: 7/7 exit `0`; earlier receipt in
+`/Users/moe/theseus/state/blood-028/parity2.txt`). Each kernel manifest now pins
+`toolchain: "0.0.28"` explicitly (1 `toolchain:` entry per `package.blood`).
+The upgrade ladder itself rewrites no kernel sources: on a `0.0.23`-pinned package, bare
+`blood rewrite --to 0.0.28 --from 0.0.23` exits `2` (below the `0.0.26` minimum checkout pin)
+while `BLOOD_TOOLCHAIN=local blood rewrite --to 0.0.28 --from 0.0.23` previews the pin bump only
+(exit `0`), and on already-`0.0.28`-pinned kernels it reports `0 files would change.` (exit `0`).
+Across the bundled migrations (`~/.blood/toolchains/v0.0.28/share/migrations/`:
+`to-0.0.24.blood` 80 `.Note` / 57 `.Rename`, `to-0.0.26.blood` 440 / 146,
+`to-0.0.27.blood` 153 / 0, `to-0.0.28.blood` 7 / 0 — 680 `.Note` + 203 `.Rename` total), the
+rules rename `std.*` items and note `openssl`/`tls`/`ui` changes these kernels never touch.
 
 | | |
 |---|---|
