@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.160.0 - 2027-01-01
+
+### Added — Wave 10 In-Process Blood `--cdylib` Fleet (23 Native Engines): `what_changed`, `edit_match`, and `skill_parse` (ADR 0348)
+
+- **`libblood_what_changed.dylib` in-process FFI (`blood_what_changed.clj`, `what_changed.clj`).** Built `/Users/moe/blood-what-changed` (`--release --emit cdylib`, `197K`) implementing `what_changed/outline` natively in arm64 Blood — **`377` releases of `CHANGELOG.md`, `0` mismatches**, **`5.01×` speedup** (`24.38 ms/pass` vs `122.17 ms/pass` Clojure).
+- **`libblood_edit_match.dylib` in-process FFI (`blood_edit_match.clj`, `tool/file_edit.clj`).** Built `/Users/moe/blood-edit-match` (`--release --emit cdylib`, `164K`) fusing FNV-1a hashed `fuzzy-line-matches` and token-overlap `nearest-line-hint` into one FFI call — **`11.78–16.12×` speedup** (`0.559 ms/op` vs `6.584 ms/op` Clojure on 1,789-line `core.clj`).
+- **`libblood_skill_parse.dylib` in-process FFI (`blood_skill_parse.clj`, `skill.clj`).** Built `/Users/moe/blood-skill-parse` (`--release --emit cdylib`, `180K`) with zero-heap Thompson NFA `@budget(max_heap_allocs: 0)` `blood_skill_glob_match` (**`46.29×` speedup**, `0.003 ms/call` vs `0.161 ms/call` Clojure, 49/49 edge cases) and `blood_skill_parse` (**`110/110` real `SKILL.md` files, `0` mismatches**).
+- **Rostered `blood-what-changed-test`, `blood-edit-match-test`, and `blood-skill-parse-test` (`441/441`).**
+
 ## v2.159.0 - 2027-01-01
 
 ### Added — In-process Blood cdylib FFI kernels: hashline, repo-symbols, brace-delims

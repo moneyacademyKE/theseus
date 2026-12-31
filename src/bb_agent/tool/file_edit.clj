@@ -2,6 +2,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.blood-brace-delims :as blood-brace-delims]
+            [bb-agent.blood-edit-match :as blood-edit-match]
             [bb-agent.config :as config]
             [bb-agent.hashline :as hashline]
             [bb-agent.knowledge :as knowledge]
@@ -146,6 +147,28 @@
 (defn- line-tokens [s]
   (set (re-seq #"[A-Za-z0-9_/?!$*+=<>.~:-]{2,}" (str/lower-case (str s)))))
 
+(defn- format-nearest-line-hint
+  "Format the 1-based `line-no` hint map `{:line :text :context}` from `file-lines`."
+  [file-lines line-no]
+  (when (and (some? line-no) (<= 1 (long line-no) (count file-lines)))
+    (let [line-no (long line-no)
+          snippet (str/trim (nth file-lines (dec line-no)))
+          lo (max 0 (- line-no 3))
+          hi (min (count file-lines) (+ line-no 2))
+          ctx-str (->> (range lo hi)
+                       (map (fn [i]
+                              (let [ln (nth file-lines i)
+                                    clipped (if (> (count ln) 120)
+                                              (str (subs ln 0 120) "…")
+                                              ln)]
+                                (str (inc i) ": " clipped))))
+                       (str/join "\n"))]
+      {:line line-no
+       :text (if (> (count snippet) 100)
+               (str (subs snippet 0 100) "...")
+               snippet)
+       :context ctx-str})))
+
 (defn- nearest-line-hint
   "Find the 1-based line in file-lines with highest token overlap (>= 0.4)
    against the first non-blank line of needle-lines, or nil if no close line."
@@ -159,28 +182,12 @@
                             shared (count (filter l-toks a-toks))
                             score (/ (double shared) (double (count a-toks)))]
                         (if (> score (:score acc))
-                          {:score score :line (inc idx) :text (str/trim line)}
+                          {:score score :line (inc idx)}
                           acc)))
-                    {:score 0.0 :line nil :text nil}
+                    {:score 0.0 :line nil}
                     file-lines)]
           (when (>= (:score best) 0.4)
-            (let [snippet (:text best)
-                  line-no (:line best)
-                  lo (max 0 (- line-no 3))
-                  hi (min (count file-lines) (+ line-no 2))
-                  ctx-str (->> (range lo hi)
-                               (map (fn [i]
-                                      (let [ln (nth file-lines i)
-                                            clipped (if (> (count ln) 120)
-                                                      (str (subs ln 0 120) "…")
-                                                      ln)]
-                                        (str (inc i) ": " clipped))))
-                               (str/join "\n"))]
-              {:line line-no
-               :text (if (> (count snippet) 100)
-                       (str (subs snippet 0 100) "...")
-                       snippet)
-               :context ctx-str})))))))
+            (format-nearest-line-hint file-lines (:line best))))))))
 
 (defn- leading-ws [s]
   (or (re-find #"^[ \t]*" (str s)) ""))
@@ -287,10 +294,16 @@
           (let [trailing-nl? (str/ends-with? original "\n")
                 file-lines (vec (str/split-lines original))
                 needle-lines (vec (str/split-lines old_text))
-                hits (fuzzy-line-matches file-lines needle-lines)]
+                native-res (when (blood-edit-match/ffi-available?)
+                             (blood-edit-match/fuzzy-match original old_text))
+                hits (if (some? native-res)
+                       (:hits native-res)
+                       (fuzzy-line-matches file-lines needle-lines))]
             (cond
               (zero? (count hits))
-              (if-let [hint (nearest-line-hint file-lines needle-lines)]
+              (if-let [hint (if (some? native-res)
+                              (format-nearest-line-hint file-lines (:nearest-line native-res))
+                              (nearest-line-hint file-lines needle-lines))]
                 (let [nl (:line hint)
                       lo (max 1 (- (long nl) 10))
                       hi (min (count file-lines) (+ (long nl) 10))]

@@ -1,5 +1,6 @@
 (ns bb-agent.skill
   (:require [babashka.fs :as fs]
+            [bb-agent.blood-skill-parse :as blood-skill]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -24,7 +25,7 @@
         (throw (ex-info (str (name field) " must be a comma-separated list of names") {:field field})))
       (vec (distinct names)))))
 
-(defn parse-skill [raw]
+(defn parse-skill-clj [raw]
   (let [match (re-find #"(?sm)\A---\r?\n(.*?)^---\r?(?:\n|\z)(.*)\z" raw)]
     (when-not match
       (throw (ex-info "SKILL.md must have opening and closing --- fences" {})))
@@ -57,6 +58,12 @@
                                                    (seq env) (assoc :env env)))
         trust (assoc :trust trust)))))
 
+(defn parse-skill [raw]
+  (if (blood-skill/ffi-available?)
+    (let [res (blood-skill/parse-skill raw)]
+      (if (some? res) res (parse-skill-clj raw)))
+    (parse-skill-clj raw)))
+
 (defn- glob->regex [glob]
   (let [escaped (-> (str glob)
                     (str/replace "\\" "/")
@@ -69,13 +76,21 @@
                     (str/replace "\u0002" ".*"))]
     (re-pattern (str "^" escaped "$"))))
 
-(defn path-matches-glob?
-  "True when `path` matches `glob` (normalized with forward slashes)."
+(defn path-matches-glob-clj?
+  "Pure-Clojure fallback: true when `path` matches `glob` (normalized with forward slashes)."
   [path glob]
   (let [norm (-> (str (or path ""))
                  (str/replace "\\" "/")
                  (str/replace #"^\./" ""))]
     (boolean (re-matches (glob->regex glob) norm))))
+
+(defn path-matches-glob?
+  "True when `path` matches `glob` (normalized with forward slashes)."
+  [path glob]
+  (if (blood-skill/ffi-available?)
+    (let [res (blood-skill/path-matches-glob? path glob)]
+      (if (some? res) res (path-matches-glob-clj? path glob)))
+    (path-matches-glob-clj? path glob)))
 
 (defn matching-skills-for-path
   "Return skills whose :globs match `path`."

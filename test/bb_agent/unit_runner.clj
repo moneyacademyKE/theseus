@@ -161,6 +161,9 @@
             [bb-agent.blood-security-test]
             [bb-agent.blood-tg-html-test]
             [bb-agent.blood-anti-slop-test]
+            [bb-agent.blood-what-changed-test]
+            [bb-agent.blood-edit-match-test]
+            [bb-agent.blood-skill-parse-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -479,6 +482,9 @@
                      'bb-agent.blood-security-test
                      'bb-agent.blood-tg-html-test
                      'bb-agent.blood-anti-slop-test
+                     'bb-agent.blood-what-changed-test
+                     'bb-agent.blood-edit-match-test
+                     'bb-agent.blood-skill-parse-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test

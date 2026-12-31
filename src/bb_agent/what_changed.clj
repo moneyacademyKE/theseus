@@ -8,6 +8,7 @@
    CHANGELOG rendering quality for factual drift."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-what-changed :as blood-wc]
             [bb-agent.config :as config]
             [cheshire.core :as json]
             [clojure.edn :as edn]
@@ -121,8 +122,8 @@
       (when-not (or (str/blank? body) (noise? body))
         (truncate body max-point-chars)))))
 
-(defn outline
-  "Collect top-level bullets, including releases without headings."
+(defn outline-clj
+  "Pure-Clojure fallback: collect top-level bullets, including releases without headings."
   [release]
   (->> (reduce
         (fn [areas line]
@@ -139,6 +140,16 @@
               areas)))
         [{:area "Highlights" :points []}] (:lines release))
        (filterv #(seq (:points %)))))
+
+(defn outline
+  "Collect top-level bullets, including releases without headings.
+   Uses native Blood FFI (`libblood_what_changed.dylib`) when available,
+   falling back to `outline-clj`."
+  [release]
+  (if (blood-wc/ffi-available?)
+    (or (blood-wc/outline release)
+        (outline-clj release))
+    (outline-clj release)))
 
 ;; --------------------------------------------------------------- render
 
