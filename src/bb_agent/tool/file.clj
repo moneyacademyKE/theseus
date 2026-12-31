@@ -5,6 +5,7 @@
             [bb-agent.tool.file-edit :as edit]
             [bb-agent.tool.file-io :as fio]
             [bb-agent.tool.file-search :as search]
+            [bb-agent.tool.read-args :as read-args]
             [clojure.string :as str]))
 
 (def clear-search-text-cache! search/clear-search-text-cache!)
@@ -79,8 +80,21 @@
                             truncated? (assoc :truncated? true)
                             offload-path (assoc :offload/path offload-path)))))))
 
+(defn read-file-guarded!
+  "read_file with an unknown-argument guard in front of it.
+
+   read-file! destructures known keys and drops the rest, so a mis-keyed
+   bound (:start-line for :start_line) silently widens a bounded read into a
+   whole-file read. Rejecting the unknown key is the only way a bounded read
+   can never degrade: an arg the handler does not read is an arg the caller
+   believes was honoured."
+  [args]
+  (or (read-args/guard args)
+      (read-args/guard-batch args)
+      (fio/read-file! args)))
+
 (def handlers
-  {"read_file" fio/read-file!
+  {"read_file" read-file-guarded!
    "write_file" fio/write-file!
    "edit_file" edit/edit-file!
    "search" search/search!

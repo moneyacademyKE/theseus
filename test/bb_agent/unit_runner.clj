@@ -117,6 +117,7 @@
             [bb-agent.call-memo-test]
             [bb-agent.instagram-watch-test]
             [bb-agent.read-state-test]
+            [bb-agent.read-arg-keys-test]
             [bb-agent.bash-failure-test]
             [bb-agent.brain-hints-test]
             [bb-agent.truncation-test]
@@ -148,6 +149,7 @@
             [bb-agent.blood-db-query-test]
             [bb-agent.blood-db-ffi-test]
             [bb-agent.blood-db-codegraph-test]
+            [bb-agent.blood-db-prefetch-codemode-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -462,6 +464,7 @@
                      'bb-agent.blood-db-query-test
                      'bb-agent.blood-db-ffi-test
                      'bb-agent.blood-db-codegraph-test
+                     'bb-agent.blood-db-prefetch-codemode-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test
@@ -492,6 +495,7 @@
                      'bb-agent.call-memo-test
                      'bb-agent.instagram-watch-test
                      'bb-agent.read-state-test
+                     'bb-agent.read-arg-keys-test
                      'bb-agent.bash-failure-test
                      'bb-agent.brain-hints-test
                      'bb-agent.truncation-test
