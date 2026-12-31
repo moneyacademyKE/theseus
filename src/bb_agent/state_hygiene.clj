@@ -22,7 +22,7 @@
     "group-context" "telegram-replies" "outbox" "rsi" "crystallized" "goal-queue.edn"
     "poller.pid"
     "digest.edn" "what-changed.edn"
-    "memory.edn" "session-summaries.edn" "usage.edn" "usage-index.db"
+    "memory.edn" "session-summaries.edn" "theseus.bdb" "usage.edn" "usage-index.db"
     "telegram-offset.edn" "telegram-seen.edn" "social-video"
     "telegram-poll.log" "telegram-poller.pid" "gateway.pid"
     ;; bk-6121 audit: the live-dir check only ever saw the old default home

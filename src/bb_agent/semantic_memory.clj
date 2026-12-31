@@ -15,6 +15,7 @@
   honest weights and no stored vectors to go stale."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-db :as blood-db]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [clojure.string :as str]))
@@ -91,20 +92,48 @@
 (defn store-file []
   (fs/path (config/home) "state" "session-summaries.edn"))
 
-(defn load-summaries []
-  (let [p (store-file)
-        p-str (str p)]
-    (if-not (fs/regular-file? p)
+(defn backend []
+  (let [configured (get-in (config/load-config) [:semantic-memory :backend])]
+    (cond
+      (= configured :edn) :edn
+      (= configured :blooddb) (if (blood-db/available?) :blooddb :edn)
+      (and (nil? configured) (blood-db/available?) (blood-db/db-exists?)) :blooddb
+      :else :edn)))
+
+(defn- doc->summary-record [row]
+  (let [doc (or (:doc row) row)
+        sid (or (:session_id doc)
+                (str/replace-first (str (:id row)) #"^summary/" ""))]
+    {:session/id (str sid)
+     :summary (or (:summary doc) "")
+     :updated/at (long (or (:updated_at doc) 0))}))
+
+(defn- blooddb-load-summaries []
+  (let [res (blood-db/scan (blood-db/default-db-path) {:prefix "summary/"})]
+    (if-not (:ok? res)
       {}
-      (let [mtime (.toMillis (fs/last-modified-time p))
-            sz (fs/size p)
-            cached @summaries-cache]
-        (if (and cached (= p-str (:path cached)) (= mtime (:mtime cached)) (= sz (:size cached)))
-          (:store cached)
-          (let [raw (aio/read-edn-safe p {})
-                store (if (map? raw) raw {})]
-            (reset! summaries-cache {:path p-str :mtime mtime :size sz :store store})
-            store))))))
+      (into {}
+            (map (fn [row]
+                   (let [rec (doc->summary-record row)]
+                     [(:session/id rec) rec])))
+            (:data res)))))
+
+(defn load-summaries []
+  (if (= :blooddb (backend))
+    (blooddb-load-summaries)
+    (let [p (store-file)
+          p-str (str p)]
+      (if-not (fs/regular-file? p)
+        {}
+        (let [mtime (.toMillis (fs/last-modified-time p))
+              sz (fs/size p)
+              cached @summaries-cache]
+          (if (and cached (= p-str (:path cached)) (= mtime (:mtime cached)) (= sz (:size cached)))
+            (:store cached)
+            (let [raw (aio/read-edn-safe p {})
+                  store (if (map? raw) raw {})]
+              (reset! summaries-cache {:path p-str :mtime mtime :size sz :store store})
+              store)))))))
 
 (defn- save-summaries! [store]
   (let [p (store-file)]
@@ -155,19 +184,46 @@
        (let [record {:session/id session-id
                      :summary (summarize-fn turns)
                      :updated/at (now)}]
-         (save-summaries! (assoc (load-summaries) session-id record))
+         (if (= :blooddb (backend))
+           (let [res (blood-db/put! (blood-db/default-db-path)
+                                    (str "summary/" session-id)
+                                    {:session_id (str session-id)
+                                     :summary (:summary record)
+                                     :updated_at (long (:updated/at record))})]
+             (when-not (:ok? res)
+               (save-summaries! (assoc (load-summaries) session-id record))))
+           (save-summaries! (assoc (load-summaries) session-id record)))
          record)))))
 
 ;; ---------- search + context (cross_session_search.gleam) ----------
+
+(defn- blooddb-semantic-search [query now-ms top-k]
+  (let [db (blood-db/default-db-path)
+        lim (max 20 (* 3 (long (or top-k 10))))
+        res (blood-db/search db query {:prefix "summary/" :limit lim})]
+    (when (:ok? res)
+      (let [hits (get-in res [:data :hits])]
+        (->> hits
+             (keep (fn [{:keys [id score]}]
+                     (let [g (blood-db/get-doc db id)]
+                       (when (:ok? g)
+                         (let [rec (doc->summary-record {:id id :doc (:data g)})
+                               s (* (double (or score 0.0)) (recency-decay rec now-ms))]
+                           (when (pos? s)
+                             (assoc rec :score s)))))))
+             (sort-by (comp - :score))
+             vec)))))
 
 (defn semantic-search
   "Rank stored session summaries against `query`. Returns scored
   records, best first. Injectable `:score-fn` replaces the BM25
   default; `:now-ms` pins time in tests."
   ([query] (semantic-search query {}))
-  ([query {:keys [score-fn now-ms top-k]
-           :or {score-fn rank-summaries}}]
-   (let [hits (score-fn query (vals (load-summaries)) (or now-ms (System/currentTimeMillis)))]
+  ([query {:keys [score-fn now-ms top-k]}]
+   (let [now-val (or now-ms (System/currentTimeMillis))
+         hits (or (when (and (nil? score-fn) (= :blooddb (backend)) (not (str/blank? (str query))))
+                    (blooddb-semantic-search query now-val top-k))
+                  ((or score-fn rank-summaries) query (vals (load-summaries)) now-val))]
      (if top-k (vec (take top-k hits)) hits))))
 
 (defn semantic-context

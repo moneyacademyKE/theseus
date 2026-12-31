@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.146.0 - 2026-12-31
+
+### Added — BloodDB `v0.7.0` Local Store Migration for `memory` & `semantic_memory` (ADR 0334)
+
+- **Native BloodDB adapter (`src/bb_agent/blood_db.clj`).** Thin, zero-dependency Babashka adapter over `/Users/moe/.local/bin/blooddb` (`blooddb 0.7.0` Format-2 `--memory`, `--lock-timeout-ms 5000`) providing single-file versioned persistence (`<home>/state/theseus.bdb`), O(1) snapshots, writable agent branches, `diff`, 3-way `--json-fields` merges, native BM25 search, `history`/`restore`, `batch --atomic`, and `verify`.
+- **Pluggable `:blooddb` backend for `memory.clj` and `semantic_memory.clj`.** Both modules now support `:blooddb` explicitly or auto-select it whenever `theseus.bdb` exists and `blooddb` is installed (falling back cleanly to `:edn` / `:sqlite` otherwise). `semantic_memory/index-session!` performs O(1) single-doc writes instead of rewriting `session-summaries.edn`, and `semantic-search` delegates ranking to native BloodDB BM25 + recency decay.
+- **One-shot idempotent migration & health checks (`bb blooddb:migrate`, `bb blooddb:verify`, `doctor.clj`, `state_hygiene.clj`).** Imports existing `memory.edn` (`mem/<id>`) and `session-summaries.edn` (`summary/<session-id>`) in one atomic batch with automatic `pre-migrate` snapshot, keeping legacy `.edn` files untouched as read-only backup.
+- **Rostered `test/bb_agent/blood_db_test.clj` (`429/429`).** Covers pure argv builders, NDJSON parsing, missing-binary graceful fallback, live CRUD/snapshot/branch/merge/BM25 search, and full legacy EDN → BloodDB migration round-trip.
+
 ## v2.145.0 - 2026-12-31
 
 ### Fixed — Eliminate Mid-Turn KV-Cache Prefix Busting & Pace Long-Turn Telegram Flow Card Edits (ADR 0333)

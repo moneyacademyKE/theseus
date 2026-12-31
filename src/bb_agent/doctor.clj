@@ -1,6 +1,7 @@
 (ns bb-agent.doctor
   (:require [babashka.fs :as fs]
             [babashka.http-client :as http]
+            [bb-agent.blood-db :as blood-db]
             [bb-agent.config :as config]
             [bb-agent.memory :as memory]
             [bb-agent.model :as model]
@@ -416,6 +417,14 @@
                   (check-session-model-drift cfg)
                   (check-edn-file :memory-store (memory/memory-file))
                   (check-edn-file :semantic-store (semantic-memory/store-file))
+                  (let [db (blood-db/default-db-path)]
+                    (cond
+                      (not (blood-db/db-exists? db)) {:check :blooddb :status :ok :message "not initialized (using EDN/SQLite)"}
+                      (not (blood-db/available?)) {:check :blooddb :status :warning :message (str db " exists but blooddb binary missing")}
+                      :else (let [r (blood-db/verify db)]
+                              (if (:ok? r)
+                                {:check :blooddb :status :ok :message (str "theseus.bdb ok (rev=" (:latest_rev (:data r)) ", pages=" (:pages (:data r)) ", bytes=" (:bytes (:data r)) ")")}
+                                {:check :blooddb :status :error :message (str "theseus.bdb verify failed: " (:err r))}))))
                   (check-edn-file :usage-store (usage/usage-file))
                   (check-plan-health)
                   (check-social-video-health)

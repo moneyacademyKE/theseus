@@ -3,6 +3,7 @@
             [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
             [bb-agent.beliefs :as beliefs]
+            [bb-agent.blood-db :as blood-db]
             [bb-agent.config :as config]
             [bb-agent.security :as sec]
             [clojure.edn :as edn]
@@ -17,9 +18,70 @@
 
 (defn backend []
   (let [configured (:memory/backend (config/load-config))]
-    (if (= configured :sqlite)
-      :sqlite
-      :edn)))
+    (cond
+      (= configured :sqlite) :sqlite
+      (= configured :edn) :edn
+      (= configured :blooddb) (if (blood-db/available?) :blooddb :edn)
+      (and (nil? configured) (blood-db/available?) (blood-db/db-exists?)) :blooddb
+      :else :edn)))
+
+(defn- blooddb-doc->memory [row]
+  (let [doc (or (:doc row) row)
+        kind-s (:kind doc)
+        status-s (:status doc)
+        conf-s (:conf doc)
+        src-s (:src doc)
+        ev (:evidence_count doc)]
+    (cond-> {:memory/id (str (or (:id doc) (str/replace-first (str (:id row)) #"^mem/" "")))
+             :memory/text (or (:text doc) "")
+             :memory/kind (if (and (string? kind-s) (not (str/blank? kind-s))) (keyword kind-s) :raw)}
+      (and (string? status-s) (not (str/blank? status-s))) (assoc :memory/status (keyword status-s))
+      (some? ev) (assoc :memory/evidence-count (long ev))
+      (and (string? src-s) (not (str/blank? src-s))) (assoc :memory/src (keyword src-s))
+      (and (string? conf-s) (not (str/blank? conf-s))) (assoc :memory/conf (keyword conf-s))
+      (some? (:order doc)) (assoc :memory/order (long (:order doc))))))
+
+(defn- memory->blooddb-doc [idx entry]
+  (cond-> {:id (str (:memory/id entry))
+           :text (or (:memory/text entry) "")
+           :kind (name (or (:memory/kind entry) :raw))
+           :order idx}
+    (:memory/status entry) (assoc :status (name (:memory/status entry)))
+    (some? (:memory/evidence-count entry)) (assoc :evidence_count (long (:memory/evidence-count entry)))
+    (:memory/src entry) (assoc :src (if (keyword? (:memory/src entry)) (name (:memory/src entry)) (str (:memory/src entry))))
+    (:memory/conf entry) (assoc :conf (if (keyword? (:memory/conf entry)) (name (:memory/conf entry)) (str (:memory/conf entry))))))
+
+(defn- blooddb-load-memories []
+  (let [res (blood-db/scan (blood-db/default-db-path) {:prefix "mem/"})]
+    (if-not (:ok? res)
+      (do (recovered/report! :bb-agent.memory/blooddb-load (ex-info (or (:err res) "blooddb scan failed") res))
+          [])
+      (->> (:data res)
+           (map blooddb-doc->memory)
+           (sort-by (fn [m] [(or (:memory/order m) Long/MAX_VALUE) (:memory/id m)]))
+           (mapv #(dissoc % :memory/order))))))
+
+(defn- blooddb-save-memories! [entries]
+  (let [db (blood-db/default-db-path)
+        v (vec entries)
+        existing-res (blood-db/scan db {:prefix "mem/" :keys-only? true})
+        existing-keys (if (:ok? existing-res)
+                        (set (keep :id (:data existing-res)))
+                        #{})
+        new-keys (set (map #(str "mem/" (:memory/id %)) v))
+        del-ops (for [k existing-keys :when (not (contains? new-keys k))]
+                  {:op "delete" :id k})
+        put-ops (map-indexed (fn [idx e]
+                               {:op "put" :id (str "mem/" (:memory/id e))
+                                :doc (memory->blooddb-doc idx e)})
+                             v)
+        ops (vec (concat del-ops put-ops))]
+    (if (empty? ops)
+      (do (blood-db/ensure-db! db) v)
+      (let [res (blood-db/batch! db ops)]
+        (when-not (:ok? res)
+          (throw (ex-info (str "BloodDB save-memories! failed: " (:err res)) res)))
+        v))))
 
 (defn- with-sqlite [f]
   (let [path (sqlite-memory-file)]
@@ -90,6 +152,7 @@
 (defn load-memories []
   (case (backend)
     :sqlite (sqlite-load-memories)
+    :blooddb (blooddb-load-memories)
     (let [p (memory-file)
           p-str (str p)]
       (if-not (fs/regular-file? p)
@@ -106,6 +169,7 @@
 (defn save-memories! [entries]
   (case (backend)
     :sqlite (sqlite-save-memories! entries)
+    :blooddb (blooddb-save-memories! entries)
     (let [p (memory-file)
           v (vec entries)]
       (aio/write-private-file! p (pr-str v))

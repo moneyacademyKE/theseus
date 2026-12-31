@@ -452,6 +452,7 @@
                      'bb-agent.model-picker-test
                      'bb-agent.flow-orb-test
                      'bb-agent.blood-bin-test
+                     'bb-agent.blood-db-test
                      'bb-agent.blood-rivals-test
                      'bb-agent.telegram-stickers-polls-zine-test
                      'bb-agent.autonomous-modes-parallel-delight-test
