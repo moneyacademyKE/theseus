@@ -59,9 +59,9 @@
     (is (map? (:outbox r)))
     (is (not (contains? r :usage)))))
 
-(deftest codemode-exposes-all-four-tier1-blood-helpers
+(deftest codemode-exposes-tier1-blood-helpers
   (let [m (cm/bindings-map)]
-    (doseq [sym '[audit-coords! search-files! usage-stats! lex-shell!]]
+    (doseq [sym '[audit-coords! search-files! lex-shell!]]
       (is (contains? m sym))
       (is (fn? (get m sym)))
       (is (re-find (re-pattern (java.util.regex.Pattern/quote (name sym)))

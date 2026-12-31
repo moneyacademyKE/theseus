@@ -1,14 +1,12 @@
 (ns bb-agent.tool-blood-tier1-test
-  "Tests for the four Tier-1 native Blood kernel tools:
-  `blood_coords`, `blood_file_search`, `blood_usage_stats`, and
-  `blood_shell_lexer` — schemas, handler dispatch, live execution, and
+  "Tests for the Tier-1 native Blood kernel tools:
+  `blood_coords`, `blood_file_search`, `blood_shell_lexer`, and
+  `blood_unison_repl` — schemas, handler dispatch, live execution, and
   optional-tool wiring under `:tools/enable-optional :all`."
   (:require [babashka.fs :as fs]
             [bb-agent.blood-coords :as blood-coords]
             [bb-agent.blood-file-search :as blood-file-search]
             [bb-agent.blood-shell-lexer :as blood-shell-lexer]
-            [bb-agent.blood-usage-stats :as blood-usage-stats]
-            [bb-agent.config :as config]
             [bb-agent.tool :as tool]
             [bb-agent.tool.blood :as blood]
             [bb-agent.tool.blood-schema :as schema]
@@ -17,7 +15,7 @@
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private tier1-names
-  #{"blood_coords" "blood_file_search" "blood_usage_stats"
+  #{"blood_coords" "blood_file_search"
     "blood_shell_lexer" "blood_unison_repl"})
 
 (def ^:private missing-bin
@@ -40,9 +38,9 @@
   (testing "store tool schema set is untouched"
     (is (= #{"blood_bankai" "blood_unison"} schema/tool-names))
     (is (= 2 (count schema/definitions))))
-  (testing "all five tier-1 definitions are present and well-formed"
+  (testing "all four tier-1 definitions are present and well-formed"
     (is (= tier1-names schema/tier1-tool-names))
-    (is (= 5 (count schema/tier1-definitions)))
+    (is (= 4 (count schema/tier1-definitions)))
     (is (= tier1-names
            (set (map #(get-in % [:function :name]) schema/tier1-definitions))))
     (doseq [d schema/tier1-definitions]
@@ -61,8 +59,6 @@
            (get-in schema/coords-definition [:function :parameters :required])))
     (is (= ["dir" "pattern"]
            (get-in schema/file-search-definition [:function :parameters :required])))
-    (is (= []
-           (get-in schema/usage-stats-definition [:function :parameters :required])))
     (is (= ["command"]
            (get-in schema/shell-lexer-definition [:function :parameters :required])))
     (is (= []
@@ -71,11 +67,10 @@
 ;; --- registry & tools.clj wiring --------------------------------------------
 
 (deftest tier1-tools-are-registered-optional-dormant-and-enabled-by-all
-  (testing "tier1-handlers registers all 5 public vars without altering blood/handlers"
+  (testing "tier1-handlers registers all 4 public vars without altering blood/handlers"
     (is (= #{"blood_bankai" "blood_unison"} (set (keys blood/handlers))))
     (is (= {"blood_coords" #'blood/run-blood-coords-tool
             "blood_file_search" #'blood/run-blood-file-search-tool
-            "blood_usage_stats" #'blood/run-blood-usage-stats-tool
             "blood_shell_lexer" #'blood/run-blood-shell-lexer-tool
             "blood_unison_repl" #'blood/run-blood-unison-repl-tool}
            blood/tier1-handlers)))
@@ -190,38 +185,6 @@
           (is (= 1 (count (get-in r [:data :matches]))))
           (is (str/includes? (:summary r) "blood-file-search")))))))
 
-;; --- blood_usage_stats ------------------------------------------------------
-
-(deftest blood-usage-stats-handler-defaults-path-and-executes-live
-  (testing "defaults to <config/home>/state/usage.edn when :path is omitted"
-    (let [seen (atom nil)]
-      (with-redefs [config/home (constantly "/tmp/theseus-home")
-                    blood-usage-stats/aggregate!
-                    (fn [path opts]
-                      (reset! seen [path opts])
-                      {:ok? true :engine :babashka :data {:records 0 :by_provider {} :by_model {}}})]
-        (let [r (blood/run-blood-usage-stats-tool {})]
-          (is (= :ok (:status r)))
-          (is (= "/tmp/theseus-home/state/usage.edn" (first @seen)))
-          (is (= "/tmp/theseus-home/state/usage.edn" (:path r)))))))
-  (testing "live aggregation of a real usage.edn file"
-    (with-tmp-dir
-      (fn [dir]
-        (let [p (str (fs/path dir "usage.edn"))]
-          (spit p (pr-str [{:provider :anthropic :model "claude-sonnet"
-                            :tokens/input 100 :tokens/output 50
-                            :cost/estimate-usd 0.002 :elapsed-ms 400}
-                           {:usage/event :tool :tool/ms 25}]))
-          (let [r (blood/run-blood-usage-stats-tool {:path p :bin missing-bin})]
-            (is (= :ok (:status r)))
-            (is (= "blood_usage_stats" (:tool/name r)))
-            (is (= :babashka (:engine r)))
-            (is (= 2 (get-in r [:data :records])))
-            (is (= 1 (get-in r [:data :turn_records])))
-            (is (= 1 (get-in r [:data :tool_records])))
-            (is (= 150 (get-in r [:data :total_tokens])))
-            (is (str/includes? (:summary r) "blood-usage-stats"))))))))
-
 ;; --- blood_shell_lexer ------------------------------------------------------
 
 (deftest blood-shell-lexer-handler-validates-and-executes-live
@@ -253,7 +216,6 @@
   (testing "all four are denied as :dormant when not opted in"
     (doseq [[tname args] [["blood_coords" {:brain_dir "/tmp" :repo_root "/tmp"}]
                           ["blood_file_search" {:dir "/tmp" :pattern "x"}]
-                          ["blood_usage_stats" {}]
                           ["blood_shell_lexer" {:command "echo ok"}]
                           ["blood_unison_repl" {:code "(+ 40 2)"}]]]
       (let [r (tool/handle-tool-request {:tool/name tname
@@ -263,22 +225,19 @@
         (is (= :denied (:status r)) (str tname " must be denied when dormant"))
         (is (= :dormant (:denial/source r)))
         (is (false? (:executed? r))))))
-  (testing "all four execute via tool/handle-tool-request under :tools/enable-optional :all"
+  (testing "all three execute via tool/handle-tool-request under :tools/enable-optional :all"
     (let [cfg {:tools/enable-optional :all}]
       (with-tmp-dir
         (fn [dir]
           (let [brain (str (fs/path dir "brain"))
-                repo (str (fs/path dir "repo"))
-                usage-p (str (fs/path dir "usage.edn"))]
+                repo (str (fs/path dir "repo"))]
             (fs/create-dirs brain)
             (fs/create-dirs repo)
             (spit (str (fs/path repo "a.clj")) "(ns a)\n")
             (spit (str (fs/path brain "b.md")) "ref a.clj:L1\n")
-            (spit usage-p (pr-str [{:provider :openai :model "gpt" :tokens/input 10 :tokens/output 5}]))
             (doseq [[tname args]
                     [["blood_coords" {:brain_dir brain :repo_root repo}]
                      ["blood_file_search" {:dir repo :pattern "ns a"}]
-                     ["blood_usage_stats" {:path usage-p}]
                      ["blood_shell_lexer" {:command "ls -la | head -n 5"}]]]
               (let [r (tool/handle-tool-request {:tool/name tname
                                                  :tool/args args

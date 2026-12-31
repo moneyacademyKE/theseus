@@ -1,5 +1,5 @@
 (ns bb-agent.blood-marrow-wire-test
-  "Tests for `bb blood:repl` -> `bloodunison marrow` delegation and legacy fallback."
+  "Tests for `bb blood:repl` -> `bloodunison marrow` delegation (Marrow is the sole Blood REPL)."
   (:require [babashka.process :as p]
             [bb-agent.blood-marrow :as marrow]
             [bb-agent.test-support :as sup]
@@ -51,7 +51,6 @@
 (deftest bb-edn-blood-repl-wiring-test
   (let [src (slurp "bb.edn")]
     (is (str/includes? src "[bb-agent.blood-marrow :as marrow]"))
-    (is (str/includes? src "(marrow/should-delegate?)"))
     (is (str/includes? src "(marrow/exec! args)"))
     (is (not (str/includes? src "bb-agent.bloodbender")))))
 

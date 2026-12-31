@@ -494,92 +494,10 @@
                                    (some #{"--include-scan"} args) (assoc :include-scan? true)
                                    (some #{"--include-brain"} args) (assoc :include-brain? true))]
                         (println (bench/format-comparison (bench/compare-hybrid! opts))))}
-   blood:repl {:doc "Blood REPL: delegates to Marrow (`bloodunison marrow`) when installed, falling back to built-in Blood REPL when absent or when BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION / BLOOD_REPL_LEGACY are set. Usage: bb blood:repl [\"1 + 2\" | --version | --json | -e EXPR]"
-               :requires ([bb-agent.blood-repl :as repl]
-                          [bb-agent.blood-repl-history :as hist]
-                          [bb-agent.blood-marrow :as marrow]
-                          [clojure.string :as str])
+   blood:repl {:doc "Blood REPL powered by Marrow (`bloodunison marrow`). Usage: bb blood:repl [\"1 + 2\" | --version | --json | -e EXPR]"
+               :requires ([bb-agent.blood-marrow :as marrow])
                :task (let [args (remove #{"--"} *command-line-args*)]
-                       (if (marrow/should-delegate?)
-                         (System/exit (marrow/exec! args))
-                         (let [home (or (System/getenv "HOME") (System/getProperty "user.home"))
-                           history-path (or (System/getenv "BLOOD_REPL_HISTORY")
-                                            (str home "/.theseus/blood_repl.history"))
-                           session-path (or (System/getenv "BLOOD_REPL_SESSION")
-                                            (str home "/.theseus/blood_repl_session.edn"))
-                           recent-limit 20
-                           show (fn [r]
-                                  (print (:out r))
-                                  (when-not (str/blank? (:err r))
-                                    (binding [*out* *err*] (println (:err r)))))
-                           command-of (fn [line]
-                                        (let [t (str/trim (str (or line "")))]
-                                          (when (or (str/starts-with? t ":")
-                                                    (str/starts-with? t "/"))
-                                            (str/lower-case (str/trim (subs t 1))))))
-                           defs-of (fn [s] (vec (or (:defs s) [])))
-                           changed? (fn [before after]
-                                      (or (not= (defs-of before) (defs-of after))
-                                          (not= (:engine before) (:engine after))))
-                           persist (fn [s]
-                                     (try
-                                       (hist/save-session! session-path s)
-                                       {:ok? true :err ""}
-                                       (catch Exception e
-                                         {:ok? false :err (str "Session save failed: " (ex-message e))})))
-                           remember (fn [line]
-                                      (try
-                                        (hist/append-history! history-path line {})
-                                        {:ok? true :err ""}
-                                        (catch Exception e
-                                          {:ok? false :err (str "History append failed: " (ex-message e))})))
-                           load-session (fn []
-                                          (let [s (hist/load-session session-path)]
-                                            (cond-> (repl/new-session)
-                                              s (assoc :defs (defs-of s))
-                                              (and s (contains? repl/engines (:engine s)))
-                                              (assoc :engine (:engine s)))))
-                           history-text (fn []
-                                          (let [entries (vec (take-last recent-limit (hist/load-history history-path)))]
-                                            (if (seq entries)
-                                              (str/join "\n" (map-indexed (fn [i e] (str "[" (inc i) "] " e)) entries))
-                                              "No history yet.")))
-                           dispatch (fn [session line]
-                                      (let [cmd (command-of line)]
-                                        (cond
-                                          (= cmd "history") {:ok? true :command :history :session session
-                                                             :out (history-text) :err ""}
-                                          (= cmd "save") (let [r (persist session)]
-                                                          {:ok? (:ok? r) :command :save :session session
-                                                           :out (if (:ok? r) (str "Session saved: " session-path) "")
-                                                           :err (:err r)})
-                                          :else (repl/handle-command! session line))))
-                           run-line (fn [session line]
-                                      (let [r (dispatch session line)
-                                            next-session (or (:session r) session)
-                                            saved (when (changed? session next-session)
-                                                    (persist next-session))
-                                            noted (remember line)]
-                                        (show r)
-                                        (doseq [m [saved noted]]
-                                          (when (and m (not (:ok? m)))
-                                            (binding [*out* *err*] (println (:err m)))))
-                                        [next-session (boolean (:ok? r))]))]
-                       (if (seq args)
-                         (let [session (load-session)
-                               r (dispatch session (str/join " " args))
-                               next-session (or (:session r) session)]
-                           (show r)
-                           (when (changed? session next-session)
-                             (persist next-session))
-                           (when-not (:ok? r) (System/exit 1)))
-                         (loop [session (load-session)]
-                           (when-let [line (read-line)]
-                             (if (str/blank? line)
-                               (recur session)
-                               (let [[next-session ok?] (run-line session line)]
-                                 (when-not ok? (System/exit 1))
-                                 (recur next-session)))))))))}
+                       (System/exit (marrow/exec! args)))}
    blood:nrepl {:doc "Start a bencode-over-TCP nREPL server backed by persistent `bloodunison marrow --json` sessions. Usage: bb blood:nrepl [port] (default 7890; writes .marrow-nrepl-port)"
                 :requires ([bb-agent.blood-marrow-nrepl :as marrow-nrepl])
                 :task (apply marrow-nrepl/-main *command-line-args*)}
@@ -664,14 +582,6 @@
                                  r (bfs/search! dir pat opts)]
                              (println (bfs/format-results r))
                              (when-not (:ok? r) (System/exit 1)))))}
-   blood:stats {:doc "Single-pass usage.edn telemetry aggregator using native Blood blood-usage-stats (graceful Babashka fallback). Usage: bb blood:stats [usage.edn-path]"
-                :requires ([bb-agent.blood-usage-stats :as bus]
-                           [bb-agent.config :as config])
-                :task (let [path (or (first (remove #{"--"} *command-line-args*))
-                                     (str (config/home) "/state/usage.edn"))
-                            r (bus/aggregate! path)]
-                        (println (bus/format-summary r))
-                        (when-not (:ok? r) (System/exit 1)))}
    blood:lex {:doc "Shell command lexical tokenizer, segmenter & safety flagger using native Blood blood-shell-lexer (graceful Babashka fallback). Usage: bb blood:lex <command-string>"
               :requires ([bb-agent.blood-shell-lexer :as bsl]
                          [clojure.string :as str])

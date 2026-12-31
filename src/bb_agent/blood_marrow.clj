@@ -1,9 +1,7 @@
 (ns bb-agent.blood-marrow
   "Thin delegation seam from `bb blood:repl` to `bloodunison marrow`
-   (`~/.local/bin/bloodunison`), preserving graceful fallback to
-   `bb-agent.blood-repl` when `bloodunison` is absent or when legacy
-   `BLOOD_REPL_HISTORY` / `BLOOD_REPL_SESSION` / `BLOOD_REPL_LEGACY`
-   overrides are set."
+   (`~/.local/bin/bloodunison`). Legacy `bb-agent.blood-repl` fallback is
+   retired; Marrow is the sole Blood REPL."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.string :as str]))

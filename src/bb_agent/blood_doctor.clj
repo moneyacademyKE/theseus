@@ -26,7 +26,6 @@
             [bb-agent.blood-session-scan :as session-scan]
             [bb-agent.blood-shell-lexer :as shell-lexer]
             [bb-agent.blood-unison :as unison]
-            [bb-agent.blood-usage-stats :as usage-stats]
             [clojure.string :as str]))
 
 (def ^:private ns-per-ms 1e6)
@@ -155,8 +154,7 @@
   "The checks doctor! runs when :probes is not supplied: an identity ping per
   binary plus one real feature verb, formula presets, on the store. Each row is
   {:label :available :probe}; :bankai, :unison, :scan, :brain, :codegraph,
-  :coords, :file-search, :usage-stats, and :shell-lexer in opts are forwarded as
-  run opts.
+  :coords, :file-search, and :shell-lexer in opts are forwarded as run opts.
 
   Opt-in kernel probes:
     :include-scan?        blood-session-scan
@@ -164,9 +162,8 @@
     :include-codegraph?   blood-codegraph
     :include-coords?      blood-coords
     :include-file-search? blood-file-search
-    :include-usage-stats? blood-usage-stats
     :include-shell-lexer? blood-shell-lexer
-    :include-all-kernels? enables all seven native kernel probes (9 binaries total)
+    :include-all-kernels? enables all six native kernel probes (8 binaries total)
 
   All kernel probes are opt-in, so the default set stays the three probes above."
   [opts]
@@ -203,10 +200,6 @@
       (or all? (:include-file-search? opts))
       (conj (kernel-probe "blood-file-search version"
                           file-search/available? file-search/resolve-bin (:file-search opts) file-search/resolve-info))
-
-      (or all? (:include-usage-stats? opts))
-      (conj (kernel-probe "blood-usage-stats version"
-                          usage-stats/available? usage-stats/resolve-bin (:usage-stats opts) usage-stats/resolve-info))
 
       (or all? (:include-shell-lexer? opts))
       (conj (kernel-probe "blood-shell-lexer version"
@@ -293,7 +286,7 @@
   "The operator health report for the Babashka x Blood hybrid.
 
   Opts: :bankai and :unison (plus per-kernel opts :scan, :brain, :codegraph,
-  :coords, :file-search, :usage-stats, :shell-lexer and their :include-*? /
+  :coords, :file-search, :shell-lexer and their :include-*? /
   :include-all-kernels? flags), run opts forwarded to each adapter; :probes, a
   seq of {:label :available :probe} replacing default-probes entirely - that is
   the test seam and the extension point for another binary; :baseline?, when

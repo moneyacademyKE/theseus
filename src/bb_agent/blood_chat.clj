@@ -3,9 +3,9 @@
 
   One concern: turn one chat line into plain text. The heavy lifting stays in
   bb-agent.blood-doctor, bb-agent.blood-bankai, bb-agent.blood-unison,
-  bb-agent.blood-repl, and the native Blood kernel adapters; this namespace
-  only parses the line, picks the delegate, and renders the receipt as
-  something a human can read on a phone.
+  bb-agent.blood-marrow-session, and the native Blood kernel adapters; this
+  namespace only parses the line, picks the delegate, and renders the receipt
+  as something a human can read on a phone.
 
   Parsing is pure (parse-command), rendering is total (handle-command! never
   throws), and every delegate is reached through a plain var so tests can
@@ -18,12 +18,11 @@
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-file-search :as bsearch]
             [bb-agent.blood-health-watch :as watch]
-            [bb-agent.blood-repl :as repl]
+            [bb-agent.blood-marrow-session :as marrow-session]
             [bb-agent.blood-session-scan :as bscan]
             [bb-agent.blood-shell-lexer :as blex]
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-unison-repl :as unison-repl]
-            [bb-agent.blood-usage-stats :as bstats]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -70,7 +69,6 @@
     :brain     `/blood brain <query>`            (:query holds the whole remainder)
     :coords    `/blood coords [brain] [repo]`    (:brain-dir and :repo-root, nil when absent)
     :search    `/blood search <dir> <pattern>`   (:dir first token, :pattern remainder)
-    :stats     `/blood stats [usage-path]`       (:path is the target, nil when absent)
     :lex       `/blood lex <cmd>`                (:cmd holds the whole remainder)
     :unknown   a subcommand we do not own (:subcommand holds it)
     :not-blood the line is not a /blood command at all
@@ -116,9 +114,6 @@
                              {:command :search
                               :dir dir
                               :pattern (str/trim (or pat ""))})
-          (= "stats" sub) {:command :stats
-                           :path (first more)
-                           :args (vec (rest more))}
           (= "lex" sub) {:command :lex
                          :cmd (str/trim (subs tail (count raw-sub)))}
           :else {:command :unknown :subcommand sub :args (vec more)})))))
@@ -138,8 +133,8 @@
     "  /blood bankai <args...>            run the bloodbankai task-store binary"
     "  /blood unison <args...>            run the bloodunison compiler bridge"
     "  /blood unison-repl <expr>          evaluate expression(s) in the bloodunison NDJSON REPL"
-    "  /blood repl <expr>                 evaluate a Blood expression; the session persists"
-    "                                     meta: :defs :reset :vm :native :help"
+    "  /blood repl <expr>                 evaluate a Blood expression in a persistent Marrow session"
+    "                                     meta: :doc :where :callers :xray :load :break :fork :back :reset :help"
     "  /blood sync [--apply]              sync Beads tasks into the BloodBankai store"
     "  /blood watch [--save]              latency-drift watch against the saved baseline"
     "  /blood scan [path]                 forensic counts over session .edn logs"
@@ -148,7 +143,6 @@
     "                                     (default: <theseus home>/brain)"
     "  /blood coords [brain] [repo]       audit brain markdown file:line coordinates"
     "  /blood search <dir> <pattern>      fast literal search over workspace files"
-    "  /blood stats [usage-path]          aggregate usage.edn token/cost telemetry"
     "  /blood lex <cmd>                   lex shell command into tokens, segments & safety flags"
     "  /blood help                        show this message"
     ""
@@ -157,8 +151,8 @@
     "  /blood bankai list --human"
     "  /blood unison version"
     "  /blood unison-repl (+ 40 2)"
-    "  /blood repl assert triple(4) == 12"
-    "  /blood repl :defs"
+    "  /blood repl 1 + 2"
+    "  /blood repl :doc main"
     "  /blood sync"
     "  /blood sync --apply"
     "  /blood watch"
@@ -168,7 +162,6 @@
     "  /blood brain task plane"
     "  /blood coords"
     "  /blood search src blood-coords"
-    "  /blood stats"
     "  /blood lex git status | wc -l"]))
 
 ;; ---------------------------------------------------------------------------
@@ -349,45 +342,38 @@
 
                   :else "blood unison-repl failed")))))))
 
-(defn- repl-session
-  "Resolve the REPL session.
-
-  An atom is dereferenced (and written back after a run, so definitions
-  persist), a map is used as it stands, and nothing at all means a fresh
-  session."
+(defn- repl-opts
+  "Build options for `bb-agent.blood-marrow-session/eval!`, forwarding `:repl`
+  opts and pinning `:session-id` when provided."
   [opts]
-  (let [rs (:repl-session opts)]
-    (cond
-      (instance? clojure.lang.Atom rs)
-      {:atom rs :session (or @rs (repl/new-session {}))}
-
-      (map? rs)
-      {:atom nil :session rs}
-
-      :else
-      {:atom nil :session (repl/new-session {})})))
+  (let [base (if (map? (:repl opts)) (:repl opts) {})
+        sid (or (non-blank (:session-id base))
+                (non-blank (:session-id opts))
+                (when (string? (:repl-session opts))
+                  (non-blank (:repl-session opts))))]
+    (cond-> base
+      sid (assoc :session-id sid))))
 
 (defn- repl-text [parsed opts]
   (let [expr (str (:expr parsed))]
     (if (str/blank? expr)
       (str "Usage: /blood repl <expr>\n"
-           "Example: /blood repl assert triple(4) == 12")
+           "Example: /blood repl 1 + 2")
       (safe "blood repl"
             (fn []
-              (let [{:keys [atom session]} (repl-session opts)
-                    receipt (repl/handle-command! session expr (or (:repl opts) {}))]
-                (when (and atom (some? (:session receipt)))
-                  (reset! atom (:session receipt)))
-                (let [out (str/trim (str (:out receipt)))
-                      err (str/trim (str (:err receipt)))]
-                  (cond
-                    (:ok? receipt) (if (str/blank? out) "(no output)" out)
-                    (= :binary-missing (:error receipt))
-                    (str "blood binary not found"
-                         (when-not (str/blank? err) (str ": " err))
-                         ". Install it, or point the environment at it.")
-                    (not (str/blank? err)) err
-                    :else "blood repl failed"))))))))
+              (let [receipt (marrow-session/eval! expr (repl-opts opts))
+                    out (str/trim (str (:output receipt)))
+                    err-msg (or (non-blank (str/trim (str (:err receipt))))
+                                (when (string? (:error receipt))
+                                  (non-blank (str/trim (:error receipt)))))]
+                (cond
+                  (:ok? receipt) (if (str/blank? out) "(no output)" out)
+                  (= :binary-missing (:error receipt))
+                  (str "bloodunison binary not found"
+                       (when err-msg (str ": " err-msg))
+                       ". Install it, or point the environment at it.")
+                  err-msg err-msg
+                  :else "blood repl failed")))))))
 
 (defn- watch-baseline-path
   "The baseline file for the health watch via the shared resolver:
@@ -500,19 +486,6 @@
                                 (merge {:limit (or (:search-limit opts) 20)}
                                        (:search opts)))))))))
 
-(defn- stats-target
-  "Resolve what /blood stats reads: explicit path > :usage-path > <home>/state/usage.edn."
-  [parsed opts]
-  (or (non-blank (:path parsed))
-      (non-blank (:usage-path opts))
-      (str (config/home) "/state/usage.edn")))
-
-(defn- stats-text [parsed opts]
-  (safe "blood stats"
-        (fn []
-          (bstats/format-summary
-           (bstats/aggregate! (stats-target parsed opts) (or (:stats opts) {}))))))
-
 (defn- lex-text [parsed opts]
   (let [cmd (str (:cmd parsed))]
     (if (str/blank? cmd)
@@ -535,10 +508,10 @@
 
   opts:
 
-    :repl-session     an atom holding a Blood REPL session, or a session map
+    :session-id       chat session id forwarded to bb-agent.blood-marrow-session
     :bankai           run opts forwarded to bb-agent.blood-bankai
     :unison           run opts forwarded to bb-agent.blood-unison
-    :repl             run opts forwarded to bb-agent.blood-repl
+    :repl             run opts forwarded to bb-agent.blood-marrow-session
     :doctor           run opts forwarded to bb-agent.blood-doctor
     :beads            the Beads beads to sync (default: none)
     :sync             run opts forwarded to bb-agent.blood-bankai-sync; the
@@ -556,9 +529,6 @@
     :coords           run opts forwarded to bb-agent.blood-coords
     :search-limit     max matches for /blood search (default: 20)
     :search           run opts forwarded to bb-agent.blood-file-search
-    :usage-path       usage.edn path for /blood stats
-                      (default: <theseus home>/state/usage.edn)
-    :stats            run opts forwarded to bb-agent.blood-usage-stats
     :lex              run opts forwarded to bb-agent.blood-shell-lexer
 
   Returns a string, always. A missing binary, an unknown subcommand and a
@@ -583,6 +553,5 @@
       :brain (brain-text parsed opts)
       :coords (coords-text parsed opts)
       :search (search-text parsed opts)
-      :stats (stats-text parsed opts)
       :lex (lex-text parsed opts)
       (unknown-text parsed))))

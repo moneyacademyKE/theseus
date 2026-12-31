@@ -9,7 +9,7 @@
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-chat :as blood-chat]
             [bb-agent.blood-doctor :as doctor]
-            [bb-agent.blood-repl :as repl]
+            [bb-agent.blood-marrow-session :as marrow-session]
             [bb-agent.blood-unison :as unison]
             [bb-agent.telegram-intake :as intake]
             [clojure.string :as str]
@@ -46,7 +46,8 @@
                     (intake-run text {:operator? true}))]
         (is (= marker reply))
         (is (= text (first @seen)) "the raw line travels to the handler intact")
-        (is (true? (:operator? (second @seen))))))))
+        (is (true? (:operator? (second @seen))))
+        (is (= "s-blood" (:session-id (second @seen))))))))
 
 (deftest blood-doctor-never-spawns-a-binary
   (let [spawned (atom [])
@@ -60,7 +61,7 @@
                             unison/run-cmd! (fn [& _]
                                               (swap! spawned conj :unison)
                                               {})
-                            repl/handle-command! (fn [& _]
+                            marrow-session/eval! (fn [& _]
                                                    (swap! spawned conj :repl)
                                                    {})]
               (intake-run "/blood doctor" {:operator? true}))]
@@ -79,7 +80,7 @@
                             unison/run-cmd! (fn [& _]
                                               (swap! spawned conj :unison)
                                               {})
-                            repl/handle-command! (fn [& _]
+                            marrow-session/eval! (fn [& _]
                                                    (swap! spawned conj :repl)
                                                    {})]
               (intake-run "/blood help" {:operator? true}))]
@@ -96,7 +97,7 @@
             reply (with-redefs [blood-chat/handle-command! (fn [& _]
                                                             (reset! called true)
                                                             "LEAKED")
-                                repl/handle-command! (fn [& _]
+                                marrow-session/eval! (fn [& _]
                                                        (reset! called true)
                                                        {})
                                 bankai/run-cmd! (fn [& _]

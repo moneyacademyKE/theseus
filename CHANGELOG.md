@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.152.0 - 2026-12-31
+
+### Removed — Retire Legacy `blood_repl` (Consolidated onto Marrow) & Dead `blood_usage_stats` (ADR 0340)
+
+- **Retired legacy `blood_repl.clj` + `blood_repl_history.clj` & 3 test suites (`bb blood:repl` → Marrow-only).** Deleted the `~400 ms` temp-dir `blood eval` REPL fallback; `bb blood:repl`, `/blood repl` (`blood_chat.clj`, `telegram_intake.clj`), and Code Mode (`marrow-eval!`) now route exclusively through persistent warm Marrow (`blood_marrow.clj`, `blood_marrow_session.clj`, `blood_marrow_nrepl.clj`, `0.08 ms` warm eval).
+- **Retired dead `blood_usage_stats.clj` & `blood_usage_stats_test.clj`.** Removed `blood_usage_stats` LLM tool/schema (`tool/blood.clj`, `tool/blood_schema.clj`, `flow_orb.clj`), `usage-stats!` Code Mode helper (`blood_codemode.clj`), `/blood stats` (`blood_chat.clj`), `bb blood:stats` (`bb.edn`), and `blood_doctor`/`blood_bench`/`blood_health_watch` usage-stats probes (completing ADR 0335).
+- **Updated all integration & parity suites (`427/427` rostered, `0` never-run, `0` ghost, `0` run-but-not-required).**
+
 ## v2.151.0 - 2026-12-31
 
 ### Removed — Retire Unwired BloodUnison Policy Shadows & `go-sqlite3` Memory Pod (ADR 0339)

@@ -217,15 +217,15 @@
 
 (def ^:private forwarded-bool-keys
   [:include-scan? :include-brain? :include-codegraph? :include-coords?
-   :include-file-search? :include-usage-stats? :include-shell-lexer?
+   :include-file-search? :include-shell-lexer?
    :include-all-kernels?])
 
 (def ^:private forwarded-val-keys
   [:plan :bins
    :scan-bin :brain-bin :codegraph-bin :coords-bin
-   :file-search-bin :usage-stats-bin :shell-lexer-bin
+   :file-search-bin :shell-lexer-bin
    :scan-args :brain-args :codegraph-args :coords-args
-   :file-search-args :usage-stats-args :shell-lexer-args])
+   :file-search-args :shell-lexer-args])
 
 (defn- build-bench-opts [opts]
   (let [base {:n (long (or (:n opts) 5))}
@@ -249,9 +249,9 @@
   opts: :n (sample count, default 5), :plan / :bins (forwarded to
   blood-bench/compare-hybrid!), :include-scan? / :include-brain? /
   :include-codegraph? / :include-coords? / :include-file-search? /
-  :include-usage-stats? / :include-shell-lexer? / :include-all-kernels?
+  :include-shell-lexer? / :include-all-kernels?
   (forwarded opt-ins for the native kernels, so an operator can drift-watch
-  all 9 native Blood binaries), plus explicit `*-bin` and `*-args` overrides,
+  all 8 native Blood binaries), plus explicit `*-bin` and `*-args` overrides,
   :max-regression-pct (threshold, default 25.0), :update-baseline? (when true
   and the check is healthy, the current report replaces the baseline - a drifted
   baseline is never overwritten, or the drift would be forgotten). With none of

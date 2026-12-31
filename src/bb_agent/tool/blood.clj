@@ -23,7 +23,6 @@
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-unison-session :as unison-ses]
-            [bb-agent.blood-usage-stats :as blood-usage-stats]
             [bb-agent.config :as config]
             [bb-agent.tool.blood-schema :as blood-schema]
             [bb-agent.tool.common :as common]
@@ -559,53 +558,6 @@
                              (str "blood_file_search failed: " (or (ex-message e) (str e)))
                              {:executed? false :dir dir :pattern pattern})))))
 
-;; --- blood_usage_stats ------------------------------------------------------
-
-(def usage-stats-tool-name
-  "The name of the usage-stats aggregation tool."
-  blood-schema/usage-stats-tool-name)
-
-(defn default-usage-path
-  "The `usage.edn` file read when the request names no `:path`: the Theseus
-  data home's `state/usage.edn`."
-  []
-  (str (config/home) "/state/usage.edn"))
-
-(defn- usage-stats-error
-  [path r]
-  (let [error (:error r)]
-    (common/error-result usage-stats-tool-name
-                         (str "blood_usage_stats failed: "
-                              (or (:err r) (some-> error name) "unknown error"))
-                         (cond-> {:path path
-                                  :engine (:engine r)
-                                  :error error}
-                           (= :binary-missing error) (assoc :executed? false)))))
-
-(defn run-blood-usage-stats-tool
-  "Tool handler for `blood_usage_stats`. Delegates to
-  `bb-agent.blood-usage-stats/aggregate!`.
-
-  Args: optional `:path` (defaults to Theseus `state/usage.edn`), optional
-  `:no_fallback`, `:bin`, and `:timeout`. Always returns a `common/ok-result`
-  or `common/error-result` — never throws."
-  [args]
-  (let [args (or args {})
-        path (or (first-present args [:path]) (default-usage-path))]
-    (try
-      (let [r (blood-usage-stats/aggregate! path (scan-opts args))]
-        (if (:ok? r)
-          (common/ok-result usage-stats-tool-name
-                            {:path path
-                             :engine (:engine r)
-                             :data (:data r)
-                             :summary (blood-usage-stats/format-summary r)})
-          (usage-stats-error path r)))
-      (catch Exception e
-        (common/error-result usage-stats-tool-name
-                             (str "blood_usage_stats failed: " (or (ex-message e) (str e)))
-                             {:executed? false :path path})))))
-
 ;; --- blood_shell_lexer ------------------------------------------------------
 
 (def shell-lexer-tool-name
@@ -768,6 +720,5 @@
   `blood_unison`."
   {"blood_coords" #'run-blood-coords-tool
    "blood_file_search" #'run-blood-file-search-tool
-   "blood_usage_stats" #'run-blood-usage-stats-tool
    "blood_shell_lexer" #'run-blood-shell-lexer-tool
    "blood_unison_repl" #'run-blood-unison-repl-tool})

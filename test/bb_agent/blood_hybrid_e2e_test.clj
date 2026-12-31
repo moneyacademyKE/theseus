@@ -40,7 +40,7 @@
             [bb-agent.blood-chat :as chat]
             [bb-agent.blood-codemode :as cm]
             [bb-agent.blood-doctor :as doctor]
-            [bb-agent.blood-repl :as brepl]
+            [bb-agent.blood-marrow-session :as marrow-session]
             [bb-agent.blood-session-scan :as bscan]
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-verify :as bv]
@@ -305,11 +305,11 @@
         (is (= 'bu-hash (:stub ((get m 'bu-hash) "42"))))
         (is (= 'bu-lsp (:stub ((get m 'bu-lsp) "a.blood"))))
         (is (= 'bu-verify (:stub ((get m 'bu-verify) "n" "src"))))))
-    (testing "the repl and doctor helpers reach their adapters"
-      (with-redefs [brepl/eval! (fn [& _] {:ok? true :stub 'brepl-eval!})
+    (testing "the marrow and doctor helpers reach their adapters"
+      (with-redefs [marrow-session/eval! (fn [& _] {:ok? true :stub 'marrow-eval!})
                     doctor/doctor! (fn [& _] {:ok? true :stub 'doctor!})]
-        (is (= 'brepl-eval!
-               (:stub ((get m 'brepl-eval!) {:engine :vm :defs []} "assert 1u64 == 1u64"))))
+        (is (= 'marrow-eval!
+               (:stub ((get m 'marrow-eval!) "1 + 2"))))
         (is (= 'doctor! (:stub ((get m 'doctor!)))))))))
 
 (deftest codemode-helpers-degrade-instead-of-throwing
@@ -329,9 +329,9 @@
         (let [r ((get m 'bu-hash) "1")]
           (is (false? (:ok? r)))
           (is (= :exception (:error r))))))
-    (testing "a throwing repl adapter becomes a value"
-      (with-redefs [brepl/eval! (fn [& _] (throw (ex-info "boom" {})))]
-        (let [r ((get m 'brepl-eval!) {:engine :vm :defs []} "assert 1u64 == 1u64")]
+    (testing "a throwing marrow adapter becomes a value"
+      (with-redefs [marrow-session/eval! (fn [& _] (throw (ex-info "boom" {})))]
+        (let [r ((get m 'marrow-eval!) "1 + 2")]
           (is (false? (:ok? r)))
           (is (= :exception (:error r))))))
     (testing "a throwing doctor adapter becomes a value"
@@ -396,8 +396,7 @@
   executable - the guard for every live assertion below."
   []
   (and (bankai/available? {})
-       (unison/available? {})
-       (brepl/available? {})))
+       (unison/available? {})))
 
 (defn- with-temp-workspace
   "Run `f` with a fresh throwaway workspace directory; the directory is
@@ -463,20 +462,10 @@
             (is (seq (filter :line (:diagnostics lsp-bad))))
             (is (not (:clean? lsp-bad)))))))))
 
-(deftest live-blood-repl-defines-then-asserts
+(deftest live-marrow-eval-succeeds
   (live (binaries-available?)
-    (let [session (brepl/new-session {})
-          defined (brepl/eval! session "pub fn triple(n: i64) -> i64 { n + n + n }")
-          next-session (:session defined)
-          asserted (brepl/eval! next-session "assert triple(4) == 12")]
-      (testing "the definition compiles"
-        (is (true? (:ok? defined))
-            (str "def eval failed: " (:err defined) (:out defined))))
-      (testing "the definition is kept in the session"
-        (is (= 1 (count (brepl/list-defs next-session)))))
-      (testing "the assertion holds against the definition"
-        (is (true? (:ok? asserted))
-            (str "assert eval failed: " (:err asserted) (:out asserted)))))))
+    (let [r (marrow-session/eval! "1 + 2")]
+      (is (true? (:ok? r)) (pr-str r)))))
 
 (deftest live-blood-doctor-reports-ok
   (live (binaries-available?)
@@ -540,11 +529,11 @@
 (deftest adapter-tools-are-advertised-optional-and-handled
   (let [advertised (blood-advertised-names)
         handled (all-handlers)]
-    (testing "the advertised blood tools are all nine, one handler each"
+    (testing "the advertised blood tools are all eight, one handler each"
       (is (= #{"blood_bankai" "blood_unison"
                "blood_session_scan" "blood_brain_search"
                "blood_coords" "blood_file_search"
-               "blood_usage_stats" "blood_shell_lexer"
+               "blood_shell_lexer"
                "blood_unison_repl"}
              advertised))
       (is (= advertised (set (keys handled)))))

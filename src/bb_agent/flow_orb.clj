@@ -77,7 +77,6 @@
    "blood_file_search"  :searching
    "blood_brain_search" :searching
    "blood_session_scan" :searching
-   "blood_usage_stats"  :searching
    "blood_coords"       :searching
    ;; wiring to something else: a peer agent, a job that has to be read back
    "a2a_task"      :connecting

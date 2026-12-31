@@ -283,9 +283,6 @@
             [bb-agent.blood-doctor-test]
             [bb-agent.blood-health-watch-test]
             [bb-agent.blood-hybrid-e2e-test]
-            [bb-agent.blood-repl-cli-test]
-            [bb-agent.blood-repl-history-test]
-            [bb-agent.blood-repl-test]
             [bb-agent.blood-sync-cli-test]
             [bb-agent.blood-tasks-wire-test]
             [bb-agent.blood-telegram-wiring-test]
@@ -330,7 +327,6 @@
             [bb-agent.blood-telegram-read-only-test]
             [bb-agent.blood-coords-test]
             [bb-agent.blood-file-search-test]
-            [bb-agent.blood-usage-stats-test]
             [bb-agent.blood-shell-lexer-test]
             [bb-agent.blood-fastpath-wiring-test]
             [bb-agent.reliability-sla-test]
@@ -653,9 +649,6 @@
                      'bb-agent.blood-doctor-test
                      'bb-agent.blood-health-watch-test
                      'bb-agent.blood-hybrid-e2e-test
-                     'bb-agent.blood-repl-cli-test
-                     'bb-agent.blood-repl-history-test
-                     'bb-agent.blood-repl-test
                      'bb-agent.blood-sync-cli-test
                      'bb-agent.blood-tasks-wire-test
                      'bb-agent.blood-telegram-wiring-test
@@ -702,7 +695,6 @@
                      'bb-agent.blood-marrow-wire-test
                      'bb-agent.blood-coords-test
                      'bb-agent.blood-file-search-test
-                     'bb-agent.blood-usage-stats-test
                      'bb-agent.blood-shell-lexer-test
                      'bb-agent.blood-fastpath-wiring-test
                      'bb-agent.blood-nine-kernel-parity-test

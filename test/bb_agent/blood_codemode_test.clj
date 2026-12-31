@@ -6,7 +6,6 @@
             [bb-agent.blood-unison :as unison]
             [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-verify :as bv]
-            [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]))
 
 (def expected-bindings
@@ -14,9 +13,9 @@
   '#{bbk-prime bbk-ready bbk-create! bbk-presets
      bbk-sync-plan bbk-sync!
      bu-eval bu-type bu-hash bu-lsp bu-verify bu-repl-eval! marrow-eval!
-     brepl-eval! doctor! watch!
+     doctor! watch!
      scan-sessions! search-brain!
-     audit-coords! search-files! usage-stats! lex-shell!
+     audit-coords! search-files! lex-shell!
      blooddb-context! blooddb-blame codegraph-context!
      helpers-doc})
 
@@ -114,17 +113,6 @@
     (with-redefs [bv/verify-snippet! (fn [n src opts] {:ok? true :name n :src src :opts opts})]
       (is (= {:ok? true :name "n" :src "src" :opts {}} (cm/bu-verify "n" "src"))))))
 
-(deftest repl-delegation-test
-  (with-redefs [brepl/eval! (fn [session expr opts] {:ok? true :session session :expr expr :opts opts})]
-    (testing "the session is handed to the adapter and back"
-      (is (= {:ok? true :session {:engine :vm :defs []}
-              :expr "assert 1u64 == 1u64" :opts {}}
-             (cm/brepl-eval! {:engine :vm :defs []} "assert 1u64 == 1u64"))))
-    (testing "the one-arity form starts a fresh session"
-      (let [r (cm/brepl-eval! "assert 1u64 == 1u64")]
-        (is (= :vm (:engine (:session r))))
-        (is (= [] (:defs (:session r))))))))
-
 (deftest doctor-delegation-test
   (with-redefs [doctor/doctor! (fn [opts] {:checks [] :total 0 :ok 0 :missing 0 :fail 0 :opts opts})]
     (is (= {:checks [] :total 0 :ok 0 :missing 0 :fail 0 :opts {:probes []}}
@@ -150,11 +138,6 @@
   (testing "a throwing verification adapter becomes a failure receipt"
     (with-redefs [bv/content-hash (fn [_ _] (throw (ex-info "boom" {})))]
       (let [r (cm/bu-hash "1")]
-        (is (false? (:ok? r)))
-        (is (= :exception (:error r))))))
-  (testing "a throwing repl adapter becomes a failure receipt"
-    (with-redefs [brepl/eval! (fn [_ _ _] (throw (ex-info "boom" {})))]
-      (let [r (cm/brepl-eval! "assert 1u64 == 1u64")]
         (is (false? (:ok? r)))
         (is (= :exception (:error r))))))
   (testing "a throwing unison-repl adapter becomes a failure receipt"

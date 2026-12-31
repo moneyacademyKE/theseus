@@ -7,7 +7,7 @@
   (:require [bb-agent.blood-bankai :as bankai]
             [bb-agent.blood-chat :as chat]
             [bb-agent.blood-doctor :as doctor]
-            [bb-agent.blood-repl :as repl]
+            [bb-agent.blood-marrow-session :as marrow-session]
             [bb-agent.blood-unison :as unison]
             [clojure.string :as str]
             [clojure.test :as t :refer [deftest is testing]]))
@@ -57,11 +57,11 @@
       [(chat/handle-command! text opts) @seen])))
 
 (defn- repl-says
-  "Run the handler with a fake repl engine; returns [text args-seen]."
+  "Run the handler with a fake Marrow session evaluator; returns [text args-seen]."
   [receipt text opts]
   (let [seen (atom nil)]
-    (with-redefs [repl/handle-command! (fn [s expr o]
-                                         (reset! seen [s expr o])
+    (with-redefs [marrow-session/eval! (fn [expr o]
+                                         (reset! seen [expr o])
                                          receipt)]
       [(chat/handle-command! text opts) @seen])))
 
@@ -95,6 +95,10 @@
     (let [parsed (chat/parse-command "/blood nope now")]
       (is (= :unknown (:command parsed)))
       (is (= "nope" (:subcommand parsed)))))
+  (testing "retired /blood stats subcommand is rejected as unknown (ADR 0335)"
+    (let [parsed (chat/parse-command "/blood stats")]
+      (is (= :unknown (:command parsed)))
+      (is (= "stats" (:subcommand parsed)))))
   (testing "lines that are not /blood commands are refused"
     (is (= :not-blood (:command (chat/parse-command "hello"))))
     (is (= :not-blood (:command (chat/parse-command "/bloodx doctor"))))
@@ -236,42 +240,36 @@
         (is (false? @called))))))
 
 ;; ---------------------------------------------------------------------------
-;; handle-command!: repl
+;; handle-command!: repl (Marrow session)
 ;; ---------------------------------------------------------------------------
 
-(deftest repl-uses-the-session-atom-and-writes-it-back
-  (let [session (atom {:engine :vm :defs []})
-        [out seen] (repl-says {:ok? true :command :eval
-                               :session {:engine :vm :defs ["pub fn f() {}"]}
-                               :out "42" :err ""}
-                              "/blood repl assert triple(4) == 12"
-                              {:repl-session session})]
+(deftest repl-forwards-expression-session-id-and-opts
+  (let [[out seen] (repl-says {:ok? true :output "42" :error "" :prompt "marrow>" :escrow 0 :ms 1.0}
+                              "/blood repl 40 + 2"
+                              {:session-id "chat-99" :repl {:timeout-ms 5000}})]
     (is (= "42" out))
-    (is (= {:engine :vm :defs []} (first seen)))
-    (is (= "assert triple(4) == 12" (second seen)))
-    (is (= {:engine :vm :defs ["pub fn f() {}"]} @session))))
+    (is (= "40 + 2" (first seen)))
+    (is (= {:timeout-ms 5000 :session-id "chat-99"} (second seen)))))
 
-(deftest repl-accepts-a-plain-session-value
-  (let [sess {:engine :native :defs ["pub fn g() {}"]}
-        [out seen] (repl-says {:ok? true :session sess :out "hi" :err ""}
+(deftest repl-accepts-a-string-repl-session-fallback
+  (let [[out seen] (repl-says {:ok? true :output "hi" :error "" :prompt "marrow>" :escrow 0 :ms 1.0}
                               "/blood repl 1 + 1"
-                              {:repl-session sess})]
+                              {:repl-session "legacy-sid"})]
     (is (= "hi" out))
-    (is (= sess (first seen)))))
+    (is (= {:session-id "legacy-sid"} (second seen)))))
 
 (deftest repl-failure-shows-the-error
-  (let [out (repl-says {:ok? false :session {:engine :vm :defs []}
-                         :out "" :err "type mismatch"}
-                        "/blood repl 1" {})]
+  (let [[out _] (repl-says {:ok? false :output "" :error "type mismatch" :prompt "marrow>" :escrow 0 :ms 1.0}
+                           "/blood repl 1" {})]
     (is (str/includes? out "type mismatch"))))
 
 (deftest repl-missing-binary-is-a-graceful-sentence
-  (let [out (repl-says {:ok? false :error :binary-missing
-                         :session {:engine :vm :defs []} :out ""
-                         :err "blood binary not found: /nope/blood"}
-                        "/blood repl 1" {})]
+  (let [[out _] (repl-says {:ok? false :error :binary-missing
+                            :err "binary not found: /nope/bloodunison"
+                            :output "" :prompt "" :escrow 0 :ms 0.0}
+                           "/blood repl 1" {})]
     (is (str/includes? out "not found"))
-    (is (str/includes? out "/nope/blood"))
+    (is (str/includes? out "/nope/bloodunison"))
     (is (not (str/includes? out "Exception")))))
 
 (deftest repl-keeps-the-expression-when-the-subcommand-is-shouted
@@ -280,12 +278,12 @@
 
 (deftest repl-without-an-expression-never-evaluates
   (let [called (atom false)]
-    (with-redefs [repl/handle-command! (fn [& _] (reset! called true) {})]
+    (with-redefs [marrow-session/eval! (fn [& _] (reset! called true) {})]
       (let [out (chat/handle-command! "/blood repl" {})]
         (is (str/includes? out "/blood repl"))
         (is (false? @called))))))
 
 (deftest repl-survives-a-throwing-engine
-  (let [out (with-redefs [repl/handle-command! (fn [& _] (throw (ex-info "engine died" {})))]
+  (let [out (with-redefs [marrow-session/eval! (fn [& _] (throw (ex-info "engine died" {})))]
               (chat/handle-command! "/blood repl 1" {}))]
     (is (str/includes? out "engine died"))))

@@ -439,10 +439,6 @@
     :budget :stats :usage :plan :goal-retired :codemode :zine :skills :autonomy :help
     :beads :blood})
 
-;; One Blood REPL atom per chat session, so `/blood repl` keeps its
-;; definitions between messages.
-(defonce ^:private blood-repl-sessions (atom {}))
-
 (def ^:private blood-mutating-subcommands
   "Blood subcommands that run code or write to a store. Everything else —
    help, doctor, scan, brain, and a bare latency watch — is a read."
@@ -461,19 +457,6 @@
   [parsed]
   (or (contains? blood-mutating-subcommands (:command parsed))
       (and (= :watch (:command parsed)) (true? (:save? parsed)))))
-
-(defn- blood-repl-session
-  "The Blood REPL session atom for one chat session, or nil when the
-   session has no id to key it by."
-  [session-id]
-  (when (and (string? session-id) (not (str/blank? session-id)))
-    (or (get @blood-repl-sessions session-id)
-        (get (swap! blood-repl-sessions
-                    (fn [m]
-                      (if (contains? m session-id)
-                        m
-                        (assoc m session-id (atom nil)))))
-             session-id))))
 
 (defn handle-chat-command
   "Answer a chat command without an LLM turn. Public: shared verbatim
@@ -520,7 +503,7 @@
                "🔒 Operator only: this command modifies state or configuration."
                (blood-chat/handle-command! text
                                           {:operator? operator?
-                                           :repl-session (blood-repl-session session-id)})))
+                                           :session-id session-id})))
     :modes (modes/format-modes-list session-id)
     :mode (let [arg (str/trim (str/replace (str (or text "")) #"^/mode(?:@\S+)?\s*" ""))]
             (if (str/blank? arg)

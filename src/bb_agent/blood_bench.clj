@@ -3,7 +3,7 @@
   Blood kernels.
 
   `theseus` is a Babashka-hosted binary: every invocation pays the bb/JVM
-  startup tax. `bloodbankai`, `bloodunison`, and the seven native Blood kernels
+  startup tax. `bloodbankai`, `bloodunison`, and the six native Blood kernels
   are compiled native binaries and do not. This namespace measures that
   difference as wall-clock samples on one machine - a number, not a claim.
 
@@ -18,7 +18,6 @@
     bench-codegraph!     cold-start of blood-codegraph
     bench-coords!        cold-start of blood-coords
     bench-file-search!   cold-start of blood-file-search
-    bench-usage-stats!   cold-start of blood-usage-stats
     bench-shell-lexer!   cold-start of blood-shell-lexer
     format-comparison  plain-text table with speedup vs theseus"
   (:require [babashka.fs :as fs]
@@ -29,7 +28,6 @@
             [bb-agent.blood-file-search :as bsearch]
             [bb-agent.blood-session-scan :as bscan]
             [bb-agent.blood-shell-lexer :as blex]
-            [bb-agent.blood-usage-stats :as bstats]
             [clojure.string :as str]))
 
 (def default-timeout-ms
@@ -241,22 +239,6 @@
   ([opts]
    (bench-kernel! "blood-file-search" bench-file-search-bin :file-search-args default-file-search-args opts)))
 
-(def default-usage-stats-args
-  "Cold-start probe for the native Blood usage stats aggregator kernel."
-  ["--version"])
-
-(defn bench-usage-stats-bin
-  "Resolve the blood-usage-stats binary: (:usage-stats-bin opts) when non-blank, else
-  blood-usage-stats/resolve-bin ($BLOOD_USAGE_STATS_BIN > ~/.local/bin/blood-usage-stats)."
-  [opts]
-  (resolve-kernel-bin opts :usage-stats-bin bstats/resolve-bin))
-
-(defn bench-usage-stats!
-  "Cold-start benchmark of the native Blood `blood-usage-stats` binary."
-  ([] (bench-usage-stats! {}))
-  ([opts]
-   (bench-kernel! "blood-usage-stats" bench-usage-stats-bin :usage-stats-args default-usage-stats-args opts)))
-
 (def default-shell-lexer-args
   "Cold-start probe for the native Blood shell lexer kernel."
   ["--version"])
@@ -287,9 +269,8 @@
     :include-codegraph?   (honouring :codegraph-bin / :codegraph-args)
     :include-coords?      (honouring :coords-bin / :coords-args)
     :include-file-search? (honouring :file-search-bin / :file-search-args)
-    :include-usage-stats? (honouring :usage-stats-bin / :usage-stats-args)
     :include-shell-lexer? (honouring :shell-lexer-bin / :shell-lexer-args)
-    :include-all-kernels? (enables all seven native kernels -> 10 rows total)
+    :include-all-kernels? (enables all six native kernels -> 9 rows total)
 
   All kernel rows are opt-in, so the default plan stays the three rows above.
   Returns a vector of bench-binary! maps in plan order."
@@ -313,7 +294,6 @@
        (or all? (:include-codegraph? opts)) (conj (bench-codegraph! kopts))
        (or all? (:include-coords? opts)) (conj (bench-coords! kopts))
        (or all? (:include-file-search? opts)) (conj (bench-file-search! kopts))
-       (or all? (:include-usage-stats? opts)) (conj (bench-usage-stats! kopts))
        (or all? (:include-shell-lexer? opts)) (conj (bench-shell-lexer! kopts))))))
 
 (defn- fmt-ms [d]

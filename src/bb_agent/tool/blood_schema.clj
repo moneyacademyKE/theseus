@@ -390,36 +390,6 @@
                  :description "Timeout in milliseconds for the native search call."}}
      :required ["dir" "pattern"]}}})
 
-(def usage-stats-tool-name
-  "The name of the usage-stats aggregation tool this module describes."
-  "blood_usage_stats")
-
-(def usage-stats-definition
-  "OpenAI-compatible tool schema for `blood_usage_stats`.
-
-  Aggregates `usage.edn` records into token, cost, elapsed-ms, and
-  per-provider/per-model summaries using the native `blood-usage-stats`
-  kernel with a pure Babashka fallback."
-  {:type "function"
-   :function
-   {:name usage-stats-tool-name
-    :description (str "Aggregate Theseus usage.edn records into token counts, "
-                      "estimated USD cost, elapsed milliseconds, and per-provider / "
-                      "per-model breakdowns. Uses the native Blood blood-usage-stats "
-                      "kernel when installed and falls back to pure Babashka otherwise.")
-    :parameters
-    {:type "object"
-     :properties
-     {"path" {:type "string"
-              :description "Path to a usage.edn file. Defaults to the Theseus state/usage.edn file."}
-      "no_fallback" {:type "boolean"
-                     :description "Fail instead of falling back to the pure Babashka aggregator when the native blood-usage-stats binary is absent."}
-      "bin" {:type "string"
-             :description "Path to the blood-usage-stats binary. Defaults to $BLOOD_USAGE_STATS_BIN, then the native install."}
-      "timeout" {:type "integer"
-                 :description "Timeout in milliseconds for the native aggregation call."}}
-     :required []}}})
-
 (def shell-lexer-tool-name
   "The name of the shell-lexer tool this module describes."
   "blood_shell_lexer")
@@ -487,11 +457,10 @@
 
 (def tier1-definitions
   "OpenAI-compatible tool schemas for the Tier-1 native Blood tools:
-  `blood_coords`, `blood_file_search`, `blood_usage_stats`,
-  `blood_shell_lexer`, and `blood_unison_repl`."
+  `blood_coords`, `blood_file_search`, `blood_shell_lexer`, and
+  `blood_unison_repl`."
   [coords-definition
    file-search-definition
-   usage-stats-definition
    shell-lexer-definition
    unison-repl-definition])
 
@@ -499,6 +468,5 @@
   "The tool names the Tier-1 Blood schemas describe."
   #{coords-tool-name
     file-search-tool-name
-    usage-stats-tool-name
     shell-lexer-tool-name
     unison-repl-tool-name})

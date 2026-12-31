@@ -10,8 +10,8 @@
     * A missing binary, a timeout, or a throwing adapter is a value, never an
       exception. A helper whose adapter throws returns
       {:ok? false :error :exception :err \"<message>\"}.
-    * Helpers invent no state. `brepl-eval!` is the only stateful one, and it
-      hands the session back inside its receipt.
+    * Helpers invent no state (Marrow warm sessions are managed by
+      `blood-marrow-session`).
 
   `bindings-map` is the injection point: a symbol -> fn map a SCI or
   run_workflow script can splice into its environment."
@@ -21,7 +21,6 @@
             [bb-agent.blood-unison-repl :as unison-repl]
             [bb-agent.blood-marrow-session :as marrow-session]
             [bb-agent.blood-verify :as bv]
-            [bb-agent.blood-repl :as brepl]
             [bb-agent.blood-doctor :as doctor]
             [bb-agent.blood-health-watch :as watch]
             [bb-agent.blood-session-scan :as session-scan]
@@ -31,7 +30,6 @@
             [bb-agent.blood-db-codegraph :as blood-db-codegraph]
             [bb-agent.blood-db-query :as blood-db-query]
             [bb-agent.blood-file-search :as blood-file-search]
-            [bb-agent.blood-usage-stats :as blood-usage-stats]
             [bb-agent.blood-shell-lexer :as blood-shell-lexer]
             [bb-agent.config :as config]
             [clojure.string :as str]))
@@ -145,18 +143,6 @@
      (safely #(unison-repl/eval-session! line-vec opts)))))
 
 ;; ---------------------------------------------------------------------------
-;; blood-repl - the Blood REPL session
-;; ---------------------------------------------------------------------------
-
-(defn brepl-eval!
-  "Evaluate a Blood expression in a REPL session; the receipt carries the
-  session back. With one argument the session starts fresh, with two it is
-  the session to continue."
-  ([expr] (brepl-eval! (brepl/new-session) expr))
-  ([session expr] (brepl-eval! session expr {}))
-  ([session expr opts] (safely #(brepl/eval! session expr opts))))
-
-;; ---------------------------------------------------------------------------
 ;; blood-marrow-session - persistent warm Marrow NDJSON session
 ;; ---------------------------------------------------------------------------
 
@@ -250,13 +236,6 @@
   ([dir pattern] (search-files! dir pattern {}))
   ([dir pattern opts] (safely #(blood-file-search/search! dir pattern opts))))
 
-(defn usage-stats!
-  "Single-pass `usage.edn` telemetry aggregation using native Blood
-  `blood-usage-stats` (graceful Babashka fallback)."
-  ([] (usage-stats! (str (config/home) "/state/usage.edn")))
-  ([path] (usage-stats! path {}))
-  ([path opts] (safely #(blood-usage-stats/aggregate! path opts))))
-
 (defn lex-shell!
   "Lex a shell command string into tokens, segments, and safety flags using
   native Blood `blood-shell-lexer` (graceful Babashka fallback)."
@@ -304,7 +283,6 @@
    ['bu-lsp "LSP diagnostics for one file, parsed."]
    ['bu-verify "Verify one named snippet inside source."]
    ['bu-repl-eval! "Evaluate one or more lines in the BloodUnison NDJSON REPL."]
-   ['brepl-eval! "Evaluate a Blood expression in a REPL session."]
    ['marrow-eval! "Evaluate an expression or command in a persistent warm Marrow session."]
    ['doctor! "Health and latency report for the Blood toolchain."]
    ['watch! "Check the hybrid toolchain against a saved latency baseline."]
@@ -312,7 +290,6 @@
    ['search-brain! "Search the brain corpus for a query, ranked."]
    ['audit-coords! "Audit brain markdown path:LINE citations via native blood-coords."]
    ['search-files! "Binary-safe recursive literal search via native blood-file-search."]
-   ['usage-stats! "Single-pass usage.edn telemetry aggregation via native blood-usage-stats."]
    ['lex-shell! "Lex a shell command into tokens, segments, and safety flags via native blood-shell-lexer."]
    ['blooddb-context! "Single-call Graph-RAG context query over BloodDB (theseus.bdb)."]
    ['blooddb-blame "Provenance/blame metadata lookup for a BloodDB record ID (theseus.bdb)."]
