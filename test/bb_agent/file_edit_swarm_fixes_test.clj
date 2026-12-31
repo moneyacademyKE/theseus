@@ -1,5 +1,6 @@
 (ns bb-agent.file-edit-swarm-fixes-test
   (:require [babashka.fs :as fs]
+            [bb-agent.tool :as tool]
             [bb-agent.tool.file-edit :as fe]
             [bb-agent.tool.process :as proc]
             [clojure.string :as str]
@@ -17,6 +18,32 @@
     (is (= 0 (:failed-index res)))
     (is (str/includes? (:error/message res) "item #0"))
     (is (str/includes? (:error/message res) ":old_text"))))
+
+(deftest batch-items-heal-the-doc-shape-old-new
+  "The shape documented in workflow_helpers.clj, core.clj, tool/path.clj and
+   doom_loop.clj is (edit-many [{:path p :old a :new b}]) -> edit_file
+   {:files [{:path :old :new}]}. alias-args healed TOP-LEVEL args only, so every
+   item still carried :old/:new, edit-file! answered 'requires either (old_text +
+   new_text)' and the documented batch shape could not execute at all.
+   Goes through handle-tool-request so the healing seam is actually exercised."
+  (let [dir (str (fs/create-temp-dir {:prefix "theseus-fe-heal-"}))
+        f (str (fs/path dir "a.clj"))
+        cfg {:session/id "heal-batch-shape" :approval/mode :auto-all :cwd dir}]
+    (try
+      (spit f "(defn x [] 1)")
+      (let [res (tool/handle-tool-request
+                 {:tool/name "edit_file"
+                  :tool/args {:files [{:path f :old "(defn x [] 1)" :new "(defn x [] 2)"}]}}
+                 cfg)]
+        (is (= :ok (:status res)) (str "batch :files item with :old/:new: " (:error/message res)))
+        (is (= "(defn x [] 2)" (slurp f)) "file must actually mutate"))
+      (let [res2 (tool/handle-tool-request
+                  {:tool/name "edit_file"
+                   :tool/args {:path f :edits [{:old "(defn x [] 2)" :new "(defn x [] 3)"}]}}
+                  cfg)]
+        (is (= :ok (:status res2)) (str ":edits item with :old/:new: " (:error/message res2)))
+        (is (= "(defn x [] 3)" (slurp f)) ":edits item must actually mutate"))
+      (finally (fs/delete-tree dir)))))
 
 (deftest old-text-not-found-includes-actionable-tip
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-fe-tip-"}))

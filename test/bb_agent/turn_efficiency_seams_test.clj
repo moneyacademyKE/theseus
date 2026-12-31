@@ -3,6 +3,7 @@
    Each test turns RED if its corresponding seam edit is reverted."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
+            [bb-agent.tool.common :as common]
             [bb-agent.tool :as tool]
             [bb-agent.tool-efficiency :as te]
             [bb-agent.workflow :as workflow]
@@ -42,7 +43,15 @@
       (is (pos? (count edit-calls)))
       (is (every? #(vector? (get-in % [1 :files])) edit-calls) "edit-many must use edit_file {:files [...]}")
       (is (every? #(<= (count (get-in % [1 :files])) 12) edit-calls))
-      (is (= edits (vec all-files)) "all edits preserved in order"))))
+      (is (= edits (vec all-files)) "all edits preserved in order")
+      ;; edit-many emits {:files [{:path :old :new}]}. The one seam every real
+      ;; request passes through must heal those ITEMS, or the batch shape that
+      ;; workflow_helpers.clj, core.clj, tool/path.clj and doom_loop.clj all
+      ;; document cannot execute at all.
+      (let [healed (into [] (mapcat :files) (map #(common/heal-args "edit_file" (second %)) edit-calls))]
+        (is (= (map :path edits) (map :path healed)) "healing preserves path and order")
+        (is (every? #(and (:old_text %) (:new_text %)) healed)
+            "edit-many items must reach the handler healed to :old_text/:new_text")))))
 
 
 

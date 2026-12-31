@@ -213,6 +213,37 @@
    args
    args))
 
+(def ^:private nested-arg-keys
+  "Arg keys whose value is a collection of arg maps that need the same alias healing as
+   the top level: edit_file's :files and :edits. alias-args walked only the outer map,
+   so `(edit-many [{:path p :old a :new b}])` -> `edit_file {:files [...]}` delivered
+   items still spelled :old/:new, edit-file! answered \"requires either (old_text +
+   new_text)\", and the batch shape documented in workflow_helpers.clj, core.clj,
+   tool/path.clj and doom_loop.clj could not execute at all."
+  #{:files :edits})
+
+(defn- alias-nested-items
+  "Alias-heal every map inside a nested arg collection, recursively, with the same
+   param-aliases the top level gets. Non-collection values and non-map items pass
+   through untouched: this heals spellings, never structure."
+  [schema args]
+  (reduce
+   (fn [m k]
+     (let [kw (if (keyword? k) k (keyword (str k)))]
+       (if-not (nested-arg-keys kw)
+         m
+         (update m k
+                 (fn [items]
+                   (if-not (sequential? items)
+                     items
+                     (mapv (fn [item]
+                             (if (map? item)
+                               (alias-nested-items schema (alias-args schema item))
+                               item))
+                           items)))))))
+   args
+   (keys args)))
+
 (defn heal-args
   "Heal one tool's args against its declared schema: first maps common
    parameter aliases (:old_string->:old_text, :file_path->:path, :command->:cmd)
@@ -223,7 +254,7 @@
         schema (get (arg-schema) resolved)]
     (if (or (nil? schema) (not (map? args)))
       args
-      (let [aliased (alias-args schema args)]
+      (let [aliased (alias-nested-items schema (alias-args schema args))]
         (reduce-kv
          (fn [m k v]
            (let [healed (when-let [declared (declared-type schema k)]
