@@ -147,6 +147,7 @@
             [bb-agent.blood-db-test]
             [bb-agent.blood-db-query-test]
             [bb-agent.blood-db-ffi-test]
+            [bb-agent.blood-db-codegraph-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -460,6 +461,7 @@
                      'bb-agent.blood-db-test
                      'bb-agent.blood-db-query-test
                      'bb-agent.blood-db-ffi-test
+                     'bb-agent.blood-db-codegraph-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test

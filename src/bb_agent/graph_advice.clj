@@ -1,6 +1,8 @@
 (ns bb-agent.graph-advice
   "Bounded automatic delivery. Cold builds may finish later; never delay tool delivery beyond the hint budget."
   (:require [babashka.fs :as fs]
+            [bb-agent.blood-db :as bdb]
+            [bb-agent.blood-db-codegraph :as bdb-cg]
             [bb-agent.graph-changes :as changes]
             [bb-agent.graph-history :as history]
             [bb-agent.code-graph :as graph]
@@ -68,20 +70,42 @@
     (when (seq ids)
       (if (next ids) {:repositories (vec ids)} (first ids)))))
 
-(defn- deliver-advice [result wait-ms build]
-  (try
-    (let [start (System/nanoTime)
-          hint (deref (future (build)) (min 75 wait-ms) :timeout)
-          n (count (pr-str hint))
-          outcome (cond (= hint :timeout) :timeout (nil? hint) :empty
-                        (> n 2048) :oversize :else (reserve! hint n))]
-      (record! :elapsed-us (quot (- (System/nanoTime) start) 1000))
-      (record! outcome 1)
-      (case outcome
-        :delivered (do (record! :chars n) (assoc result :code-graph hint))
-        :timeout (with-meta result (assoc (meta result) :code-graph/fallback :timeout))
-        result))
-    (catch Exception _ (record! :failed 1) result)))
+(defn- blooddb-fallback-hint [scopes]
+  (when (and (bdb/db-exists?) (seq scopes))
+    (let [q (->> scopes
+                 (map (comp first second))
+                 (keep (fn [rel]
+                         (-> (str rel)
+                             (str/replace #"^src/|^test/" "")
+                             (str/replace #"\.[^.]+$" "")
+                             (str/replace "/" ".")
+                             (str/replace "_" "-"))))
+                 (take 2)
+                 (str/join " "))
+          r (when-not (str/blank? q)
+              (bdb-cg/query-context! (bdb/default-db-path) q {:hops 1 :limit 4 :max-nodes 8}))]
+      (when (and (:ok? r) (seq (:vars r)))
+        (select-keys r [:vars :callers :callees :affected :coverage])))))
+
+(defn- deliver-advice
+  ([result wait-ms build] (deliver-advice result wait-ms build nil))
+  ([result wait-ms build fallback-fn]
+   (try
+     (let [start (System/nanoTime)
+           raw-hint (deref (future (build)) (min 75 wait-ms) :timeout)
+           hint (if (and (= raw-hint :timeout) fallback-fn)
+                  (or (fallback-fn) :timeout)
+                  raw-hint)
+           n (count (pr-str hint))
+           outcome (cond (= hint :timeout) :timeout (nil? hint) :empty
+                         (> n 2048) :oversize :else (reserve! hint n))]
+       (record! :elapsed-us (quot (- (System/nanoTime) start) 1000))
+       (record! outcome 1)
+       (case outcome
+         :delivered (do (record! :chars n) (assoc result :code-graph hint))
+         :timeout (with-meta result (assoc (meta result) :code-graph/fallback :timeout))
+         result))
+     (catch Exception _ (record! :failed 1) result))))
 
 (defn- plan-hint [root steps]
   (let [{:keys [defs in tests] :as g} (snapshot root)
@@ -116,6 +140,8 @@
       "git_diff" (if (and (:cwd result) (not (:ref result)) (not (:path result))
                           (seq (:stdout result)))
                    (deliver-advice result wait-ms #(diff-hint result)) result)
-      "read_file" (deliver-advice result wait-ms
-                           #(read-hints (distinct (keep scope (or (seq (:files result)) [result])))))
+      "read_file" (let [scopes (distinct (keep scope (or (seq (:files result)) [result])))]
+                    (deliver-advice result wait-ms
+                                    #(read-hints scopes)
+                                    #(blooddb-fallback-hint scopes)))
       result)))

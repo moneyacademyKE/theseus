@@ -730,6 +730,18 @@
                                        r (bdbq/export-parquet! (bdb/default-db-path) out-path (cond-> {} prefix (assoc :prefix prefix)))]
                                    (prn r)
                                    (when-not (:ok? r) (System/exit 1)))}
+   blooddb:sync-codegraph {:doc "Sync the repo's static CodeGraph (symbols + directed call edges) into <home>/state/theseus.bdb via branch-guarded atomic batches."
+                           :requires ([bb-agent.blood-db-codegraph :as bdbcg])
+                           :task (let [root (or (first *command-line-args*) ".")
+                                       r (bdbcg/sync-graph! root)]
+                                   (prn r)
+                                   (when-not (:ok? r) (System/exit 1)))}
+   blooddb:codegraph {:doc "Instant BloodDB Graph-RAG CodeGraph query (symbols + callers + callees + affected files). Usage: bb blooddb:codegraph <query>"
+                      :requires ([bb-agent.blood-db-codegraph :as bdbcg])
+                      :task (let [q (clojure.string/join " " *command-line-args*)
+                                  r (bdbcg/query-context! q)]
+                              (prn r)
+                              (when-not (:ok? r) (System/exit 1)))}
    test:e2e:all {:doc "Run the complete suite with a disposable THESEUS_HOME."
                  :requires ([bb-agent.test-gate :as gate])
                  :task (let [{:keys [exit]} (gate/run-isolated! ["bb" "test:e2e:all:internal"])]

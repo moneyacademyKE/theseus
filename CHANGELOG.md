@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.149.0 - 2026-12-31
+
+### Added — CodeGraph ↔ BloodDB `v0.9.0` Graph-RAG & FFI Wiring (ADR 0337)
+
+- **Persisted CodeGraph in BloodDB (`src/bb_agent/blood_db_codegraph.clj`).** Converts assembled `code-graph` symbols (`cg/v/<ns>/<name>`) and directed `calls` edges into atomic BloodDB batches, synced on an isolated branch with guarded `merge --json-fields --no-dangling-edges`.
+- **Sub-ms Graph-RAG & edge queries (`query-context!`, `edges-for`).** Queries persisted CodeGraph nodes and 1-hop callers/callees via in-process `libblooddb.dylib` FFI (`blood_db_ffi/exec!`) with automatic CLI fallback.
+- **Cold-timeout CodeGraph fallback (`src/bb_agent/graph_advice.clj`).** When `read_file` advice hits the `75 ms` budget on a cold `clj-kondo` build, falls back to `blood-db-codegraph/query-context!` instead of dropping hints.
+- **CLI tasks & roster (`bb.edn`, `test/bb_agent/blood_db_codegraph_test.clj`, `unit_runner.clj`).** Added `bb blooddb:sync-codegraph` and `bb blooddb:codegraph <query>` and rostered `bb-agent.blood-db-codegraph-test` (`433/433`).
+
 ## v2.148.0 - 2026-12-31
 
 ### Added — BloodDB `v0.9.0` & Babashka `v1.13.233` Capabilities (ADR 0336)
