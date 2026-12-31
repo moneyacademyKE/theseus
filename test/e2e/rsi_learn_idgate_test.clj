@@ -191,3 +191,20 @@
         (is (= {:rows 1 :with-id 0 :id-blind 1} (:seen-coverage r)))
         (is (= ["vicfei/deepseek-bot"] (:id-blind-finds r))
             "the find the ledger could not identify is named, not silently filed as fresh")))))
+
+(deftest fetch-does-not-call-an-id-blind-find-new-test
+  "2026-12-31: fetch printed `4 new repo(s)` where all 4 finds were ID-blind —
+   no seen row could rule out a rename. The ledger's ignorance is reported as
+   unknown, never folded into a measured \"new\" (bd-f631)."
+  (let [blind {:new 4 :id-blind-finds ["yoyo636/agora" "tamnd/math3"]}]
+    (is (= {:finds 4 :confirmed 2 :unknown 2} (learn/new-claim blind)))
+    (is (nil? (re-find #"new repo" (learn/new-claim-label blind)))
+        "an ID-blind find is not reported as a new repo")
+    (is (some? (re-find #"unknown" (learn/new-claim-label blind))))
+    (is (= {:finds 3 :confirmed 3 :unknown 0} (learn/new-claim {:new 3})))
+    (is (= "3 new repo(s)" (learn/new-claim-label {:new 3}))
+        "a find the ledger can identify keeps the plain wording")
+    (is (= {:finds 0 :confirmed 0 :unknown 0} (learn/new-claim {:new 0})))
+    (is (= {:finds 1 :confirmed 0 :unknown 1}
+           (learn/new-claim {:new 1 :id-blind-finds ["a/b" "c/d"]}))
+        "unknown is capped by the find count")))

@@ -136,6 +136,33 @@
      :id-blind (boolean (and (not by-name) (not by-id) (:id item)
                              (some #(nil? (:id %)) rows)))}))
 
+(defn new-claim
+  "fetch!'s find count split by what the seen ledger could actually confirm.
+
+   `:new` in the fetch result is a count of FINDS, not a verified claim: a find
+   the ledger marked :id-blind has no id row that can rule out a rename, so the
+   honest name for it is unknown, not new. Printing the raw count as
+   \"N new repo(s)\" is not-found-reported-as-zero pointed the other way — a
+   measurement of the ledger's ignorance rendered as a measured fact. Measured
+   2026-12-31: fetch printed `4 new repo(s)` where all 4 finds were ID-blind.
+
+   {:finds n :confirmed n :unknown n}. `unknown` never exceeds `finds`, so a
+   caller cannot make `confirmed` go negative."
+  [{:keys [new id-blind-finds]}]
+  (let [finds (or new 0)
+        unknown (min finds (count id-blind-finds))]
+    {:finds finds :confirmed (- finds unknown) :unknown unknown}))
+
+(defn new-claim-label
+  "The wording a human reads for new-claim. A find the ledger could not identify
+   is printed as unknown; only a find nothing marked blind is called new."
+  [m]
+  (let [{:keys [finds confirmed unknown]} (new-claim m)]
+    (if (pos? unknown)
+      (str finds " find(s), " confirmed " confirmed new, " unknown
+           " unknown (ID-blind — no seen row can rule out a rename)")
+      (str finds " new repo(s)"))))
+
 (defn seen-coverage
   "The seen ledger's own denominator: how many rows CAN settle a rename and how
    many cannot. {:rows n :with-id n :id-blind n}.

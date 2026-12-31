@@ -329,7 +329,11 @@
             {:keys [digest-path new already-seen preserved unanalyzed unreviewed
                       seen-coverage id-blind-finds]}
             (rsi-learn/fetch! {:dry-run? dry-run})]
-        (println (str "rsi learn fetch: " new " new repo(s)"
+        (println (str "rsi learn fetch: "
+                      ;; Not a bare count: a find the ledger could not identify
+                      ;; (ID-blind) is unknown, not new (bd-f631).
+                      (rsi-learn/new-claim-label {:new new
+                                                  :id-blind-finds id-blind-finds})
                       " (" already-seen " already seen)"
                       (if dry-run " | dry-run — seen ledger untouched" "")
                       (when preserved
