@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.134.0 - 2026-12-31
+
+### Fixed & Changed — Blood Fallback Honesty, Faster Coordinates, Nested Param Healing & 100% Roster Closure (ADR 0326)
+
+- **Nested parameter-alias healing.** `tool/common` now heals parameter aliases inside nested argument collections (`4f8a30b`).
+- **Non-blank `repl_eval` failure messages.** Every `repl_eval` failure reaches the model with a non-blank `:error/message` (`cee10d8`).
+- **Exception-safe `:run-state` cleanup.** `core/run-turn!` releases `:run-state` and the pending-turn entry whenever a turn throws (`5796a17`).
+- **Faster coordinates & single-walk knowledge guards.** `coordinates` prunes `.git` dirs during index walks (`21.1s` → `16.4s`, `7bcc95e`), fixes bare `bb coords` subcommand stripping (`b5b6fc7`), and `knowledge guards` walks the index once instead of twice (`5368313`).
+- **Native Blood honesty & multi-root audits.** `bb stats` defaults to native `blood-usage-stats` (`9563a22`), `blood-coords` audits every `--index` root (`5ab1424`) and names what it does not measure (`6968c2d`), and Blood fallbacks stopped printing unmeasured numbers (`319081a`).
+- **100% test-roster closure.** Registered `bb-agent.blood-bin-test` and `bb-agent.blood-rivals-test` in `unit_runner.clj` (`404/404`, `0` never-run).
+
 ## v2.133.0 - 2026-12-30
 
 ### Added — the model picker learns to be tapped

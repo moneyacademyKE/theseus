@@ -85,6 +85,8 @@
             ;; bb.edn task, so its gates never ran -- `every-registered-tool-wears-an-orb`
             ;; included. A suite nothing executes is not a gate. Same class as 16648ec.
             [bb-agent.flow-orb-test]
+            [bb-agent.blood-bin-test]
+            [bb-agent.blood-rivals-test]
             [bb-agent.telegram-stickers-polls-zine-test]
             [bb-agent.autonomous-modes-parallel-delight-test]
             [bb-agent.rdd-journal-test]
@@ -419,6 +421,8 @@
                      'bb-agent.telegram-delight-test
                      'bb-agent.model-picker-test
                      'bb-agent.flow-orb-test
+                     'bb-agent.blood-bin-test
+                     'bb-agent.blood-rivals-test
                      'bb-agent.telegram-stickers-polls-zine-test
                      'bb-agent.autonomous-modes-parallel-delight-test
                      'bb-agent.rdd-journal-test
