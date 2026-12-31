@@ -52,12 +52,16 @@
             (bhl/annotate-lines core-src 1)
             (hl/annotate-lines-clj core-src 1))
           (let [iters 5
-                t0 (System/nanoTime)
-                _ (dotimes [_ iters] (bhl/annotate-lines core-src 1))
-                ffi-ms (/ (- (System/nanoTime) t0) 1e6)
-                t1 (System/nanoTime)
-                _ (dotimes [_ iters] (hl/annotate-lines-clj core-src 1))
-                clj-ms (/ (- (System/nanoTime) t1) 1e6)
+                time-batch (fn [f]
+                             (let [t0 (System/nanoTime)]
+                               (dotimes [_ iters] (f))
+                               (/ (- (System/nanoTime) t0) 1e6)))
+                ;; best-of-3 per side: one timed batch is sensitive to scheduler
+                ;; noise and to a cold dylib page-in, which made this gate flaky
+                ;; under the full suite while byte-for-byte parity held.
+                ;; The parity assertions above are untouched.
+                ffi-ms (apply min (repeatedly 3 (fn [] (time-batch (fn [] (bhl/annotate-lines core-src 1))))))
+                clj-ms (apply min (repeatedly 3 (fn [] (time-batch (fn [] (hl/annotate-lines-clj core-src 1))))))
                 speedup (/ clj-ms (max 0.001 ffi-ms))]
             (println (format "blood_hashline core.clj (%dx): FFI=%.2fms (%.3fms/call) vs CLJ=%.2fms (%.3fms/call) -> %.2fx speedup"
                              iters ffi-ms (/ ffi-ms iters) clj-ms (/ clj-ms iters) speedup))
