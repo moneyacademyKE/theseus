@@ -87,6 +87,7 @@
    "src/bb_agent/userbot.clj"
    "src/bb_agent/prefetch.clj"
    "src/bb_agent/tool/process.clj"
+   "src/bb_agent/tool/document_read.clj"
    "src/bb_agent/tool/subprocess.clj"
    "src/bb_agent/tool/shell_jobs.clj"])
 
