@@ -40,16 +40,12 @@
    {:reason "repl_eval session, reload and batch seams landed together in v2.143.0; split tracked by bd-366c"
     :debt-bead "bd-366c"
     :max-loc 675}
-   "src/bb_agent/tool/file_search.clj"
-   {:reason "file_search batch seams landed in v2.143.0; split tracked by bd-366c"
-    :debt-bead "bd-366c"
-    :max-loc 600}})
+})
 
 (def loc-ceiling-monitored
   "Every module currently exempted from the LOC ceiling; each one is monitored
    for growth, so the exemption decays instead of hiding the debt."
-  ["src/bb_agent/repl.clj"
-   "src/bb_agent/tool/file_search.clj"])
+  ["src/bb_agent/repl.clj"])
 
 (def ^:private loc-ceiling-limit 500)
 
