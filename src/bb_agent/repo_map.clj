@@ -4,7 +4,8 @@
    Zero-dependency multi-language symbol extraction, require/import dependency
    graph + PageRank-lite hub scoring, token-budgeted compact tree rendering,
    test-to-source pairing, mtime index cache, and stale/duplicate context pruning."
-  (:require [bb-agent.code-graph :as graph]
+  (:require [bb-agent.blood-file-list :as blood-file-list]
+            [bb-agent.code-graph :as graph]
             [bb-agent.graph-advice :as advice]
             [bb-agent.graph-changes :as changes]
             [bb-agent.graph-wiring :as wiring]
@@ -123,7 +124,7 @@
 
 ;; ── Repository Indexing & PageRank-lite Scoring ──────────────────────────────
 
-(defn- collect-repo-files [root]
+(defn- collect-repo-files-babashka [root]
   (let [root-file (fs/file root)
         out (transient [])]
     (letfn [(walk [^java.io.File dir rel-prefix]
@@ -147,6 +148,39 @@
     (->> (persistent! out)
          (sort-by :rel)
          vec)))
+
+(defn- collect-repo-files-blood [root]
+  (let [res (blood-file-list/list-files!
+             (str root)
+             {:ignore-dirs ignored-dirs
+              :exts supported-exts
+              :no-follow-dir-symlinks? true})]
+    (when (:ok? res)
+      (let [root-str (platform/posix-slashes (str root))
+            prefix (if (str/ends-with? root-str "/") root-str (str root-str "/"))
+            prefix-len (count prefix)
+            out (transient [])]
+        (doseq [abs-path (:files res)]
+          (let [^java.io.File f (java.io.File. ^String abs-path)
+                fname (.getName f)]
+            (when (and (.isFile f)
+                       (contains? supported-exts (ext-of fname))
+                       (<= (.length f) max-file-bytes))
+              (let [p-str (platform/posix-slashes (.getPath f))
+                    rel (if (str/starts-with? p-str prefix)
+                          (subs p-str prefix-len)
+                          p-str)]
+                (conj! out {:rel rel
+                            :abs (.getPath f)
+                            :mtime (.lastModified f)})))))
+        (->> (persistent! out)
+             (sort-by :rel)
+             vec)))))
+
+(defn- collect-repo-files [root]
+  (or (when (and (blood-file-list/available?) (.isDirectory (fs/file root)))
+        (collect-repo-files-blood root))
+      (collect-repo-files-babashka root)))
 
 (defn- recent-git-files [root]
   (try

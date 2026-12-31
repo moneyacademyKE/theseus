@@ -1,5 +1,6 @@
 (ns bb-agent.brain
   (:require [babashka.fs :as fs]
+            [bb-agent.blood-brain-search :as blood-brain-search]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -57,7 +58,6 @@
     (or (some #(when (re-find #"Owns:" %) (str/trim %)) lines)
         (some #(when (seq (str/trim %)) (str/trim %)) lines))))
 
-
 (defn quarantined-page?
   "True when a knowledge page has been marked `status: quarantined` or carries
    a `revoked-by:` header (ADR 0143 source-revocation)."
@@ -86,9 +86,78 @@
                     (when-let [scope (scope-line f)]
                       (str (fs/file-name f) " — " scope)))))))))
 
+(defn- sort-recall-candidates [candidates]
+  (->> candidates
+       (sort-by (juxt (comp #(if (= :strong %) 0 1) :quality)
+                      (comp - :score)
+                      :name))
+       vec))
+
+(defn- recall-candidates-clj [kd tokens]
+  (->> (fs/glob (str kd) "*.md")
+       (sort-by fs/file-name)
+       (remove quarantined-page?)
+       (map (fn [f]
+              (let [name (fs/file-name f)
+                    text (slurp (str f))
+                    hay (str/lower-case (str name " " text))
+                    score (if (empty? tokens)
+                            1
+                            (count (filter #(str/includes? hay %) tokens)))]
+                {:name name
+                 :path (str f)
+                 :text text
+                 :score score
+                 :quality (if (or (<= (count tokens) 1)
+                                  (> score 1))
+                            :strong
+                            :review-only)})))
+       (filter #(pos? (:score %)))
+       sort-recall-candidates))
+
+(defn- recall-candidates-blood [kd tokens cap-pages]
+  (when (and (seq tokens) (blood-brain-search/available?))
+    (try
+      (let [res (blood-brain-search/search!
+                 (str kd)
+                 (str/join " " (sort tokens))
+                 {:limit (max 32 (* 4 cap-pages))
+                  :no-fallback? true})]
+        (when (:ok? res)
+          (let [kd-real (fs/canonicalize kd)]
+            (->> (get-in res [:data :hits])
+                 (keep (fn [hit]
+                         (let [p (:path hit)]
+                           (when (and (string? p)
+                                      (str/ends-with? p ".md")
+                                      (fs/regular-file? p)
+                                      (= kd-real (fs/canonicalize (fs/parent p)))
+                                      (not (quarantined-page? p)))
+                             (let [name (fs/file-name p)
+                                   text (slurp p)
+                                   matched (long (or (:matched_terms hit)
+                                                     (count (filter #(str/includes?
+                                                                      (str/lower-case (str name " " text)) %)
+                                                                    tokens))))
+                                   score (long (or (:score hit) matched))]
+                               (when (and (pos? score) (pos? matched))
+                                 {:name name
+                                  :path p
+                                  :text text
+                                  :score score
+                                  :quality (if (or (<= (count tokens) 1)
+                                                   (> matched 1))
+                                             :strong
+                                             :review-only)}))))))
+                 sort-recall-candidates))))
+      (catch Exception _ nil))))
+
 (defn recall-lessons
   "Lesson recall budget: return strong matches in `:pages` and one-token
-   matches from multi-token queries in a separate, bounded `:review-only` list."
+   matches from multi-token queries in a separate, bounded `:review-only` list.
+   Delegates corpus scan and ranking to native `blood-brain-search` when
+   available, preserving quarantine filtering and falling back cleanly to
+   pure Clojure when the binary is absent or errors."
   ([query] (recall-lessons (str (brain-dir)) query {}))
   ([dir query] (recall-lessons dir query {}))
   ([dir query {:keys [max-pages max-chars] :or {max-pages 2 max-chars 4000}}]
@@ -96,32 +165,10 @@
          cap-pages (max 1 (long max-pages))
          cap-chars (max 64 (long max-chars))
          tokens (set (re-seq #"[a-z0-9_-]{3,}" (str/lower-case (str (or query "")))))
-         files (if (fs/exists? (str kd))
-                 (->> (fs/glob (str kd) "*.md")
-                      (sort-by fs/file-name)
-                      (remove quarantined-page?))
-                 [])
-         candidates (->> files
-                         (map (fn [f]
-                                (let [name (fs/file-name f)
-                                      text (slurp (str f))
-                                      hay (str/lower-case (str name " " text))
-                                      score (if (empty? tokens)
-                                              1
-                                              (count (filter #(str/includes? hay %) tokens)))]
-                                  {:name name
-                                   :path (str f)
-                                   :text text
-                                   :score score
-                                   :quality (if (or (<= (count tokens) 1)
-                                                    (> score 1))
-                                              :strong
-                                              :review-only)})))
-                         (filter #(pos? (:score %)))
-                         (sort-by (juxt (comp #(if (= :strong %) 0 1) :quality)
-                                        (comp - :score)
-                                        :name))
-                         vec)]
+         candidates (if-not (fs/exists? (str kd))
+                      []
+                      (or (recall-candidates-blood kd tokens cap-pages)
+                          (recall-candidates-clj kd tokens)))]
      (loop [remaining candidates
             pages []
             review-only []

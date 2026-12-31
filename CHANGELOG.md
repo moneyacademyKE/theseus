@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.153.0 - 2026-12-31
+
+### Added & Replaced — Native Blood Wave 3 Component Replacements: `blood-file-list`, `blood-brain-search`, and `blood-session-scan` (ADR 0341)
+
+- **Upgraded `/Users/moe/blood-file-list` (`v0.2.0`) & wired into `repo_map.clj` (`src/bb_agent/blood_file_list.clj`).** Replaced redundant double-stat syscalls with `std.sys.FileKind`, added `--ignore` / `--ext` / `--max` / `--no-follow-dir-symlinks` flags (**`13.35×` speedup** on pruned repo walks: `7.47 ms` vs `99.75 ms`), and wired `blood-file-list/list-files!` into `repo_map/collect-repo-files` with exact parity and Babashka fallback.
+- **Replaced pure-Clojure brain lesson scanning with native `blood-brain-search` (`src/bb_agent/brain.clj`).** `recall-lessons` now delegates corpus scanning & ranking to compiled Blood `blood-brain-search` when available while preserving `quarantined-page?` / `revoked-by:` filtering, `:review-only` one-token budgets, and graceful Clojure fallback.
+- **Wired native `blood-session-scan` into `stats.clj`.** Added `forensic-summary` and `print-forensic-summary!` (included in `print-all!`) to scan `state/sessions` in native Blood without slurping megabytes of EDN into Babashka SCI.
+- **Rostered 3 new suites (`430/430`).** Registered `blood-file-list-test`, `blood-brain-wiring-test`, and `blood-session-scan-wiring-test` in `test/bb_agent/unit_runner.clj`.
+
 ## v2.152.1 - 2026-12-31
 
 ### Fixed — Idempotent CodeGraph BloodDB Sync & Stale `:sending` Social-Video Reconciliation

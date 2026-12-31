@@ -4,12 +4,21 @@
    one plain map. `bb stats` prints it."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-session-scan :as blood-session-scan]
             [bb-agent.config :as config]
             [bb-agent.fallback :as fallback]
             [clojure.edn :as edn]))
 
 (defn- outbox-dir []
   (fs/path (config/home) "state" "outbox"))
+
+(defn- sessions-dir []
+  (fs/path (config/home) "state" "sessions"))
+
+(def ^:private empty-forensic-data
+  {:files 0 :bytes 0 :turns 0 :halted_turns 0 :tool_results 0
+   :errors 0 :denied 0 :cce 0 :old_text_not_found 0
+   :syntax_refused 0 :telegram_no_chat 0 :progress_halted 0})
 
 (defn outbox-summary []
   (let [root (outbox-dir)
@@ -35,6 +44,40 @@
   ([] (print-summary!))
   ([_opts] (print-summary!)))
 
+(defn forensic-summary
+  "Scan all session `.edn` logs under `state/sessions` via `blood-session-scan/scan!`.
+   Returns `{:ok? bool :engine :blood|:babashka :data {...}}` without slurping
+   hundreds of MB of EDN into Babashka SCI."
+  ([] (forensic-summary {}))
+  ([opts]
+   (let [opts (or opts {})
+         dir (sessions-dir)]
+     (if (and (not (fs/directory? dir))
+              (not (and (:no-fallback? opts)
+                        (not (blood-session-scan/available? opts)))))
+       {:ok? true
+        :engine (if (blood-session-scan/available? opts) :blood :babashka)
+        :data empty-forensic-data}
+       (blood-session-scan/scan! (str dir) opts)))))
+
+(defn print-forensic-summary!
+  "Print a concise 1-line forensic summary of all session logs."
+  ([] (print-forensic-summary! {}))
+  ([opts]
+   (let [r (forensic-summary opts)
+         eng (name (or (:engine r) :unknown))]
+     (if (:ok? r)
+       (let [{:keys [files turns errors halted_turns]} (:data r)]
+         (println (format "sessions:   %d files, %d turns, %d errors, %d halted [%s]"
+                          (long (or files 0))
+                          (long (or turns 0))
+                          (long (or errors 0))
+                          (long (or halted_turns 0))
+                          eng)))
+       (println (format "sessions:   unavailable (%s) [%s]"
+                        (or (:err r) (:error r) "unknown")
+                        eng))))))
+
 (defn- percentile [sorted-xs p]
   (when (seq sorted-xs)
     (let [idx (min (dec (count sorted-xs))
@@ -46,7 +89,7 @@
    median/p90 tool calls, error ratio, run_workflow adoption, and guard halts."
   ([] (speed-summary 10))
   ([max-sessions]
-   (let [sess-dir (fs/path (config/home) "state" "sessions")
+   (let [sess-dir (sessions-dir)
          files (when (fs/directory? sess-dir)
                  (->> (fs/glob (str sess-dir) "telegram-*.edn")
                       (sort-by #(fs/last-modified-time %) #(compare %2 %1))
@@ -97,11 +140,12 @@
                       (:halts/timed-out s) (:halts/progress-guard s) (:cache/prefix-changes s))))))
 
 (defn print-all!
-  "Unified one-screen ops dashboard: usage, outbox, speed scorecard, taste, cooldowns, and EDN cache."
+  "Unified one-screen ops dashboard: usage, outbox, speed scorecard, forensic sessions, taste, cooldowns, and EDN cache."
   []
   (print-summary!)
   (println)
   (print-speed-summary!)
+  (print-forensic-summary!)
   (let [cs (aio/cache-stats)
         cds (fallback/cooldown-status)]
     (println (format "edn-cache:  %d hit(s), %d miss(es), %d entry(s)"
