@@ -29,9 +29,19 @@
   (is (= (bfs/default-bin)
          (bfs/resolve-bin {} {bfs/bin-env-var "  "}))))
 
-(deftest available-checks-executable-test
+(deftest resolve-lib-precedence-test
+  (is (= "/opt/custom.dylib"
+         (bfs/resolve-lib {:lib "/opt/custom.dylib"} {bfs/lib-env-var "/opt/env.dylib"})))
+  (is (= "/opt/env.dylib"
+         (bfs/resolve-lib {:lib "  "} {bfs/lib-env-var "/opt/env.dylib"})))
+  (is (= bfs/default-lib
+         (bfs/resolve-lib {} {bfs/lib-env-var "  "}))))
+
+(deftest available-checks-executable-and-lib-test
   (is (false? (bfs/available? {:bin "/nonexistent/blood-file-search"})))
-  (is (boolean? (bfs/available?))))
+  (is (boolean? (bfs/available?)))
+  (is (false? (bfs/ffi-available? {:lib "/nonexistent/libblood_file_search.dylib"})))
+  (is (boolean? (bfs/ffi-available?))))
 
 (deftest no-fallback-returns-binary-missing-test
   (let [r (bfs/search! "/tmp" "Hello" {:bin "/nonexistent/bfs" :no-fallback? true})]
@@ -104,6 +114,51 @@
             (is (= (:data native) (:data fallback)))
             (is (= 2 (count (get-in native [:data :matches]))))
             (is (true? (get-in native [:data :truncated])))))))))
+
+(deftest ffi-transport-parity-overflow-and-workspace-test
+  (is (bfs/ffi-available?) "expected libblood_file_search.dylib to be installed")
+  (live (and (bfs/ffi-available?) (bfs/available?))
+    (with-tmp-dir
+      (fn [dir]
+        (seed-corpus! dir)
+        (testing "default search! uses :transport :ffi and :no-ffi? true uses :transport :cli"
+          (let [ffi-r (bfs/search! dir "Hello")
+                cli-r (bfs/search! dir "Hello" {:no-ffi? true})
+                bb-r  (bfs/search! dir "Hello" {:bin "/nonexistent/bfs"})]
+            (is (:ok? ffi-r))
+            (is (= :blood (:engine ffi-r)))
+            (is (= :ffi (:transport ffi-r)))
+            (is (:ok? cli-r))
+            (is (= :blood (:engine cli-r)))
+            (is (= :cli (:transport cli-r)))
+            (is (= (:data ffi-r) (:data cli-r) (:data bb-r)))))
+        (testing "FFI matches CLI & Babashka on ignore-case?, ext, limit, and overflow retry"
+          (doseq [[pat opts]
+                  [["hello" {:ignore-case? true}]
+                   ["Hello" {:ext "clj"}]
+                   ["hello" {:ignore-case? true :limit 1}]
+                   ["hello" {:ignore-case? true :capacity 16}]]]
+            (let [ffi-r (bfs/search! dir pat opts)
+                  cli-r (bfs/search! dir pat (assoc opts :no-ffi? true))
+                  bb-r  (bfs/search! dir pat (assoc opts :bin "/nonexistent/bfs"))]
+              (is (:ok? ffi-r))
+              (is (= :ffi (:transport ffi-r)))
+              (is (= (:data ffi-r) (:data cli-r) (:data bb-r))))))
+        (testing "FFI handles missing directory with :not-found"
+          (let [r (bfs/search! "/nonexistent/blood-file-search-dir" "Hello")]
+            (is (false? (:ok? r)))
+            (is (= :ffi (:transport r)))
+            (is (= :not-found (:error r)))))))
+    (testing "exact FFI vs CLI vs Babashka parity on src/bb_agent"
+      (let [opts {:ext "clj" :limit 25 :ignore-case? true}
+            ffi-r (bfs/search! "src/bb_agent" "blood-file-search" opts)
+            cli-r (bfs/search! "src/bb_agent" "blood-file-search" (assoc opts :no-ffi? true))
+            bb-r  (bfs/search! "src/bb_agent" "blood-file-search" (assoc opts :bin "/nonexistent/bfs"))]
+        (is (:ok? ffi-r))
+        (is (= :ffi (:transport ffi-r)))
+        (is (= :cli (:transport cli-r)))
+        (is (pos? (get-in ffi-r [:data :total_matches])))
+        (is (= (:data ffi-r) (:data cli-r) (:data bb-r)))))))
 
 (deftest max-bytes-cap-noisy-dirs-and-early-exit-parity-test
   (with-tmp-dir

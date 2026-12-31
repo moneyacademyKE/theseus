@@ -10,6 +10,7 @@
      and grep hits, plus provides actionable exit-code recovery hints."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-aci :as blood-aci]
             [bb-agent.config :as config]
             [cheshire.core :as json]
             [clojure.string :as str]))
@@ -27,10 +28,8 @@
 (def ^:private c0-control-re
   #"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
-(defn strip-ansi
-  "Strip ANSI OSC (hyperlinks/title/OSC-52), ANSI CSI (colors/cursor), and
-   non-printable C0/DEL control bytes while preserving \\t, \\n, and \\r (ADR 0084).
-   Zero-allocation fast-path when no ESC or C0/DEL byte is present (ADR 0097)."
+(defn strip-ansi-clj
+  "Pure-Clojure ANSI OSC/CSI + C0/DEL stripper (fallback & parity reference)."
   [s]
   (let [raw (str (or s ""))]
     (if-not (re-find c0-control-re raw)
@@ -39,6 +38,17 @@
           (str/replace ansi-osc-re "")
           (str/replace ansi-csi-re "")
           (str/replace c0-control-re "")))))
+
+(defn strip-ansi
+  "Strip ANSI OSC (hyperlinks/title/OSC-52), ANSI CSI (colors/cursor), and
+   non-printable C0/DEL control bytes while preserving \\t, \\n, and \\r (ADR 0084).
+   Zero-allocation fast-path when no ESC or C0/DEL byte is present (ADR 0097)."
+  [s]
+  (let [raw (str (or s ""))]
+    (if (blood-aci/available?)
+      (or (blood-aci/strip-ansi raw)
+          (strip-ansi-clj raw))
+      (strip-ansi-clj raw))))
 
 (defn collapse-carriage-returns [s]
   (->> (str/split-lines (str (or s "")))
@@ -66,14 +76,23 @@
                #"(data:[^;]+;base64,)?[A-Za-z0-9+/]{80,}={0,2}"
                "[base64 redacted]"))
 
-(defn clean-noise
-  "Run full noise-stripping pipeline: ANSI -> CR collapse -> base64 -> RLE."
+(defn clean-noise-clj
+  "Pure-Clojure noise-stripping pipeline (fallback & parity reference)."
   [s]
   (-> s
-      strip-ansi
+      strip-ansi-clj
       collapse-carriage-returns
       redact-base64
       rle-repeated-lines))
+
+(defn clean-noise
+  "Run full noise-stripping pipeline: ANSI -> CR collapse -> base64 -> RLE."
+  [s]
+  (let [raw (str (or s ""))]
+    (if (blood-aci/available?)
+      (or (blood-aci/clean-noise raw)
+          (clean-noise-clj raw))
+      (clean-noise-clj raw))))
 
 ;; ── Kind Detection & Semantic Distillers ─────────────────────────────────────
 

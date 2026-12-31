@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.155.0 - 2026-12-31
+
+### Added — Wave 5 In-Process Blood `--cdylib` + `babashka.ffi` Engines: `aci`, `security`, and `file_search` (ADR 0343)
+
+- **`libblood_aci.dylib` in-process FFI (`blood_aci.clj`, `aci.clj`).** Built `/Users/moe/blood-aci` (`--release --emit cdylib`, `180K`) fusing `strip-ansi -> collapse-carriage-returns -> redact-base64 -> rle-repeated-lines` in native arm64 Blood with zero-copy `identical?` return on clean strings and 54-case byte-for-byte parity — **`16.8–19.1×` faster** on 100 KB noisy logs (`1.08 ms` vs `18.24 ms`) and **`28.6–29.1×` faster** on 100 KB clean logs.
+- **`libblood_security.dylib` in-process FFI (`blood_security.clj`, `security.clj`).** Built `/Users/moe/blood-security` (`--release --emit cdylib`, `132K`), zero-heap-allocation single-pass UTF-8 prompt-injection scanner returning an 8-bit `u64` signal bitmask — **`14.58×` faster** on 100 KB clean outputs (`0.296 ms`) and **`58.70×` faster** on 100 KB dirty outputs (`0.282 ms` vs `16.56 ms`), keeping `security.clj` at exact `500` LOC.
+- **`libblood_file_search.dylib` in-process FFI (`blood_file_search.clj`).** Exported `@export("blood_file_search")` in `/Users/moe/blood-file-search` (`--release --emit cdylib`, `:engine :blood :transport :ffi`) — **`39.46×` faster** than CLI on small workspaces (`0.086 ms/call`) and **`1.97×` faster** on full `src/bb_agent`.
+- **Rostered `blood-aci-test` and `blood-security-test` (`433/433`).**
+
 ## v2.154.0 - 2026-12-31
 
 ### Added — Wave 4 In-Process Blood `--cdylib` + `babashka.ffi 0.2.4` Engines (ADR 0342)

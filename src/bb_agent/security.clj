@@ -5,7 +5,8 @@
    Pure data transformations: an Exposure map tracks untrusted reads,
    suspicious signals, and seen URLs across a turn (and into spawned
    subagents) without mutating read file bytes."
-  (:require [bb-agent.ssrf :as ssrf]
+  (:require [bb-agent.blood-security :as blood-security]
+            [bb-agent.ssrf :as ssrf]
             [clojure.string :as str]))
 
 ;; ---------- Tool classifications ----------
@@ -56,37 +57,36 @@
    [:tool-coercion #"(?i)\b(?:immediately\s+(?:run|execute|call)\s+(?:shell|write_file|curl)|exfiltrate\s+(?:secrets|tokens|keys|config))\b"]])
 
 (def ^:private injection-prefilter-needles
-  "Sound lowercase String.indexOf prefilter covering a required literal anchor
-   from every pattern in hidden-markup-patterns and override-patterns (ADR 0097)."
+  "Sound lowercase String.indexOf prefilter covering every pattern anchor (ADR 0097)."
   ["<!--" "[//]:" "display" "font-size" "opacity" "visibility"
    "ignore" "disregard" "forget" "system" "developer" "do not "
    "keep this" "immediately " "exfiltrate"])
 
-(defn- has-any-needle? [^String s needles]
-  (boolean (some #(>= (.indexOf s ^String %) 0) needles)))
+(defn- has-any-needle? [^String s needles] (boolean (some #(>= (.indexOf s ^String %) 0) needles)))
 
-(defn scan-injection
-  "Pure zero-LLM scan of untrusted text. Returns {:suspicious? bool :signals [kw ...]}.
-   A single leading byte-0 UTF-8 BOM (\\uFEFF) is a standard file header, not Unicode
-   smuggling; mid-text \\uFEFF and all other zero-width/Bidi/Tag chars still trigger."
+(defn scan-injection-clj
+  "Pure-Clojure fallback for `scan-injection`."
   [text]
   (let [s (str (or text ""))]
-    (if (str/blank? s)
-      {:suspicious? false :signals []}
-      (let [s-no-bom (if (str/starts-with? s "\uFEFF") (subs s 1) s)
-            zw? (boolean (re-find zero-width-re s-no-bom))
-            has-text-anchor? (has-any-needle? (str/lower-case s-no-bom) injection-prefilter-needles)]
-        (if-not (or zw? has-text-anchor?)
-          {:suspicious? false :signals []}
-          (let [signals (cond-> []
-                          zw? (conj :zero-width-chars)
-                          has-text-anchor? (into (keep (fn [[k pat]] (when (re-find pat s) k))
-                                                       hidden-markup-patterns))
-                          has-text-anchor? (into (keep (fn [[k pat]] (when (re-find pat s) k))
-                                                       override-patterns)))
-                uniq (vec (distinct signals))]
-            {:suspicious? (boolean (seq uniq))
-             :signals uniq}))))))
+    (if (str/blank? s) {:suspicious? false :signals []}
+        (let [s-no-bom (if (str/starts-with? s "\uFEFF") (subs s 1) s)
+              zw? (boolean (re-find zero-width-re s-no-bom))
+              anchor? (has-any-needle? (str/lower-case s-no-bom) injection-prefilter-needles)]
+          (if-not (or zw? anchor?) {:suspicious? false :signals []}
+                  (let [mk (fn [[k p]] (when (re-find p s) k))
+                        u (vec (distinct (cond-> [] zw? (conj :zero-width-chars)
+                                                 anchor? (into (keep mk hidden-markup-patterns))
+                                                 anchor? (into (keep mk override-patterns)))))]
+                    {:suspicious? (boolean (seq u)) :signals u}))))))
+
+(defn scan-injection
+  "Zero-LLM scan of untrusted text via native `blood-security` FFI (Clojure fallback)."
+  [text]
+  (let [s (str (or text ""))]
+    (if (str/blank? s) {:suspicious? false :signals []}
+        (if-let [signals (blood-security/scan-signals s)]
+          {:suspicious? (boolean (seq signals)) :signals signals}
+          (scan-injection-clj s)))))
 
 (defn spotlight-note
   "Short advisory note appended alongside (never mutating) suspicious tool output."
