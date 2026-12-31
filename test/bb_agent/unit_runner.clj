@@ -353,7 +353,11 @@
             [bb-agent.blood-unison-routing-test]
             [bb-agent.blood-rsi-evidence-test]
             [bb-agent.blood-marrow-session-test]
-            [bb-agent.blood-marrow-nrepl-test]))
+            [bb-agent.blood-marrow-nrepl-test]
+            [bb-agent.tool.file-search-batch-test]
+            [bb-agent.tool.file-write-batch-test]
+            [bb-agent.repl-batch-test]
+            [bb-agent.plan-batch-test]))
 
 (defn run-unit! []
   (sup/reset-skips!)
@@ -706,6 +710,10 @@
                      'bb-agent.blood-unison-routing-test
                      'bb-agent.blood-rsi-evidence-test
                      'bb-agent.blood-marrow-session-test
-                     'bb-agent.blood-marrow-nrepl-test)]
+                     'bb-agent.blood-marrow-nrepl-test
+                     'bb-agent.tool.file-search-batch-test
+                     'bb-agent.tool.file-write-batch-test
+                     'bb-agent.repl-batch-test
+                     'bb-agent.plan-batch-test)]
     (println (sup/skip-suffix (sup/skip-count)))
     (when (pos? (+ fail error)) (System/exit 1))))

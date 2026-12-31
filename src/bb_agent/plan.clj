@@ -14,6 +14,7 @@
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
+            [bb-agent.plan-batch :as plan-batch]
             [bb-agent.plan-manifest :as pm]
             [bb-agent.plan-progress :as progress]
             [bb-agent.platform :as platform]
@@ -256,15 +257,17 @@
           (archive-plan-snapshot! done-p)
           {:ok true :plan done-p})))))
 
+(defn- apply-step-done [st now verify-cmd note]
+  (let [dur (when (:started-at st) (max 0 (- now (long (:started-at st)))))]
+    (cond-> (assoc st :status :done :completed-at now)
+      (some? dur) (assoc :duration-ms dur)
+      verify-cmd (assoc :verified-by verify-cmd)
+      note (assoc :note note))))
+
 (defn- mark-step-done! [session-id step-idx verify-cmd note]
   (let [now (System/currentTimeMillis)]
     (update-step! session-id step-idx
-                  (fn [st]
-                    (let [dur (when (:started-at st) (max 0 (- now (long (:started-at st)))))]
-                      (cond-> (assoc st :status :done :completed-at now)
-                        (some? dur) (assoc :duration-ms dur)
-                        verify-cmd (assoc :verified-by verify-cmd)
-                        note (assoc :note note)))))))
+                  #(apply-step-done % now verify-cmd note))))
 
 (defn complete-step! [session-id step-idx {:keys [verify-cmd cwd note rollback-on-fail?]}]
   (if-let [p (load-plan session-id)]
@@ -335,6 +338,19 @@
       (fs/delete p))
     {:cleared? true}))
 
+;; ── Turn-Compression Batch & Advance Transitions (delegated to plan_batch) ──
+
+(defn- batch-ops []
+  {:load-plan load-plan :plan-file plan-file :unsatisfied-deps unsatisfied-deps
+   :run-verify-cmd run-verify-cmd :apply-step-done apply-step-done
+   :maybe-step-checkpoint! maybe-step-checkpoint! :archive-plan-snapshot! archive-plan-snapshot!})
+
+(defn advance-step! [session-id opts]
+  (plan-batch/advance-step! (batch-ops) session-id opts))
+
+(defn batch-update-steps! [session-id updates]
+  (plan-batch/batch-update-steps! (batch-ops) session-id updates))
+
 ;; ── Auto-Resume Discovery & Prompt Builder (Gap A) ───────────────────────────
 
 (defn resumable-plans
@@ -389,7 +405,7 @@
 
 (defn run-plan-tool
   "Execute a `plan` tool request and return a standard tool result map."
-  [{:keys [action title steps step verify_cmd verify_all_cmd note reason rollback_on_fail depends_on]} cfg]
+  [{:keys [action title steps step step_id verify_cmd verify_all_cmd note result reason rollback_on_fail depends_on updates]} cfg]
   (let [sid (or (:session/id cfg) "default")
         act (str/lower-case (str/replace (str (or action "status")) "-" "_"))]
     (case act
@@ -438,9 +454,7 @@
                      :fail-count (:fail-count res)}
               (:rolled-back? res) (assoc :rolled-back? true :checkpoint-id (:checkpoint-id res))
               (:escalate-recommended? res) (assoc :escalate-recommended? true :hint (:hint res)))))
-        {:tool/name "plan" :status :error :executed? false
-         :error/message "plan complete requires integer :step"})
-
+        {:tool/name "plan" :status :error :executed? false :error/message "plan complete requires integer :step"})
       "skip"
       (if (integer? step)
         (let [res (skip-step! sid step {:reason reason :cwd (:cwd cfg)})]
@@ -448,45 +462,35 @@
           (if (:ok res)
             {:tool/name "plan" :status :ok :executed? true :plan (:plan res)}
             {:tool/name "plan" :status :error :executed? false :error/message (:error res)}))
-        {:tool/name "plan" :status :error :executed? false
-         :error/message "plan skip requires integer :step"})
-
+        {:tool/name "plan" :status :error :executed? false :error/message "plan skip requires integer :step"})
       "add_step"
       (let [res (add-step! sid title {:depends-on depends_on})]
         (if (:ok res)
           (do (emit-plan! cfg {:status :plan/update :plan (:plan res)})
               {:tool/name "plan" :status :ok :executed? true :plan (:plan res)})
           {:tool/name "plan" :status :error :executed? false :error/message (:error res)}))
-
       "verify_all"
       (if (progress/awaiting-verification? (load-plan sid))
         (let [{:keys [ok plan error verify-all]} (finalize-if-complete! sid (:cwd cfg))]
           (emit-plan! cfg {:status :plan/update :plan plan})
-          (cond-> {:tool/name "plan" :status (if ok :ok :error) :executed? true
-                   :plan plan :verify-all verify-all}
+          (cond-> {:tool/name "plan" :status (if ok :ok :error) :executed? true :plan plan :verify-all verify-all}
             error (assoc :error/message error)))
-        {:tool/name "plan" :status :error :executed? false
-         :error/message "No active plan awaiting whole-plan verification"})
-
-      "status"
-      {:tool/name "plan" :status :ok :executed? true :plan (load-plan sid)}
-
-      "clear"
-      (assoc (clear-plan! sid) :tool/name "plan" :status :ok :executed? true)
-
-      {:tool/name "plan" :status :error :executed? false
-       :error/message (str "Unknown plan action: " action)})))
+        {:tool/name "plan" :status :error :executed? false :error/message "No active plan awaiting whole-plan verification"})
+      "advance"
+      (plan-batch/run-advance-tool! (batch-ops) emit-plan! sid {:step step :step_id step_id :note note :result result :verify_cmd verify_cmd} cfg)
+      "batch_update" (plan-batch/run-batch-update-tool! (batch-ops) emit-plan! sid updates cfg)
+      "status" {:tool/name "plan" :status :ok :executed? true :plan (load-plan sid)}
+      "clear" (assoc (clear-plan! sid) :tool/name "plan" :status :ok :executed? true)
+      {:tool/name "plan" :status :error :executed? false :error/message (str "Unknown plan action: " action)})))
 
 (defn -main [& args]
   (let [[cmd sid] args]
     (case cmd
       "active" (doseq [p (resumable-plans)]
                  (println (str (:session/id p) " — " (:title p)
-                               (if (progress/awaiting-verification? p)
-                                 " (awaiting whole-plan verification)"
-                                 (str " (" (count (progress/unfinished-steps p)) " remaining)")))))
+                               (if (progress/awaiting-verification? p) " (awaiting whole-plan verification)"
+                                   (str " (" (count (progress/unfinished-steps p)) " remaining)")))))
       "archive" (doseq [p (list-archived-plans 20)]
                   (println (str (:session/id p) " — " (:title p) " [" (name (or (:status p) :completed)) "]")))
       "show" (println (or (some-> (load-plan (or sid "default")) pr-str) "(no plan)"))
-      (println (str "Active resumable plans: " (count (resumable-plans))
-                    " | Archived plans: " (count (list-archived-plans 50)))))))
+      (println (str "Active resumable plans: " (count (resumable-plans)) " | Archived plans: " (count (list-archived-plans 50)))))))

@@ -30,6 +30,7 @@
 (def ^:private default-timeout-ms 10000)
 (def ^:private max-timeout-ms 30000)
 (def ^:private max-output-chars 16000)
+(def ^:private max-batch-items 12)
 
 (defn clojure-file?
   "True when `path` targets a Clojure/Babashka source file."
@@ -215,6 +216,28 @@
               (bb-eval code* ns cwd t-ms)
               nrepl-res)))))))
 
+(defn- arg [m k]
+  (get m k (get m (name k))))
+
+(defn- opt-arg
+  "Return the first present value among `ks` (checking keyword and string forms), or `default`."
+  [m ks default]
+  (loop [rem ks]
+    (if-let [k (first rem)]
+      (cond
+        (contains? m k) (get m k)
+        (contains? m (name k)) (get m (name k))
+        :else (recur (next rem)))
+      default)))
+
+(defn- batch-file-path [item]
+  (if (map? item)
+    (or (arg item :path)
+        (arg item :file)
+        (arg item :file_path)
+        (arg item :filepath))
+    item))
+
 (defn repl-gate-blocked?
   "True when `:repl/enforce` is enabled, `tool-name` is a mutating file tool
    targeting a production Clojure source file (excluding read-only `clj_edit`
@@ -226,10 +249,12 @@
    (let [read-only-clj? (and (= "clj_edit" tool-name)
                              (let [op (some-> (or (:op args) (get args "op") "list_forms") name str/lower-case)]
                                (contains? #{"list_forms" "list-forms" "read_form" "read-form"} op)))
-         ;; A batched edit_file {:files [...]} carries no top-level :path; the gate
-         ;; must check every item's path so batching cannot bypass :repl-gate.
-         paths (if (and (= "edit_file" tool-name) (sequential? (:files args)))
-                 (mapv (fn [item] (or (:path item) (:file item))) (:files args))
+         ;; A batched edit_file/write_file {:files [...]} carries no top-level :path; the gate
+         ;; must check every item's path (including :file_path/:filepath aliases) so batching
+         ;; cannot bypass :repl-gate.
+         files (arg args :files)
+         paths (if (and (contains? #{"edit_file" "write_file"} tool-name) (sequential? files))
+                 (into [path] (map batch-file-path files))
                  [path])]
      (boolean
       (and (:repl/enforce cfg)
@@ -238,9 +263,6 @@
            (some (fn [p] (and (clojure-file? p) (not (repl-gate-exempt-file? p)))) paths)
            (let [evals (:repl/evals cfg)]
              (or (nil? evals) (zero? (long @evals)))))))))
-
-(defn- arg [m k]
-  (get m k (get m (name k))))
 
 (defn- run-id? [id]
   (and (string? id) (re-matches #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" id)))
@@ -455,6 +477,93 @@
                                          ": " (get-in parsed [:failed-dependent :error]))})
           :else (merge (dissoc res :value) tags parsed))))))
 
+(declare run-repl-tool!)
+
+(defn- inherit-batch-opts
+  "Carry top-level `:cwd`, `:ns`, `:timeout-ms`, `:timeout_ms`, `:nrepl-port`,
+   `:auto-start?`, and `:session/id` into a batch step without overriding values
+   already present on `step`."
+  [base step]
+  (let [cleaned (dissoc step :codes "codes" :batch "batch" :fail_fast "fail_fast" :fail-fast "fail-fast")
+        with-keys (reduce (fn [acc k]
+                            (let [v (arg base k)]
+                              (if (and (some? v) (nil? (arg acc k)))
+                                (assoc acc k v)
+                                acc)))
+                          cleaned
+                          [:cwd :ns :timeout-ms :timeout_ms :nrepl-port :auto-start?])]
+    (if (and (contains? base :session/id) (not (contains? with-keys :session/id)))
+      (assoc with-keys :session/id (:session/id base))
+      with-keys)))
+
+(defn- run-repl-batch!
+  "Execute a sequential batch of `:codes` (code strings) or `:batch` (action maps)
+   through `run-repl-tool!`, carrying top-level context and respecting `:fail_fast`
+   (default `true`)."
+  [mode items args]
+  (let [n (count items)
+        mode-name (name mode)]
+    (cond
+      (zero? n)
+      (common/error-result "repl_eval"
+                           (str "repl_eval :" mode-name " must not be empty")
+                           {:batch? true :count 0 :all-ok? false :results []})
+
+      (> n max-batch-items)
+      (common/error-result "repl_eval"
+                           (str "repl_eval :" mode-name " accepts at most " max-batch-items " items (got " n ")")
+                           {:batch? true :count n :all-ok? false :results []})
+
+      :else
+      (let [fail-fast? (not= false (opt-arg args [:fail_fast :fail-fast] true))
+            base (dissoc args :codes "codes" :batch "batch" :fail_fast "fail_fast" :fail-fast "fail-fast"
+                         :code "code" :action "action")]
+        (loop [idx 0
+               rem items
+               results []
+               first-failed-idx nil
+               first-err-msg nil]
+          (if-let [item (first rem)]
+            (let [step-res (case mode
+                             :codes (if (string? item)
+                                      (run-repl-tool! (inherit-batch-opts base {:action "eval" :code item}))
+                                      (common/error-result "repl_eval"
+                                                           (str "repl_eval :codes item at index " idx " must be a string")
+                                                           {:index idx}))
+                             :batch (if (map? item)
+                                      (run-repl-tool! (inherit-batch-opts base item))
+                                      (common/error-result "repl_eval"
+                                                           (str "repl_eval :batch item at index " idx " must be a map")
+                                                           {:index idx})))
+                  err? (= :error (:status step-res))
+                  results* (conj results step-res)
+                  failed-idx* (if (and err? (nil? first-failed-idx)) idx first-failed-idx)
+                  err-msg* (if (and err? (nil? first-err-msg))
+                             (or (:error/message step-res) (str "Step " idx " failed"))
+                             first-err-msg)]
+              (if (and err? fail-fast?)
+                (common/error-result "repl_eval"
+                                     (str "repl_eval :" mode-name " failed at index " failed-idx* ": " err-msg*)
+                                     {:batch? true
+                                      :count (count results*)
+                                      :all-ok? false
+                                      :failed-index failed-idx*
+                                      :results results*})
+                (recur (inc idx) (next rem) results* failed-idx* err-msg*)))
+            (if (some? first-failed-idx)
+              (common/error-result "repl_eval"
+                                   (str "repl_eval :" mode-name " failed at index " first-failed-idx ": " first-err-msg)
+                                   {:batch? true
+                                    :count (count results)
+                                    :all-ok? false
+                                    :failed-index first-failed-idx
+                                    :results results})
+              (common/ok-result "repl_eval"
+                                {:batch? true
+                                 :count (count results)
+                                 :all-ok? true
+                                 :results results}))))))))
+
 (defn run-repl-tool!
   "Tool handler for `repl_eval`. Supports `:action`:
    - `eval` (default): evaluate `:code` in persistent nREPL session
@@ -464,86 +573,103 @@
    - `inspect`: live introspection, including focused test discovery (`kind=tests`)
    - `history`: read the journal (kind test selects this session's workspace test runs)
    - `taps` / `clear-taps`: read or clear the bounded `tap>` ring buffer
-   - `status` / `restart`: inspect or restart the managed nREPL server"
+   - `status` / `restart`: inspect or restart the managed nREPL server
+   Also supports sequential batching via `:codes [...]` (up to 12 expressions)
+   and `:batch [...]` (up to 12 action maps), with `:fail_fast` (default `true`)."
   [args]
-  (let [action (some-> (or (arg args :action) "eval") name str/lower-case (str/replace "_" "-"))
-        cwd (:cwd args)
-        sid (or (:session/id args) "default")
-        t-ms (arg args :timeout-ms)
-        port (arg args :nrepl-port)
-        scope (when (or (#{"test" "retest" "compare-tests"} action) (and (= action "history") (= "test" (arg args :kind))))
-                {:cwd (repl-session/canon-dir cwd) :session/id sid})
-        res (case action
-              "eval" (let [code-s (arg args :code)
-                           auto? (if (contains? args :auto-start?) (:auto-start? args) true)]
-                       (when (and auto? (string? code-s) (str/includes? code-s "tap>"))
-                         (try (repl-ops/ensure-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
-                              (catch Exception _e nil)))
-                       (eval-code! {:code code-s
-                                    :ns (arg args :ns)
-                                    :cwd cwd
-                                    :session-id sid
-                                    :timeout-ms t-ms
-                                    :nrepl-port port
-                                    :auto-start? auto?}))
-              "reload" (let [opts {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
-                                   :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
-                         (if (boolean (arg args :dependents?))
-                           (reload-with-dependents! opts)
-                           (repl-ops/reload-ns! opts)))
-              "test" (test-request args scope {:cwd cwd :session-id sid
-                                                :timeout-ms (or t-ms 15000) :nrepl-port port})
-              "retest" (repl-retest/retest! scope {:all? (boolean (arg args :all?)) :reload? (arg args :reload?)}
-                                            {:cwd cwd :session-id sid :timeout-ms (or t-ms 15000) :nrepl-port port})
-              "compare-tests" (compare-test-request args scope)
-              "inspect" (let [kind (arg args :kind)
-                              k-norm (some-> kind str/lower-case (str/replace "_" "-"))
-                              opts {:kind kind :target (arg args :target) :ns (arg args :ns)
-                                    :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
-                          (case k-norm
-                            "tests" (inspect-tests! (assoc opts :file (arg args :file)
-                                                           :query (arg args :query) :limit (arg args :limit)))
-                            "ns-deps" (inspect-ns-deps! (assoc opts :file (arg args :file)))
-                            "bench" (repl-retest/inspect-bench! (assoc opts :iterations (arg args :limit)))
-                            "callers" (repl-retest/inspect-callers! (assoc opts :limit (arg args :limit)))
-                            "spec" (repl-retest/inspect-spec! opts)
-                            "deps" (repl-retest/inspect-deps! opts)
-                            (repl-ops/inspect! opts)))
-              "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
-              "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
-              "history" (repl-ops/read-journal
-                         (cond-> {:limit (arg args :limit) :query (arg args :query)}
-                           (= "test" (arg args :kind))
-                           (assoc :test-scope scope)))
-              "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
-              "speculate" (speculative/speculate! {:setup (arg args :setup) :candidates (arg args :candidates)
-                                                   :verify (arg args :verify) :timeout-ms t-ms})
-              "trace" (repl-trace/handle-trace-args! args {:cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
-              "restart" (if-let [info (repl-session/restart-server! cwd)]
-                          (assoc info :ok? true :action :restart)
-                          {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
-              {:ok? false :error (str "Unknown repl_eval action: " action)})
-        run-id (when (:test/summary res) (str (java.util.UUID/randomUUID)))
-        saved (when (or run-id (and (:ok? res) (contains? #{"eval" "reload" "inspect"} action)))
-                (repl-ops/record-journal!
-                 {:cwd cwd
-                  :ns (or (:ns res) (arg args :ns) (:test/ns res) (:reloaded-ns res) "user")
-                  :action (keyword action)
-                  :code (or (arg args :code)
-                            (case action
-                              ("test" "retest") (or (some-> (:test/vars res) pr-str) (get-in res [:test/selection :var]) (:test/ns res))
-                              "inspect" (str (arg args :kind) " " (or (arg args :target) (arg args :file)))
-                              "reload" (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))
-                              nil))
-                  :value (if run-id (pr-str (:test/summary res)) (:value res))
-                  :ms (:ms res)
-                  :test-run (when run-id
-                              (assoc (select-keys res [:test/summary :test/rerun :test/selection
-                                                       :test/selection-complete? :test/failures-complete? :test/failing-vars])
-                                     :scope scope :test/run-id run-id))}))
-        res (cond-> res (and run-id saved) (assoc :test/run-id run-id))]
-    (if (:ok? res)
-      (common/ok-result "repl_eval" (dissoc res :ok?))
-      (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))
+  (let [codes (arg args :codes)
+        batch (arg args :batch)]
+    (cond
+      (and (sequential? codes) (sequential? batch))
+      (common/error-result "repl_eval"
+                           "repl_eval accepts either :codes or :batch, not both"
+                           {:batch? true :all-ok? false :results []})
+
+      (sequential? codes)
+      (run-repl-batch! :codes codes args)
+
+      (sequential? batch)
+      (run-repl-batch! :batch batch args)
+
+      :else
+      (let [action (some-> (or (arg args :action) "eval") name str/lower-case (str/replace "_" "-"))
+            cwd (:cwd args)
+            sid (or (:session/id args) "default")
+            t-ms (or (arg args :timeout-ms) (arg args :timeout_ms))
+            port (arg args :nrepl-port)
+            scope (when (or (#{"test" "retest" "compare-tests"} action) (and (= action "history") (= "test" (arg args :kind))))
+                    {:cwd (repl-session/canon-dir cwd) :session/id sid})
+            res (case action
+                  "eval" (let [code-s (arg args :code)
+                               auto? (if (contains? args :auto-start?) (:auto-start? args) true)]
+                           (when (and auto? (string? code-s) (str/includes? code-s "tap>"))
+                             (try (repl-ops/ensure-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
+                                  (catch Exception _e nil)))
+                           (eval-code! {:code code-s
+                                        :ns (arg args :ns)
+                                        :cwd cwd
+                                        :session-id sid
+                                        :timeout-ms t-ms
+                                        :nrepl-port port
+                                        :auto-start? auto?}))
+                  "reload" (let [opts {:ns (arg args :ns) :file (arg args :file) :all? (boolean (arg args :all?))
+                                       :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
+                             (if (boolean (arg args :dependents?))
+                               (reload-with-dependents! opts)
+                               (repl-ops/reload-ns! opts)))
+                  "test" (test-request args scope {:cwd cwd :session-id sid
+                                                    :timeout-ms (or t-ms 15000) :nrepl-port port})
+                  "retest" (repl-retest/retest! scope {:all? (boolean (arg args :all?)) :reload? (arg args :reload?)}
+                                                {:cwd cwd :session-id sid :timeout-ms (or t-ms 15000) :nrepl-port port})
+                  "compare-tests" (compare-test-request args scope)
+                  "inspect" (let [kind (arg args :kind)
+                                  k-norm (some-> kind str/lower-case (str/replace "_" "-"))
+                                  opts {:kind kind :target (arg args :target) :ns (arg args :ns)
+                                        :cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port}]
+                              (case k-norm
+                                "tests" (inspect-tests! (assoc opts :file (arg args :file)
+                                                               :query (arg args :query) :limit (arg args :limit)))
+                                "ns-deps" (inspect-ns-deps! (assoc opts :file (arg args :file)))
+                                "bench" (repl-retest/inspect-bench! (assoc opts :iterations (arg args :limit)))
+                                "callers" (repl-retest/inspect-callers! (assoc opts :limit (arg args :limit)))
+                                "spec" (repl-retest/inspect-spec! opts)
+                                "deps" (repl-retest/inspect-deps! opts)
+                                (repl-ops/inspect! opts)))
+                  "taps" (repl-ops/read-taps! {:cwd cwd :session-id sid :limit (arg args :limit) :timeout-ms (or t-ms 5000) :nrepl-port port})
+                  "clear-taps" (repl-ops/clear-taps! {:cwd cwd :session-id sid :timeout-ms (or t-ms 5000) :nrepl-port port})
+                  "history" (repl-ops/read-journal
+                             (cond-> {:limit (arg args :limit) :query (arg args :query)}
+                               (= "test" (arg args :kind))
+                               (assoc :test-scope scope)))
+                  "status" (assoc (repl-session/session-status cwd sid) :ok? true :action :status)
+                  "speculate" (speculative/speculate! {:setup (arg args :setup) :candidates (arg args :candidates)
+                                                       :verify (arg args :verify) :timeout-ms t-ms})
+                  "trace" (repl-trace/handle-trace-args! args {:cwd cwd :session-id sid :timeout-ms (or t-ms default-timeout-ms) :nrepl-port port})
+                  "restart" (if-let [info (repl-session/restart-server! cwd)]
+                              (assoc info :ok? true :action :restart)
+                              {:ok? false :action :restart :error "Failed to restart managed nREPL server"})
+                  {:ok? false :error (str "Unknown repl_eval action: " action)})
+            run-id (when (:test/summary res) (str (java.util.UUID/randomUUID)))
+            saved (when (or run-id (and (:ok? res) (contains? #{"eval" "reload" "inspect"} action)))
+                    (repl-ops/record-journal!
+                     {:cwd cwd
+                      :ns (or (:ns res) (arg args :ns) (:test/ns res) (:reloaded-ns res) "user")
+                      :action (keyword action)
+                      :code (or (arg args :code)
+                                (case action
+                                  ("test" "retest") (or (some-> (:test/vars res) pr-str) (get-in res [:test/selection :var]) (:test/ns res))
+                                  "inspect" (str (arg args :kind) " " (or (arg args :target) (arg args :file)))
+                                  "reload" (str "reload " (or (:reloaded-ns res) (arg args :ns) (arg args :file)))
+                                  nil))
+                      :value (if run-id (pr-str (:test/summary res)) (:value res))
+                      :ms (:ms res)
+                      :test-run (when run-id
+                                  (assoc (select-keys res [:test/summary :test/rerun :test/selection
+                                                           :test/selection-complete? :test/failures-complete? :test/failing-vars])
+                                         :scope scope :test/run-id run-id))}))
+            res (cond-> res (and run-id saved) (assoc :test/run-id run-id))]
+        (if (:ok? res)
+          (common/ok-result "repl_eval" (dissoc res :ok?))
+          (common/error-result "repl_eval" (:error res) (dissoc res :ok? :error)))))))
 
 (def handlers {"repl_eval" run-repl-tool!})

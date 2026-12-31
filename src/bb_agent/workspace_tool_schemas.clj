@@ -17,15 +17,16 @@
    {:type "function"
     :function
     {:name "write_file"
-     :description "Write content to a file on disk (subject to approval policy). Pass optional `verify_cmd` to run tests/checks inline in cwd right after writing (saves a follow-up shell round-trip)."
+     :description "Write content to one file on disk OR batch-write up to 12 files in ONE call via `files: [{path, content}]` (subject to approval policy). Pass optional `verify_cmd` to run tests/checks once in cwd right after writing (saves follow-up shell round-trips)."
      :parameters
      {:type "object"
-      :properties {"path" {:type "string" :description "File path to write"}
+      :properties {"path" {:type "string" :description "File path to write (omit when using `files`)"}
                    "content" {:type "string" :description "File content. A single call carries only a few hundred lines: a larger payload is cut mid-stream by the provider and arrives as malformed JSON. Write the first chunk, then repeat with append?=true."}
+                   "files" {:type "array" :description "Batch-write up to 12 files in ONE tool call: array of {path, content, append?, create-dirs?}; optional top-level verify_cmd runs once in cwd after all files succeed."}
                    "append?" {:type "boolean" :description "Append instead of overwrite"}
                    "create-dirs?" {:type "boolean" :description "Create parent directories"}
                    "verify_cmd" {:type "string" :description "Optional verification shell command run inline in cwd right after writing"}}
-      :required ["path" "content"]}}}
+      :required []}}}
    {:type "function"
     :function
     {:name "edit_file"
@@ -73,11 +74,13 @@
    {:type "function"
     :function
     {:name "search"
-     :description "Search a file or directory for a query string or regex; returns matching lines with line numbers and optional surrounding context lines, or distinct file paths when files_only=true."
+     :description "Search a file or directory for a query string or regex (OR batch up to 12 parallel queries in ONE call via `queries`/`patterns`); returns matching lines with line numbers and optional surrounding context lines, or distinct file paths when files_only=true."
      :parameters
      {:type "object"
       :properties {"path" {:type "string" :description "File or directory path to search"}
-                   "query" {:type "string" :description "Text or regex pattern to search for"}
+                   "query" {:type "string" :description "Text or regex pattern to search for (omit when using `queries`/`patterns`)"}
+                   "queries" {:type "array" :description "Batch up to 12 queries (strings or {query, path?, glob?, regex?, case_insensitive?, max_results?} objects) executed in parallel in one round-trip"}
+                   "patterns" {:type "array" :description "Alias for `queries`: batch up to 12 search patterns in parallel"}
                    "regex" {:type "boolean" :description "Treat query as a regular expression (default false)"}
                    "glob" {:type "string" :description "Optional filename glob filter (e.g. \"*.clj\")"}
                    "context_lines" {:type "integer" :description "Optional surrounding lines before/after each match (0-10, default 0)"}
@@ -85,7 +88,7 @@
                    "files_only" {:type "boolean" :description "Return only distinct matching file paths instead of line matches (default false)"}
                    "max_results" {:type "integer" :minimum 1 :maximum 50 :description "Results per page (default 50)"}
                    "offset" {:type "integer" :minimum 0 :description "Results to skip (default 0). If the response has next-offset, pass it here with the same search parameters to continue. Pages are stable while files are unchanged."}}
-      :required ["path" "query"]}}}
+      :required []}}}
    {:type "function"
     :function
     {:name "list_files"

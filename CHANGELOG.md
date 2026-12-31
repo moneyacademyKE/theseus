@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.143.0 - 2026-12-31
+
+### Added — Long-Horizon Batching & Turn Compression Across `search`, `write_file`, `repl_eval`, and `plan` (ADR 0332)
+
+- **Parallel multi-query `search` (`src/bb_agent/tool/file_search.clj`, `workspace_tool_schemas.clj`).** Supports up to 12 `:queries` / `:patterns` (strings or option maps) executed in parallel on JDK 25 virtual threads (`future`) with bounded per-query slices, collapsing multi-symbol recon into 1 round-trip.
+- **Multi-file `write_file {:files [...] :verify_cmd "..."}` (`src/bb_agent/tool/file_io.clj`, `workspace_tool_schemas.clj`).** Scaffolds up to 12 files in 1 call (preserving protected-path, `edamame` syntax, and read-before-overwrite guards on every item) with a single post-batch `:verify_cmd`.
+- **Multi-expression & multi-action `repl_eval` (`src/bb_agent/repl.clj`, `tools.clj`).** Supports `:codes [...]` and `:batch [...]` (up to 12 items, `:fail_fast` default `true`, preserving sticky nREPL state) to collapse `reload` → `eval` → `test` into 1 round-trip, plus `:repl-gate` parity for `write_file {:files [...]}`.
+- **Atomic `plan` `advance` & `batch_update` (`src/bb_agent/plan.clj`, `tools.clj`).** `advance` completes the active step and immediately starts the next ready DAG step in 1 atomic save + 1 Plan Card update; `batch_update` applies up to 12 validated step transitions in 1 call.
+- **Rostered 4 new suites.** Registered `bb-agent.tool.file-search-batch-test`, `bb-agent.tool.file-write-batch-test`, `bb-agent.repl-batch-test`, and `bb-agent.plan-batch-test` in `test/bb_agent/unit_runner.clj`.
+
 ## v2.142.0 - 2026-12-31
 
 ### Fixed — A Partial Batch Says So Instead of Pretending Nothing Happened

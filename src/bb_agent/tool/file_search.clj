@@ -360,8 +360,8 @@
                ci? (assoc :case-insensitive true)
                glob (assoc :glob glob)))))))))
 
-(defn search! [{:keys [path query regex glob context_lines case_insensitive files_only
-                       offset max_results engine]}]
+(defn- search-single! [{:keys [path query regex glob context_lines case_insensitive files_only
+                               offset max_results engine]}]
   (let [base (path/checked-read-path "search" path)
         query (or query "")
         ci? (boolean case_insensitive)
@@ -447,6 +447,94 @@
                                            (and (not fo?) (pos? ctx-lines)) (assoc :context-lines ctx-lines)
                                            glob (assoc :glob glob)
                                            zm-hint (merge zm-hint)))))))))
+
+(def ^:private max-batch-queries 12)
+(def ^:private default-batch-max-results 25)
+
+(defn- keywordize-keys-shallow [m]
+  (into {}
+        (map (fn [[k v]]
+               [(if (keyword? k) k (keyword (str k))) v]))
+        m))
+
+(defn- normalize-batch-item [defaults item]
+  (cond
+    (string? item)
+    (assoc defaults :query item)
+
+    (map? item)
+    (let [kw-item (keywordize-keys-shallow item)
+          q (or (:query kw-item) (:pattern kw-item))]
+      (cond-> (merge defaults (dissoc kw-item :pattern :queries :patterns))
+        (some? q) (assoc :query q)))
+
+    :else
+    ::invalid-item))
+
+(defn- run-batch-item [defaults item]
+  (let [sub-args (normalize-batch-item defaults item)]
+    (if (= ::invalid-item sub-args)
+      {:query (str item)
+       :status :error
+       :error/message "Batch search item must be a string or map"
+       :count 0}
+      (try
+        (let [res (search-single! sub-args)
+              q (or (:query sub-args) "")]
+          (if (= :ok (:status res))
+            (let [matches (or (:matches res) (:files res) [])]
+              (cond-> {:query q
+                       :status :ok
+                       :matches matches
+                       :count (count matches)}
+                (:files-only res) (assoc :files-only true :files (:files res))
+                (:truncated? res) (assoc :truncated? true)
+                (:path res) (assoc :path (:path res))
+                (:glob res) (assoc :glob (:glob res))))
+            {:query q
+             :status :error
+             :error/message (or (:error/message res) "search failed")
+             :count 0}))
+        (catch Exception e
+          {:query (str (or (:query sub-args) ""))
+           :status :error
+           :error/message (or (.getMessage e) "search failed")
+           :count 0})))))
+
+(defn- search-batch! [args raw-items]
+  (if (empty? raw-items)
+    (common/error-result "search" "search batch requires a non-empty :queries/:patterns collection" {})
+    (let [kw-args (keywordize-keys-shallow args)
+          top-max (common/parse-opt-long (:max_results kw-args))
+          bounded-max (if (and (integer? top-max) (pos? top-max))
+                        (min default-batch-max-results top-max)
+                        default-batch-max-results)
+          defaults (-> (select-keys kw-args [:path :glob :regex :case_insensitive
+                                             :files_only :context_lines :cwd :engine])
+                       (assoc :max_results bounded-max))
+          taken (vec (take (inc max-batch-queries) raw-items))
+          truncated-batch? (> (count taken) max-batch-queries)
+          items (if truncated-batch? (subvec taken 0 max-batch-queries) taken)
+          futs (mapv #(future (run-batch-item defaults %)) items)
+          results (mapv deref futs)
+          total-matches (reduce + 0 (map :count results))]
+      (common/ok-result
+       "search"
+       (cond-> {:batch? true
+                :count (count results)
+                :total-matches total-matches
+                :results results}
+         truncated-batch? (assoc :batch-truncated? true))))))
+
+(defn search! [args]
+  (let [raw-batch (when (map? args)
+                    (or (:queries args)
+                        (get args "queries")
+                        (:patterns args)
+                        (get args "patterns")))]
+    (if (sequential? raw-batch)
+      (search-batch! args raw-batch)
+      (search-single! args))))
 
 ;; ---------- list_files (depth/glob/ignore-pruned discovery) ----------
 

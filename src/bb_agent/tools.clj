@@ -164,6 +164,9 @@
       :properties {"action" {:type "string" :description "One of: eval (default), reload, test, retest, compare-tests, inspect, trace (time-travel recording/value inspector/diffs: op=trace|untrace|run|timeline|inspect|diff|clear|status), speculate (parallel virtual-thread sci/fork verifier), taps, clear-taps, history, status, restart"}
                    "op" {:type "string" :description "For action=trace: trace, untrace, run (trace+eval+restore), timeline (fn/thread/query/only_errors), inspect (idx+path+def), diff (from_idx/to_idx or idx arg0->ret), stack, stats, find (live predicate), graph (call-flow DAG+Mermaid), lens (http/sql/tool I/O view), save/load (.edn.gz), flowbook (.html/.md), clear, status"}
                    "code" {:type "string" :description "Clojure expression(s) to evaluate (for action=eval)"}
+                   "codes" {:type "array" :items {:type "string"} :description "Batch up to 12 Clojure expressions evaluated sequentially in the same sticky REPL session (preserving *1/*2/def) in ONE call"}
+                   "batch" {:type "array" :description "Batch up to 12 repl_eval action maps (e.g. [{action: \"reload\", ns: \"...\"}, {action: \"test\", ns: \"...\"}]) sequentially in ONE call"}
+                   "fail_fast" {:type "boolean" :description "Stop codes/batch on first error (default true)"}
                    "setup" {:type "string" :description "Shared Clojure prelude evaluated once before forking universes (for action=speculate)"}
                    "candidates" {:type "array" :description "Competing candidate code strings or {:id :code} maps evaluated in parallel isolated sci/fork universes (for action=speculate)"}
                    "verify" {:type "string" :description "Deterministic Clojure verification predicate evaluated in each fork (for action=speculate)"}
@@ -203,13 +206,15 @@
    {:type "function"
     :function
     {:name "plan"
-     :description "Manage the structured session plan (actions: init, start, complete, skip, verify_all, add_step, status, clear). Use verify_all to retry the saved whole-plan check once all steps are terminal, without redoing a step. Supports step dependencies (depends_on), per-step verify_cmd + rollback_on_fail, whole-plan verify_all_cmd, and live Telegram checklist cards."
+     :description "Manage the structured session plan (actions: init, start, complete, advance, batch_update, skip, verify_all, add_step, status, clear). Prefer `advance` (completes current step + starts next ready DAG step in 1 call / 1 Plan Card edit) or `batch_update` (multi-step atomic updates) on long tasks. Use verify_all to retry the saved whole-plan check once all steps are terminal."
      :parameters
      {:type "object"
-      :properties {"action" {:type "string" :description "One of: init, start, complete, skip, verify_all, add_step, status, clear"}
+      :properties {"action" {:type "string" :description "One of: init, start, complete, advance, batch_update, skip, verify_all, add_step, status, clear"}
                    "title" {:type "string" :description "Plan title (for init) or new step title (for add_step)"}
                    "steps" {:type "array" :description "Ordered step titles (strings) or objects ({title, depends_on}) (for init)"}
-                   "step" {:type "integer" :description "1-based step index (for start/complete/skip)"}
+                   "step" {:type "integer" :description "1-based step index (for start/complete/advance/skip)"}
+                   "step_id" {:type "integer" :description "Alias for `step` (1-based step index)"}
+                   "updates" {:type "array" :description "For action=batch_update: up to 12 step transitions [{step_id, status: \"done\"|\"in_progress\"|\"skipped\"|\"failed\", note?, reason?}] applied atomically in 1 save"}
                    "depends_on" {:type "array" :items {:type "integer"} :description "Optional 1-based prerequisite step indices (for add_step)"}
                    "verify_cmd" {:type "string" :description "Optional shell verification command (exit 0 required to mark step done)"}
                    "verify_all_cmd" {:type "string" :description "Optional whole-plan shell verification command required before archiving (for init)"}
