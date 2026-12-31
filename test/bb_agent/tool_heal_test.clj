@@ -126,8 +126,9 @@
   (let [names (set (map #(get-in % [:function :name]) tools/definitions))]
     (is (every? names (keys (common/arg-schema)))
         "every declared tool has a schema entry derived from tools/definitions")
-    (is (= #{:path :content :append? :create-dirs? :verify_cmd}
-           (set (keys (get (common/arg-schema) "write_file")))))))
+    (is (= #{:path :content :append? :create-dirs? :files :verify_cmd}
+           (set (keys (get (common/arg-schema) "write_file"))))
+      "write_file gained :files for the v2.143.0 batch seam; the registry stays the source of truth")))
 
 (deftest heal-never-touches-a-path-or-content-string
   ;; A string arg whose declared type IS string must survive byte-for-byte —
