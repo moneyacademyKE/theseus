@@ -323,7 +323,7 @@
             [bb-agent.blood-shell-lexer-test]
             [bb-agent.blood-fastpath-wiring-test]
             [bb-agent.reliability-sla-test]
-            [bb-agent.bloodbender-wire-test]
+            [bb-agent.blood-marrow-wire-test]
             [bb-agent.blood-nine-kernel-parity-test]
             [bb-agent.doctor-social-video-test]
             [bb-agent.tool-blood-tier1-test]
@@ -669,7 +669,7 @@
                      'bb-agent.blood-health-watch-kernels-test
                      'bb-agent.blood-telegram-read-only-test
                      'bb-agent.reliability-sla-test
-                     'bb-agent.bloodbender-wire-test
+                     'bb-agent.blood-marrow-wire-test
                      'bb-agent.blood-coords-test
                      'bb-agent.blood-file-search-test
                      'bb-agent.blood-usage-stats-test

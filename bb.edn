@@ -510,14 +510,14 @@
                                    (some #{"--include-scan"} args) (assoc :include-scan? true)
                                    (some #{"--include-brain"} args) (assoc :include-brain? true))]
                         (println (bench/format-comparison (bench/compare-hybrid! opts))))}
-   blood:repl {:doc "Blood REPL: delegates to `bloodbender` when installed (full interactive TTY, -e, :type, :break, :context), falling back to built-in Blood REPL when absent or when BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION / BLOOD_REPL_LEGACY are set. Usage: bb blood:repl [\"1 + 2\" | --version | -e EXPR]"
+   blood:repl {:doc "Blood REPL: delegates to Marrow (`bloodunison marrow`) when installed, falling back to built-in Blood REPL when absent or when BLOOD_REPL_HISTORY / BLOOD_REPL_SESSION / BLOOD_REPL_LEGACY are set. Usage: bb blood:repl [\"1 + 2\" | --version | --json | -e EXPR]"
                :requires ([bb-agent.blood-repl :as repl]
                           [bb-agent.blood-repl-history :as hist]
-                          [bb-agent.bloodbender :as bender]
+                          [bb-agent.blood-marrow :as marrow]
                           [clojure.string :as str])
                :task (let [args (remove #{"--"} *command-line-args*)]
-                       (if (bender/should-delegate?)
-                         (System/exit (bender/exec! args))
+                       (if (marrow/should-delegate?)
+                         (System/exit (marrow/exec! args))
                          (let [home (or (System/getenv "HOME") (System/getProperty "user.home"))
                            history-path (or (System/getenv "BLOOD_REPL_HISTORY")
                                             (str home "/.theseus/blood_repl.history"))

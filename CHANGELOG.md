@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.138.0 - 2026-12-31
+
+### Changed — Merge Bloodbender Ideas into Marrow & Retire Bloodbender (ADR 0330)
+
+- **Marrow absorbs Bloodbender's best REPL features (`/Users/moe/bloodunison` `0b3adad4`, `561/561` native tests).** Added `:doc <sym>`, `:where <sym>`, `:callers <sym>` (in-memory AST walk), `:load <file>` (with provenance tracking), `:break`/`:breaks`/`:unbreak` (transitive AST breakpoint hit tracing), and `bloodunison marrow [--json | -e <expr> | --version]` CLI. Also fixed `layout.blood` for `List[T]` so `:xray (list 1 2)` reports `size=24 align=8 mode=Owned`.
+- **Rewired `bb blood:repl` → Marrow & retired Bloodbender.** Replaced `src/bb_agent/bloodbender.clj` + `test/bb_agent/bloodbender_wire_test.clj` with `src/bb_agent/blood_marrow.clj` + `test/bb_agent/blood_marrow_wire_test.clj` (`416/416` rostered), keeping `BLOOD_REPL_LEGACY`/`BLOOD_REPL_HISTORY`/`BLOOD_REPL_SESSION` fallback to `blood_repl.clj`. Removed `/Users/moe/.local/bin/bloodbender` and committed `/Users/moe/bloodbender/RETIRED.md` (`64499d8`, preserving full history).
+
 ## v2.137.0 - 2026-12-31
 
 ### Added — Babashka → Blood & BloodUnison Transpilation Wave 2 (ADR 0329)
