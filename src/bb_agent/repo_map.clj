@@ -5,10 +5,12 @@
    graph + PageRank-lite hub scoring, token-budgeted compact tree rendering,
    test-to-source pairing, mtime index cache, and stale/duplicate context pruning."
   (:require [bb-agent.blood-file-list :as blood-file-list]
+            [bb-agent.blood-repo-symbols :as blood-repo-symbols]
             [bb-agent.code-graph :as graph]
             [bb-agent.graph-advice :as advice]
             [bb-agent.graph-changes :as changes]
             [bb-agent.graph-wiring :as wiring]
+            [bb-agent.repo-map-extract :as extract]
             [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.platform :as platform]
@@ -25,83 +27,38 @@
 (defonce ^:private index-cache (atom {}))
 
 (defn- ext-of [path]
-  (some-> (fs/extension path) str/lower-case))
+  (extract/ext-of path))
 
 ;; ── Multi-language Symbol & Edge Extractors ──────────────────────────────────
 
+(def extract-symbols-clj
+  extract/extract-symbols-clj)
+
 (defn extract-symbols
-  "Extract structural symbol descriptors [{:kind :name :line :public?}] from source."
+  "Extract structural symbol descriptors [{:kind :name :line :public?}] from source.
+   Uses native `libblood_repo_symbols.dylib` when available."
   [path content]
-  (let [ext (ext-of path)
-        lines (str/split-lines (str (or content "")))]
-    (->> lines
-         (map-indexed
-          (fn [i line]
-            (let [ln (inc i)]
-              (cond
-                (#{"clj" "cljc" "cljs" "bb"} ext)
-                (condp re-find line
-                  #"^\s*\((defn-|defn|defmacro|defprotocol|defrecord|defmulti)\s+([^\s\[\(]+)"
-                  :>> (fn [[_ kind sym]]
-                        {:kind (keyword kind) :name sym :line ln :public? (not= kind "defn-")})
-                  nil)
+  (if-let [r (when (blood-repo-symbols/ffi-available?)
+               (blood-repo-symbols/extract path content))]
+    (:symbols r)
+    (extract-symbols-clj path content)))
 
-                (#{"js" "mjs" "ts" "tsx"} ext)
-                (condp re-find line
-                  #"^\s*export\s+(?:async\s+)?function\s+([A-Za-z0-9_$]+)"
-                  :>> (fn [[_ sym]] {:kind :fn :name sym :line ln :public? true})
-                  #"^\s*export\s+(?:const|let|var)\s+([A-Za-z0-9_$]+)"
-                  :>> (fn [[_ sym]] {:kind :const :name sym :line ln :public? true})
-                  #"^\s*(?:export\s+)?class\s+([A-Za-z0-9_$]+)"
-                  :>> (fn [[_ sym]] {:kind :class :name sym :line ln :public? true})
-                  #"^\s*(?:export\s+)?(interface|type|enum)\s+([A-Za-z0-9_$]+)"
-                  :>> (fn [[_ k sym]] {:kind (keyword k) :name sym :line ln :public? true})
-                  nil)
-
-                (= "rs" ext)
-                (condp re-find line
-                  #"^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)"
-                  :>> (fn [[_ sym]] {:kind :fn :name sym :line ln :public? (str/includes? line "pub ")})
-                  #"^\s*(?:pub\s+)?(struct|enum|trait)\s+([A-Za-z0-9_]+)"
-                  :>> (fn [[_ k sym]] {:kind (keyword k) :name sym :line ln :public? (str/includes? line "pub ")})
-                  nil)
-
-                (= "go" ext)
-                (condp re-find line
-                  #"^\s*func\s+(?:\([^)]*\)\s+)?([A-Za-z0-9_]+)"
-                  :>> (fn [[_ sym]] {:kind :fn :name sym :line ln :public? (Character/isUpperCase (.charAt ^String sym 0))})
-                  #"^\s*type\s+([A-Za-z0-9_]+)\s+(struct|interface)"
-                  :>> (fn [[_ sym k]] {:kind (keyword k) :name sym :line ln :public? true})
-                  nil)
-
-                (= "py" ext)
-                (condp re-find line
-                  #"^\s*class\s+([A-Za-z0-9_]+)"
-                  :>> (fn [[_ sym]] {:kind :class :name sym :line ln :public? (not (str/starts-with? sym "_"))})
-                  #"^\s*(?:async\s+)?def\s+([A-Za-z0-9_]+)"
-                  :>> (fn [[_ sym]] {:kind :fn :name sym :line ln :public? (not (str/starts-with? sym "_"))})
-                  nil)
-
-                (= "sh" ext)
-                (when-let [[_ sym] (re-find #"^\s*(?:function\s+)?([A-Za-z0-9_-]+)\s*\(\)" line)]
-                  {:kind :fn :name sym :line ln :public? true})
-
-                (= "md" ext)
-                (when-let [[_ hashes title] (re-find #"^(#{1,3})\s+(.+?)\s*$" line)]
-                  {:kind (keyword (str "h" (count hashes))) :name title :line ln :public? true})
-
-                :else nil))))
-         (remove nil?)
-         vec)))
-
-(defn extract-ns
-  "Extract Clojure namespace string if present."
+(defn extract-ns-clj
+  "Pure-Clojure reference extractor for Clojure namespace string."
   [content]
   (when-let [[_ ns-name] (re-find #"(?m)^\s*\(ns\s+([A-Za-z0-9_.-]+)" (str (or content "")))]
     ns-name))
 
-(defn extract-deps
-  "Extract required/imported module identifiers from source."
+(defn extract-ns
+  "Extract Clojure namespace string if present."
+  [content]
+  (if-let [r (when (blood-repo-symbols/ffi-available?)
+               (blood-repo-symbols/extract "a.clj" content))]
+    (:ns r)
+    (extract-ns-clj content)))
+
+(defn extract-deps-clj
+  "Pure-Clojure reference extractor for required/imported module identifiers."
   [path content]
   (let [ext (ext-of path)
         s (str (or content ""))]
@@ -121,6 +78,14 @@
            vec)
 
       :else [])))
+
+(defn extract-deps
+  "Extract required/imported module identifiers from source."
+  [path content]
+  (if-let [r (when (blood-repo-symbols/ffi-available?)
+               (blood-repo-symbols/extract path content))]
+    (:deps r)
+    (extract-deps-clj path content)))
 
 ;; ── Repository Indexing & PageRank-lite Scoring ──────────────────────────────
 
@@ -227,12 +192,15 @@
      (if (and cached (= sig (:sig cached)))
        (:index cached)
        (let [recent (recent-git-files root-str)
+             use-blood-sym? (blood-repo-symbols/ffi-available?)
              parsed (mapv (fn [{:keys [rel abs]}]
-                            (let [content (try (slurp abs) (catch Exception _ ""))]
+                            (let [content (try (slurp abs) (catch Exception _ ""))
+                                  extracted (when use-blood-sym?
+                                              (blood-repo-symbols/extract rel content))]
                               {:path rel
-                               :ns (extract-ns content)
-                               :symbols (extract-symbols rel content)
-                               :deps (extract-deps rel content)
+                               :ns (if extracted (:ns extracted) (extract-ns-clj content))
+                               :symbols (if extracted (:symbols extracted) (extract-symbols-clj rel content))
+                               :deps (if extracted (:deps extracted) (extract-deps-clj rel content))
                                :recent? (contains? recent rel)}))
                           entries)
              ns->path (into {} (keep (fn [{:keys [ns path]}] (when ns [ns path])) parsed))

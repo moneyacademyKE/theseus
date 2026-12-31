@@ -5,7 +5,8 @@
    SHA-256 prefix. Edits target `start_anchor` / `end_anchor` (e.g. `14:a3f9`),
    disambiguating duplicate blocks in O(1) and failing closed if file lines
    drifted since the last read."
-  (:require [clojure.string :as str])
+  (:require [bb-agent.blood-hashline :as blood-hashline]
+            [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
            (java.security MessageDigest)))
 
@@ -19,9 +20,9 @@
             (bit-and 0xff (long (aget bs 0)))
             (bit-and 0xff (long (aget bs 1))))))
 
-(defn annotate-lines
-  "Format lines of `text` starting at 1-based `start-line` as `<n>:<hash>| <line>`."
-  ([text] (annotate-lines text 1))
+(defn annotate-lines-clj
+  "Pure-Clojure reference implementation of `annotate-lines`."
+  ([text] (annotate-lines-clj text 1))
   ([text start-line]
    (let [s (str (or text ""))]
      (if (empty? s)
@@ -33,6 +34,16 @@
                              (let [n (+ base idx)]
                                (str n ":" (line-hash line) "| " line))))
               (str/join "\n")))))))
+
+(defn annotate-lines
+  "Format lines of `text` starting at 1-based `start-line` as `<n>:<hash>| <line>`.
+   Uses native `libblood_hashline.dylib` via `babashka.ffi` when available,
+   falling back cleanly to `annotate-lines-clj`."
+  ([text] (annotate-lines text 1))
+  ([text start-line]
+   (or (when (blood-hashline/ffi-available?)
+         (blood-hashline/annotate-lines text start-line))
+       (annotate-lines-clj text start-line))))
 
 (defn parse-anchor
   "Parse `<line>:<4-hex>` into {:line long :hash str}, or nil when invalid."

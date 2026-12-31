@@ -1,6 +1,7 @@
 (ns bb-agent.tool.file-edit
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-brace-delims :as blood-brace-delims]
             [bb-agent.config :as config]
             [bb-agent.hashline :as hashline]
             [bb-agent.knowledge :as knowledge]
@@ -23,8 +24,8 @@
     (let [ext (some-> (fs/extension p) str/lower-case)]
       (contains? brace-check-exts ext))))
 
-(defn delimiter-balance
-  "Pure, comment/string-aware delimiter counter for brace languages.
+(defn delimiter-balance-clj
+  "Pure-Clojure comment/string-aware delimiter counter for brace languages.
    Returns {:ok? bool :unclosed char-or-nil :unexpected char-or-nil :line line-no}."
   [content]
   (let [s (str content)
@@ -72,6 +73,15 @@
                 (recur (inc i) line :code (pop stack))
                 {:ok? false :unexpected ch :line line})
               :else (recur (inc i) (if (= ch \newline) (inc line) line) :code stack))))))))
+
+(defn delimiter-balance
+  "Pure, comment/string-aware delimiter counter for brace languages.
+   Uses native Blood FFI when available, falling back to `delimiter-balance-clj`.
+   Returns {:ok? bool :unclosed char-or-nil :unexpected char-or-nil :line line-no}."
+  [content]
+  (or (when (blood-brace-delims/ffi-available?)
+        (blood-brace-delims/delimiter-balance content))
+      (delimiter-balance-clj content)))
 
 (defn delimiter-transition-warning
   "Return a non-blocking warning string ONLY when an edit transitions a supported

@@ -46,7 +46,8 @@
    instead of hiding the debt."
   ["src/bb_agent/repl.clj"
    "src/bb_agent/repl_batch.clj"
-   "src/bb_agent/repl_inspect.clj"])
+   "src/bb_agent/repl_inspect.clj"
+   "src/bb_agent/repo_map_extract.clj"])
 
 (def ^:private loc-ceiling-limit 500)
 

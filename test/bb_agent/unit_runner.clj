@@ -151,6 +151,9 @@
             [bb-agent.blood-db-codegraph-test]
             [bb-agent.blood-db-prefetch-codemode-test]
             [bb-agent.blood-file-list-test]
+            [bb-agent.blood-hashline-test]
+            [bb-agent.blood-repo-symbols-test]
+            [bb-agent.blood-brace-delims-test]
             [bb-agent.blood-brain-wiring-test]
             [bb-agent.blood-session-scan-wiring-test]
             [bb-agent.blood-redact-test]
@@ -466,6 +469,9 @@
                      'bb-agent.blood-db-codegraph-test
                      'bb-agent.blood-db-prefetch-codemode-test
                      'bb-agent.blood-file-list-test
+                     'bb-agent.blood-hashline-test
+                     'bb-agent.blood-repo-symbols-test
+                     'bb-agent.blood-brace-delims-test
                      'bb-agent.blood-brain-wiring-test
                      'bb-agent.blood-session-scan-wiring-test
                      'bb-agent.blood-redact-test
