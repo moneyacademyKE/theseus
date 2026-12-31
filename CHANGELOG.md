@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.144.0 - 2026-12-31
 
 ### Fixed — Code Mode `read-range` Actually Bounds Its Read
 
