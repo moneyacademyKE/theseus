@@ -353,7 +353,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).
-- [The Web Deck (Retired — ADR 0150)](webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
+- [The Web Deck (Retired — ADR 0150)](archive/webdeck.md) — historical architecture reference; deleted in `v1.144.0`.
 - [Web Deck State-Machine Audit (2026-11-22)](audits/webdeck-state-machines-2026-11-22.md) — full 24-machine inventory and 15 UX/DX/AX decisions.
 - [Multi-Writer & Datalog DB Gap Analysis (2026-11-22)](audits/multiwriter-db-gap-analysis-2026-11-22.md) — 5-way DB comparison, empirical DataScript SCI receipt, and zero-daemon native Datalog path.
 - [Security vs. Robustness Gap Analysis (2026-11-24)](audits/security-vs-robustness-gap-analysis-2026-11-24.md) — 6 security-vs-robustness collisions and 5 calibrated fixes.
@@ -367,7 +367,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [Frictionless High-Utility Archetypes Gap Analysis (2026-12-15)](audits/archetypes-frictionless-utility-gap-analysis-2026-12-15.md) — why archetypes complected lens, persona, and permissions; 4-way scoring that selected the decomplected silent cognitive lens (ADR 0154).
 - [RSI Knowledge Repair Risks](rsi-knowledge-repair-risks.md) — guardrails and failure modes for automated knowledge-corpus curation.
 - [Hot-Code Reload](hot-reload.md) — opt-in launchd development supervisor (`THESEUS_HOT_RELOAD=1`).
-- [Goal Runner × OpenCode Dogfood Ladder (Retired — ADR 0138)](opencode-dogfood.md) — historical dogfood contract; superseded by Plan Engine v2 (`plan` tool).
+- [Goal Runner × OpenCode Dogfood Ladder (Retired — ADR 0138)](archive/opencode-dogfood.md) — historical dogfood contract; superseded by Plan Engine v2 (`plan` tool).
 
 ## Gap Analysis (Benchmark Bar: OpenCrabs)
 - [Theseus Current Gap Analysis & Delivery Ledger](GAP_ANALYSIS.md) — active audits, learnings, patterns, and verified receipts.
