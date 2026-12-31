@@ -82,6 +82,8 @@
               (map? item) (recur (conj acc item))
               :else acc)))))))
 
+(declare coerce-edn)
+
 (defn- quarantine-and-recover-locked! [path raw]
   (let [recovered (recover-truncated-turns raw)
         corrupt (str path ".corrupt-" (System/currentTimeMillis))]
@@ -90,9 +92,14 @@
       (catch Exception e
         (binding [*out* *err*]
           (println (str "[session] corrupt-archive write failed: " (.getMessage e))))))
-    (if (seq recovered)
-      (write-private-file! path (redact-secrets (pr-str recovered)))
+    (when (seq recovered)
+      (write-private-file! path (redact-secrets (pr-str (mapv coerce-edn recovered)))))
+    (when-not (seq recovered)
       (fs/delete-if-exists path))
+    (binding [*out* *err*]
+      (println (str "[session] quarantined " path "; salvaged " (count recovered)
+                    " leading turn(s); everything after the unreadable byte is gone"
+                    " — inspect " corrupt)))
     recovered))
 
 (defn- read-turns-or-recover-locked! [path]
@@ -136,10 +143,78 @@
               (with-session-lock session-id #(read-turns-or-recover-locked! path))))))
       [])))
 
+(defn- edn-leaf?
+  "True for the scalar types edn/read-string parses with no reader macro.
+   Chars, Vars, fns, atoms and Java objects are deliberately absent: pr-str
+   renders them as `\\n`, `#'ns/name`, `#function[...]` or `#object[...]`, and
+   edn has no dispatch macro for any of them."
+  [v]
+  (or (nil? v) (boolean? v) (keyword? v) (string? v) (symbol? v) (number? v)))
+
+(defn- coerce-edn
+  "Walk v, replacing every value edn cannot read back with its printed text and
+   rebuilding containers as plain EDN (a record keeps its fields as a map).
+
+   Strings are never rewritten: text that merely *mentions* #'user/old-p is
+   harmless inside a string literal, and touching it would corrupt tool output."
+  [v]
+  (cond
+    (edn-leaf? v) v
+    (map? v) (reduce-kv (fn [m k x]
+                          (assoc m (if (edn-leaf? k) k (pr-str k)) (coerce-edn x)))
+                        {} v)
+    (vector? v) (mapv coerce-edn v)
+    (set? v) (set (map coerce-edn v))
+    (coll? v) (mapv coerce-edn v)
+    :else (pr-str v)))
+
+(defn- text-only
+  "Last resort: only strings, keywords, nil, vectors and maps survive, so the
+   result is EDN by construction. Reached when coerce-edn still fails to read
+   back (NaN/Infinity and any type not yet in edn-leaf?). Data stays legible;
+   types are allowed to degrade."
+  [v]
+  (cond
+    (keyword? v) v
+    (string? v) v
+    (nil? v) nil
+    (map? v) (reduce-kv (fn [m k x] (assoc m (text-only k) (text-only x))) {} v)
+    (coll? v) (mapv text-only v)
+    :else (pr-str v)))
+
+(defn- payload-round-trips?
+  "The one question a session write must answer before it renames over the live
+   file: can edn/read-string return exactly these turns?"
+  [payload n]
+  (try
+    (let [parsed (edn/read-string payload)]
+      (and (sequential? parsed) (= (count parsed) n)))
+    (catch Exception _ false)))
+
+(defn- publishable-payload
+  "The write guard. Produce a payload the next reader can parse, or refuse.
+
+   A session file that no reader could parse used to be quarantined on load, and
+   quarantine keeps only the COMPLETE LEADING turns: one raw Var in a
+   run_workflow :result silently deleted the turn that carried it plus every
+   turn after it (topic 2370, 2026-12-31). The happy path pays one read-back of
+   a string it just built; the coercions run only when that check fails."
+  [updated]
+  (let [n (count updated)
+        attempts (lazy-seq
+                   (cons (redact-secrets (pr-str updated))
+                         (cons (redact-secrets (pr-str (mapv coerce-edn updated)))
+                               (list (pr-str (mapv text-only (mapv coerce-edn updated)))))))]
+    (or (first (filter #(payload-round-trips? % n) attempts))
+        (throw (ex-info "session payload cannot be made EDN-readable; refusing to overwrite"
+                        {:turns n})))))
+
 (defn- atomic-mutate-session!
   "Applies (f current-turns) under both a per-path JVM ReentrantLock and an
    exclusive cross-process FileChannel lock on a separate .lock file, then
-   publishes the updated EDN via atomic temp-write + fsync + rename."
+   publishes the updated EDN via atomic temp-write + fsync + rename. The payload
+   is round-trip-checked before the rename, so a malformed value degrades to
+   text instead of wedging the session."
   [session-id f]
   (let [path (session-file session-id)]
     (with-session-lock
@@ -147,7 +222,7 @@
       (fn []
         (let [turns (read-turns-or-recover-locked! path)
               updated (vec (f (vec turns)))
-              payload (redact-secrets (pr-str updated))]
+              payload (publishable-payload updated)]
           (write-private-file! path payload)
           updated)))))
 
