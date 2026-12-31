@@ -428,58 +428,66 @@
           [:path :file :file_path :filepath :target
            "path" "file" "file_path" "filepath" "target"])))
 
-(defn- missing-batch-path-error [idx item acc]
-  (let [sorted-keys (pr-str (vec (sort-by str (keys item))))]
-    (common/error-result
-     "edit_file"
-     (str "Batch edit failed on item #" idx
-          " (keys: " sorted-keys "): missing :path. "
-          "Pass {:files [{:path \"src/foo.clj\" :old_text \"...\" :new_text \"...\"}]} "
-          "or {:path \"src/foo.clj\" :edits [{:old_text \"...\" :new_text \"...\"}]}.")
-     {:batch? true :failed-index idx :applied acc})))
-
 (defn- edit-files-batch! [{:keys [files preview verify_cmd cwd] :as args}]
   (let [items (vec (take 12 files))
         parent-path (extract-path args)]
     (if (empty? items)
       (common/error-result "edit_file" "edit_file :files must be a non-empty array of file edit objects" {})
-      (loop [rem items idx 0 acc []]
+      ;; One bad item must not discard the items behind it. Every item is
+      ;; attempted, each row carries its own status, and the batch is an error
+      ;; only because at least one row is. The caller reads :files per row
+      ;; instead of re-requesting edits the tool was already told to make.
+      (loop [rem items acc []]
         (if (empty? rem)
-          (let [vcmd (or verify_cmd (get args "verify_cmd"))
-                vcwd (or cwd (System/getProperty "user.dir"))
-                verify-info (when-not preview (run-timed-verify! vcmd vcwd))]
-            (common/ok-result "edit_file"
-                              (cond-> {:batch? true :count (count acc) :files acc}
-                                verify-info (merge verify-info))))
+          (let [failed-indexes (vec (keep-indexed (fn [i row] (when (not= :ok (:status row)) i)) acc))
+                base {:batch? true :count (count acc) :files acc}]
+            (if (empty? failed-indexes)
+              (let [vcmd (or verify_cmd (get args "verify_cmd"))
+                    vcwd (or cwd (System/getProperty "user.dir"))
+                    verify-info (when-not preview (run-timed-verify! vcmd vcwd))]
+                (common/ok-result "edit_file" (cond-> base verify-info (merge verify-info))))
+              (let [row (nth acc (first failed-indexes))]
+                (common/error-result
+                 "edit_file"
+                 (str "Batch edit failed on item #" (first failed-indexes)
+                      " (" (:path row) "): " (:error/message row)
+                      " — " (count failed-indexes) " of " (count acc)
+                      " item(s) failed; the rest applied — read :files per row.")
+                 (assoc base
+                        :failed-index (first failed-indexes)
+                        :failed-indexes failed-indexes)))))
           (let [item (first rem)
                 item-path (when (map? item) (or (extract-path item) parent-path))
                 item* (when (map? item)
                         (cond-> item
                           item-path (assoc :path item-path)
                           (and (nil? (:content item)) (string? (:text item)))
-                          (assoc :content (:text item))))]
-            (cond
-              (not (map? item))
-              (common/error-result "edit_file"
-                                   (str "Batch edit failed on item #" idx ": Every item in edit_file :files must be an object with :path")
-                                   {:batch? true :failed-index idx :applied acc})
+                          (assoc :content (:text item))))
+                row (cond
+                      (not (map? item))
+                      {:status :error
+                       :error/message "Every item in edit_file :files must be an object with :path"}
 
-              (nil? item-path)
-              (missing-batch-path-error idx item acc)
+                      (nil? item-path)
+                      {:status :error
+                       :error/message (str "missing :path (keys: "
+                                           (pr-str (vec (sort-by str (keys item))))
+                                           ") — pass {:files [{:path \"src/foo.clj\" :old_text \"...\" :new_text \"...\"}]}")}
 
-              :else
-              (let [res (if (string? (:content item*))
-                          (write-batch-entry! (assoc item* :preview preview :session/id (:session/id args)))
-                          (edit-file! (-> item*
-                                          (dissoc :verify_cmd "verify_cmd" :files :file)
-                                          (assoc :cwd cwd
-                                                 :session/id (:session/id args)
-                                                 :preview preview))))]
-                (if (= :error (:status res))
-                  (common/error-result "edit_file"
-                                       (str "Batch edit failed on " (:path item*) ": " (:error/message res))
-                                       {:batch? true :failed-index idx :applied acc :failed res})
-                  (recur (rest rem) (inc idx) (conj acc (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))))))))))
+                      :else
+                      (let [res (if (string? (:content item*))
+                                  (write-batch-entry! (assoc item* :preview preview :session/id (:session/id args)))
+                                  (edit-file! (-> item*
+                                                  (dissoc :verify_cmd "verify_cmd" :files :file)
+                                                  (assoc :cwd cwd
+                                                         :session/id (:session/id args)
+                                                         :preview preview))))]
+                        (if (= :error (:status res))
+                          {:path (or (:path res) (:path item*))
+                           :status :error
+                           :error/message (:error/message res)}
+                          (select-keys res [:path :status :mode :replacements :edits-applied :chars]))))]
+            (recur (rest rem) (conj acc row))))))))
 
 (defn edit-file! [{:keys [path preview] :as args}]
   (cond

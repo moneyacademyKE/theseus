@@ -112,18 +112,28 @@
      :exit/code (or (first (remove zero? (map #(long (or (:exit/code %) 0)) acc))) 0)}))
 
 (defn- run-shell-batch-core! [{:keys [commands cwd timeout-ms fail_fast]
-                               :or {fail_fast true}}]
+                               :or {fail_fast false}}]
   (let [cmds (vec (take 12 (remove #(str/blank? (str (or % ""))) commands)))]
     (if (empty? cmds)
       (common/error-result "shell" "commands array must contain at least one command" {:executed? false})
       (loop [idx 0
              acc []]
         (if (>= idx (count cmds))
-          (let [all-ok? (every? #(= :ok (:status %)) acc)]
-            (if all-ok?
+          (let [failed-indexes (vec (keep-indexed (fn [i row] (when (not= :ok (:status row)) i)) acc))
+                failed (mapv #(nth acc %) failed-indexes)]
+            (if (empty? failed)
               (common/ok-result "shell" (merge {:batch? true :count (count acc) :results acc} (batch-stream acc)))
-              (common/error-result "shell" "One or more batch shell commands failed"
-                                   {:batch? true :count (count acc) :results acc})))
+              (common/error-result "shell"
+                                   (str "Batch shell: " (count failed) " of " (count acc)
+                                        " command(s) failed (first at #" (inc (long (first failed-indexes))) ": "
+                                        (:cmd (first failed))
+                                        "). Every command ran; read :results per row.")
+                                   (merge {:batch? true
+                                           :failed-at (first failed-indexes)
+                                           :failed-indexes failed-indexes
+                                           :count (count acc)
+                                           :results acc}
+                                          (batch-stream acc)))))
           (let [c (nth cmds idx)
                 r (run-shell! {:cmd c :cwd cwd :timeout-ms timeout-ms})
                 row (merge {:cmd c
@@ -136,10 +146,11 @@
             (if (and fail_fast (not= :ok (:status r)))
               (common/error-result "shell"
                                    (str "Batch shell failed at command #" (inc idx) ": " c)
-                                   (cond-> {:batch? true
-                                            :failed-at idx
-                                            :count (count acc*)
-                                            :results acc*}
+                                   (cond-> (merge {:batch? true
+                                                   :failed-at idx
+                                                   :count (count acc*)
+                                                   :results acc*}
+                                                  (batch-stream acc*))
                                      (:failure/footprint r) (assoc :failure/footprint (:failure/footprint r))
                                      (:failure/class r) (assoc :failure/class (:failure/class r) :failure/hint (:failure/hint r))))
               (recur (inc idx) acc*))))))))

@@ -89,6 +89,60 @@
       (is (str/includes? blk "Workflow script hygiene"))
       (is (str/includes? blk "sh-many")))))
 
+(deftest batch-shell-default-runs-past-a-failing-command-and-carries-aggregate-output
+  ;; Default fail_fast used to be true: one failing command aborted the batch and
+  ;; threw away every command after it, so the caller spent a second round
+  ;; re-running work the batch had already been told to do. And the failure
+  ;; path returned no folded :stdout at all, so a reader that had already run
+  ;; two of three commands saw nothing back from them.
+  (with-temp-home
+   (fn [dir]
+     (let [sid "batch-default-fail-fast-off"
+           cfg {:session/id sid :approval/mode :auto-all :cwd dir}
+           res (tool/handle-tool-request
+                {:tool/name "shell"
+                 :tool/args {:commands ["echo one" "exit 3" "echo three"] :cwd dir}}
+                cfg)]
+       (is (= :error (:status res)) "a failing command still marks the batch an error")
+       (is (= 3 (count (:results res)))
+           "every command in the batch runs by default")
+       (is (= [:ok :error :ok] (mapv :status (:results res))))
+       (is (str/includes? (str (:stdout (nth (:results res) 2))) "three"))
+       (is (str/includes? (str (:stdout res)) "three")
+           "the failure path must still carry the folded :stdout aggregate")
+       (is (= 3 (:exit/code res)) "aggregate exit code is the first non-zero one")
+       (is (str/includes? (str (:error/message res)) "exit 3")
+           "the error message names the command that failed")))))
+
+(deftest edit-file-batch-applies-the-rest-when-one-item-fails
+  ;; Same class as the shell batch: item #1's old_text does not match, and the
+  ;; whole batch used to stop there, throwing away item #2's edit. The caller
+  ;; then spent another round re-requesting work the tool had already been told
+  ;; to do.
+  (with-temp-home
+   (fn [dir]
+     (let [f1 (str (fs/path dir "one.txt"))
+           f2 (str (fs/path dir "two.txt"))
+           f3 (str (fs/path dir "three.txt"))]
+       (spit f1 "alpha\n")
+       (spit f2 "beta\n")
+       (spit f3 "gamma\n")
+       (let [cfg {:session/id "edit-batch-continues" :approval/mode :auto-all :cwd dir}
+             res (tool/handle-tool-request
+                  {:tool/name "edit_file"
+                   :tool/args {:files [{:path f1 :old_text "alpha" :new_text "ALPHA"}
+                                       {:path f2 :old_text "NOT-THERE" :new_text "BETA"}
+                                       {:path f3 :old_text "gamma" :new_text "GAMMA"}]}
+                   :approval/policy :auto-all}
+                  cfg)]
+         (is (= :error (:status res)) "a failed item still marks the batch an error")
+         (is (= 3 (count (:files res))) "every item in the batch is attempted")
+         (is (= [1] (:failed-indexes res)))
+         (is (= "ALPHA" (str/trim (slurp f1))) "the item before the failure applied")
+         (is (= "beta" (str/trim (slurp f2))) "the failing item leaves its file untouched")
+         (is (= "GAMMA" (str/trim (slurp f3)))
+             "the item after the failure still applies"))))))
+
 (deftest shell-batch-gate-still-denies-unbatched-fifth-single-command
   (with-temp-home
    (fn [dir]

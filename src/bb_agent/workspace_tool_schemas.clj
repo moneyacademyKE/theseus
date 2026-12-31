@@ -53,7 +53,7 @@
      {:type "object"
       :properties {"cmd" {:type "string" :description "Single shell command to run"}
                    "commands" {:type "array" :description "Batch up to 12 sequential shell commands in one round-trip"}
-                   "fail_fast" {:type "boolean" :description "Stop batch on first non-zero exit (default true)"}
+                   "fail_fast" {:type "boolean" :description "Stop batch on first non-zero exit (default false: every command runs, failures reported per row)"}
                    "cwd" {:type "string" :description "Working directory (optional)"}
                    "timeout-ms" {:type "integer" :description "Timeout in milliseconds (optional)"}
                    "background" {:type "boolean" :description "Run detached and return a job id (default false). Poll with job_output, stop with job_kill."}}
