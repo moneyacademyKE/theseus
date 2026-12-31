@@ -89,3 +89,14 @@
           (is (= 0 (lane/active-count lanes))))
         (finally
           (lane/shutdown! lanes))))))
+
+(deftest submit-returns-a-promise-not-the-future-task
+  (testing "submit! hands back a promise that derefs to the unit's value"
+    (let [lanes (lane/make-lanes {:max-workers 2 :name-prefix "test-promise"})]
+      (try
+        (let [p (lane/submit! lanes "s-promise" (fn [] 42))]
+          (is (not= "java.util.concurrent.FutureTask" (.getName (class p)))
+              "a FutureTask never derefs to the unit's value")
+          (is (= 42 (deref p 3000 :timeout))))
+        (finally
+          (lane/shutdown! lanes))))))

@@ -93,6 +93,11 @@
       (try
         (.submit ^java.util.concurrent.ExecutorService pool
                  ^Runnable (fn [] (drain-session! lanes k)))
+        ;; .submit hands back the FutureTask. The caller wants the promise:
+        ;; it is the only channel that carries the unit's value (or the
+        ;; rejection) portably. Returning the FutureTask made every deref
+        ;; time out, which is what broke the parallel-lane and chaos probes.
+        p
         (catch Throwable ex
           (if (rejection? ex)
             (do (reject-lane! state k ex) p) (throw ex)))))))
