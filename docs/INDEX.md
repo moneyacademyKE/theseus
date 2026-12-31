@@ -353,6 +353,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0330 — Merge Bloodbender Ideas into Marrow & Retire Bloodbender (`v2.138.0`)](adr/0330-v2-138-0-merge-bloodbender-ideas-into-marrow-and-retire-bloodbender.md)
 - [ADR 0331 — Marrow Introspection, Persistent Session & nREPL Bencode/TCP Bridge (`v2.139.0`)](adr/0331-v2-139-0-marrow-introspection-session-and-nrepl-bridge.md)
 - [ADR 0332 — Long-Horizon Batching & Turn Compression Across `search`, `write_file`, `repl_eval`, and `plan` (`v2.143.0`)](adr/0332-v2-143-0-long-horizon-batching-and-turn-compression.md)
+- [ADR 0333 — KV-Cache Prefix Stability Across Mid-Turn Promotion & Long-Turn Telegram Flow Pacing (`v2.145.0`)](adr/0333-v2-145-0-kv-cache-prefix-stability-and-telegram-flow-pacing.md)
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).
