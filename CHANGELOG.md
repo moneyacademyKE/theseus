@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.143.1 - 2026-12-31
 
 ### Fixed — The LOC Ceiling Grandfathers a Module Instead of Pretending It Fits
 
