@@ -47,7 +47,7 @@
 
 (def ^:private blood-tier1-definitions
   "The Tier-1 native Blood tool schemas (`blood_coords`, `blood_file_search`,
-  `blood_usage_stats`, `blood_shell_lexer`, `blood_unison_repl`), owned by
+  `blood_shell_lexer`, `blood_unison_repl`), owned by
   `bb-agent.tool.blood-schema`."
   blood-schema/tier1-definitions)
 
@@ -405,7 +405,7 @@
    `bb-agent.tool.blood-schema` (`blood_bankai`, `blood_unison`), plus the
    session-scan schema (`blood_session_scan`), the brain-search schema
    (`blood_brain_search`), and the Tier-1 schemas (`blood_coords`,
-   `blood_file_search`, `blood_usage_stats`, `blood_shell_lexer`,
+   `blood_file_search`, `blood_shell_lexer`,
    `blood_unison_repl`)."
   (-> base-definitions
       (into blood-schema-definitions)

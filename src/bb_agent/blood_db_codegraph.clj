@@ -8,7 +8,8 @@
   256-byte encoded `@edge/FROM/REL/TO` physical key cap). Syncs run on an
   isolated branch and commit via guarded `merge --json-fields --no-dangling-edges`
   so a partial or failed sync never leaves dangling call edges on `main`."
-  (:require [bb-agent.blood-db :as bdb]
+  (:require [babashka.process :as proc]
+            [bb-agent.blood-db :as bdb]
             [bb-agent.blood-db-ffi :as ffi]
             [bb-agent.blood-db-query :as bdbq]
             [bb-agent.code-graph :as code-graph]
@@ -60,33 +61,56 @@
      :edges (count edge-ops)
      :ops (into node-ops edge-ops)}))
 
+(defn- git-head-sha [root]
+  (try
+    (let [{:keys [exit out]} (proc/shell {:out :string :err :string :continue true}
+                                         "git" "-C" (str root) "rev-parse" "HEAD")]
+      (when (zero? (long (or exit 1)))
+        (let [s (str/trim (str out))]
+          (when-not (str/blank? s) s))))
+    (catch Exception _ nil)))
+
 (defn sync-graph!
   "Persist an assembled `code-graph` map into `db-path` inside an isolated
   BloodDB branch with `batch --atomic` and guarded `--no-dangling-edges` merge.
-  If `graph` is omitted, builds `(code-graph/index root)` first."
+  If `graph` is omitted, builds `(code-graph/index root)` first.
+  Skips re-syncing when `cg/meta/head` already matches the repo's git HEAD SHA
+  (unless `:force? true` or an explicit `:graph` map is passed)."
   ([root] (sync-graph! root (bdb/default-db-path) {}))
   ([root db-path] (sync-graph! root db-path {}))
-  ([root db-path {:keys [graph chunk-size] :or {chunk-size 1500} :as opts}]
+  ([root db-path {:keys [graph chunk-size force?] :or {chunk-size 1500} :as opts}]
    (if-not (bdb/available? opts)
      {:ok? false :error :binary-missing :db-path db-path}
      (let [ensured (bdb/ensure-db! db-path opts)]
        (if-not (:ok? ensured)
          {:ok? false :error (:err ensured) :db-path db-path}
-         (let [g (or graph (code-graph/index root))
-               {:keys [nodes edges ops]} (graph->batch-ops g)
-               chunks (vec (partition-all (max 100 (long chunk-size)) ops))
-               branch-res (dream-branch/with-dream-branch!
-                           db-path
-                           (merge {:branch-name (str "cg-sync-" (System/currentTimeMillis))
-                                   :no-dangling-edges? true
-                                   :overlap-threshold nil}
-                                  (select-keys opts [:dry-run? :branch-name :bin]))
-                           (fn [db branch]
-                             (doseq [chunk chunks]
-                               (let [r (bdb/batch! db (vec chunk) (assoc opts :branch branch))]
-                                 (when-not (:ok? r)
-                                   (throw (ex-info (str "CodeGraph batch chunk failed: " (:err r)) r)))))))]
-           (assoc branch-res :nodes nodes :edges edges :chunks (count chunks) :db-path db-path)))))))
+         (let [sha (git-head-sha root)
+               prev (when (and sha (not force?))
+                      (let [r (bdb/get-doc db-path "cg/meta/head" opts)]
+                        (when (:ok? r) (:data r))))]
+           (if (and sha prev (= sha (:git_sha prev)))
+             {:ok? true :skipped? true :reason :up-to-date :git-sha sha
+              :nodes (:nodes prev) :edges (:edges prev) :db-path db-path}
+             (let [g (or graph (code-graph/index root))
+                   {:keys [nodes edges ops]} (graph->batch-ops g)
+                   ops (if sha
+                         (conj ops {:op "put" :id "cg/meta/head"
+                                    :doc {:git_sha sha :nodes nodes :edges edges}})
+                         ops)
+                   chunks (vec (partition-all (max 100 (long chunk-size)) ops))
+                   branch-res (dream-branch/with-dream-branch!
+                               db-path
+                               (merge {:branch-name (str "cg-sync-" (System/currentTimeMillis))
+                                       :no-dangling-edges? true
+                                       :overlap-threshold nil}
+                                      (select-keys opts [:dry-run? :branch-name :bin]))
+                               (fn [db branch]
+                                 (doseq [chunk chunks]
+                                   (let [r (bdb/batch! db (vec chunk) (assoc opts :branch branch))]
+                                     (when-not (:ok? r)
+                                       (throw (ex-info (str "CodeGraph batch chunk failed: " (:err r)) r)))))))]
+               (assoc branch-res :nodes nodes :edges edges :chunks (count chunks)
+                      :git-sha sha :db-path db-path)))))))))
 
 (defn query-context!
   "Single-call BloodDB Graph-RAG query over persisted CodeGraph nodes (`cg/v/`).
