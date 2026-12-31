@@ -1,6 +1,7 @@
 (ns bb-agent.repl-selector
   "Pure test-selector normalization and namespace fallback helpers for `repl_ops`."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [clojure.walk :as walk]))
 
 (defn valid-sym-str? [s]
   (boolean (and (string? s)
@@ -108,9 +109,76 @@
        "   (clojure.test/test-vars resolved)"
        "   @clojure.test/*report-counters*)))"))
 
+;; Reloading a test ns first reloads its already-loaded upstream project
+;; namespaces, deepest-first, so an edited dependency cannot survive in the
+;; nREPL session as a stale function object (msg 3159 / msg 3163, 2026-12-31).
+;; Project means file-backed (jar namespaces skipped); best-effort, bounded at
+;; 64 namespaces: a dep that refuses to reload is skipped, never fatal.
+;; Forward-direction sibling of reload-with-dependents! (ADR 0195).
+
+(def ^:private upstream-dep-reload-template
+  "Emitted form as DATA, not as a string template: NS-S / SRC-NS are substituted
+   per call and the result is pr-str'd, so the code the nREPL session receives
+   is exactly the form the reader accepted here. String interpolation into
+   emitted Clojure is how the duplicate-key bug happened."
+  '(let [root 'NS-S
+         src 'SRC-NS
+         sys? (fn [nm]
+                (let [s (str nm)]
+                  (or (= s "user")
+                      (clojure.string/starts-with? s "clojure.")
+                      (clojure.string/starts-with? s "babashka.")
+                      (clojure.string/starts-with? s "sci."))))
+         proj? (fn [nm]
+                 (let [u (try (str (clojure.java.io/resource
+                                    (str (clojure.string/replace (clojure.core/munge (str nm)) "." "/") ".clj")))
+                              (catch Exception _e nil))]
+                   (boolean (and u (clojure.string/starts-with? u "file:")))))
+         ups (fn [t]
+               (let [tn (find-ns t)]
+                 (if-not tn
+                   []
+                   (->> (concat (vals (ns-aliases tn))
+                                (keep (comp :ns meta) (vals (ns-refers tn))))
+                        (keep (fn [o] (when o (ns-name o))))
+                        (remove (fn [n] (= n t)))
+                        (remove sys?)
+                        (filter proj?)
+                        distinct
+                        sort
+                        vec))))
+         order (loop [stack [[root false]] seen #{} got []]
+                 (if (empty? stack)
+                   got
+                   (let [n (first (peek stack))
+                         done? (second (peek stack))
+                         st (pop stack)]
+                     (cond
+                       done? (recur st seen (if (or (= n root) (= n src)) got (conj got n)))
+                       (contains? seen n) (recur st seen got)
+                       (>= (count got) 64) got
+                       :else (recur (into (conj st [n true])
+                                          (map (fn [d] [d false]) (ups n)))
+                                    (conj seen n)
+                                    got)))))]
+     (doseq [d order] (try (require d :reload) (catch Exception _e nil)))))
+
+(defn- upstream-dep-reload-form
+  "Emitted nREPL form string: reload loaded upstream project deps, deepest-first."
+  [ns-s src-ns]
+  (-> (walk/postwalk-replace
+       {'NS-S (symbol ns-s)
+        'SRC-NS (when src-ns (symbol src-ns))}
+       upstream-dep-reload-template)
+      pr-str))
+
 (defn ns-req-form [ns-s reload?]
   (let [src-ns (when (and reload? ns-s (str/ends-with? ns-s "-test"))
                  (subs ns-s 0 (- (count ns-s) 5)))
         src-reload (when (and src-ns (valid-sym-str? src-ns))
-                     (str "(try (require '" src-ns " :reload) (catch Exception _e :no-src-ns)) "))]
-    (str src-reload "(require '" ns-s (when reload? " :reload") ")")))
+                     (str "(try (require '" src-ns " :reload) (catch Exception _e :no-src-ns)) "))
+        dep-reload (when (and reload? ns-s (valid-sym-str? ns-s))
+                     (str (upstream-dep-reload-form
+                           ns-s (when (and src-ns (valid-sym-str? src-ns)) src-ns))
+                          " "))]
+    (str dep-reload src-reload "(require '" ns-s (when reload? " :reload") ")")))

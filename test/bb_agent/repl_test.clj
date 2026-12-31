@@ -4,6 +4,7 @@
             [bb-agent.config :as config]
             [bb-agent.doctor :as doctor]
             [bb-agent.repl :as repl]
+            [bb-agent.repl-session :as rs]
             [bb-agent.tool :as tool]
             [bb-agent.tool.common :as common]
             [bb-agent.tools :as tools]
@@ -225,3 +226,45 @@
   (let [r (repl/eval-code! {:code "(+ 1 2)" :cwd (str (fs/cwd)) :timeout-ms 20000})]
     (is (true? (:ok? r)))
     (is (= "3" (str (:value r))))))
+;; ---------------------------------------------------------------------------
+;; Stale upstream project dependency on :test reload? true (2026-12-31)
+;;
+;; repl_eval {:action :test} reloaded only the test ns plus its matching source
+;; ns (ADR 0123), so an already-loaded *transitive* upstream project dep stayed
+;; on the OLD function objects after its file was edited. Two turns paid for it:
+;; msg 3159 and msg 3163 both read stale function objects off identical bytes.
+;; ns-req-form now reloads the test ns's loaded project deps first,
+;; deepest-first, before the test ns itself.
+;; ---------------------------------------------------------------------------
+
+(deftest stale-upstream-dep-is-reloaded-before-the-test-ns-test
+  (let [dir (fs/create-temp-dir {:prefix "theseus-stale-dep-"})
+        helper (fs/path dir "src" "stale_dep" "helper.clj")
+        value (fs/path dir "src" "stale_dep" "value.clj")
+        testf (fs/path dir "test" "stale_dep" "value_test.clj")]
+    (try
+      (fs/create-dirs (fs/parent helper))
+      (fs/create-dirs (fs/parent testf))
+      (spit (str (fs/path dir "bb.edn")) (pr-str {:paths ["src" "test"]}))
+      (spit (str helper)
+            (str "(ns stale-dep.helper)\n(def marker :v1)\n(defn read-marker [] marker)\n"))
+      (spit (str value)
+            (str "(ns stale-dep.value (:require [stale-dep.helper :as h]))\n"
+                 "(defn read-marker [] (h/read-marker))\n"))
+      (spit (str testf)
+            (str "(ns stale-dep.value-test\n"
+                 "  (:require [clojure.test :refer [deftest is]] [stale-dep.value :as v]))\n"
+                 "(deftest dep-on-disk-is-what-the-test-sees-test\n"
+                 "  (is (= :v2 (v/read-marker))))\n"))
+      (let [first-run (repl/run-repl-tool! {:action "test" :ns "stale-dep.value-test" :cwd (str dir)})
+            _ (spit (str helper)
+                    (str "(ns stale-dep.helper)\n(def marker :v2)\n(defn read-marker [] marker)\n"))
+            second-run (repl/run-repl-tool! {:action "test" :ns "stale-dep.value-test" :cwd (str dir)})]
+        (is (= 1 (get-in first-run [:test/summary :fail]))
+            (str "first run must fail against :v1: " (pr-str (:test/summary first-run))))
+        (is (zero? (get-in second-run [:test/summary :fail]))
+            (str "test saw a stale upstream dep after reload?: " (pr-str (:test/summary second-run))))
+        (is (= :ok (:status second-run)) (pr-str (select-keys second-run [:status :error]))))
+      (finally
+        (rs/stop-server! (str dir))
+        (fs/delete-tree dir)))))
