@@ -1,6 +1,9 @@
 (ns bb-agent.unit-runner
   "Explicit unit suite roster and execution order."
-  (:require [bb-agent.test-support :as sup]
+  (:require [babashka.fs :as fs]
+            [bb-agent.config :as config]
+            [bb-agent.test-support :as sup]
+            [bb-agent.usage :as usage]
             [clojure.test :as t]
             [bb-agent.clean-test]
             [bb-agent.telegram-flow-test]
@@ -357,12 +360,16 @@
             [bb-agent.tool.file-search-batch-test]
             [bb-agent.tool.file-write-batch-test]
             [bb-agent.repl-batch-test]
-            [bb-agent.plan-batch-test]))
+            [bb-agent.plan-batch-test]
+            [bb-agent.usage-isolation-test]))
 
 (defn run-unit! []
   (sup/reset-skips!)
-  (let [{:keys [fail error]}
-        (t/run-tests 'bb-agent.clean-test
+  (let [iso-home (str (fs/create-temp-dir {:prefix "theseus-unit-home-"}))]
+    (try
+      (with-redefs [config/home (constantly iso-home)]
+        (let [{:keys [fail error]}
+              (t/run-tests 'bb-agent.clean-test
                      'bb-agent.telegram-flow-test
                      'bb-agent.tool-goal-test
                      'bb-agent.brain-test
@@ -714,6 +721,11 @@
                      'bb-agent.tool.file-search-batch-test
                      'bb-agent.tool.file-write-batch-test
                      'bb-agent.repl-batch-test
-                     'bb-agent.plan-batch-test)]
-    (println (sup/skip-suffix (sup/skip-count)))
-    (when (pos? (+ fail error)) (System/exit 1))))
+                     'bb-agent.plan-batch-test
+                     'bb-agent.usage-isolation-test)]
+          (usage/flush-pending!)
+          (println (sup/skip-suffix (sup/skip-count)))
+          (when (pos? (+ fail error)) (System/exit 1))))
+      (finally
+        (try (usage/flush-pending!) (catch Throwable _ nil))
+        (try (fs/delete-tree iso-home) (catch Throwable _ nil))))))

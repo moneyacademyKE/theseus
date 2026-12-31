@@ -39,6 +39,7 @@
             [bb-agent.time-travel :as tt]
             [bb-agent.tool-breaker :as tb]
             [bb-agent.tool.file :as tfile]
+            [bb-agent.usage :as usage]
             [clojure.edn :as edn]
             [clojure.string :as str]))
 
@@ -412,26 +413,35 @@
                           (str/includes? (:extra-system prep) "Babashka"))))))])
 
 (defn run-all-probes
-  "Execute all fault-injection chaos probes and return summary + per-probe receipts."
+  "Execute all fault-injection chaos probes inside an isolated disposable
+   `config/home` so neither `bb chaos` nor `bb certify` ever writes synthetic
+   telemetry into the live `THESEUS_HOME` `state/usage.edn`."
   []
-  (let [t0 (System/nanoTime)
-        results (vec (concat (storage-probes)
-                             (concurrency-probes)
-                             (subsystem-probes)
-                             (governance-probes)
-                             (quality-probes)
-                             (swarm-heal-probes)
-                             (hardening-probes)
-                             (ops-probes/ops-security-probes run-probe temp-dir)
-                             (hardening-v160/hardening-v160-probes run-probe)
-                             (probes-v178/v178-plus-probes run-probe)
-                             (probes-v196/v196-plus-probes run-probe)))
-        passed (count (filter :ok? results))
-        failed (- (count results) passed)]
-    {:passed passed
-     :failed failed
-     :duration-ms (quot (- (System/nanoTime) t0) 1000000)
-     :results results}))
+  (let [iso-home (temp-dir "isolated-home")]
+    (try
+      (with-redefs [config/home (constantly iso-home)]
+        (let [t0 (System/nanoTime)
+              results (vec (concat (storage-probes)
+                                   (concurrency-probes)
+                                   (subsystem-probes)
+                                   (governance-probes)
+                                   (quality-probes)
+                                   (swarm-heal-probes)
+                                   (hardening-probes)
+                                   (ops-probes/ops-security-probes run-probe temp-dir)
+                                   (hardening-v160/hardening-v160-probes run-probe)
+                                   (probes-v178/v178-plus-probes run-probe)
+                                   (probes-v196/v196-plus-probes run-probe)))
+              _ (usage/flush-pending!)
+              passed (count (filter :ok? results))
+              failed (- (count results) passed)]
+          {:passed passed
+           :failed failed
+           :duration-ms (quot (- (System/nanoTime) t0) 1000000)
+           :results results}))
+      (finally
+        (try (usage/flush-pending!) (catch Throwable _ nil))
+        (try (fs/delete-tree iso-home) (catch Throwable _ nil))))))
 
 (defn format-chaos-report [{:keys [passed failed duration-ms results]}]
   (str "⚡ Chaos Harness: " passed "/" (+ passed failed) " probes passed (" duration-ms "ms)\n"
