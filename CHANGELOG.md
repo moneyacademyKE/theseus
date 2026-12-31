@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed — The LOC Ceiling Grandfathers a Module Instead of Pretending It Fits
+
+- **`check-loc-ceiling` now takes an exemption map (`src/bb_agent/certification.clj`).** The gate only ever looked at `core-new-modules`, so the v2.143.0 batching seams pushed `repl.clj` (675), `tool/file_search.clj` (600) and `tool/file_io.clj` (529) over the 500-LOC ceiling while the gate reported `:ok? true`. `loc-ceiling-exemptions` freezes each of the three at its recorded size with a stated reason and the debt bead `bd-366c`; `loc-ceiling-monitored` keeps them inside the gate's view. An exemption is not a waiver: grow a file past its frozen `:max-loc` and it reports `:exemption-overgrown` again.
+- **`test/bb_agent/tool_heal_test.clj` expects `:files` in the `write_file` schema.** `write_file` grew a `:files` key for the v2.143.0 batch seam and the heal test's hardcoded expectation did not know about it, so a certified release failed its own suite.
+
 ## v2.143.0 - 2026-12-31
 
 ### Added — Long-Horizon Batching & Turn Compression Across `search`, `write_file`, `repl_eval`, and `plan` (ADR 0332)
