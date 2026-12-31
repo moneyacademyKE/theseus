@@ -40,6 +40,16 @@
       (is (= :default (:source info)))
       (is (false? (:overridden? info))))))
 
+(deftest resolve-lib-precedence-test
+  (is (= "/opt/custom.dylib"
+         (bre/resolve-lib {:lib "/opt/custom.dylib"} {bre/lib-env-var "/opt/env.dylib"})))
+  (is (= "/opt/env.dylib"
+         (bre/resolve-lib {:lib "  "} {bre/lib-env-var "/opt/env.dylib"})))
+  (is (= bre/default-lib
+         (bre/resolve-lib {} {bre/lib-env-var "  "})))
+  (is (false? (bre/ffi-available? {:lib "/nonexistent/libblood_rsi_evidence.dylib"})))
+  (is (boolean? (bre/ffi-available?))))
+
 (deftest missing-binary-returns-structured-error-and-rsi-evidence-falls-back
   (let [dir (str (fs/create-temp-dir {:prefix "theseus-bre-miss-"}))
         missing "/nonexistent/path/blood-rsi-evidence"
@@ -57,6 +67,7 @@
         (is (false? (bre/available? {:bin missing})))
         (let [r (bre/scan-windows! dir [[t0 t1] [t1 t2]] {:bin missing})]
           (is (false? (:ok? r)))
+          (is (= :cli (:transport r)))
           (is (= :binary-missing (:error r)))
           (is (= missing (:bin r)))
           (is (= :opt (:bin-source r)))))
@@ -165,6 +176,71 @@
             (is (= (dissoc bb :engine) (dissoc b :engine)))))
         (finally
           (fs/delete-tree root))))))
+
+(deftest ffi-transport-parity-overflow-and-speedup-test
+  (is (bre/ffi-available?) "expected libblood_rsi_evidence.dylib to be installed")
+  (sup/live (and (bre/ffi-available?) (bre/available?))
+    (let [dir (str (fs/create-temp-dir {:prefix "theseus-bre-ffi-"}))
+          m0 (.toEpochMilli (Instant/parse "2026-01-01T12:00:00Z"))
+          m1 (.toEpochMilli (Instant/parse "2026-01-02T12:00:00Z"))
+          m2 (.toEpochMilli (Instant/parse "2026-01-03T12:00:00Z"))
+          windows [[m0 m1] [m1 m2]]
+          prefixes ["chaos" "probe-"]]
+      (try
+        (spit (str (fs/path dir "2026-01.jsonl"))
+              (str/join "\n"
+                        [(json/generate-string {:session/id "tg-1" :tool "shell" :ok? false
+                                                :at m0 :failure/key "shell:timeout" :failure/label "timed out"})
+                         (json/generate-string {:session/id "tg-1" :tool "shell" :ok? true :at (+ m0 1000)})
+                         (json/generate-string {:session/id "chaos-42" :tool "shell" :ok? false
+                                                :at (+ m0 2000) :failure/key "shell:noise"})
+                         (json/generate-string {:session/id "tg-2" :tool "edit_file" :ok? false
+                                                :at (+ m1 500) :failure/key "shared:io" :failure/label "io err"})
+                         (json/generate-string {:session/id "probe-1" :tool "shell" :ok? false
+                                                :at (+ m1 900) :failure/key "shell:probe"})]))
+
+        (testing "default scan-windows! uses :transport :ffi and :no-ffi? true uses :transport :cli"
+          (let [ffi-r (bre/scan-windows! dir windows {:exclude-prefixes prefixes})
+                cli-r (bre/scan-windows! dir windows {:exclude-prefixes prefixes :no-ffi? true})
+                bb-r (ev/scan-receipt-windows dir windows {:exclude-prefixes prefixes :use-blood? false})]
+            (is (true? (:ok? ffi-r)))
+            (is (= :blood (:engine ffi-r)))
+            (is (= :ffi (:transport ffi-r)))
+            (is (true? (:ok? cli-r)))
+            (is (= :blood (:engine cli-r)))
+            (is (= :cli (:transport cli-r)))
+            (is (= (:data cli-r) (:data ffi-r)))
+            (is (= (dissoc bb-r :engine) (:data ffi-r)))))
+
+        (testing "overflow retry (:capacity 16) matches CLI and Babashka identically"
+          (let [ffi-r (bre/scan-windows! dir windows {:exclude-prefixes prefixes :capacity 16})
+                cli-r (bre/scan-windows! dir windows {:exclude-prefixes prefixes :no-ffi? true})]
+            (is (true? (:ok? ffi-r)))
+            (is (= :ffi (:transport ffi-r)))
+            (is (= (:data cli-r) (:data ffi-r)))))
+
+        (testing "FFI is significantly faster than CLI per call"
+          ;; Warm up dylib loading and OS page caches
+          (is (true? (:ok? (bre/scan-windows! dir windows {:exclude-prefixes prefixes}))))
+          (is (true? (:ok? (bre/scan-windows! dir windows {:exclude-prefixes prefixes :no-ffi? true}))))
+          (let [ffi-iters 50
+                cli-iters 10
+                t0 (System/nanoTime)
+                _ (dotimes [_ ffi-iters]
+                    (bre/scan-windows! dir windows {:exclude-prefixes prefixes}))
+                ffi-ns (/ (double (- (System/nanoTime) t0)) ffi-iters)
+                t1 (System/nanoTime)
+                _ (dotimes [_ cli-iters]
+                    (bre/scan-windows! dir windows {:exclude-prefixes prefixes :no-ffi? true}))
+                cli-ns (/ (double (- (System/nanoTime) t1)) cli-iters)
+                speedup (/ cli-ns (max 1.0 ffi-ns))]
+            (println (format "[blood-rsi-evidence FFI vs CLI] ffi=%.3f ms vs cli=%.3f ms (speedup=%.1fx)"
+                             (/ ffi-ns 1e6) (/ cli-ns 1e6) speedup))
+            (is (>= speedup 15.0)
+                (format "expected >=15x FFI speedup over CLI, got %.1fx (ffi=%.3fms cli=%.3fms)"
+                        speedup (/ ffi-ns 1e6) (/ cli-ns 1e6)))))
+        (finally
+          (fs/delete-tree dir))))))
 
 (deftest real-home-parity-and-benchmark
   (let [real-dir "/Users/moe/theseus/state/receipts"]

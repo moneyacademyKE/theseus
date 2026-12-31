@@ -1,7 +1,8 @@
 (ns bb-agent.telegram-rich
   "Convert lightweight markdown-ish text to Telegram HTML and split
    messages into Telegram-safe chunks. Pure functions only."
-  (:require [clojure.string :as str]))
+  (:require [bb-agent.blood-tg-html :as blood-tg-html]
+            [clojure.string :as str]))
 
 (def ^:private max-chunk 4096)
 
@@ -109,12 +110,8 @@
 (defn- links [s]
   (str/replace s #"\[([^\]\n]+)\]\(([^)\s]+)\)" "<a href=\"$2\">$1</a>"))
 
-(defn to-html
-  "Escape HTML-special chars, then convert Markdown to Telegram HTML:
-   fenced code blocks (`<pre>`), GFM tables (aligned `<pre>`), inline code
-   (`<code>`), headings (`<b>`), blockquotes (`<blockquote>`), **bold** (`<b>`),
-   *italic* (`<i>`), ~~strike~~ (`<s>`), and [text](url) (`<a href>`).
-   Code and table blocks are protected from inline formatting. Pure."
+(defn to-html-clj
+  "Pure-Clojure Markdown -> Telegram HTML renderer (fallback & reference)."
   [s]
   (when (some? s)
     (let [stash (atom [])]
@@ -127,6 +124,20 @@
           strikethrough
           links
           (restore-placeholders stash)))))
+
+(defn to-html
+  "Escape HTML-special chars, then convert Markdown to Telegram HTML:
+   fenced code blocks (`<pre>`), GFM tables (aligned `<pre>`), inline code
+   (`<code>`), headings (`<b>`), blockquotes (`<blockquote>`), **bold** (`<b>`),
+   *italic* (`<i>`), ~~strike~~ (`<s>`), and [text](url) (`<a href>`).
+   Code and table blocks are protected from inline formatting.
+   Uses native Blood FFI (`libblood_tg_html.dylib`) when available, falling back
+   transparently to pure Clojure `to-html-clj`."
+  [s]
+  (when (some? s)
+    (or (when (blood-tg-html/ffi-available?)
+          (blood-tg-html/to-html s))
+        (to-html-clj s))))
 
 ;; ---------- message splitting ----------
 

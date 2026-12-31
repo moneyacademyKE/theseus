@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.158.0 - 2026-12-31
+
+### Added — Wave 8 In-Process Blood `--cdylib` Fleet (17 Native Engines): `rsi_evidence`, `tg_html`, and `anti_slop` (ADR 0346)
+
+- **`libblood_rsi_evidence.dylib` in-process FFI (`blood_rsi_evidence.clj`).** Exported `@export("blood_rsi_evidence")` in `/Users/moe/blood-rsi-evidence` (`--release --emit cdylib`, `358K`, `:engine :blood :transport :ffi`) — completing the **15/15** sweep of existing native Blood CLI helpers with **`0.122 ms` vs `3.658 ms` CLI (`30.0×` speedup)** and **`110.2 ms` vs `1,191.8 ms` Babashka (`10.8×` speedup)** across 85,000 live receipt rows.
+- **`libblood_tg_html.dylib` in-process FFI (`blood_tg_html.clj`, `telegram_rich.clj`).** Built brand-new `/Users/moe/blood-tg-html` (`--release --emit cdylib`, `180K`) replacing the 9-pass Clojure Markdown → Telegram HTML renderer (`telegram_rich/to-html`) with 48-case byte-for-byte parity (fenced code, GFM tables, inline code, headings, blockquotes, bold/italic/strike, links, HTML escape) — **`0.539 ms` vs `6.662 ms` Clojure (`12.36×` speedup)** on ~20 KB markdown.
+- **`libblood_anti_slop.dylib` in-process FFI (`blood_anti_slop.clj`, `anti_slop.clj`).** Built brand-new `/Users/moe/blood-anti-slop` (`--release --emit cdylib`, `197K`) replacing all 17 static anti-slop detectors (`anti_slop/detect-file-slop`) + `anti-slop:allow` in a single native arm64 pass — **`0` mismatches across all 283 `src/**/*.clj` files** and **`40.10×` speedup** (`2.902 ms/pass` vs `116.386 ms/pass` Clojure).
+- **Rostered `blood-tg-html-test` and `blood-anti-slop-test` (`435/435`).**
+
 ## v2.157.0 - 2026-12-31
 
 ### Added — Wave 7 In-Process Blood `--cdylib` Fleet (14 Native Engines): `session_search`, `codegraph`, `coords`, and `knowledge` (ADR 0345)

@@ -5,6 +5,7 @@
    computes weighted slop scores, builds targeted self-heal remediation prompts,
    and integrates with bb orchestrate, /antislop, and CLI `bb anti-slop`."
   (:require [babashka.fs :as fs]
+            [bb-agent.blood-anti-slop :as blood-anti-slop]
             [clojure.string :as str]))
 
 (def severity-weights
@@ -143,8 +144,8 @@
           :else
           (recur (inc idx) fn-start fn-name acc))))))
 
-(defn detect-file-slop
-  "Run 15 pure static anti-slop detectors against `path` + `content`."
+(defn detect-file-slop-clj
+  "Pure-Clojure implementation of the 15 static anti-slop detectors against `path` + `content`."
   [path content]
   (let [p (str path)
         ext (ext-of p)
@@ -203,6 +204,15 @@
                  loc-hit
                  bal-hit)
          vec)))
+
+(defn detect-file-slop
+  "Run 15 pure static anti-slop detectors against `path` + `content`.
+   Uses native Blood FFI (`bb-agent.blood-anti-slop`) when available, falling
+   back to pure-Clojure `detect-file-slop-clj`."
+  [path content]
+  (or (when (blood-anti-slop/ffi-available?)
+        (blood-anti-slop/detect-file-slop path content))
+      (detect-file-slop-clj path content)))
 
 ;; ── 7 Diff & Claim Verification Checks ───────────────────────────────────────
 
