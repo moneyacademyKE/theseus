@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added — Wave 13 In-Process Blood `--cdylib` Fleet (26 Engines, Zero New Dependencies): `sig_norm` (ADR 0351)
+
+- **`libblood_sig_norm.dylib` in-process FFI (`blood_sig_norm.clj`, `action_receipts.clj`).** Zero-heap `@budget(max_heap_allocs: 0)` packed-`u64` byte scanner in `/Users/moe/blood-sig-norm` (`main.blood` `282` LOC, `--release --emit cdylib`, `118,378` bytes, sha256 `2f41c84d…`) replacing `action_receipts/claimed-actions` — fence strip, sentence split, negation skip, and both claim patterns reproduced as allocation-free byte scanners with Java-compatible `\w` boundaries. Bit 0 = `:send`, bit 1 = `:file`. **`4.24×` speedup** (`3.03 µs/call` vs `12.84 µs/call`, 500 warm calls: `1515.5 µs` vs `6419.3 µs`), `40` parity corpus rows (`0` disagreements), `8/8` Blood tests, `6` tests / `179` assertions, `bb lint` `0` errors / `0` warnings, full suite **`2322` tests / `16692` assertions, `0` failures, `0` errors**. The pure-Clojure body is preserved verbatim as `claimed-actions-clj`; `claimed-actions` tries native and falls back on the `:bb-agent.blood-sig-norm/unavailable` sentinel.
+- **Claim kinds canonicalised to `claim-patterns` order (`[:send :file]`)** instead of first-seen sentence order — a `u64` bitmask cannot record source sentence, so ordering is pinned and guarded by the parity suite; `unbacked-claims` tests set membership only, so no caller observes the change.
+- **Rostered `blood-sig-norm-test` (`2322` tests / `16692` assertions).**
+
 ## v2.162.0 - 2027-01-01
 
 ### Added — Wave 12 In-Process Blood `--cdylib` Fleet (25-Engine Milestone, Authored by Theseus): `taste_scope` (ADR 0350)

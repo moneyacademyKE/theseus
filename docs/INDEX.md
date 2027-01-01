@@ -371,6 +371,8 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0348 — Wave 10 In-Process Blood `--cdylib` Fleet (23 Native Engines): `what_changed`, `edit_match` & `skill_parse` (`v2.160.0`)](adr/0348-v2-160-0-blood-cdylib-wave10-twenty-three-engine-fleet.md)
 - [ADR 0349 — Wave 11 In-Process Blood `--cdylib` Fleet (24 Native Engines, Authored by Theseus): `tool_hints` (`v2.161.0`)](adr/0349-v2-161-0-blood-cdylib-wave11-tool-hints.md)
 - [ADR 0350 — Wave 12 In-Process Blood `--cdylib` Fleet (25-Engine Milestone, Authored by Theseus): `taste_scope` (`v2.162.0`)](adr/0350-v2-162-0-blood-cdylib-wave12-taste-scope-twenty-five-engines.md)
+- [ADR 0351 — Wave 13 In-Process Blood `--cdylib` Fleet (26 Engines, Zero New Dependencies): `sig_norm` (`v2.163.0`)](adr/0351-v2-163-0-blood-cdylib-wave13-sig-norm-twenty-six-engines.md)
+
 
 ## Active Subsystems & Audits
 - [BLOOD_HYBRID — Babashka + Blood hybrid stack](BLOOD_HYBRID.md) — hybrid `blood_bankai` / `blood_unison` adapters, `blood_repl` tool handlers, `/blood` chat router, latency bench, the leaf-schema DAG, and the end-to-end hybrid suite (ADRs 0293–0297).
