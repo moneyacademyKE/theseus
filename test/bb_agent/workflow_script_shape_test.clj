@@ -209,6 +209,22 @@
   (testing "an unrelated failure is still not padded with a guess"
     (is (nil? (workflow/explain-eval-error "boom")))))
 
+(deftest wrong-member-spelling-in-a-bound-namespace-names-the-real-member
+  (testing "a member of a bound namespace spelled wrong names the real member"
+    (let [expl (workflow/explain-eval-error "Unable to resolve symbol: str/includes")]
+      (is (= :eval/unbound-symbol (:error/kind expl)))
+      (is (str/includes? (:hint expl) "includes?"))
+      (is (str/includes? (:hint expl) "IS bound"))))
+  (testing "snake_case spelling of a kebab-case member is matched too"
+    (let [expl (workflow/explain-eval-error "Unable to resolve symbol: str/starts_with?")]
+      (is (str/includes? (:hint expl) "starts-with?"))))
+  (testing "a member that does not exist at all is not given an invented one"
+    (let [expl (workflow/explain-eval-error "Unable to resolve symbol: str/nope")]
+      (is (nil? (re-find #"no such member" (str (:hint expl)))))))
+  (testing "the args map is not a namespace"
+    (let [expl (workflow/explain-eval-error "Unable to resolve symbol: args/adapter")]
+      (is (str/includes? (:hint expl) ":args map")))))
+
 (deftest an-empty-script-rejection-names-its-own-remedy
   (testing "the blank-script refusal carries a hint instead of a bare complaint"
     (let [res (workflow/run-workflow! {:script ""} {})]

@@ -79,6 +79,43 @@
 (defn- roster-text [roster]
   (apply str (interpose ", " (sort (take 40 (map name roster))))))
 
+(def ^:private bound-ns-aliases
+  "Namespaces this build binds in the workflow sandbox, alias -> member map.
+   A member spelled wrongly inside one of these namespaces is a typo in the
+   script, not a missing binding, so the rejection can name the real member."
+  {'str wf-helpers/static-str-ns
+   'clojure.string wf-helpers/static-str-ns
+   'set wf-helpers/static-set-ns
+   'clojure.set wf-helpers/static-set-ns
+   'edn wf-helpers/static-edn-ns
+   'clojure.edn wf-helpers/static-edn-ns
+   'json wf-helpers/static-json-ns
+   'cheshire.core wf-helpers/static-json-ns})
+
+(defn- sym-ns-part
+  "The namespace part of a `ns/member` symbol, or nil when unqualified."
+  [sym]
+  (when-let [i (str/index-of (str sym) "/")]
+    (symbol (subs (str sym) 0 i))))
+
+(defn- bound-ns-member
+  "When `sym` is `ns/member` and `ns` is a namespace this build binds, return the
+   real member symbol as bound, or nil when there is no such member. A snake_case
+   spelling of a kebab-case member matches, and so does a member written without
+   its trailing `?`: `str/includes` is `str/includes?`."
+  [sym]
+  (when-let [i (str/index-of (str sym) "/")]
+    (let [members (get bound-ns-aliases (symbol (subs (str sym) 0 i)))
+          member (subs (str sym) (inc i))]
+      (when (and members (seq member))
+        (some (fn [k]
+                (when (or (= (name k) member)
+                          (= (str/replace (name k) "-" "_") member)
+                          (str/starts-with? (name k) member)
+                          (str/starts-with? (str/replace (name k) "-" "_") member))
+                  k))
+              (keys members))))))
+
 (defn- explain-unbound-symbol
   "Classify an unresolved-symbol rejection. Several realities print that one line and only
   some of them are fixed by rewriting the script: the name IS bound in this build yet never
@@ -101,6 +138,20 @@
                     (= "Thread/sleep" sym)
                     (str "is denied in the workflow sandbox. Use (sleep-ms ms) (clamped 0..5000ms) or "
                          "(t/job-output {:job_id id}) to poll background jobs.")
+
+                    (and qualified? (= 'args (sym-ns-part sym)))
+                    (str "is not a namespace: `args` is the :args map you passed to the script. Reach a key as "
+                         "(get args \"key\") instead of calling it like a namespace.")
+
+                    (and qualified? (bound-ns-member sym))
+                    (str "IS bound in this build, but under the name `"
+                         (str (sym-ns-part sym) "/" (name (bound-ns-member sym)))
+                         "`: the member was misspelled, not the namespace. Use that name.")
+
+                    (and qualified? (contains? bound-ns-aliases (sym-ns-part sym)))
+                    (str "names a member this build does not bind in the `"
+                         (sym-ns-part sym) "` namespace, which IS bound. Bound members: "
+                         (roster-text (keys (get bound-ns-aliases (sym-ns-part sym)))) ".")
 
                     qualified?
                     (str "is namespace-qualified, so the failure happened INSIDE a require or a helper call on "
