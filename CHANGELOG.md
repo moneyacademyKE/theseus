@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.166.0 - 2027-01-01
+
+### Added — Wave 16 Native Blood `blood_sig_normalize` FFI Kernel (Authored by Theseus, ADR 0354)
+
+- **`@export("blood_sig_normalize")` added to `libblood_sig_norm.dylib` (`blood_sig_norm.clj`, `action_receipts.clj`).** Authored end-to-end by Theseus (`infered-router / auto`) in `/Users/moe/blood-sig-norm` (`main.blood` `773` LOC, `168,244` bytes arm64 cdylib, `18/18` Blood tests, `0` lint findings) exporting both `_blood_claimed_actions_mask` and `_blood_sig_normalize`. Reproduces all 10 passes of `action_receipts/normalize-signature-text` in reference order (`lowercase -> URL -> email -> UUID -> quoted -> path -> hex -> int -> ws -> trim`) with grow-and-retry and `SIG_ABSTAIN = 1<<63` non-ASCII abstention falling back cleanly to `normalize-signature-text-clj`.
+- **Measured speedup (500 steady-state calls):** **`7.33×–10.58×` faster** on a 561-byte multi-line stack trace (`24.63–27.98 µs/call` native vs `180.62–296.09 µs/call` Clojure); honest note: short 36-byte errors run at `26.0 µs` vs `9.1 µs` (`0.35×`) due to flat FFI arena overhead.
+- **Verification:** `38` tests / `463` assertions (`0` failures, `0` errors across `blood-sig-norm-test`, `rsi-empirical-test`, `test-support-live-test`; 43-case parity corpus + `:capacity 16` overflow + PII-leak check), `clj-kondo` `0` errors / `0` warnings.
+
 ## v2.165.0 - 2027-01-01
 
 ### Added — Wave 15 Turn-0 Prefetch Native Blood FFI Wiring (Authored by Theseus, ADR 0353)

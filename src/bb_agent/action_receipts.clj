@@ -264,8 +264,9 @@
 
 ;; ---------- PII-free failure-signature normalizer ----------
 
-(defn normalize-signature-text
-  "Strip quoted strings, URLs, emails, paths, UUIDs, hex IDs, and numbers so
+(defn normalize-signature-text-clj
+  "Pure-Clojure ten-pass reference normalizer, and the native fallback. Strips
+   quoted strings, URLs, emails, paths, UUIDs, hex IDs, and numbers so
    identical failure classes hash to the same key without leaking PII."
   [text]
   (-> (str (or text ""))
@@ -279,6 +280,20 @@
       (str/replace #"\b\d+\b" "<n>")
       (str/replace #"\s+" " ")
       str/trim))
+
+(defn normalize-signature-text
+  "Strip quoted strings, URLs, emails, paths, UUIDs, hex IDs, and numbers so
+   identical failure classes hash to the same key without leaking PII.
+
+   Runs the native Blood kernel when `libblood_sig_norm` exports
+   `blood_sig_normalize` and `text` is pure ASCII, and falls back to
+   `normalize-signature-text-clj` (byte-identical output) when it is not."
+  [text]
+  (let [native (try (blood-sig-norm/normalize-native text)
+                    (catch Throwable _ blood-sig-norm/unavailable))]
+    (if (string? native)
+      native
+      (normalize-signature-text-clj text))))
 
 (def ^:private max-label-chars 96)
 
