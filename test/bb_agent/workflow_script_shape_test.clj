@@ -190,6 +190,32 @@
   (testing "an unrelated failure is not padded with a guess"
     (is (nil? (workflow/explain-eval-error "boom")))))
 
+(deftest script-shape-failures-name-their-own-remedy
+  (testing "a nil value inside a script is classified, not left as a bare class name"
+    (let [expl (workflow/explain-eval-error
+                 "class java.lang.NullPointerException: null")]
+      (is (= :eval/null-value (:error/kind expl)))
+      (is (str/includes? (:hint expl) "nil value"))))
+  (testing "a wrong-typed argument names the expected type"
+    (let [expl (workflow/explain-eval-error
+                 "class java.lang.ClassCastException: java.lang.String cannot be cast to clojure.lang.IPersistentMap")]
+      (is (= :eval/wrong-type (:error/kind expl)))
+      (is (str/includes? (:hint expl) "wrong type"))))
+  (testing "an unbalanced form inside a helper argument is classified"
+    (let [expl (workflow/explain-eval-error
+                 "Invalid Clojure syntax in :form: EOF while reading, expected ) to match ( at [1,3]")]
+      (is (= :eval/unbalanced-form (:error/kind expl)))
+      (is (str/includes? (:hint expl) "unbalanced"))))
+  (testing "an unrelated failure is still not padded with a guess"
+    (is (nil? (workflow/explain-eval-error "boom")))))
+
+(deftest an-empty-script-rejection-names-its-own-remedy
+  (testing "the blank-script refusal carries a hint instead of a bare complaint"
+    (let [res (workflow/run-workflow! {:script ""} {})]
+      (is (= :error (:status res)))
+      (is (str/includes? (:error/message res) "non-empty"))
+      (is (str/includes? (:hint res) ":args map")))))
+
 
 
 

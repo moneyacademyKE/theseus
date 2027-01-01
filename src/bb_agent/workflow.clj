@@ -144,6 +144,39 @@
                 "Read the helper docstring in bb-agent.workflow-helpers for accepted arities, "
                 "then resubmit once instead of probing variants one round at a time.")}))
 
+(defn- explain-script-shape
+  "Classify a script that PARSED but blew up on shape rather than on a name.
+   SCI reports these as bare class names ('class java.lang.NullPointerException',
+   'java.lang.String cannot be cast to clojure.lang.IPersistentMap') and never
+   names the offending expression, so a script that dies this way costs a probe
+   round per guess. The remedy is the same for every member: bisect the script
+   and make the expected type explicit. Returns nil when the text is not this
+   class, so an unknown failure stays unadorned."
+  [txt]
+  (cond
+    (re-find #"class java[.]lang[.]NullPointerException" txt)
+    {:error/kind :eval/null-value
+     :hint (str "The script called something on a nil value. SCI names no expression, so the "
+                "offending form is not knowable from the message: split the script so the "
+                "suspect call stands alone, and pass optional values through `(or x \"\")` or "
+                "`(some-> x)` before handing them to a helper.")}
+
+    (re-find #"cannot be cast to ([A-Za-z0-9_.$]+)" txt)
+    {:error/kind :eval/wrong-type
+     :hint (str "A value of the wrong type reached a helper. The message names the expected "
+                "type but not the expression that produced it: inspect the value you built "
+                "in the previous form (a string where a map is expected, a map where a vector "
+                "is expected) and pass the shape the helper documents.")}
+
+    (re-find #"EOF while reading" txt)
+    {:error/kind :eval/unbalanced-form
+     :hint (str "A form handed to a helper (for example :form) had unbalanced parentheses. "
+                "Balance the delimiters inside that one form; the outer script parsed fine, so "
+                "the imbalance is local to it.")}
+
+    :else nil))
+
+
 (defn explain-eval-error
   "Turn a raw SCI evaluation failure into a rejection that names its own remedy, so a
   rejected script costs one rewrite instead of a probe round per guess. Returns nil for
@@ -155,7 +188,8 @@
    (when-let [txt (some-> (str raw-err) not-empty)]
      (or (explain-unbound-symbol txt roster)
          (explain-arity txt)
-         (explain-out-of-bounds txt)))))
+         (explain-out-of-bounds txt)
+         (explain-script-shape txt)))))
 
 (defn effective-timeout-ms
   "Compute the bounded wall-clock timeout (ms) for `run-workflow!`.
@@ -442,7 +476,8 @@
       {:tool/name "run_workflow"
        :status :error
        :executed? false
-       :error/message "run_workflow requires a non-empty :script"}
+       :error/message "run_workflow requires a non-empty :script"
+       :hint "The :script was blank after trimming. Put at least one form in it: for a file read use (t/read-file {:path p}), and pass large payloads through the :args map instead of inlining them."}
 
       shape-err
       {:tool/name "run_workflow"
