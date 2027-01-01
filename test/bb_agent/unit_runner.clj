@@ -181,6 +181,7 @@
             [bb-agent.blood-prefetch-tokens-test]
             [bb-agent.blood-progress-guard-test]
             [bb-agent.blood-archetypes-test]
+            [bb-agent.blood-policy-secrets-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -516,6 +517,7 @@
                      'bb-agent.blood-prefetch-tokens-test
                      'bb-agent.blood-progress-guard-test
                      'bb-agent.blood-archetypes-test
+                     'bb-agent.blood-policy-secrets-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test

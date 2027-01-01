@@ -382,6 +382,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0359 — Wave 20 Native Blood `blood_taste_extract` FFI Kernel (Authored by Theseus, `v2.170.0`)](adr/0359-v2-170-0-blood-taste-extract-ffi.md)
 - [ADR 0360 — Wave 21 Native Blood `libblood_progress_guard.dylib` FFI Engine (31st Native Engine, Authored by Theseus, `v2.171.0`)](adr/0360-v2-171-0-blood-progress-guard-thirty-one-engines.md)
 - [ADR 0361 — Wave 22 Native Blood `libblood_archetypes.dylib` FFI Engine (32nd Native Engine, Authored by Theseus, `v2.172.0`)](adr/0361-v2-172-0-blood-archetypes-thirty-two-engines.md)
+- [ADR 0362 — Wave 23 Native Blood `libblood_policy_secrets.dylib` FFI Engine (33rd Native Engine, Authored by Theseus, `v2.173.0`)](adr/0362-v2-173-0-blood-policy-secrets-thirty-three-engines.md)
 
 
 ## Active Subsystems & Audits

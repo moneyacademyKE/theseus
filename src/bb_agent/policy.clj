@@ -6,6 +6,7 @@
    sandbox profiles atomically, and redacts/blocks leaked credentials."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-policy-secrets :as blood-policy-secrets]
             [bb-agent.config :as config]
             [bb-agent.hooks :as hooks]
             [clojure.edn :as edn]
@@ -191,34 +192,71 @@
 (defn- has-any-needle? [^String s needles]
   (boolean (some #(>= (.indexOf s ^String %) 0) needles)))
 
-(defn scan-secrets
-  "Scan outbound text for credentials/keys; returns {:blocked? :findings :redacted}."
-  ([text] (scan-secrets text {}))
+(defn- scan-secrets-with
+  "Findings + allowlist + redaction over `detectors`, a subset of `secret-detectors`."
+  [s detectors allowlist]
+  (let [allowed-set (set (map str allowlist))
+        findings (vec
+                  (for [{:keys [kind re]} detectors
+                        m (re-seq re s)
+                        :let [hit (if (vector? m) (first m) m)]
+                        :when (and (string? hit) (not (contains? allowed-set hit)))]
+                    {:kind kind :length (count hit)}))
+        redacted (if (seq findings)
+                   (reduce (fn [acc {:keys [re kind]}]
+                             (str/replace acc re
+                                          (fn [match]
+                                            (let [tok (if (vector? match) (first match) match)]
+                                              (if (contains? allowed-set tok)
+                                                tok
+                                                (str "[REDACTED:" (name kind) "]"))))))
+                           s
+                           detectors)
+                   s)]
+    {:blocked? (boolean (seq findings))
+     :findings findings
+     :redacted redacted}))
+
+(defn scan-secrets-clj
+  "Pure Clojure reference scanner: the needle prefilter plus all 10 regex
+   detectors. Retained verbatim as the parity oracle for `scan-secrets`."
+  ([text] (scan-secrets-clj text {}))
   ([text {:keys [allowlist]}]
    (let [s (str (or text ""))]
      (if-not (has-any-needle? s secret-prefilter-needles)
        {:blocked? false :findings [] :redacted s}
-       (let [allowed-set (set (map str allowlist))
-             findings (vec
-                       (for [{:keys [kind re]} secret-detectors
-                             m (re-seq re s)
-                             :let [hit (if (vector? m) (first m) m)]
-                             :when (and (string? hit) (not (contains? allowed-set hit)))]
-                         {:kind kind :length (count hit)}))
-             redacted (if (seq findings)
-                        (reduce (fn [acc {:keys [re kind]}]
-                                  (str/replace acc re
-                                               (fn [match]
-                                                 (let [tok (if (vector? match) (first match) match)]
-                                                   (if (contains? allowed-set tok)
-                                                     tok
-                                                     (str "[REDACTED:" (name kind) "]"))))))
-                                s
-                                secret-detectors)
-                        s)]
-         {:blocked? (boolean (seq findings))
-          :findings findings
-          :redacted redacted})))))
+       (scan-secrets-with s secret-detectors allowlist)))))
+
+(defn- active-detectors
+  "The `secret-detectors` whose bit is set in the native `mask`."
+  [mask]
+  (vec (keep-indexed (fn [idx d]
+                       (when-not (zero? (bit-and mask (bit-shift-left 1 idx)))
+                         d))
+                     secret-detectors)))
+
+(defn scan-secrets
+  "Scan outbound text for credentials/keys; returns {:blocked? :findings :redacted}.
+
+   Native-first: `bb-agent.blood-policy-secrets/secret-mask-native` resolves which
+   detectors match in one zero-heap ASCII pass. A zero mask returns immediately
+   (zero regexes, `:redacted` identical to the input). A non-zero mask narrows the
+   findings/allowlist/redaction pass to the matching detectors only. Abstain
+   (non-ASCII input) and unavailable (missing library, trap) fall back to the
+   pure Clojure reference `scan-secrets-clj`."
+  ([text] (scan-secrets text {}))
+  ([text {:keys [allowlist]}]
+   (let [s (str (or text ""))
+         mask (blood-policy-secrets/secret-mask-native s)]
+     (cond
+       (and (integer? mask) (zero? mask))
+       {:blocked? false :findings [] :redacted s}
+
+       (integer? mask)
+       (scan-secrets-with s (active-detectors mask) allowlist)
+
+       :else
+       (scan-secrets-clj s {:allowlist allowlist})))))
 
 (defn- profiles-path []
   (str (fs/path (config/home) "state" "policy-profiles.edn")))

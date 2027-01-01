@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.173.0 - 2027-01-01
+
+### Added — Wave 23 In-Process Blood `--cdylib` Fleet (33 Native Engines, Authored by Theseus): `policy_secrets` (ADR 0362)
+
+- **`libblood_policy_secrets.dylib` in-process FFI (`blood_policy_secrets.clj`, `policy.clj`, `blood_policy_secrets_test.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-policy-secrets` (`main.blood` `538` LOC, `--release --emit cdylib`, `134,906` bytes arm64, `16/16` Blood tests, `0` lint findings) exporting zero-heap `@budget(max_heap_allocs: 0)` `blood_policy_secret_mask` (packed-`u64` bitmask covering all 10 `policy/scan-secrets` detectors + bit-63 non-ASCII abstention).
+- **Eliminates the `"://"` URL prefilter cliff (`policy.clj`):** Preserved `scan-secrets-clj`; `mask == 0` returns `{:blocked? false :findings [] :redacted s}` with zero regexes and `(identical? s (:redacted ...))`; non-zero masks run allowlist + redaction over ONLY the active bit-matched detectors.
+- **Measured speedup (500 steady-state calls):** **`18.10×` faster** on 10 KB URL-bearing clean text (`170.93 µs` vs `3,094.41 µs`), **`5.84×` faster** on 10 KB text with 1 real secret (`1,010.16 µs` vs `5,896.32 µs`), and **`5.68×` faster** even on 60 B short URL text (`3.02 µs` vs `17.15 µs`).
+- **Verification & roster:** `clj-kondo` `0` errors / `0` warnings; `17` tests / `1,411` assertions (`0` failures, `0` errors across `blood-policy-secrets-test`, `policy-test`, `v172-regression-audit-fixes-test`, `v181-scanner-prefilter-speed-and-parity-test`; `113` parity payloads, `0` mismatches); rostered `blood-policy-secrets-test` in `unit_runner.clj` — **33 in-process native Blood engines live**.
+
 ## v2.172.0 - 2027-01-01
 
 ### Added — Wave 22 In-Process Blood `--cdylib` Fleet (32 Native Engines, Authored by Theseus): `archetypes` (ADR 0361)
