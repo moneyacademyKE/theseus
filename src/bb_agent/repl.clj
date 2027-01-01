@@ -14,6 +14,7 @@
             [bb-agent.aci :as aci]
             [bb-agent.clj-delims :as clj-delims]
             [bb-agent.config :as config]
+            [bb-agent.parse-check :as parse-check]
             [bb-agent.repl-batch :as batch]
             [bb-agent.repl-inspect :as repl-inspect]
             [bb-agent.repl-ops :as repl-ops]
@@ -24,8 +25,7 @@
             [bb-agent.tool.common :as common]
             [bb-agent.tool.process :as process]
             [clojure.edn :as edn]
-            [clojure.string :as str]
-            [edamame.core :as edamame]))
+            [clojure.string :as str]))
 
 (def ^:private clojure-exts #{".clj" ".cljc" ".cljs" ".bb"})
 (def ^:private gated-tools #{"write_file" "edit_file" "clj_edit"})
@@ -82,15 +82,14 @@
 
 (defn parse-check-clojure
   "Parse all Clojure forms in `source` using Babashka's built-in Edamame reader.
-   Returns {:ok? true :forms n} or {:ok? false :error msg}."
+   Returns {:ok? true :forms n} or {:ok? false :error msg}.
+
+   Name resolution is delegated to `bb-agent.parse-check`: an alias edamame
+   cannot see is NOT reported as a syntax fault, which used to make the
+   pre-write gate refuse valid `::alias/kw` sources outright."
   [source]
   (try
-    (let [forms (edamame/parse-string-all
-                 (str (or source ""))
-                 {:all true
-                  :auto-resolve {:current 'user}
-                  :readers (fn [_] identity)})]
-      {:ok? true :forms (count forms)})
+    {:ok? true :forms (count (parse-check/parse-all source))}
     (catch Exception e
       (clj-delims/enrich-parse-error source e))))
 
@@ -107,7 +106,7 @@
 (def ^:private bb-val-marker "__THESEUS_REPL_VAL__:")
 
 (defn- read-code-forms [code]
-  (try (edamame/parse-string-all (str code) {:all true :auto-resolve {:current 'user} :readers (fn [_] identity)})
+  (try (parse-check/parse-all code)
        (catch Exception _e nil)))
 
 (def ^:private hoistable-heads

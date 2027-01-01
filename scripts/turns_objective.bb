@@ -27,18 +27,36 @@
   (str (or (:error/message res) (:denial/reason res) "")))
 
 (def ^:private lock-re #"(?i)codemode")
-(def ^:private delim-re #"(?i)unclosed|mismatched delimiter|unexpected closing|workflow parse failed")
+(def ^:private delim-re #"(?i)unclosed|mismatched delimiter|unexpected closing|extra closing|workflow parse failed")
 (def ^:private edit-re #"(?i)requires :path|old_text|old not found|no match|must be a non-empty|anchor")
 (def ^:private script-re #"(?i)unable to resolve symbol|cannot call|no matching method|wrong number of args|sandbox denies")
+
+;; bd-ca47: 25 of 40 bad rounds in the last 100-turn window fell into :other, which
+;; named no seam and therefore fixed none. Each bucket below is one real message
+;; family observed in that window; `selftest` carries a case for every one.
+(def ^:private batch-gate-re #"(?i)batch commands in ONE call|single-command shell|shell \{:commands")
+(def ^:private truncated-json-re #"(?i)malformed or truncated json|bytes arrived before the cut")
+(def ^:private repl-gate-re #"(?i)repl.?gate|substantive `?repl_eval|no successful `?repl_eval")
+(def ^:private alias-refusal-re #"(?i)not found in `:auto-resolve`|alias `[^`]+` not found")
+(def ^:private not-fully-read-re #"(?i)not been read in full|read in full|fully.?read|must read the file first")
+(def ^:private repeat-guard-re #"(?i)loop guard|identical repeat|repeating the same|no new information|already (?:run|executed|tried)")
+(def ^:private plan-step-re #"(?i)step_id|in_progress step to advance|batch_update entry")
 
 (defn waste-class
   "Bucket one failed round into the class a seam can actually act on."
   [tool res]
   (let [m (result-msg res)]
     (cond
+      (re-find batch-gate-re m) :batch-gate
+      (re-find truncated-json-re m) :truncated-json
       (re-find lock-re m) :codemode-lock
+      (re-find repl-gate-re m) :repl-gate
+      (re-find alias-refusal-re m) :alias-refusal
+      (re-find not-fully-read-re m) :not-fully-read
+      (re-find repeat-guard-re m) :repeat-guard
+      (re-find plan-step-re m) :plan-step-id
       (re-find edit-re m) :edit-shape
-      (and (= "run_workflow" tool) (re-find delim-re m)) :delimiter
+      (re-find delim-re m) :delimiter
       (and (= "run_workflow" tool) (re-find script-re m)) :script-api
       :else :other)))
 
@@ -115,6 +133,31 @@
   {:tool/requests (mapv (fn [_] {:tool/name "run_workflow"}) rounds)
    :tool/results rounds :assistant/final final :turn/ok ok?})
 
+(def ^:private waste-cases
+  "One real observed message family per bucket, from the last 100-turn window."
+  [["shell" "Refused: batch commands in ONE call via shell {:commands [...]}" :batch-gate]
+   ["edit_file" "Malformed or truncated JSON in tool arguments (1 bytes arrived before the cut)" :truncated-json]
+   ["shell" "`shell` is locked in `:codemode`" :codemode-lock]
+   ["write_file" "Refused: :repl-gate — no substantive repl_eval has run yet in this turn" :repl-gate]
+   ["edit_file" "Refused: invalid Clojure syntax: Alias `common` not found in `:auto-resolve` (line 228, col 26)" :alias-refusal]
+   ["edit_file" "Refused: file has not been read in full; read_file it first" :not-fully-read]
+   ["job_output" "loop guard: identical repeat of a call already answered" :repeat-guard]
+   ["plan" "batch_update entry requires integer :step_id (got \"1\")" :plan-step-id]
+   ["edit_file" "Refused: :old_text not found in file" :edit-shape]
+   ["run_workflow" "Mismatched delimiter ')' at line 3, col 1" :delimiter]
+   ["edit_file" "Refused: invalid Clojure syntax after edit: Extra closing ')' at line 98, col 52" :delimiter]
+   ["run_workflow" "Unable to resolve symbol: args/e1" :script-api]
+   ["shell" "command not found: frobnicate" :other]])
+
+(defn- selftest-waste-buckets []
+  (doseq [[tool msg want] waste-cases]
+    (let [got (waste-class tool {:error/message msg})]
+      (assert (= want got) (str "waste-class " tool " => " (pr-str got) " want " (pr-str want) " :: " msg))))
+  (assert (= :alias-refusal (waste-class "write_file" {:error/message "Alias `x` not found in `:auto-resolve`"}))
+          "the alias refusal must never hide in :other")
+  (assert (= :other (waste-class "shell" {:status :error :denial/reason ""}))
+          "an empty message stays :other"))
+
 (defn selftest []
   (let [a (turn [{:status :ok}] "done" true)
         b (turn [{:status :denied :denial/reason "`shell` is locked in `:codemode`"}
@@ -137,6 +180,7 @@
     (assert (= [1 3] ((juxt :from :to) (first reports))) "w1 bounds")
     (assert (= [0 1] ((juxt :from :to) (second reports))) "w2 bounds")
     (assert (str/includes? (report-line (first reports)) "rounds/turn"))
+    (selftest-waste-buckets)
     (println "SELFTEST OK")))
 
 (defn -main [opts]
