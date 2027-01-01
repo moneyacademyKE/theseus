@@ -4,7 +4,9 @@
    a mechanical veto, and so does the roster fault that recurred on bd-978f and
    bd-6473. Gate 1 and gate 2 are each tested independently, over pure inputs,
    so neither needs a repository, a git binary, or a real commit."
-  (:require [bb-agent.commit-gate :as cg]
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [bb-agent.commit-gate :as cg]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -179,3 +181,87 @@
   (is (= true (get (cg/parse-args ["--skip-witness"]) "--skip-witness")))
   (is (= "hi" (cg/commit-message "/nope" {"--message" "hi"})))
   (is (= "" (cg/commit-message "/nope" {"--message-file" "/nope/missing"}))))
+
+(def ^:private foreign-roster
+  {:status :read
+   :root "/repo"
+   :never-run [{:rel "bb_agent/foreign_test.clj" :ns "bb-agent.foreign-test"}]
+   :ghost []
+   :run-but-not-required []
+   :unparsed []})
+
+(deftest untracked-foreign-suite-warns-instead-of-vetoing
+  (testing "the exact shape that forced THESEUS_SKIP_COMMIT_GATE=1 on 7bdba0a3"
+    (let [g (cg/roster-gate foreign-roster clean-runner #{"test/bb_agent/a_test.clj"})]
+      (is (= :warn (:verdict g)))
+      (is (str/includes? (:detail g) "untracked"))
+      (is (str/includes? (:detail g) "test/bb_agent/foreign_test.clj"))
+      (is (empty? (:evidence g))))))
+
+(deftest a-warn-cannot-block-the-commit-verdict
+  (let [v (cg/verdict {:message "docs: note the release cadence"
+                       :beads {}
+                       :roster foreign-roster
+                       :runner-text clean-runner
+                       :tracked-tests #{"test/bb_agent/a_test.clj"}})]
+    (is (= :PASS (:verdict v)))
+    (is (str/includes? (cg/report v) "[WARN] roster -"))
+    (is (= 1 (count (filter #(= :warn (:verdict %)) (:gates v)))))))
+
+(deftest tracked-or-staged-unregistered-suite-still-vetoes
+  (testing "the bd-978f / bd-6473 class survives the narrowing"
+    (let [r (assoc (clean-roster) :never-run [{:rel "bb_agent/new_test.clj" :ns "bb-agent.new-test"}])
+          tracked #{"test/bb_agent/a_test.clj" "test/bb_agent/new_test.clj"}
+          g (cg/roster-gate r clean-runner tracked)]
+      (is (= :veto (:verdict g)))
+      (is (str/includes? (:detail g) "tracked/staged"))
+      (is (= "test/bb_agent/new_test.clj" (:file (first (:evidence g)))))
+      (is (= :VETO (:verdict (cg/verdict {:message "docs: x"
+                                          :beads {}
+                                          :roster r
+                                          :runner-text clean-runner
+                                          :tracked-tests tracked})))))))
+
+(deftest warn-and-veto-coexist-in-one-report
+  (let [r {:status :read
+           :root "/repo"
+           :never-run [{:rel "bb_agent/foreign_test.clj" :ns "bb-agent.foreign-test"}
+                       {:rel "bb_agent/mine_test.clj" :ns "bb-agent.mine-test"}]
+           :ghost []
+           :run-but-not-required []
+           :unparsed []}
+        v (cg/verdict {:message "docs: x"
+                       :beads {}
+                       :roster r
+                       :runner-text clean-runner
+                       :tracked-tests #{"test/bb_agent/mine_test.clj"}})]
+    (is (= :VETO (:verdict v)))
+    (is (str/includes? (cg/report v) "[VETO] roster -"))
+    (is (str/includes? (cg/report v) "[WARN] roster -"))))
+
+(deftest unreadable-git-fails-closed-to-the-unfiltered-veto
+  (is (nil? (cg/tracked-test-paths "/nonexistent-repo-for-commit-gate")))
+  (is (= :veto (:verdict (cg/roster-gate foreign-roster clean-runner nil))))
+  (testing "an empty tracked set is an answer, not a failure: all foreign"
+    (is (= :warn (:verdict (cg/roster-gate foreign-roster clean-runner #{}))))))
+
+(deftest tracked-test-paths-reads-this-repo
+  (let [t (cg/tracked-test-paths ".")]
+    (is (some? t))
+    (is (contains? t "test/bb_agent/commit_gate_test.clj"))))
+
+(deftest commit-msg-hook-records-a-loud-bypass
+  (testing "the real hook, not a re-telling: a skip appends the trailer"
+    (let [dir (str (fs/create-temp-dir {:prefix "gate-bypass-"}))
+          msg (str dir "/MSG")]
+      (try
+        (spit msg "fix: something (bd-0001)\n")
+        (let [res @(p/process ["bash" ".githooks/commit-msg" msg]
+                              {:out :string
+                               :err :string
+                               :env {"THESEUS_SKIP_COMMIT_GATE" "1"
+                                     "THESEUS_SKIP_REASON" "foreign untracked suite"}})]
+          (is (zero? (:exit res)) (str (:err res) (:out res)))
+          (is (str/includes? (slurp msg) "fix: something (bd-0001)"))
+          (is (str/includes? (slurp msg) "Commit-Gate-Bypass: foreign untracked suite")))
+        (finally (fs/delete-tree dir))))))

@@ -6,8 +6,19 @@ cd "$REPO" || exit 1
 MSG_FILE="${1:-}"
 
 if [ "${THESEUS_SKIP_COMMIT_GATE:-0}" = "1" ]; then
-  echo "commit-gate: SKIPPED by THESEUS_SKIP_COMMIT_GATE=1 -- say so in the witness" >&2
-  exit 0
+  # bd-7e52: a bypass must leave a trace in history. Skipping is still allowed --
+  # a foreign untracked suite in a shared checkout used to veto every commit with
+  # no honest way through -- but the skip is now recorded ON the commit, and a
+  # skip that cannot be recorded is refused rather than taken silently.
+  REASON="${THESEUS_SKIP_REASON:-unstated}"
+  if [ -n "$MSG_FILE" ] && printf '\nCommit-Gate-Bypass: %s\n' "$REASON" >> "$MSG_FILE"; then
+    echo "commit-gate: SKIPPED by THESEUS_SKIP_COMMIT_GATE=1 -- recorded on the" >&2
+    echo "  commit as 'Commit-Gate-Bypass: $REASON'" >&2
+    exit 0
+  fi
+  echo "commit-gate: SKIP REFUSED -- cannot write the bypass trailer to '$MSG_FILE'." >&2
+  echo "  Unset THESEUS_SKIP_COMMIT_GATE and satisfy the gate instead." >&2
+  exit 1
 fi
 
 bb commit-gate --message-file "$MSG_FILE" || {

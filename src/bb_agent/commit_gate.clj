@@ -75,6 +75,13 @@
 (defn- pass [gate detail]
   {:gate gate :verdict :pass :detail detail})
 
+(defn- warn
+  "A finding that must be seen and must not block. bd-ba8c bypassed the whole
+   gate for an untracked test file another session dropped in the shared
+   checkout: that class belongs in the report as a warning, not in the veto."
+  [gate detail]
+  {:gate gate :verdict :warn :detail detail :evidence []})
+
 (defn- bead-witnesses
   "The evidence half of gate 1: a fix or source commit must cite a bead whose
    witness carries a RED verdict, its revert/replay, and a count."
@@ -146,50 +153,83 @@
 
 (defn roster-gate
   "Gate 2 over an already-read roster and runner text. Pure: `roster` is the map
-   from bb-agent.test-roster/roster, `runner-text` the runner file contents."
-  [roster runner-text]
-  (let [never (mapv (fn [row] (or (:rel row) (:ns row))) (:never-run roster))
-        ghosts (vec (:ghost roster))
-        unreq (vec (:run-but-not-required roster))
-        dups (vec (when runner-text (duplicate-registrations runner-text)))
-        ev (fn []
-             (vec (concat
-                    (mapv (fn [f] {:file f :command (str "bb test-roster " (:root roster))}) never)
-                    (mapv (fn [n] {:file runner-path :bead n}) ghosts)
-                    (mapv (fn [d] {:file runner-path :line (first (:lines d))
-                                   :lines (:lines d) :note (:kind d)}) dups))))]
-    (cond
-      (seq never) (veto :roster
-                        (str (count never) " test file(s) on disk that no runner names: "
-                             (str/join ", " never))
-                        (ev))
-      (seq ghosts) (veto :roster
-                         (str (count ghosts) " runner name(s) with no test file behind them: "
-                              (str/join ", " ghosts))
-                         (ev))
-      (seq dups) (veto :roster
-                       (str (count dups) " suite(s) registered twice in " runner-path ": "
-                            (str/join ", " (mapv (fn [d]
-                                                   (str (:ns d) " @ " (str/join "/" (:lines d))))
-                                                 dups)))
-                       (ev))
-      (seq unreq) (veto :roster
-                        (str (count unreq) " suite(s) run but never required: " (str/join ", " unreq))
-                        (ev))
-      :else (pass :roster "assigned set equals executed set, no duplicate registration"))))
+   from bb-agent.test-roster/roster, `runner-text` the runner file contents and
+   `tracked` the test paths git knows about (see tracked-test-paths).
+
+   The never-run veto is scoped to files this repo owns: tracked in HEAD or
+   staged. An untracked suite is another session's work-in-progress sitting in a
+   shared checkout, so it reports as a warning instead. Its author cannot
+   register someone else's file, and a gate that blocks every commit in the tree
+   until they do gets bypassed -- exactly what happened on 7bdba0a3 and 663c6b61.
+   A TRACKED or STAGED unregistered suite still vetoes: the bd-978f / bd-6473
+   class, a suite wired by nobody and invisible to every gate.
+
+   nil `tracked` means git could not be read, so the veto stays unfiltered: a
+   gate that cannot see fails closed rather than waving files through."
+  ([roster runner-text] (roster-gate roster runner-text nil))
+  ([roster runner-text tracked]
+   (let [full (fn [rel] (if (str/starts-with? rel "test/") rel (str "test/" rel)))
+         never-all (mapv (fn [row] (or (:rel row) (:ns row))) (:never-run roster))
+         known? (fn [rel] (contains? tracked (full rel)))
+         scoped (if (some? tracked) (filterv known? never-all) never-all)
+         foreign (if (some? tracked) (remove known? never-all) [])
+         warns (when (seq foreign)
+                 [(warn :roster
+                        (str (count foreign) " untracked test file(s) no runner names: "
+                             (str/join ", " (mapv full foreign))
+                             " -- foreign WIP in a shared checkout, reported not vetoed"))])
+         ghosts (vec (:ghost roster))
+         unreq (vec (:run-but-not-required roster))
+         dups (vec (when runner-text (duplicate-registrations runner-text)))
+         ev (fn []
+              (vec (concat
+                     (mapv (fn [f] {:file (full f) :command (str "bb test-roster " (:root roster))}) scoped)
+                     (mapv (fn [n] {:file runner-path :bead n}) ghosts)
+                     (mapv (fn [d] {:file runner-path :line (first (:lines d))
+                                    :lines (:lines d) :note (:kind d)}) dups))))
+         loud (fn [g]
+                (cond-> g
+                  (= :veto (:verdict g)) (assoc :evidence (ev))
+                  (and (= :veto (:verdict g)) (seq warns)) (assoc :warns warns)))]
+     (loud
+       (cond
+         (seq scoped) (veto :roster
+                            (str (count scoped) " tracked/staged test file(s) on disk that no"
+                                 " runner names: " (str/join ", " (mapv full scoped)))
+                            (ev))
+         (seq ghosts) (veto :roster
+                            (str (count ghosts) " runner name(s) with no test file behind them: "
+                                 (str/join ", " ghosts))
+                            (ev))
+         (seq dups) (veto :roster
+                          (str (count dups) " suite(s) registered twice in " runner-path ": "
+                               (str/join ", " (mapv (fn [d]
+                                                      (str (:ns d) " @ " (str/join "/" (:lines d))))
+                                                    dups)))
+                          (ev))
+         (seq unreq) (veto :roster
+                           (str (count unreq) " suite(s) run but never required: "
+                                (str/join ", " unreq))
+                           (ev))
+         (seq warns) (first warns)
+         :else (pass :roster "assigned set equals executed set, no duplicate registration"))))))
 
 (defn verdict
   "The whole gate block over explicit inputs: :message, :beads, :roster,
-   :runner-text, :src-files, :review. :review is an optional parsed PASS/VETO
-   verdict from a fresh-context brief; a VETO, or a brief that could not be
-   parsed, blocks the commit path. :skip-witness? is used by pre-commit, where
-   no message exists yet and only the roster gate applies."
-  [{:keys [message beads roster runner-text src-files review skip-witness?]}]
+   :runner-text, :src-files, :review, :tracked-tests. :review is an optional
+   parsed PASS/VETO verdict from a fresh-context brief; a VETO, or a brief that
+   could not be parsed, blocks the commit path. :skip-witness? is used by
+   pre-commit, where no message exists yet and only the roster gate applies.
+
+   Only :veto decides the verdict. :warn blocks ride along in :gates so the hook
+   renders them, which is what makes an untracked foreign suite visible without
+   making it somebody else's blocker."
+  [{:keys [message beads roster runner-text src-files review skip-witness? tracked-tests]}]
   (let [gates (cond-> (when-not skip-witness?
-                       [(witness-gate (str message) beads src-files)])
-                (some? roster) (conj (roster-gate roster runner-text))
+                        [(witness-gate (str message) beads src-files)])
+                (some? roster) (conj (roster-gate roster runner-text tracked-tests))
                 (some? review) (conj (pv/veto-gate review)))
-        gates (vec (remove nil? gates))
+        gates (vec (concat (remove nil? gates) (mapcat :warns (remove nil? gates))))
         vetoes (filterv #(= :veto (:verdict %)) gates)]
     {:verdict (if (seq vetoes) :VETO :PASS)
      :gates gates
@@ -288,6 +328,27 @@
            (filter #(str/starts-with? % "src/"))
            vec))))
 
+(defn tracked-test-paths
+  "Test paths git knows about: `git ls-files -- test` union the staged set.
+   This is the evidence that scopes the never-run veto: an untracked file is a
+   parallel session's work-in-progress, not a promise this commit made.
+   Returns nil when git cannot be read so roster-gate falls back to its
+   unfiltered veto -- an empty set is a real answer, an unreadable tree is not."
+  [root]
+  (let [ls (try (p/shell {:dir (str root) :out :string :err :string}
+                         "git" "ls-files" "--" "test")
+                (catch Exception _e nil))
+        st (try (p/shell {:dir (str root) :out :string :err :string}
+                         "git" "diff" "--cached" "--name-only")
+                (catch Exception _e nil))]
+    (when (and ls st (zero? (:exit ls)) (zero? (:exit st)))
+      (into #{}
+            (comp (map str/trim)
+                  (remove str/blank?)
+                  (filter #(str/ends-with? % "_test.clj")))
+            (concat (str/split-lines (str (:out ls)))
+                    (str/split-lines (str (:out st))))))))
+
 (defn -main
   "Usage: bb commit-gate [--repo ROOT] [--message MSG | --message-file PATH]
                          [--review-file PATH]
@@ -299,6 +360,7 @@
         msg (if skip? "" (commit-message root opts))
         ledger (read-ledger (str root "/" ledger-path))
         src-files (staged-src-files root)
+        tracked (tracked-test-paths root)
         roster (tr/roster root)
         runner-text (try (slurp (str root "/" runner-path)) (catch Exception _e nil))
         review (when-let [rf (arg opts "--review-file")]
@@ -309,6 +371,7 @@
                     :skip-witness? skip?
                     :roster (when (= :read (:status roster)) roster)
                     :runner-text runner-text
+                    :tracked-tests tracked
                     :review review})]
     (cond
       (not= :read (:status roster)) (do (println "commit-gate: cannot read the roster at" root)

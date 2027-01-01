@@ -11,7 +11,10 @@ REPO="$(git rev-parse --show-toplevel)" || exit 1
 cd "$REPO" || exit 1
 
 if [ "${THESEUS_SKIP_COMMIT_GATE:-0}" = "1" ]; then
-  echo "commit-gate: SKIPPED by THESEUS_SKIP_COMMIT_GATE=1 -- say so in the witness" >&2
+  # No message file exists yet at pre-commit, so the loud record lives in
+  # .githooks/commit-msg, which appends Commit-Gate-Bypass to the message.
+  echo "commit-gate: SKIPPED by THESEUS_SKIP_COMMIT_GATE=1 -- commit-msg will" >&2
+  echo "  record 'Commit-Gate-Bypass: ${THESEUS_SKIP_REASON:-unstated}' on the commit." >&2
   exit 0
 fi
 
