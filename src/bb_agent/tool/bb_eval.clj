@@ -13,6 +13,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.aci :as aci]
+            [bb-agent.clj-load :as clj-load]
             [bb-agent.config :as config]
             [bb-agent.tool.common :as common]
             [bb-agent.tool.path :as path]
@@ -59,13 +60,22 @@
         warm? (boolean (arg args :warm))
         reset? (boolean (arg args :reset))
         timeout-ms (common/safe-timeout-ms (or (arg args :timeout-ms) default-timeout-ms))
-        dir (resolve-dir (arg args :cwd))]
+        dir (resolve-dir (arg args :cwd))
+        load-reason (clj-load/reason code)]
     (cond
       (and warm? reset? (str/blank? code))
       (common/ok-result "bb_eval" (warm-eval/reset-session! (:session/id args)))
 
       (str/blank? code)
       (common/error-result "bb_eval" "bb_eval requires non-blank :code" {:executed? false})
+
+      ;; A source that PARSES but cannot LOAD is refused before it reaches a temp
+      ;; file or a compiler. clj-load/reason is nil for UNPARSEABLE source, so
+      ;; that verdict stays with the reader that owns it (bd-978f / bd-6473 class).
+      (some? load-reason)
+      (common/error-result "bb_eval"
+                           (str "Clojure will not load: " load-reason)
+                           {:executed? false})
 
       warm?
       (let [res (warm-eval/eval-warm! {:session-id (:session/id args)

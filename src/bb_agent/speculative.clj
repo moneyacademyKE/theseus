@@ -5,7 +5,8 @@
    candidate implementations in parallel on JDK 25 Virtual Threads, verify each
    against a deterministic `:verify` predicate, and return a ranked leaderboard
    before a single byte touches disk."
-  (:require [clojure.edn :as edn]
+  (:require [bb-agent.clj-load :as clj-load]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [sci.core :as sci])
   (:import [java.io StringWriter]
@@ -141,13 +142,34 @@
    fresh universe, and return a ranked leaderboard."
   [{:keys [setup candidates verify timeout-ms]}]
   (let [cands (vec (map-indexed normalize-candidate (take max-candidates (or candidates []))))
-        t-ms (long (min max-timeout-ms (max 100 (or timeout-ms default-timeout-ms))))]
+        t-ms (long (min max-timeout-ms (max 100 (or timeout-ms default-timeout-ms))))
+        load-fault (first (keep (fn [c] (when-let [r (clj-load/reason (:code c))]
+                                         (str (:id c) " will not load: " r)))
+                               cands))
+        setup-fault (when (and (string? setup) (not (str/blank? setup)))
+                      (when-let [r (clj-load/reason setup)]
+                        (str ":setup will not load: " r)))
+        verify-fault (when (and (string? verify) (not (str/blank? verify)))
+                       (when-let [r (clj-load/reason verify)]
+                         (str ":verify will not load: " r)))]
     (cond
       (empty? cands)
       {:ok? false :action :speculate :error "speculate requires non-empty :candidates vector"}
 
       (some #(str/blank? (:code %)) cands)
       {:ok? false :action :speculate :error "every candidate must supply non-blank :code"}
+
+      ;; Source that parses but cannot load is refused BEFORE any universe is
+      ;; forked, so the caller learns WHY instead of a compile error that
+      ;; repeats identically on every candidate (bd-6473 class).
+      (some? load-fault)
+      {:ok? false :action :speculate :error load-fault}
+
+      (some? setup-fault)
+      {:ok? false :action :speculate :error setup-fault}
+
+      (some? verify-fault)
+      {:ok? false :action :speculate :error verify-fault}
 
       :else
       (let [t0 (System/nanoTime)

@@ -3,7 +3,8 @@
    Eliminates ~45ms cold subprocess spawn overhead on sequential `bb_eval` chains
    (2,368 sequential pairs measured in production) by keeping an isolated per-session
    SCI context warm in memory, executing inside a bounded JDK 25 Virtual Thread."
-  (:require [sci.core :as sci])
+  (:require [bb-agent.clj-load :as clj-load]
+            [sci.core :as sci])
   (:import [java.io StringWriter]
            [java.util.concurrent Callable Executors TimeUnit TimeoutException]))
 
@@ -40,10 +41,29 @@
   (swap! sessions dissoc (str (or session-id "default")))
   {:ok? true :reset? true})
 
+(declare eval-warm*)
+
+(defn- load-gate
+  "The load-shape fault in `code`, or nil. Source that parses but cannot load is
+   refused BEFORE sci evaluates a form, so the caller learns WHY instead of a
+   downstream compile error that repeats identically on every retry. An
+   UNPARSEABLE source yields nil here: that verdict belongs to the reader."
+  [code]
+  (when-let [r (clj-load/reason (str (or code "")))]
+    (str "Clojure will not load: " r)))
+
 (defn eval-warm!
   "Evaluate `code` inside the persistent per-session SCI sandbox on a JDK 25
    Virtual Thread with bounded timeout. Preserves `def`s and helper functions
-   across calls in the same session."
+   across calls in the same session.
+
+   Refuses source that parses but cannot load, before SCI ever sees it."
+  [opts]
+  (if-let [lr (load-gate (:code opts))]
+    {:ok? false :warm? true :error lr :exit/code 1 :us 0 :ms 0.0 :stdout "" :stderr ""}
+    (eval-warm* opts)))
+
+(defn- eval-warm*
   [{:keys [session-id code timeout-ms reset?]}]
   (let [sid (str (or session-id "default"))
         t-ms (long (min 60000 (max 100 (or timeout-ms default-timeout-ms))))]

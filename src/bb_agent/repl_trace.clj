@@ -9,7 +9,8 @@
    - Deep `:path` value inspection & `:def` pinning into the live REPL
    - Structural `clojure.data/diff` across any two points in time (`from-idx` <-> `to-idx`)
      or single-frame input->output (`idx` alone diffs `(first args)` vs `ret`)."
-  (:require [bb-agent.repl-flowbook :as flowbook]
+  (:require [bb-agent.clj-load :as clj-load]
+            [bb-agent.repl-flowbook :as flowbook]
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-session :as rs]
             [clojure.edn :as edn]
@@ -191,6 +192,13 @@
                                                       :readers (fn [_] identity)})
                       (catch Exception _e ::bad))))
     {:ok? false :action :trace :trace/op :run :error "trace run requires valid Clojure expression(s) in :code"}
+
+    ;; A form that PARSES but cannot LOAD is refused before load-string sees it:
+    ;; otherwise the macroexpander throws the same fault on every retry. The
+    ;; delimiter verdict above stays the delimiter verdict (bd-978f / bd-6473).
+    (some? (clj-load/reason code))
+    {:ok? false :action :trace :trace/op :run
+     :error (str "trace run: Clojure will not load: " (clj-load/reason code))}
 
     :else
     (let [r (eval-edn! opts
@@ -385,10 +393,17 @@
                                  :trace/stats (:stats p)}))))
 
 (defn- op-find! [opts code limit]
-  (if (or (not (string? code)) (str/blank? code)
+  (cond
+    (or (not (string? code)) (str/blank? code)
           (= ::bad (try (edamame/parse-string code {:all true :auto-resolve {:current 'user} :readers (fn [_] identity)})
                         (catch Exception _e ::bad))))
     {:ok? false :action :trace :trace/op :find :error "trace find requires a valid Clojure predicate form in :code"}
+
+    (some? (clj-load/reason code))
+    {:ok? false :action :trace :trace/op :find
+     :error (str "trace find: Clojure will not load: " (clj-load/reason code))}
+
+    :else
     (let [lim (max 1 (min 100 (long (or limit 30))))
           r (eval-edn! opts
               (str "(let [tl @@(find-var 'theseus.repl.trace/timeline)"
