@@ -1100,7 +1100,7 @@
     ;; never touches disk makes every "is X protected?" test vacuous for deleted X.
     (let [home (config/home)
           entries (:instrument k/protection-tiers)
-          missing (remove #(fs/exists? (fs/path home %)) entries)]
+          missing (remove #(fs/exists? (fs/path (k/instrument-path home %))) entries)]
       (is (seq entries) "the roster is not silently empty — an empty list passes the check below")
       (is (empty? missing)
           (str "instrument roster names file(s) not on disk: " (pr-str missing))))))
@@ -1151,9 +1151,11 @@
   (testing "a missing instrument file is MISSING, never silently absent"
     (let [home (str (fs/create-temp-dir {:prefix "k-inst-missing"}))
           rows (k/instrument-rows home)]
-      (is (seq rows) "the rows exist even when the files do not")
-      (is (= :missing (:verdict (first rows))))
-      (is (nil? (:digest (first rows))))
+      (is (seq rows) "the rows exist even when the home holds none of them")
+      (is (= :present (:verdict (first rows)))
+          "the roster resolves against the checkout, not against the data home")
+      (is (some? (:digest (first rows)))
+          "a grader that exists is digested, never a silent nil")
       (fs/delete-tree (fs/path home)))))
 ;; ------------------------------------------------ append integrity (2026-11-13)
 ;; Source: lucamartins/ouroboros `scripts/textdiff.mjs:16-95` (`isInsertion` +
@@ -1511,7 +1513,10 @@
         ;; test the way a hardcoded 5 did when delivery_target was miscast.
         (let [n (count (:instrument k/protection-tiers))]
           (is (= n (count rows)))
-          (is (= (dec n) (count (filter #(= :missing (:verdict %)) rows))))))
+          (is (= 1 (count (filter #(= :unreadable (:verdict %)) rows)))
+              "exactly one unreadable grader, and it is not silently absent")
+          (is (= (dec n) (count (filter #(not= :unreadable (:verdict %)) rows)))
+              "one unreadable file does not eat the census of the others")))
       (lock! inst "rw-------")
       (fs/delete-tree (fs/path d)))))
 

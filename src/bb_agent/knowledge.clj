@@ -309,6 +309,37 @@
                            :else :tampered)}))
            (:forbidden protection-tiers)))))
 
+(defn- repo-root-candidates
+  "Checkout roots a roster entry may live under, nearest first: the git
+   root of the working directory, then `<home>/theseus`."
+  [home]
+  (let [start (fs/path (str (System/getProperty "user.dir")))
+        walked (take 12 (take-while some? (iterate fs/parent start)))
+        git-root (some #(when (fs/exists? (fs/path % ".git")) (str %)) walked)
+        candidates (cond-> []
+                     git-root (conj git-root)
+                     true (conj (str (fs/path (str home) "theseus"))))]
+    (vec (distinct candidates))))
+
+(defn instrument-path
+  "Where one roster entry actually lives.
+
+   A roster entry is a SOURCE file, not a data file: it lives in the
+   checkout, not in the data home. Measured 2026-12-31: resolving the entry
+   only against `config/home` made every roster row read MISSING whenever
+   the home was not the checkout's parent — the roster could not see its
+   own graders, and the guard that names them went blind. So: the
+   home-relative path first (a fixture home may legitimately hold its own
+   copy), then the checkout root with the `theseus/` prefix stripped."
+  [home rel]
+  (let [r (str rel)
+        cands (cond-> [(str (fs/path (str home) r))]
+                (str/starts-with? r "theseus/")
+                (into (map #(str (fs/path % (str/replace-first r "theseus/" ""))))
+                      (repo-root-candidates home)))]
+    (or (first (filter #(fs/exists? (fs/path %)) cands))
+        (first cands))))
+
 (defn instrument-rows
   "Every :instrument path — the files that PRODUCE this lane's verdicts — as data:
    rel path, digest, and :present|:missing. A missing instrument is not-found, never
@@ -335,7 +366,7 @@
    names it)."
   [home]
   (mapv (fn [rel]
-          (let [abs (str (fs/path home rel))
+          (let [abs (instrument-path home rel)
                 ;; Three states, not two: a grader we cannot READ is not a grader
                 ;; that is ABSENT, and reporting it as :missing sends the operator
                 ;; to create a file that is already sitting there behind a
