@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.164.0 - 2027-01-01
 
 ### Added — Wave 14 In-Process Blood `--cdylib` Fleet (27 Engines, Zero New Dependencies): `turn_guard` (ADR 0352)
 
