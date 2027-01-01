@@ -25,7 +25,8 @@
 
    Every gate below is pure over its inputs so both are unit-testable without
    a repository, a git binary, or a commit; only -main touches disk."
-  (:require [bb-agent.pass-veto :as pv]
+  (:require [babashka.process :as p]
+            [bb-agent.pass-veto :as pv]
             [bb-agent.test-roster :as tr]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -36,7 +37,8 @@
 (def bead-id-re #"(?i)\b(bd-[0-9a-z]{4})\b")
 (def bug-fix-re #"(?i)\b(fix|fixes|fixed|bug|bugfix|defect|regression|repair|broken|flake)\b")
 (def red-re #"(?i)\b(red|failing|failures|errors)\b")
-(def replay-re #"(?i)(revert|replay|stash|unfix|seed|without the fix|backstop|against the unfixed)")
+(def replay-re #"(?i)(revert|replay|stash|unfix|seed|removed|without the fix|backstop|against the unfixed)")
+(def opt-out-re #"(?im)^\s*Commit-Gate-Opt-Out:\s*non-fix\s*$")
 
 (defn strings-in
   "Every string leaf of a nested EDN value, plus keyword names. A witness is
@@ -73,38 +75,50 @@
 (defn- pass [gate detail]
   {:gate gate :verdict :pass :detail detail})
 
-(defn witness-gate
-  "Gate 1. A commit whose message claims a fix must cite at least one bead id,
-   and every cited bead must already carry revert-to-red witness evidence.
-   `beads` is an id-to-bead map, so this stays pure and testable.
+(defn- bead-witnesses
+  "The evidence half of gate 1: a fix or source commit must cite a bead whose
+   witness carries a RED verdict, its revert/replay, and a count."
+  [message beads]
+  (let [first-line (or (first (str/split-lines (str message))) "")
+        ids (distinct (map second (re-seq bead-id-re (str message))))]
+    (if (empty? ids)
+      (veto :witness
+            (str "src/ or bug-fix commit cites no bead id, so its witness lives nowhere: "
+                 (pr-str first-line))
+            [{:command "bb commit-gate --message <msg>" :file ".beads/tasks.edn"}])
+      (let [unwitnessed (remove #(red-receipt? (:witness (get beads %))) ids)]
+        (if (seq unwitnessed)
+          (veto :witness
+                (str "bead(s) " (str/join ", " unwitnessed)
+                     " lack revert-to-red witness evidence (a RED verdict, its"
+                     " revert or replay, and a count)")
+                (mapv (fn [id]
+                        {:file ledger-path
+                         :bead id
+                         :witness (or (:witness (get beads id)) :absent)
+                         :command (str "bb beads show " id)})
+                      unwitnessed))
+          (pass :witness (str "revert-to-red evidence present on " (str/join ", " ids))))))))
 
-   A message that claims no fix is out of scope, not exempt: the gate is about
-   witness evidence for fixes, and a gate that demanded revert-to-red receipts
-   for a memo edit is a gate somebody would learn to bypass."
-  ([message] (witness-gate message {}))
-  ([message beads]
-   (if-not (re-find bug-fix-re message)
-     (pass :witness "message claims no fix; witness gate not applicable")
-     (let [first-line (or (first (str/split-lines (str message))) "")
-           ids (distinct (map second (re-seq bead-id-re (str message))))]
-       (if (empty? ids)
-         (veto :witness
-               (str "bug-fix commit cites no bead id, so its witness lives nowhere: "
-                    (pr-str first-line))
-               [{:command "bb commit-gate --message <msg>" :file ".beads/tasks.edn"}])
-         (let [unwitnessed (remove #(red-receipt? (:witness (get beads %))) ids)]
-           (if (seq unwitnessed)
-             (veto :witness
-                   (str "bead(s) " (str/join ", " unwitnessed)
-                        " lack revert-to-red witness evidence (a RED verdict, its"
-                        " revert or replay, and a count)")
-                   (mapv (fn [id]
-                           {:file ledger-path
-                            :bead id
-                            :witness (or (:witness (get beads id)) :absent)
-                            :command (str "bb beads show " id)})
-                         unwitnessed))
-             (pass :witness (str "revert-to-red evidence present on " (str/join ", " ids))))))))))
+(defn witness-gate
+  "Gate 1. Evidence, not title wording, puts a commit in scope: any staged path
+   under src/, or a bug-fix claim in the message, demands a cited bead with
+   revert-to-red witness evidence. A genuinely non-fix commit opts out explicitly
+   with `Commit-Gate-Opt-Out: non-fix`; silence is never an opt-out.
+   `beads` is an id-to-bead map and `src-files` the staged src/ paths, so this
+   stays pure and testable."
+  ([message] (witness-gate message {} nil))
+  ([message beads] (witness-gate message beads nil))
+  ([message beads src-files]
+   (cond
+     (re-find opt-out-re (str message))
+     (pass :witness "explicit typed opt-out trailer: Commit-Gate-Opt-Out: non-fix")
+
+     (or (re-find bug-fix-re (str message)) (seq src-files))
+     (bead-witnesses message beads)
+
+     :else
+     (pass :witness "message claims no fix and no src/ paths staged; witness gate not applicable"))))
 
 (defn- occurrences
   "[1-based-line, ns] for every match of `re` in `text`, line by line, so a
@@ -166,13 +180,16 @@
 
 (defn verdict
   "The whole gate block over explicit inputs: :message, :beads, :roster,
-   :runner-text, :review. :review is an optional parsed PASS/VETO verdict from a
-   fresh-context brief; a VETO, or a brief that could not be parsed, blocks the
-   commit path. Returns {:verdict :PASS|:VETO :gates [...] :evidence [...]}."
-  [{:keys [message beads roster runner-text review]}]
-  (let [gates (cond-> [(witness-gate (str message) beads)]
+   :runner-text, :src-files, :review. :review is an optional parsed PASS/VETO
+   verdict from a fresh-context brief; a VETO, or a brief that could not be
+   parsed, blocks the commit path. :skip-witness? is used by pre-commit, where
+   no message exists yet and only the roster gate applies."
+  [{:keys [message beads roster runner-text src-files review skip-witness?]}]
+  (let [gates (cond-> (when-not skip-witness?
+                       [(witness-gate (str message) beads src-files)])
                 (some? roster) (conj (roster-gate roster runner-text))
                 (some? review) (conj (pv/veto-gate review)))
+        gates (vec (remove nil? gates))
         vetoes (filterv #(= :veto (:verdict %)) gates)]
     {:verdict (if (seq vetoes) :VETO :PASS)
      :gates gates
@@ -258,27 +275,47 @@
     :else (try (slurp (str root "/.git/COMMIT_EDITMSG"))
                (catch Exception _e ""))))
 
+(defn staged-src-files
+  "Staged paths under src/ from `git diff --cached --name-only`. Returns nil
+   when git cannot be read, so -main fails closed instead of letting a source
+   commit slip through with empty evidence."
+  [root]
+  (let [res (try (p/shell {:dir (str root) :out :string :err :string}
+                          "git" "diff" "--cached" "--name-only")
+                 (catch Exception _e nil))]
+    (when (and res (zero? (:exit res)))
+      (->> (str/split-lines (str (:out res)))
+           (filter #(str/starts-with? % "src/"))
+           vec))))
+
 (defn -main
   "Usage: bb commit-gate [--repo ROOT] [--message MSG | --message-file PATH]
-                        [--review-file PATH]
-  Exits 1 on VETO, 0 on PASS, 2 when the repository state cannot be read."
+                         [--review-file PATH]
+   Exits 1 on VETO, 0 on PASS, 2 when the repository state cannot be read."
   [& argv]
   (let [opts (parse-args argv)
         root (str (or (arg opts "--repo") (System/getProperty "user.dir")))
-        msg (if (arg opts "--skip-witness") "" (commit-message root opts))
+        skip? (boolean (arg opts "--skip-witness"))
+        msg (if skip? "" (commit-message root opts))
         ledger (read-ledger (str root "/" ledger-path))
+        src-files (staged-src-files root)
         roster (tr/roster root)
         runner-text (try (slurp (str root "/" runner-path)) (catch Exception _e nil))
         review (when-let [rf (arg opts "--review-file")]
                  (pv/parse-verdict (try (slurp (str rf)) (catch Exception _e ""))))
         v (verdict {:message msg
                     :beads (beads-index ledger)
+                    :src-files src-files
+                    :skip-witness? skip?
                     :roster (when (= :read (:status roster)) roster)
                     :runner-text runner-text
                     :review review})]
-    (println (report v))
     (cond
       (not= :read (:status roster)) (do (println "commit-gate: cannot read the roster at" root)
                                         (System/exit 2))
-      (= :VETO (:verdict v)) (System/exit 1)
-      :else (System/exit 0))))
+      (nil? src-files) (do (println "commit-gate: cannot read staged paths at" root)
+                           (System/exit 2))
+      (= :VETO (:verdict v)) (do (println (report v))
+                                 (System/exit 1))
+      :else (do (println (report v))
+                (System/exit 0)))))

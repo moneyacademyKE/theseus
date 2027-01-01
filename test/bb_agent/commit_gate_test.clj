@@ -49,6 +49,7 @@
 
 (deftest red-receipt-needs-all-three-signals
   (is (false? (cg/red-receipt? nil)))
+  (is (false? (cg/red-receipt? {:note "3 failures observed (exit 1)"})))
   (is (false? (cg/red-receipt? {:note "tests pass 12 of 12"})))
   (is (false? (cg/red-receipt? {:note "3 failures observed"})))
   (is (false? (cg/red-receipt? {:note "reverted and it went red"})))
@@ -139,6 +140,39 @@
   (is (= {} (cg/beads-index nil)))
   (testing "an unreadable ledger fails closed, it is not a bead with no witness"
     (is (= :veto (:verdict (cg/witness-gate "fix: x (bd-4)" (cg/beads-index nil)))))))
+
+(defn- read-ledger-real [id]
+  (get (cg/beads-index (cg/read-ledger ".beads/tasks.edn")) id))
+
+(deftest src-paths-trigger-the-witness-gate-regardless-of-title
+  (let [g (cg/witness-gate "Gate every remaining Clojure eval door on clj-load/reason (bd-df86)"
+                           {"bd-df86" {:witness prose-witness}}
+                           ["src/bb_agent/commit_gate.clj"])]
+    (is (= :veto (:verdict g)))
+    (is (= :witness (:gate g)))
+    (is (str/includes? (:detail g) "revert-to-red")))
+  (let [g (cg/witness-gate "beads: edit-status done" {} ["src/bb_agent/commit_gate.clj"])]
+    (is (= :veto (:verdict g)))
+    (is (str/includes? (:detail g) "cites no bead id"))))
+
+(deftest typed-opt-out-is-the-only-silence-free-exemption
+  (is (= :veto (:verdict (cg/witness-gate "memo: ideas" {} ["src/bb_agent/x.clj"]))))
+  (is (= :pass (:verdict (cg/witness-gate "memo: ideas\n\nCommit-Gate-Opt-Out: non-fix\n" {} ["src/bb_agent/x.clj"]))))
+  (is (= :veto (:verdict (cg/witness-gate "fix: x (bd-978f)" {} ["src/bb_agent/x.clj"])))))
+
+(deftest bd-978f-removed-shape-counts-as-red-receipt
+  (let [w (read-ledger-real "bd-978f")]
+    (is (cg/red-receipt? w))))
+
+(deftest verdict-threads-staged-src-files
+  (let [v (cg/verdict {:message "Gate the seam (bd-df86)"
+                       :beads {"bd-df86" {:witness prose-witness}}
+                       :src-files ["src/bb_agent/commit_gate.clj"]})]
+    (is (= :VETO (:verdict v)))
+    (is (= :witness (:gate (first (:gates v)))))))
+
+(deftest staged-paths-fail-closed-when-git-cannot-be-read
+  (is (nil? (cg/staged-src-files "/nonexistent-repo-for-commit-gate"))))
 
 (deftest parse-args-and-message-sourcing
   (is (= {"--repo" "/x" "--message" "fix (bd-1)"} (cg/parse-args ["--repo" "/x" "--message" "fix (bd-1)"])))

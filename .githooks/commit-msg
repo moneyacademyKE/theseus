@@ -11,8 +11,9 @@ if [ "${THESEUS_SKIP_COMMIT_GATE:-0}" = "1" ]; then
 fi
 
 bb commit-gate --message-file "$MSG_FILE" || {
-  echo "commit-gate: BLOCKED. A bug-fix commit must cite a bead whose witness" >&2
-  echo "carries revert-to-red evidence (code-standards.md 15 made mechanical)." >&2
+  echo "commit-gate: BLOCKED. A commit touching src/ or claiming a fix must cite a" >&2
+  echo "bead whose witness carries revert-to-red evidence, or opt out explicitly" >&2
+  echo "with 'Commit-Gate-Opt-Out: non-fix' (code-standards.md 15 made mechanical)." >&2
   echo "  land the RED replay, complete the bead with a typed :observed witness," >&2
   echo "  then commit. Bypass on purpose: THESEUS_SKIP_COMMIT_GATE=1 git commit ..." >&2
   exit 1
