@@ -29,7 +29,90 @@
 (defn- meta-file [session-id]
   (fs/path (config/home) "state" "session-metadata" (str (safe-id session-id) ".edn")))
 
-;; --- 1. Per-round append-only turn WAL ---
+;; --- 0. The one session lock (ADR 0103) ---
+;; It lives in this LEAF namespace on purpose. session.clj requires session-ops,
+;; and session-ops cannot require session.clj back; while the lock was private to
+;; session.clj, every other module that rewrites a hot session .edn either
+;; bypassed it or grew its own. This ns requires only fs/aio/config, so every
+;; session-file writer in the tree can reach the SAME lock and the SAME turns
+;; cache.
+
+(defn session-file [session-id]
+  (fs/path (config/home) "state" "sessions" (str (safe-id session-id) ".edn")))
+
+(defn lock-file-for
+  "The .lock file guarding an explicit hot session path: <dir>/x.edn ->
+   <dir>/.x.lock, exactly the name session-lock-file has always used, so a binary
+   cutover never hands the outgoing process a different lock."
+  [path]
+  (let [b (str (fs/file-name path))
+        b (if (str/ends-with? b ".edn") (subs b 0 (- (count b) 4)) b)]
+    (fs/path (fs/parent path) (str "." b ".lock"))))
+
+(defn session-lock-file [session-id]
+  (lock-file-for (session-file session-id)))
+
+(defonce ^:private session-jvm-locks
+  (java.util.concurrent.ConcurrentHashMap.))
+
+(defn- session-jvm-lock ^java.util.concurrent.locks.ReentrantLock [path]
+  (let [k (str path)]
+    (or (.get session-jvm-locks k)
+        (let [fresh (java.util.concurrent.locks.ReentrantLock.)]
+          (or (.putIfAbsent session-jvm-locks k fresh) fresh)))))
+
+(defn with-session-path-lock
+  "Serialize both in-process threads (ReentrantLock) and cross-process writers
+   (FileChannel lock on a separate .lock file) so one hot session .edn is only
+   ever updated by atomic temp-write + fsync + rename (ADR 0103).
+
+   Path-keyed, not id-keyed, because the bulk sweeps (compaction, teleport
+   import) iterate a directory and know the file before they know the id.
+
+   Any writer that replaces or relocates the hot file takes this lock AND evicts
+   the turns cache it just invalidated. A lock nobody can reach is a lock nobody
+   takes, which is how reset!, rewind and bulk compaction each shipped a way to
+   destroy a turn."
+  [path f]
+  (let [lpath (lock-file-for path)
+        jlock (session-jvm-lock path)]
+    (fs/create-dirs (fs/parent path))
+    (.lock jlock)
+    (try
+      (aio/with-file-lock (str lpath) f)
+      (finally
+        (.unlock jlock)))))
+
+(defn with-session-lock [session-id f]
+  (with-session-path-lock (session-file session-id) f))
+
+(def ^:private max-turns-cache-entries 64)
+
+;; path -> {:mtime :size :turns}. Keyed on mtime+size, so a wholesale rewrite or a
+;; rename-aside has to evict: two different files can share both.
+(defonce turns-file-cache (atom {}))
+
+(defn cache-lookup
+  "Cached turns for p-str while its mtime+size still match, else nil."
+  [p-str mtime sz]
+  (let [c (get @turns-file-cache p-str)]
+    (when (and c (= mtime (:mtime c)) (= sz (:size c)))
+      (:turns c))))
+
+(defn cache-turns! [p-str mtime sz turns]
+  (swap! turns-file-cache
+         (fn [m] (assoc (if (>= (count m) max-turns-cache-entries) {} m)
+                        p-str {:mtime mtime :size sz :turns turns})))
+  turns)
+
+(defn evict-turns-cache-path! [path]
+  (swap! turns-file-cache dissoc (str path))
+  nil)
+
+(defn evict-turns-cache! [session-id]
+  (evict-turns-cache-path! (session-file session-id)))
+
+
 
 (defn append-round-wal!
   "O(1) append of one compact EDN line for an in-flight tool round."

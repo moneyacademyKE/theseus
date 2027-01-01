@@ -6,6 +6,7 @@
             [bb-agent.config :as config]
             [bb-agent.workspace :as workspace]
             [bb-agent.redact :as redact]
+            [bb-agent.session-journal :as journal]
             [bb-agent.session-ops :as session-ops]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -25,9 +26,11 @@
   (fs/path (config/home) "state" "sessions"
            (str (safe-session-id session-id) ".edn")))
 
-(defn- session-lock-file [session-id]
-  (fs/path (config/home) "state" "sessions"
-           (str "." (safe-session-id session-id) ".lock")))
+(defn session-lock-file
+  "The .lock file guarding this session's hot .edn. Delegates to the leaf lock
+   namespace so every session-file writer in the tree locks the SAME file."
+  [session-id]
+  (journal/session-lock-file session-id))
 
 (defn metadata-file [session-id]
   (fs/path (config/home) "state" "session-metadata"
@@ -43,29 +46,14 @@
    redaction marker. Delegates to bb-agent.redact."
   redact/redact-secrets)
 
-(def ^:private ^java.util.concurrent.ConcurrentHashMap session-jvm-locks
-  (java.util.concurrent.ConcurrentHashMap.))
-
-(defn- session-jvm-lock ^java.util.concurrent.locks.ReentrantLock [path]
-  (let [k (str path)]
-    (or (.get session-jvm-locks k)
-        (let [fresh (java.util.concurrent.locks.ReentrantLock.)]
-          (or (.putIfAbsent session-jvm-locks k fresh) fresh)))))
-
-(defn- with-session-lock
-  "Serialize both in-process threads (ReentrantLock) and cross-process writers
-   (FileChannel lock on a separate .lock file) so the live session .edn file is
-   only ever updated by atomic temp-write + fsync + rename (ADR 0103)."
-  [session-id f]
-  (let [path (session-file session-id)
-        lpath (session-lock-file session-id)
-        jlock (session-jvm-lock path)]
-    (fs/create-dirs (fs/parent path))
-    (.lock jlock)
-    (try
-      (aio/with-file-lock (str lpath) f)
-      (finally
-        (.unlock jlock)))))
+(def ^:private with-session-lock
+  "The per-session JVM lock + cross-process FileChannel lock around one hot
+   session .edn. Delegates to bb-agent.session-journal, the leaf namespace, so
+   writers OUTSIDE this file can take the same lock: session.clj requires
+   session-ops, so session-ops cannot require session.clj back, and while the
+   lock lived only here rewind, bulk compaction and teleport import each shipped
+   an unlocked writer that could destroy a turn."
+  journal/with-session-lock)
 
 (defn- recover-truncated-turns
   "Salvage complete leading turn maps from a truncated EDN vector string
@@ -115,8 +103,8 @@
           (catch Exception _
             (quarantine-and-recover-locked! path raw)))))))
 
-(def ^:private turns-file-cache (atom {}))
-(def ^:private max-turns-cache-entries 64)
+;; The turns cache lives in bb-agent.session-journal, shared by every session-file
+;; writer, so one eviction serves all of them.
 
 (defn load-turns [session-id]
   (let [path (session-file session-id)
@@ -124,20 +112,16 @@
     (if (fs/regular-file? path)
       (let [mtime (.toMillis (fs/last-modified-time path))
             sz (fs/size path)
-            cached (get @turns-file-cache p-str)]
-        (if (and cached (= mtime (:mtime cached)) (= sz (:size cached)))
-          (:turns cached)
+            cached (journal/cache-lookup p-str mtime sz)]
+        (if cached
+          cached
           (try
             (let [raw (slurp p-str)
                   turns (if (str/blank? raw)
                           []
                           (let [parsed (edn/read-string raw)]
                             (if (sequential? parsed) (vec parsed) [])))]
-              (swap! turns-file-cache
-                     (fn [m]
-                       (assoc (if (>= (count m) max-turns-cache-entries) {} m)
-                              p-str {:mtime mtime :size sz :turns turns})))
-              turns)
+              (journal/cache-turns! p-str mtime sz turns))
             (catch Exception _
               ;; Re-verify and salvage/quarantine only under the per-session lock
               ;; so a concurrent writer can never be falsely quarantined.
@@ -500,7 +484,7 @@
                      updated (into (mapv slim-old-turn old-turns) hot-turns)]
                  (append-edn-jsonl! arch-file fresh-old)
                  (write-private-file! p (publishable-payload updated))
-                 (swap! turns-file-cache dissoc (str p))
+                 (journal/evict-turns-cache-path! p)
                  {:compacted? true
                   :session-id session-id
                   :archived-turns (count fresh-old)
@@ -687,5 +671,5 @@
           ;; The cache is keyed by path with mtime+size; a moved-aside file has no
           ;; entry worth keeping, and a stale one is how an old snapshot gets
           ;; handed back as current after the path is recreated.
-          (swap! turns-file-cache dissoc (str f))
+          (journal/evict-turns-cache-path! f)
           true)))))

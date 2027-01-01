@@ -155,7 +155,12 @@
 (defn fork-session!
   "Non-destructively fork `src-id` into `dst-id` (optional `:up-to-turn` inclusive
    count, `:overwrite?` boolean). Copies turns, metadata (with `:parent/session-id`),
-   and valid compaction checkpoint."
+   and valid compaction checkpoint.
+
+   The destination write is a whole-file replace like every other session-file
+   write, so it takes the same lock: an `:overwrite?` fork racing an append on the
+   destination would otherwise destroy that turn. The destination's turns-cache
+   entry is evicted for the same reason reset! evicts its own."
   ([src-id dst-id] (fork-session! src-id dst-id {}))
   ([src-id dst-id {:keys [up-to-turn overwrite?]}]
    (let [src-p (sess-file src-id)
@@ -168,64 +173,81 @@
        {:ok? false :reason :already-exists :error (str "Target session already exists: " dst-id)}
 
        :else
-       (let [turns (read-turns-raw src-id)
-             sliced (if (number? up-to-turn)
-                      (subvec turns 0 (min (count turns) (max 0 (long up-to-turn))))
-                      turns)
-             now (str (java.time.Instant/now))
-             src-meta (or (aio/read-edn-safe (meta-file src-id) nil) {})
-             dst-meta (merge src-meta
-                             {:session/id dst-id
-                              :parent/session-id src-id
-                              :root/session-id (or (:root/session-id src-meta) src-id)
-                              :forked/at now
-                              :updated/at now})]
-         (aio/write-private-file! dst-p (pr-str sliced))
-         (aio/write-private-file! (meta-file dst-id) (pr-str dst-meta))
-         (when-let [cp (aio/read-edn-safe (ckpt-file src-id) nil)]
-           (when (and (map? cp)
-                      (integer? (:last-summarized-turn cp))
-                      (< (:last-summarized-turn cp) (count sliced)))
-             (aio/write-private-file! (ckpt-file dst-id) (pr-str cp))))
-         {:ok? true
-          :src-id src-id
-          :dst-id dst-id
-          :turns (count sliced)})))))
+       (journal/with-session-path-lock
+        dst-p
+        (fn []
+          (let [turns (read-turns-raw src-id)
+                sliced (if (number? up-to-turn)
+                         (subvec turns 0 (min (count turns) (max 0 (long up-to-turn))))
+                         turns)
+                now (str (java.time.Instant/now))
+                src-meta (or (aio/read-edn-safe (meta-file src-id) nil) {})
+                dst-meta (merge src-meta
+                                {:session/id dst-id
+                                 :parent/session-id src-id
+                                 :root/session-id (or (:root/session-id src-meta) src-id)
+                                 :forked/at now
+                                 :updated/at now})]
+            (aio/write-private-file! dst-p (pr-str sliced))
+            (aio/write-private-file! (meta-file dst-id) (pr-str dst-meta))
+            (when-let [cp (aio/read-edn-safe (ckpt-file src-id) nil)]
+              (when (and (map? cp)
+                         (integer? (:last-summarized-turn cp))
+                         (< (:last-summarized-turn cp) (count sliced)))
+                (aio/write-private-file! (ckpt-file dst-id) (pr-str cp))))
+            (journal/evict-turns-cache-path! dst-p)
+            {:ok? true
+             :src-id src-id
+             :dst-id dst-id
+             :turns (count sliced)})))))))
 
 (defn rewind-session!
   "Snapshot `session-id` to `state/sessions/archive/` and drop the newest `n`
    turns (default 1). Automatically clears `state/session-compaction/<id>.edn`
-   if its watermark now exceeds the remaining turn count."
+   if its watermark now exceeds the remaining turn count.
+
+   ONE locked read-modify-write on the hot session path: the read, the snapshot,
+   the truncating rewrite and the checkpoint clear all happen inside
+   `journal/with-session-path-lock`. Before this, rewind read the turns unlocked
+   and replaced the whole file unlocked, so an append or compaction holding the
+   lock renamed its own version straight back over the rewind — the reset was
+   silently undone and pre-rewind turns survived. The turns-cache entry is
+   evicted because a wholesale replace can share mtime+size with the file it
+   replaced."
   ([session-id] (rewind-session! session-id 1))
   ([session-id n]
    (let [p (sess-file session-id)
          drop-n (max 1 (long (or n 1)))]
-     (if-not (fs/regular-file? p)
-       {:ok? false :error (str "Session not found: " session-id)}
-       (let [turns (read-turns-raw session-id)
-             total (count turns)]
-         (if (zero? total)
-           {:ok? false :error "Session is already empty"}
-           (let [keep-n (max 0 (- total drop-n))
-                 kept (subvec turns 0 keep-n)
-                 arch-dir (fs/path (fs/parent p) "archive")
-                 snap (fs/path arch-dir (str (safe-id session-id) ".rewind-" (System/currentTimeMillis) ".edn"))
-                 cp-p (ckpt-file session-id)
-                 cp (aio/read-edn-safe cp-p nil)
-                 cleared-cp? (and (map? cp)
-                                  (integer? (:last-summarized-turn cp))
-                                  (>= (:last-summarized-turn cp) keep-n))]
-             (fs/create-dirs arch-dir)
-             (aio/write-private-file! snap (slurp (str p)))
-             (aio/write-private-file! p (pr-str kept))
-             (when cleared-cp?
-               (fs/delete-if-exists cp-p))
-             {:ok? true
-              :session/id session-id
-              :dropped (- total keep-n)
-              :remaining keep-n
-              :snapshot (str snap)
-              :checkpoint-cleared? cleared-cp?})))))))
+     (journal/with-session-path-lock
+      p
+      (fn []
+        (if-not (fs/regular-file? p)
+          {:ok? false :error (str "Session not found: " session-id)}
+          (let [turns (read-turns-raw session-id)
+                total (count turns)]
+            (if (zero? total)
+              {:ok? false :error "Session is already empty"}
+              (let [keep-n (max 0 (- total drop-n))
+                    kept (subvec turns 0 keep-n)
+                    arch-dir (fs/path (fs/parent p) "archive")
+                    snap (fs/path arch-dir (str (safe-id session-id) ".rewind-" (System/currentTimeMillis) ".edn"))
+                    cp-p (ckpt-file session-id)
+                    cp (aio/read-edn-safe cp-p nil)
+                    cleared-cp? (and (map? cp)
+                                     (integer? (:last-summarized-turn cp))
+                                     (>= (:last-summarized-turn cp) keep-n))]
+                (fs/create-dirs arch-dir)
+                (aio/write-private-file! snap (slurp (str p)))
+                (aio/write-private-file! p (pr-str kept))
+                (when cleared-cp?
+                  (fs/delete-if-exists cp-p))
+                (journal/evict-turns-cache-path! p)
+                {:ok? true
+                 :session/id session-id
+                 :dropped (- total keep-n)
+                 :remaining keep-n
+                 :snapshot (str snap)
+                 :checkpoint-cleared? cleared-cp?})))))))))
 
 (defn session-summary
   "Read-only diagnostic summary of `session-id` for `/session` and CLI."

@@ -9,6 +9,7 @@
             [bb-agent.blood-session-search :as blood-ss]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
+            [bb-agent.session-journal :as journal]
             [bb-agent.tool.common :as common]
             [bb-agent.topic-context :as topic-ctx]
             [clojure.edn :as edn]
@@ -319,41 +320,44 @@
          (reduce
           (fn [acc f]
             (let [sz (try (long (fs/size f)) (catch Exception _e 0))
-                  raw (try (slurp (str f)) (catch Exception _e ::read-err))
-                  parsed (if (= ::read-err raw)
-                           ::corrupt
-                           (try (edn/read-string raw) (catch Exception _e ::corrupt)))]
-              (if (= ::corrupt parsed)
+                  arch-path (str (fs/path arch-dir (str (fs/file-name f) "." now ".gz")))
+                  step (fn []
+                         (let [raw (try (slurp (str f)) (catch Exception _e ::read-err))
+                               parsed (if (= ::read-err raw)
+                                        ::corrupt
+                                        (try (edn/read-string raw) (catch Exception _e ::corrupt)))]
+                           (if (= ::corrupt parsed)
+                             ::corrupt
+                             (let [turns (vec (session-turns parsed))
+                                   trimmed (if (> (count turns) keep-n)
+                                             (subvec turns (- (count turns) keep-n))
+                                             turns)
+                                   next-data (cond
+                                               (vector? parsed) trimmed
+                                               (map? parsed) (assoc parsed :turns trimmed)
+                                               :else trimmed)
+                                   next-str (pr-str next-data)
+                                   next-bytes (long (alength (.getBytes next-str StandardCharsets/UTF_8)))
+                                   sid (str/replace (str (fs/file-name f)) #"\.edn$" "")]
+                               (when-not dry-run?
+                                 (gzip-spit! arch-path raw)
+                                 (aio/write-private-file! (str f) next-str)
+                                 ;; Invalidate stale compaction checkpoint when turns are truncated (ADR 0270)
+                                 (when (> (count turns) keep-n)
+                                   (fs/delete-if-exists (fs/path (config/home) "state" "session-compaction" (str sid ".edn"))))
+                                 ;; A wholesale replace can share mtime+size with the file
+                                 ;; it replaced, so the cached turns are now a lie.
+                                 (journal/evict-turns-cache-path! f))
+                               {:bytes next-bytes}))))
+                r (if dry-run? (step) (journal/with-session-path-lock f step))]
+              (if (= ::corrupt r)
                 (update acc :skipped-corrupt inc)
-                (let [turns (vec (session-turns parsed))
-                      trimmed (if (> (count turns) keep-n)
-                                (subvec turns (- (count turns) keep-n))
-                                turns)
-                      next-data (cond
-                                  (vector? parsed) trimmed
-                                  (map? parsed) (assoc parsed :turns trimmed)
-                                  :else trimmed)
-                      next-str (pr-str next-data)
-                      next-bytes (long (alength (.getBytes next-str StandardCharsets/UTF_8)))
-                      sid (str/replace (str (fs/file-name f)) #"\.edn$" "")
-                      arch-path (str (fs/path arch-dir (str (fs/file-name f) "." now ".gz")))]
-                  (if dry-run?
-                    (-> acc
-                        (update :candidates inc)
-                        (update :bytes-before + sz)
-                        (update :bytes-after + next-bytes))
-                    (do
-                      (gzip-spit! arch-path raw)
-                      (aio/write-private-file! (str f) next-str)
-                      ;; Invalidate stale compaction checkpoint when turns are truncated (ADR 0270)
-                      (when (> (count turns) keep-n)
-                        (fs/delete-if-exists (fs/path (config/home) "state" "session-compaction" (str sid ".edn"))))
-                      (-> acc
-                          (update :candidates inc)
-                          (update :compacted inc)
-                          (update :bytes-before + sz)
-                          (update :bytes-after + next-bytes)
-                          (update :archives conj arch-path))))))))
+                (cond-> (-> acc
+                            (update :candidates inc)
+                            (update :bytes-before + sz)
+                            (update :bytes-after + (:bytes r)))
+                  (not dry-run?) (-> (update :compacted inc)
+                                     (update :archives conj arch-path))))))
           {:dry-run? (boolean dry-run?) :candidates 0 :compacted 0 :skipped-corrupt 0
            :bytes-before 0 :bytes-after 0 :archives []}
           oversized))))))
@@ -439,16 +443,24 @@
              {:ok? false :error "Invalid target session-id"}
              (let [sfile (fs/path (default-sessions-dir) (str target-id ".edn"))
                    mfile (fs/path (config/home) "state" "session-metadata" (str target-id ".edn"))]
-               (if (and (fs/regular-file? sfile) (not overwrite?))
-                 {:ok? false :reason :already-exists :error (str "Session already exists: " target-id " (pass :overwrite? true or :as-id)")}
-                 (do
-                   (fs/create-dirs (fs/parent sfile))
-                   (aio/write-private-file! (str sfile) (pr-str (vec (:turns payload))))
-                   (when-let [m (:metadata payload)]
-                     (fs/create-dirs (fs/parent mfile))
-                     (aio/write-private-file! (str mfile) (pr-str (assoc m :session/id target-id))))
-                   {:ok? true :session/id target-id :turns (count (:turns payload))
-                    :metadata? (boolean (:metadata payload))}))))))))))
+               ;; Existence check, turn write, metadata write and cache eviction all
+               ;; inside the shared session lock: a teleport overwrite racing an
+               ;; append on the target used to rename a snapshot over the turn that
+               ;; append had just published.
+               (journal/with-session-path-lock
+                sfile
+                (fn []
+                  (if (and (fs/regular-file? sfile) (not overwrite?))
+                    {:ok? false :reason :already-exists :error (str "Session already exists: " target-id " (pass :overwrite? true or :as-id)")}
+                    (do
+                      (fs/create-dirs (fs/parent sfile))
+                      (aio/write-private-file! (str sfile) (pr-str (vec (:turns payload))))
+                      (when-let [m (:metadata payload)]
+                        (fs/create-dirs (fs/parent mfile))
+                        (aio/write-private-file! (str mfile) (pr-str (assoc m :session/id target-id))))
+                      (journal/evict-turns-cache-path! sfile)
+                      {:ok? true :session/id target-id :turns (count (:turns payload))
+                       :metadata? (boolean (:metadata payload))}))))))))))))
 
 (defn -main [& args]
   (let [sub (first args)]
