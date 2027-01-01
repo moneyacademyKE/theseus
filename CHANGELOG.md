@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.165.0 - 2027-01-01
+
+### Added — Wave 15 Turn-0 Prefetch Native Blood FFI Wiring (Authored by Theseus, ADR 0353)
+
+- **Native Blood FFI `collect-dir-files` + `find-marker-files` (`src/bb_agent/prefetch.clj`).** Authored end-to-end by Theseus (`infered-router / auto`): wires already-installed in-process `libblood_file_list.dylib` (`blood-file-list/list-files!`) and `libblood_file_search.dylib` (`blood-file-search/search!`) into Turn-0 prefetch while preserving pure-Clojure fallbacks (`collect-dir-files-clj`, `find-marker-files-clj`).
+- **Soundness-first abstention gates.** Because `blood_file_search` skips dot-directories and build/vendor dirs, caps file reads at 1 MB, and can return `:truncated?`, the native door explicitly abstains (`native-coverage-ok?` + oversized/truncated guards) rather than under-reporting an `"EXHAUSTIVE"` marker scan, falling through transparently to Clojure.
+- **Measured speedup (299 `src/` files, `TODO`/`FIXME`):** `native-only=11.98–12.41 ms` (**`3.85×–7.95×`** vs `47.81–95.17 ms` Clojure slurp loop), `wired-total=31.63–32.24 ms` (**`1.48×–3.01×`** end-to-end); `31` tests / `171` assertions (`0` failures, `0` errors), `clj-kondo` `0` errors / `0` warnings.
+- **Rostered `prefetch-blood-wiring-test` (`unit_runner.clj`).**
+
 ## v2.164.0 - 2027-01-01
 
 ### Added — Wave 14 In-Process Blood `--cdylib` Fleet (27 Engines, Zero New Dependencies): `turn_guard` (ADR 0352)

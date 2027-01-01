@@ -8,6 +8,8 @@
    with zero tool calls and zero overhead on ordinary chat."
   (:require [babashka.fs :as fs]
             [babashka.process :as proc]
+            [bb-agent.blood-file-list :as blood-file-list]
+            [bb-agent.blood-file-search :as blood-file-search]
             [bb-agent.config :as config]
             [bb-agent.skill :as skill]
             [bb-agent.tool.file-io :as file-io]
@@ -44,7 +46,23 @@
 (defn- rel-from-base [base p]
   (str (fs/relativize (fs/path base) p)))
 
-(defn- collect-dir-files [base dir-rel]
+(def ^:private blood-ignore-dirs #{".git" "node_modules"})
+
+(def ^:private native-skipped-dir-names
+  "Directory names the native `blood-file-search` kernel never descends into, and
+   which the Turn-0 marker scan must therefore refuse to accelerate, so the
+   Blood path can never silently scan a different file set than the Clojure one."
+  #{"node_modules" "target" "dist" "build" "venv" "__pycache__" "coverage"
+    "vendor" "hourly-release" "code-snapshots" "releases" "locks"})
+
+(def ^:private marker-search-limit 20000)
+;; The native `blood-file-search` kernel stops scanning files above 1 MB, while
+;; the Clojure fallback slurps whatever it is handed. Rather than hope the two
+;; agree, the native marker path refuses to run when any collected file is
+;; larger than this cap, so the two doors always see the same byte budget.
+(def ^:private marker-max-bytes 1048576)
+
+(defn- collect-dir-files-clj [base dir-rel]
   (let [d (fs/path base dir-rel)]
     (when (fs/directory? d)
       (->> (file-seq (java.io.File. (str d)))
@@ -58,6 +76,42 @@
            (map #(rel-from-base base %))
            vec))))
 
+(defn- native-coverage-ok? [rels]
+  (every? (fn [r]
+            (not-any? (fn [p]
+                        (or (str/starts-with? p ".")
+                            (contains? native-skipped-dir-names p)))
+                      (str/split r #"/")))
+          rels))
+
+(defn- collect-dir-files-blood
+  "Native `blood-file-list` walk (in-process FFI) returning the same sorted,
+   base-relative vector `collect-dir-files-clj` produces, or nil when the native
+   receipt cannot be proven equivalent (relative root, failed call, or a result
+   set touching a directory the native search kernel would skip)."
+  [base dir-rel]
+  (let [d (fs/path base dir-rel)]
+    (when (and (fs/absolute? d) (fs/directory? d))
+      (let [res (try (blood-file-list/list-files!
+                      (str d)
+                      {:exts text-exts
+                       :ignore-dirs blood-ignore-dirs
+                       :no-follow-dir-symlinks? true})
+                     (catch Throwable _e nil))]
+        (when (:ok? res)
+          (let [rels (->> (:files res)
+                          (map fs/path)
+                          (filter safe-readable-file?)
+                          (sort-by str)
+                          (map #(rel-from-base base %))
+                          vec)]
+            (when (native-coverage-ok? rels) rels)))))))
+
+(defn- collect-dir-files [base dir-rel]
+  (or (when (blood-file-list/ffi-available?)
+        (collect-dir-files-blood base dir-rel))
+      (collect-dir-files-clj base dir-rel)))
+
 (defn- ns->candidate-paths [ns-str]
   (let [rel (str (str/replace (str/replace ns-str "." "/") "-" "_") ".clj")]
     [(str "src/" rel) (str "test/" rel)]))
@@ -69,9 +123,11 @@
        (take 4)
        vec))
 
-(defn- find-marker-files [base markers]
+;; Pure Babashka reference scan: one pass, every marker tested per file. The
+;; native door below must agree with it file-for-file or it is not used at all.
+(defn- find-marker-files-clj [base markers]
   (when (seq markers)
-    (let [files (collect-dir-files base "src")
+    (let [files (collect-dir-files-clj base "src")
           hits (->> files
                     (filter (fn [rel]
                               (let [s (try (slurp (str (fs/path base rel))) (catch Exception _e ""))]
@@ -81,6 +137,63 @@
        :markers markers
        :paths (vec (take max-prefetch-files hits))
        :exhaustive? (<= (count hits) max-prefetch-files)})))
+
+(defn- native-hit->rel [base p]
+  (when (and (string? p) (not (str/blank? p)))
+    (rel-from-base base (fs/path p))))
+
+(defn- marker-files-blood
+  "Native in-process marker scan over `base/src` for each literal in `markers`,
+   narrowed to `rels` so the result is exactly the file set the Clojure scan
+   could have produced. Returns nil (never a partial answer) whenever the native
+   receipt cannot be proven to have covered every collected file: a collected
+   file whose name the native walker skips, one larger than `marker-max-bytes`,
+   or a scan reporting fewer files than we depend on."
+  [base rels markers]
+  (let [rel-set (set rels)
+        n (count rels)
+        src-dir (str (fs/path base "src"))]
+    (when (every? (fn [rel]
+                    (let [name (last (str/split rel #"/"))
+                          p (fs/path base rel)
+                          sz (try (fs/size p) (catch Exception _e -1))]
+                      (and (not (str/starts-with? name "."))
+                           (pos? sz)
+                           (<= sz marker-max-bytes))))
+                  rels)
+      (let [outcome
+            (loop [ms (seq markers) acc (transient #{})]
+              (if-let [[marker & rest-m] ms]
+                (let [r (try (blood-file-search/search! src-dir marker
+                                                        {:limit marker-search-limit
+                                                         :max-bytes marker-max-bytes})
+                             (catch Throwable _e nil))
+                      scanned (long (or (get-in r [:data :files_scanned]) 0))
+                      truncated? (true? (get-in r [:data :truncated]))]
+                  (if (and (:ok? r) (>= scanned n) (not truncated?))
+                    (recur rest-m
+                           (reduce (fn [s m]
+                                     (if-let [rel (native-hit->rel base (:path m))]
+                                       (if (rel-set rel) (conj! s rel) s)
+                                       s))
+                                   acc
+                                   (get-in r [:data :matches])))
+                    ::native-abort))
+                (persistent! acc)))]
+        (when (set? outcome)
+          (let [hits (filterv outcome rels)]
+            {:total-scanned n
+             :markers markers
+             :paths (vec (take max-prefetch-files hits))
+             :exhaustive? (<= (count hits) max-prefetch-files)}))))))
+
+(defn- find-marker-files [base markers]
+  (when (seq markers)
+    (or (when (and (blood-file-list/ffi-available?)
+                   (blood-file-search/ffi-available?))
+          (when-let [rels (collect-dir-files-blood base "src")]
+            (marker-files-blood base rels markers)))
+        (find-marker-files-clj base markers))))
 
 (defn- blooddb-codegraph-query [query]
   (try
