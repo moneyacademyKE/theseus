@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.162.0 - 2027-01-01
+
+### Added — Wave 12 In-Process Blood `--cdylib` Fleet (25-Engine Milestone, Authored by Theseus): `taste_scope` (ADR 0350)
+
+- **`libblood_taste_scope.dylib` in-process FFI (`blood_taste_scope.clj`, `taste_recall.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-taste-scope` (`--release --emit cdylib`, `132K`, `@budget(max_heap_allocs: 0)` zero-heap packed-`u64` bitmask) replacing `taste_recall/one-off-clause?` (bit 0) and `no-persist-clause?` (bit 1, including negative lookahead `(?! ?(?:in|to|into|for)\b)`) — **`12.5×` speedup** on ~21 KB text (`193.2 ms` vs `2,417.5 ms`), `68` parity cases (`0` disagreements), `5/5` Blood tests, `31` tests / `411` assertions, `0` lint findings.
+- **Rostered `blood-taste-scope-test` (`443/443`).**
+
 ## v2.161.0 - 2027-01-01
 
 ### Added — Wave 11 In-Process Blood `--cdylib` Fleet (24 Native Engines, Authored by Theseus): `tool_hints` (ADR 0349)

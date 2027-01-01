@@ -165,6 +165,7 @@
             [bb-agent.blood-edit-match-test]
             [bb-agent.blood-skill-parse-test]
             [bb-agent.blood-tool-hints-test]
+            [bb-agent.blood-taste-scope-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -487,6 +488,7 @@
                      'bb-agent.blood-edit-match-test
                      'bb-agent.blood-skill-parse-test
                      'bb-agent.blood-tool-hints-test
+                     'bb-agent.blood-taste-scope-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test

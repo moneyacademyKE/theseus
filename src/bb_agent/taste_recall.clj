@@ -1,6 +1,7 @@
 (ns bb-agent.taste-recall
   "Pure term matching and bounded preference recall."
-  (:require [clojure.string :as str])
+  (:require [bb-agent.blood-taste-scope :as blood-scope]
+            [clojure.string :as str])
   (:import (java.util.regex Pattern)))
 
 (def stopword-terms
@@ -45,19 +46,41 @@
    #"(?i)\btemporarily\b"
    #"(?i)\bfor the rest of this (?:chat|conversation|session)\b"])
 
-(defn one-off-clause?
-  "True when a clause is scoped to a single occurrence rather than a standing
-   preference. Such a clause deserves no taste signal at all, not a weaker one."
+(defn one-off-clause?-clj
+  "Pure Clojure reference for `one-off-clause?`."
   [s]
   (boolean (some #(re-find % (str (or s ""))) one-off-markers)))
+
+(defn one-off-clause?
+  "True when a clause is scoped to a single occurrence rather than a standing
+   preference. Such a clause deserves no taste signal at all, not a weaker one.
+
+   Prefers the native Blood scope engine; falls back to the Clojure reference
+   when the shared library is unavailable."
+  [s]
+  (let [native (blood-scope/one-off-native? s)]
+    (if (= :bb-agent.blood-taste-scope/unavailable native)
+      (one-off-clause?-clj s)
+      native)))
 
 (def ^:private no-persist-markers
   [#"(?i)\b(?:do not|don'?t|never) (?:save|remember|store|record|persist|log|keep) (?:anything|any of (?:this|that)|this|that|these|those)\b(?! ?(?:in|to|into|for)\b)"])
 
-(defn no-persist-clause?
-  "True when a clause explicitly asks that nothing be remembered."
+(defn no-persist-clause?-clj
+  "Pure Clojure reference for `no-persist-clause?`."
   [s]
   (boolean (some #(re-find % (str (or s ""))) no-persist-markers)))
+
+(defn no-persist-clause?
+  "True when a clause explicitly asks that nothing be remembered.
+
+   Prefers the native Blood scope engine; falls back to the Clojure reference
+   when the shared library is unavailable."
+  [s]
+  (let [native (blood-scope/no-persist-native? s)]
+    (if (= :bb-agent.blood-taste-scope/unavailable native)
+      (no-persist-clause?-clj s)
+      native)))
 
 (def ^:private durable-framings
   [#"(?i)^(?:please )?(?:from now on|going forward|henceforth|in the future|in future|from here on(?: out)?)[,\s]+"])
