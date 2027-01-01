@@ -3,6 +3,7 @@
    log, and PII-free failure-signature normalizer for RSI error clustering."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-sig-norm :as blood-sig-norm]
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [cheshire.core :as json]
@@ -42,19 +43,38 @@
           #{}
           (or tool-results [])))
 
-(defn claimed-actions
-  "Extract declarative past-tense action kinds claimed in prose (ignoring
-   fenced code blocks and negated sentences)."
+(defn claimed-actions-clj
+  "Pure-Clojure extraction of declarative past-tense action kinds claimed in
+   prose (ignoring fenced code blocks and negated sentences). This is the
+   reference implementation and the native fallback.
+
+   Kinds come back in `claim-patterns` order ([:send :file]), NOT first-seen
+   sentence order: the native Blood mask is a packed u64 bitmask and
+   structurally cannot record which sentence a claim came from, so a canonical
+   order is the one contract both paths can honour. `unbacked-claims` only
+   tests set membership, so the order change is invisible to its callers."
   [reply]
   (let [cleaned (strip-fenced-blocks reply)
-        sentences (str/split cleaned #"(?<=[.!?\n])\s+")]
-    (->> sentences
-         (remove #(re-find negation-prefix-re %))
-         (mapcat (fn [sent]
-                   (keep (fn [[kind re]] (when (re-find re sent) kind))
-                         claim-patterns)))
-         distinct
-         vec)))
+        sentences (str/split cleaned #"(?<=[.!?\n])\s+")
+        kinds (into #{}
+                    (comp (remove #(re-find negation-prefix-re %))
+                          (mapcat (fn [sent]
+                                    (keep (fn [[kind re]] (when (re-find re sent) kind))
+                                          claim-patterns))))
+                    sentences)]
+    (->> claim-patterns (map first) (filter kinds) vec)))
+
+(defn claimed-actions
+  "Extract declarative past-tense action kinds claimed in prose (ignoring
+   fenced code blocks and negated sentences). Runs the zero-heap native Blood
+   mask when `libblood_sig_norm` is installed, and falls back to
+   `claimed-actions-clj` (identical verdicts) when it is not."
+  [reply]
+  (let [native (try (blood-sig-norm/claimed-actions-native reply)
+                    (catch Throwable _ blood-sig-norm/unavailable))]
+    (if (vector? native)
+      native
+      (claimed-actions-clj reply))))
 
 (defn unbacked-claims
   "Return vector of claimed action kinds in `reply` not backed by `tool-results`."
