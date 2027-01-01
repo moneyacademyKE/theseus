@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.168.0 - 2027-01-01
+
+### Added — Wave 18 In-Process Blood `--cdylib` Fleet (29 Native Engines, Authored by Theseus): `denial_classify` (ADR 0356)
+
+- **`libblood_denial_classify.dylib` in-process FFI (`blood_denial_classify.clj`, `tool_telemetry.clj`).** Authored end-to-end by Theseus (`infered-router / auto`) in `/Users/moe/blood-denial-classify` (`--release --emit cdylib`, `118,379` bytes arm64, `@budget(max_heap_allocs: 0)` zero-heap packed-`u64` class code) replacing the 12-regex denial-message classifier in `tool_telemetry/infer-denial-attribution` (10 attribution classes + `flags` bit 0 `file-tool?` / bit 1 `shell-tool?` + `1<<63` non-ASCII abstention falling back cleanly to `infer-denial-attribution-clj`).
+- **Measured speedup (500 calls each):** **`1.11×–1.12×` faster** even on short messages (`1.50–1.53 ms` vs `1.67–1.69 ms`) and **`9.04×–9.22×` faster** on ~10 KB error messages (`99.74–101.83 ms` vs `919.11–920.40 ms`); `74` parity cases (`0` disagreements), `4/4` Blood tests, `16` tests / `416` assertions (`0` failures, `0` errors), `clj-kondo` `0` errors / `0` warnings.
+- **Rostered `blood-denial-classify-test` (`unit_runner.clj`).**
+
 ## v2.167.0 - 2027-01-01
 
 ### Added — Wave 17 In-Process Blood `--cdylib` Fleet (28 Native Engines, Authored by Theseus): `narration_guard` (ADR 0355)

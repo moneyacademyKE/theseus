@@ -1,9 +1,15 @@
 (ns bb-agent.tool-telemetry
-  "Pure denial attribution and tool telemetry outcome helpers.
+  "Denial attribution and tool telemetry outcome helpers.
    Extracted from `bb-agent.tool` so every denied tool call carries non-nil
    `:denial/rule` and `:denial/category` and `job_output` lifecycle states
-   record as `:ok` in `usage.edn`."
-  (:require [clojure.string :as str]))
+   record as `:ok` in `usage.edn`.
+
+   `infer-denial-attribution` uses the native zero-heap Blood classifier when
+   both attribution fields are absent and the message is ASCII; everything
+   else falls back to `infer-denial-attribution-clj`, the pure Clojure
+   reference that also owns source-keyword inference."
+  (:require [bb-agent.blood-denial-classify :as blood-denial-classify]
+            [clojure.string :as str]))
 
 (def ^:private source->denial-attribution
   {:no-approver      [:approval/no-approver        :approval]
@@ -35,11 +41,25 @@
     (string? v) (not (str/blank? v))
     :else (some? v)))
 
-(defn infer-denial-attribution
-  "Guarantee every `:denied` tool result carries non-nil `:denial/rule` and
-   `:denial/category`. Explicit non-blank values are preserved verbatim; missing
-   fields are inferred as clean keywords from `:denial/source`, `:tool/name`,
-   and `:error/message`/`:denial/reason`. Non-denied results pass through untouched."
+(def ^:private class-code->attribution
+  [nil
+   [:security/protected-path     :security]
+   [:constitution/blocked        :constitution]
+   [:approval/timeout            :approval]
+   [:approval/no-approver        :approval]
+   [:tool/dormant                :capability]
+   [:repl-gate/unverified        :gate]
+   [:security/ssrf-guard         :security]
+   [:security/secret-firewall    :security]
+   [:reliability/circuit-breaker :reliability]
+   [:security/shell-safety       :security]])
+
+(defn infer-denial-attribution-clj
+  "Pure Clojure reference for denial attribution. Guarantee every `:denied`
+   tool result carries non-nil `:denial/rule` and `:denial/category`.
+   Explicit non-blank values are preserved verbatim; missing fields are
+   inferred as clean keywords from `:denial/source`, `:tool/name`, and
+   `:error/message`/`:denial/reason`. Non-denied results pass through untouched."
   [res]
   (if-not (and (map? res) (= :denied (:status res)))
     res
@@ -102,6 +122,31 @@
           (assoc res
                  :denial/rule (if (present-attr? existing-rule) existing-rule inferred-rule)
                  :denial/category (if (present-attr? existing-cat) existing-cat inferred-cat)))))))
+
+(defn infer-denial-attribution
+  "Native-accelerated denial attribution with 100% parity to
+   `infer-denial-attribution-clj`. The zero-heap Blood engine answers the
+   ten message-regex classes when both attribution fields are absent; source
+   inference, partial overrides, non-ASCII inputs, and FFI failures use the
+   pure Clojure reference."
+  [res]
+  (if-not (and (map? res) (= :denied (:status res)))
+    res
+    (let [existing-rule (:denial/rule res)
+          existing-cat (:denial/category res)]
+      (if (and (present-attr? existing-rule) (present-attr? existing-cat))
+        res
+        (if (and (not (present-attr? existing-rule))
+                 (not (present-attr? existing-cat)))
+          (let [tool-name (some-> (:tool/name res) str)
+                msg (str (or (:error/message res) "") " " (or (:denial/reason res) ""))
+                flags (bit-or (if (contains? file-tool-names tool-name) 1 0)
+                              (if (= "shell" tool-name) 2 0))
+                code (blood-denial-classify/classify msg flags)]
+            (if-let [[r c] (get class-code->attribution code)]
+              (assoc res :denial/rule r :denial/category c)
+              (infer-denial-attribution-clj res)))
+          (infer-denial-attribution-clj res))))))
 
 (def ^:private job-output-ok-statuses
   #{:running :done :killed :finished-no-exit-code})

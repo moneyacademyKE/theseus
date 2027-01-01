@@ -376,6 +376,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0353 — Wave 15 Turn-0 Prefetch Native Blood FFI Wiring (Authored by Theseus, `v2.165.0`)](adr/0353-v2-165-0-prefetch-native-blood-ffi-wiring.md)
 - [ADR 0354 — Wave 16 Native Blood `blood_sig_normalize` FFI Kernel (Authored by Theseus, `v2.166.0`)](adr/0354-v2-166-0-blood-sig-normalize-ffi.md)
 - [ADR 0355 — Wave 17 In-Process Blood `--cdylib` Fleet (28 Native Engines, Authored by Theseus): `narration_guard` (`v2.167.0`)](adr/0355-v2-167-0-blood-cdylib-wave17-narration-guard-twenty-eight-engines.md)
+- [ADR 0356 — Wave 18 In-Process Blood `--cdylib` Fleet (29 Native Engines, Authored by Theseus): `denial_classify` (`v2.168.0`)](adr/0356-v2-168-0-blood-cdylib-wave18-denial-classify-twenty-nine-engines.md)
 
 
 ## Active Subsystems & Audits
