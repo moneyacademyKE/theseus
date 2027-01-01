@@ -6,6 +6,7 @@
    If any edit or verification fails, ZERO bytes touch disk."
   (:require [babashka.process :as proc]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.clj-load :as clj-load]
             [bb-agent.knowledge :as knowledge]
             [bb-agent.path-lock :as path-lock]
             [bb-agent.repl :as repl]
@@ -93,7 +94,11 @@
                 (vec
                  (for [[fp content] buffers
                        :let [parsed (repl/parse-check-clojure content)
-                             parse-errs (if (:ok? parsed) [] [(str "Syntax error: " (:error parsed))])
+                             ld (when (:ok? parsed) (clj-load/load-check content))
+                             parse-errs (cond
+                                          (not (:ok? parsed)) [(str "Syntax error: " (:error parsed))]
+                                          (not (:ok? ld)) [(str "Load error: " (:error ld))]
+                                          :else [])
                              kondo-res (if (and run-kondo? (empty? parse-errs))
                                          (kondo-check-buffer! fp content)
                                          {:ok? true :issues []})

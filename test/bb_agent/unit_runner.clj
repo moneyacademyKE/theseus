@@ -119,6 +119,7 @@
             [bb-agent.instagram-watch-test]
             [bb-agent.blood-sig-norm-test]
             [bb-agent.blood-oracle-test]
+            [bb-agent.clj-load-test]
             [bb-agent.blood-turn-guard-test]
             [bb-agent.read-state-test]
             [bb-agent.read-arg-keys-test]
@@ -537,6 +538,7 @@
                      'bb-agent.instagram-watch-test
                      'bb-agent.blood-sig-norm-test
                      'bb-agent.blood-oracle-test
+                     'bb-agent.clj-load-test
                      'bb-agent.blood-turn-guard-test
                      'bb-agent.read-state-test
                      'bb-agent.read-arg-keys-test

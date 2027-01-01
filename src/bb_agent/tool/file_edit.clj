@@ -410,11 +410,18 @@
 (declare edit-file!)
 
 (defn- write-batch-entry! [{:keys [path content preview session/id]}]
-  (let [target (path/checked-write-path "edit_file" path)]
+  ;; This door wrote whatever it was handed: no delimiter check and no load check,
+  ;; so a whole-file :content write or an :files batch entry could land a namespace
+  ;; that cannot compile even though the anchor-edit path refused it (bd-978f).
+  (let [target (path/checked-write-path "edit_file" path)
+        syn (fio/syntax-check-content path content)]
     (cond
       (= :error (:status target)) target
       (path/protected-write-path? target)
       (common/error-result "edit_file" (str "Refused: protected secret path: " path) {:path path :executed? false})
+      (not (:ok? syn))
+      (common/error-result "edit_file" (fio/syntax-refusal-message path syn)
+                           {:path path :executed? false :refusal/reason (:reason syn)})
       preview
       (common/ok-result "edit_file" {:path (str target) :mode :create-preview :chars (count content)})
       :else
@@ -426,10 +433,14 @@
         (common/ok-result "edit_file" {:path (str target) :mode :write :chars (count content)})))))
 
 (defn- syntax-refusal-message [path syn]
-  (let [base (str "Refused: invalid " (:kind syn) " syntax after edit in " path ": " (:error syn))]
-    (if (#{"Clojure" "EDN"} (:kind syn))
-      (str base "\nTip: use clj_edit (replace_form / update_form) for structural Clojure/EDN edits to avoid delimiter imbalance.")
-      base)))
+  ;; Delegates the load-fault wording to the single owner so every door says the
+  ;; same thing about the same class (bd-978f).
+  (if (= :unloadable (:reason syn))
+    (fio/syntax-refusal-message path syn)
+    (let [base (str "Refused: invalid " (:kind syn) " syntax after edit in " path ": " (:error syn))]
+      (if (contains? (set ["Clojure" "EDN"]) (:kind syn))
+        (str base "\nTip: use clj_edit (replace_form / update_form) for structural Clojure/EDN edits to avoid delimiter imbalance.")
+        base))))
 
 (defn- run-timed-verify! [vcmd vcwd]
   (when (and (string? vcmd) (not (str/blank? vcmd)))

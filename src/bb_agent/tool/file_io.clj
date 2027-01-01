@@ -7,6 +7,7 @@
   (:require [babashka.fs :as fs]
             [bb-agent.conflict-blocks :as conflict-blocks]
             [bb-agent.hashline :as hashline]
+            [bb-agent.clj-load :as clj-load]
             [bb-agent.knowledge-usage :as ku]
             [bb-agent.platform :as platform]
             [bb-agent.repl :as repl]
@@ -28,8 +29,12 @@
         s (str (or content ""))]
     (cond
       (repl/clojure-file? p)
-      (let [chk (repl/parse-check-clojure s)]
-        (if (:ok? chk) {:ok? true} {:ok? false :kind "Clojure" :error (:error chk)}))
+      (let [chk (repl/parse-check-clojure s)
+            ld (when (:ok? chk) (clj-load/load-check s))]
+        (cond
+          (not (:ok? chk)) {:ok? false :kind "Clojure" :error (:error chk)}
+          (not (:ok? ld)) {:ok? false :kind "Clojure" :reason :unloadable :error (:error ld)}
+          :else {:ok? true}))
 
       (str/ends-with? p ".json")
       (if (str/blank? s)
@@ -52,6 +57,22 @@
 
       :else
       {:ok? true})))
+
+(defn syntax-refusal-message
+  "The refusal every write door gives when `syntax-check-content` says no.
+
+   A load fault must never be reported as a syntax fault: the two have different
+   fixes, and \"invalid syntax\" is precisely what sent the last investigation the
+   wrong way while the parentheses were already balanced (bd-978f). The wording
+   lives here so no door can drift from it."
+  [path syn]
+  (let [unloadable? (= :unloadable (:reason syn))
+        base (if unloadable?
+               (str "Refused: " path " will not load: " (:error syn))
+               (str "Refused: invalid " (:kind syn) " syntax in " path ": " (:error syn)))]
+    (if (and (not unloadable?) (contains? (set ["Clojure" "EDN"]) (:kind syn)))
+      (str base "\nTip: use clj_edit (replace_form / update_form) for structural Clojure/EDN edits to avoid delimiter imbalance.")
+      base)))
 
 ;; ---------- Session-scoped fully-read path tracking (OpenCrabs read_state.rs) ----------
 

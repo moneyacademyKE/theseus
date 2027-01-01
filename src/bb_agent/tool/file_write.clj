@@ -250,8 +250,8 @@
 
               (and syn (not (:ok? syn)))
               (common/error-result "write_file"
-                                   (str "Refused: invalid " (:kind syn) " syntax in " path ": " (:error syn))
-                                   {:path path :executed? false})
+                                   (fio/syntax-refusal-message path syn)
+                                   {:path path :executed? false :refusal/reason (:reason syn)})
 
               :else
               (let [guard (knowledge/guard-write! path)]
