@@ -349,6 +349,67 @@
             (concat (str/split-lines (str (:out ls)))
                     (str/split-lines (str (:out st))))))))
 
+(def hook-paths
+  "The repo-owned commit hooks. git runs a hook only when it is executable, and
+   only the INDEX mode decides that in every clone."
+  [".githooks/pre-commit" ".githooks/commit-msg"])
+
+(def executable-mode "100755")
+
+(defn git-out
+  "Run git in `root` and return {:exit :out :err}. Never throws: a failed git
+   call is an answer its callers must fail closed on, not an exception."
+  [root & args]
+  (try
+    (let [res (apply p/shell {:dir (str root) :out :string :err :string :continue true}
+                     "git" args)]
+      {:exit (:exit res) :out (str (:out res)) :err (str (:err res))})
+    (catch Exception e
+      {:exit -1 :out "" :err (or (ex-message e) "git failed")})))
+
+(defn hook-index-modes
+  "Map of hook path -> index mode, from `git ls-files -s`. Nil when git cannot
+   be read: an unreadable index is not an answer, it is a missing fact."
+  [root]
+  (let [res (git-out root "ls-files" "-s" "--" ".githooks/pre-commit" ".githooks/commit-msg")]
+    (when (zero? (:exit res))
+      (into {}
+            (keep (fn [line]
+                    (let [[meta path] (str/split (str/trim line) #"\t")
+                          parts (str/split (str/trim (or meta "")) #"\s+")]
+                      (when (and path (>= (count parts) 2))
+                        [path (first parts)]))))
+            (str/split-lines (:out res))))))
+
+(defn executable-hooks?
+  "True when every repo-owned hook carries the executable bit in the git index."
+  [root]
+  (let [modes (hook-index-modes root)]
+    (and (some? modes)
+         (every? (fn [p] (= executable-mode (get modes p))) hook-paths))))
+
+(defn repair-hook-modes!
+  "Repair the index mode of every repo-owned hook with
+   `git update-index --chmod=+x`, and return the modes after the repair. The
+   working tree's exec bit is not what git runs: git reads the index mode, so
+   chmod alone leaves the whole veto seam silently OFF in every clone (bd-36ae)."
+  [root]
+  (doseq [p hook-paths]
+    (git-out root "update-index" "--chmod=+x" p))
+  (hook-index-modes root))
+
+(defn install-hooks!
+  "Wire the repo-owned veto seam: core.hooksPath .githooks, the exec bit in the
+   working tree, and the exec bit in the git INDEX. Idempotent in outcome, not
+   just in config: a rewrite that drops the bit is repaired here."
+  [root]
+  (git-out root "config" "core.hooksPath" ".githooks")
+  (doseq [p hook-paths]
+    (try (p/shell {:dir (str root) :continue true} "chmod" "+x" p)
+         (catch Exception _e nil)))
+  (repair-hook-modes! root))
+
+
 (defn -main
   "Usage: bb commit-gate [--repo ROOT] [--message MSG | --message-file PATH]
                          [--review-file PATH]

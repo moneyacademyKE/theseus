@@ -265,3 +265,25 @@
           (is (str/includes? (slurp msg) "fix: something (bd-0001)"))
           (is (str/includes? (slurp msg) "Commit-Gate-Bypass: foreign untracked suite")))
         (finally (fs/delete-tree dir))))))
+
+(deftest hook-exec-bit-is-guarded-in-the-git-index
+  (testing "the index mode is what every clone gets; a 100644 hook is ignored by git"
+    (let [modes (cg/hook-index-modes ".")]
+      (is (some? modes) "git ls-files -s could not be read")
+      (doseq [p cg/hook-paths]
+        (is (= "100755" (get modes p))
+            (str p " is not executable in the git index -- git will ignore it")))))
+  (testing "executable-hooks? agrees with the index"
+    (is (true? (cg/executable-hooks? ".")))))
+
+(deftest repair-hook-modes-restores-a-flipped-exec-bit
+  (testing "a rewritten hook that lost its bit is repaired, not silently ignored"
+    (try
+      (is (zero? (:exit (cg/git-out "." "update-index" "--chmod=-x" ".githooks/pre-commit"))))
+      (is (= "100644" (get (cg/hook-index-modes ".") ".githooks/pre-commit")))
+      (is (false? (cg/executable-hooks? ".")))
+      (cg/repair-hook-modes! ".")
+      (is (true? (cg/executable-hooks? ".")))
+      (finally
+        (cg/repair-hook-modes! ".")))))
+

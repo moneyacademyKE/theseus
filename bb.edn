@@ -152,10 +152,16 @@
      pass-veto {:doc "Print a fresh-context PASS/VETO brief carrying explicit veto_conditions (bd-a1d3). Usage: bb pass-veto <task...>"
                 :requires ([bb-agent.pass-veto :as pv])
                 :task (apply pv/-main *command-line-args*)}
-     hooks:install {:doc "Wire the repo-owned veto seam: git config core.hooksPath .githooks (bd-a1d3). Idempotent."
-                    :task (do (shell "git" "config" "core.hooksPath" ".githooks")
-                              (shell "chmod" "+x" ".githooks/pre-commit" ".githooks/commit-msg")
-                              (println "core.hooksPath =" (:out (shell {:out :string} "git" "config" "--get" "core.hooksPath"))))}
+     hooks:install {:doc "Wire the repo-owned veto seam: core.hooksPath .githooks plus the hook exec bit in the git INDEX (bd-a1d3, bd-36ae). Idempotent in outcome."
+                    :requires ([bb-agent.commit-gate :as cg])
+                    :task (let [root (str (System/getProperty "user.dir"))
+                                modes (cg/install-hooks! root)]
+                            (println "core.hooksPath =" (:out (cg/git-out root "config" "--get" "core.hooksPath")))
+                            (doseq [[p m] modes] (println (str p " " m)))
+                            (when-not (cg/executable-hooks? root)
+                              (binding [*out* *err*]
+                                (println "hooks:install: a hook is still NOT executable in the git index"))
+                              (System/exit 1)))}
      test {:doc "Run all registered tests."
          :depends [test:e2e:all]}
    test:fast {:doc "Run lint, restart checkpoint, and operator surface unit tests in an isolated home."
