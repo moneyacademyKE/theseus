@@ -13,13 +13,33 @@
             [clojure.test :refer [deftest is testing]])
   (:import [java.time Instant]))
 
+(declare delete-tree-quietly!)
+
 (defn- with-tmp-home [f]
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-rsi-emp-"}))]
     (try
       (with-redefs [config/home (constantly tmp)]
         (f tmp))
       (finally
-        (fs/delete-tree tmp)))))
+        (delete-tree-quietly! tmp)))))
+
+(defn- delete-tree-quietly!
+  "Delete a temp home, tolerating a writer that is still filling it.
+
+  A background receipt/usage writer can recreate a file inside `state/`
+  between the directory walk and the unlink, so a single `fs/delete-tree`
+  can fail with DirectoryNotEmptyException. Retrying a few times lets the
+  writer settle; a home that still cannot be removed is reported, not
+  swallowed."
+  [path]
+  (let [attempts 5]
+    (loop [n 0]
+      (let [res (try {:ok (fs/delete-tree path)}
+                     (catch Exception e {:err (ex-message e)}))]
+        (cond
+          (:ok res) path
+          (>= n attempts) (do (println "[rsi-empirical-test] could not delete" path (:err res)) path)
+          :else (do (Thread/sleep 50) (recur (inc n))))))))
 
 (defn- receipt-at [at fkey]
   (cond-> {:at (.toEpochMilli (Instant/parse at)) :session/id "evidence-test"
