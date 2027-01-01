@@ -161,6 +161,9 @@
       (is (= "3" (:args/passed arity)))
       (is (str/includes? (:hint arity) "call shape is wrong"))
       (is (nil? unknown))))
+
   (testing "an empty error stays unclassified rather than being padded with a guess"
     (is (nil? (workflow/explain-eval-error "" '[args])))
     (is (nil? (workflow/explain-eval-error nil '[args])))))
+
+
