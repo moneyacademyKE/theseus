@@ -273,6 +273,7 @@
             [bb-agent.session-compact-append-race-test]
             [bb-agent.session-reset-lock-test]
             [bb-agent.session-writer-class-test]
+            [bb-agent.session-edn-roundtrip-test]
             [bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test]
             [bb-agent.v189-redact-and-token-estimate-fastpaths-test]
             [bb-agent.v190-repo-map-file-outline-test]
@@ -665,6 +666,7 @@
                      'bb-agent.session-compact-append-race-test
                      'bb-agent.session-reset-lock-test
                      'bb-agent.session-writer-class-test
+                     'bb-agent.session-edn-roundtrip-test
                      'bb-agent.v187-session-atomic-and-tail-recovery-test
                      'bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test
                      'bb-agent.v189-redact-and-token-estimate-fastpaths-test

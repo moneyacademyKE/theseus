@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.169.1 - 2027-01-01
+
+### Fixed — Session EDN Round-Trip Hardening & Strict EOF Reader (Authored by Theseus, ADR 0358)
+
+- **Closed the full `session.clj` EDN serialization & torn-tail defect class (`src/bb_agent/session.clj`, `test/bb_agent/session_edn_roundtrip_test.clj`).** Authored end-to-end by Theseus:
+  - Added `safe-pr-str` pinning `*print-length*`, `*print-level*`, `*print-meta*`, `*print-dup*`, and `*print-namespace-maps*` across all 7 serialization sites (`coerce-edn`, `text-only`, `publishable-payload`, `quarantine-and-recover-locked!`, `append-edn-jsonl!`, `save-metadata!`, `cap-tool-results`).
+  - Added reader-verified `edn-token?` degrading unreadable keywords/symbols (e.g. `(keyword "a b")`, `(keyword "")`, `(keyword ":bad")`, `(symbol "true")`) to strings, converted sets → vectors in `coerce-edn`, moved secret redaction onto string leaves before serialization (`redact-leaves`) on all 3 fallback attempts, and attached per-attempt `:edn/errors` + `:payload-samples` to refusal `ex-data`.
+  - Added strict `read-session-payload` (`PushbackReader` + `edn/read {:eof ::eof}` requiring EOF after the first form) at `load-turns`, `read-turns-or-recover-locked!`, and `round-trip-fault` so torn/concatenated tails trigger `quarantine-and-recover-locked!` and archive `.corrupt-*` instead of being silently accepted and cached.
+- **Verification:** `clj-kondo` `0` errors / `0` warnings; `25` tests / `148` assertions (`0` failures, `0` errors across `session-edn-roundtrip-test`, `session-writer-class-test`, `test-support-live-test`); rostered `session-edn-roundtrip-test`.
+
 ## v2.169.0 - 2027-01-01
 
 ### Added — Wave 19 In-Process Blood `--cdylib` Fleet (30-Engine Milestone, Authored by Theseus): `prefetch_tokens` (ADR 0357)

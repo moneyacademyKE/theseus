@@ -73,6 +73,82 @@
 
 (declare coerce-edn)
 
+(defn safe-pr-str
+  "pr-str pinned to the printer settings a session payload must be written under.
+
+   A session file is serialized by whoever holds the pen last. A tool that ran
+   inside (binding [*print-length* 5] ...) left every later turn on this process
+   printing as [0 1 2 3 4 ...], which EDN PARSES, with the element count intact
+   looking plausible, so the round-trip guard cannot see the amputation at all.
+   *print-level* prints the unreadable [#], *print-meta* prints ^{:foo true},
+   *print-namespace-maps* prints #:foo{:a 1}, and *print-dup* emits tagged read-back
+   forms. Binding them here makes a payload a function of the data rather than of
+   one turn's ambient environment, and every writer in this file goes through it."
+  [v]
+  (binding [*print-length* nil
+            *print-level* nil
+            *print-meta* false
+            *print-dup* false
+            *print-namespace-maps* false]
+    (pr-str v)))
+
+(defn- redact-leaves
+  "Secret-redact every STRING leaf, recursing through maps, vectors and sets and
+   leaving every other type untouched.
+
+   This replaces redacting the finished payload text. redact-secrets matches across
+   newlines, so a secret spanning a closing quote swallowed that quote and the
+   comma after it: the rewrite broke the very EDN quoting the guard then had to
+   parse, and could leave a payload that read back as the wrong shape while still
+   carrying the expected top-level count. Redacting a leaf before it is printed
+   lets the printer escape the result, so redaction can never damage structure."
+  [v]
+  (cond
+    (string? v) (redact-secrets v)
+    (map? v) (reduce-kv (fn [m k x] (assoc m k (redact-leaves x))) v v)
+    (vector? v) (mapv redact-leaves v)
+    (set? v) (set (map redact-leaves v))
+    :else v))
+
+(defn- edn-token?
+  "True only when printing v and reading it back with edn yields v itself.
+
+   Asking the reader beats a hand-kept type list, because the type predicates lie.
+   (keyword \"a b\") prints :a b, which EDN reads as the keyword :a plus a stray
+   symbol: no error, different data, and the count the guard checks still matches.
+   (keyword \"\") prints : and (keyword \":bad\") prints the alias form ::bad, both
+   reader errors; (keyword \"foo/bar/baz\") splits at the first slash; (symbol
+   \"true\") and (symbol \"nil\") read back as a BOOLEAN and a NIL, since EDN claims
+   those literals. NaN and Infinity print ##NaN and ##Inf. A set prints #{...}, and
+   EDN has no literal for it at all.
+
+   A value that fails here degrades to text upstream: lossy in type, never in
+   content, and never silently rewritten into a different form."
+  [v]
+  (try
+    (= v (edn/read-string (safe-pr-str v)))
+    (catch Exception _ false)))
+
+(defn- read-session-payload
+  "Read exactly the one EDN form a session payload must hold, and refuse any
+   bytes trailing after it.
+
+   edn/read-string stops at the end of the first form and silently ignores what
+   follows, so a torn file with a partial second map after the closing bracket
+   parsed as a healthy session and quarantine-and-recover-locked! never fired.
+   A second read must answer ::eof, or the file is corrupt."
+  [raw]
+  (let [rdr (java.io.PushbackReader. (java.io.StringReader. (str (or raw ""))))
+        parsed (edn/read {:eof ::eof} rdr)
+        tail (edn/read {:eof ::eof} rdr)]
+    (when-not (= ::eof tail)
+      (let [shown (safe-pr-str tail)]
+        (throw (ex-info "session payload has trailing data after the first EDN form"
+                        {:trailing-form (if (> (count shown) 120)
+                                          (str (subs shown 0 120) "...")
+                                          shown)}))))
+    parsed))
+
 (defn- quarantine-and-recover-locked! [path raw]
   (let [recovered (recover-truncated-turns raw)
         corrupt (str path ".corrupt-" (System/currentTimeMillis))]
@@ -82,7 +158,12 @@
         (binding [*out* *err*]
           (println (str "[session] corrupt-archive write failed: " (.getMessage e))))))
     (when (seq recovered)
-      (write-private-file! path (redact-secrets (pr-str (mapv coerce-edn recovered)))))
+      ;; This is the salvage path: the turns written back are the last copy that
+      ;; exists. Printing them under an ambient *print-length*, or redacting the
+      ;; finished text across a closing quote, would corrupt the rescue the same way
+      ;; the unreadable file already did, so this serializes through safe-pr-str and
+      ;; lets coerce-edn redact each string leaf.
+      (write-private-file! path (safe-pr-str (mapv coerce-edn recovered))))
     (when-not (seq recovered)
       (fs/delete-if-exists path))
     (binding [*out* *err*]
@@ -98,7 +179,7 @@
       (if (str/blank? raw)
         []
         (try
-          (let [parsed (edn/read-string raw)]
+          (let [parsed (read-session-payload raw)]
             (if (sequential? parsed) (vec parsed) []))
           (catch Exception _
             (quarantine-and-recover-locked! path raw)))))))
@@ -119,7 +200,7 @@
             (let [raw (slurp p-str)
                   turns (if (str/blank? raw)
                           []
-                          (let [parsed (edn/read-string raw)]
+                          (let [parsed (read-session-payload raw)]
                             (if (sequential? parsed) (vec parsed) [])))]
               (journal/cache-turns! p-str mtime sz turns))
             (catch Exception _
@@ -134,7 +215,12 @@
    renders them as `\\n`, `#'ns/name`, `#function[...]` or `#object[...]`, and
    edn has no dispatch macro for any of them."
   [v]
-  (or (nil? v) (boolean? v) (keyword? v) (string? v) (symbol? v) (number? v)))
+  (or (nil? v)
+      (boolean? v)
+      (string? v)
+      ;; keyword?/symbol?/number? alone were the bug: see edn-token? for the
+      ;; identities and numerics that print as something other than themselves.
+      (and (or (keyword? v) (symbol? v) (number? v)) (edn-token? v))))
 
 (defn- coerce-edn
   "Walk v, replacing every value edn cannot read back with its printed text and
@@ -144,14 +230,20 @@
    harmless inside a string literal, and touching it would corrupt tool output."
   [v]
   (cond
+    (string? v) (redact-secrets v)
     (edn-leaf? v) v
     (map? v) (reduce-kv (fn [m k x]
-                          (assoc m (if (edn-leaf? k) k (pr-str k)) (coerce-edn x)))
+                          (assoc m (cond (string? k) (redact-secrets k)
+                                         (edn-leaf? k) k
+                                         :else (safe-pr-str k))
+                                 (coerce-edn x)))
                         {} v)
     (vector? v) (mapv coerce-edn v)
-    (set? v) (set (map coerce-edn v))
+    ;; a set used to be rebuilt as a set, printed as #{...}, and survived BOTH
+    ;; coercions unreadable, because EDN has no set literal.
+    (set? v) (mapv coerce-edn (vec v))
     (coll? v) (mapv coerce-edn v)
-    :else (pr-str v)))
+    :else (safe-pr-str v)))
 
 (defn- text-only
   "Last resort: only strings, keywords, nil, vectors and maps survive, so the
@@ -160,21 +252,35 @@
    types are allowed to degrade."
   [v]
   (cond
-    (keyword? v) v
-    (string? v) v
+    (keyword? v) (if (edn-token? v) v (safe-pr-str v))
+    (symbol? v) (safe-pr-str v)
+    (string? v) (redact-secrets v)
     (nil? v) nil
+    (boolean? v) v
     (map? v) (reduce-kv (fn [m k x] (assoc m (text-only k) (text-only x))) {} v)
+    (set? v) (mapv text-only (vec v))
     (coll? v) (mapv text-only v)
-    :else (pr-str v)))
+    :else (safe-pr-str v)))
 
-(defn- payload-round-trips?
-  "The one question a session write must answer before it renames over the live
-   file: can edn/read-string return exactly these turns?"
+(defn- round-trip-fault
+  "nil when edn/read-string hands back exactly n sequential values from payload,
+   otherwise the reader's own complaint as a string.
+
+   A refusal has to say WHY it refused. Collapsing every exception into a boolean
+   left the operator holding a 400 KB payload and the words cannot be made
+   EDN-readable, with nothing naming the offending form. The message is redacted
+   and bounded, because it lands in ex-data and from there in logs."
   [payload n]
   (try
-    (let [parsed (edn/read-string payload)]
-      (and (sequential? parsed) (= (count parsed) n)))
-    (catch Exception _ false)))
+    (let [parsed (read-session-payload payload)]
+      (cond
+        (not (sequential? parsed)) (str "read a " (type parsed) ", not a sequence")
+        (not= (count parsed) n) (str "read " (count parsed) " turns, expected " n)
+        :else nil))
+    (catch Exception e
+      (let [m (str (ex-message e))]
+        (redact-secrets (if (> (count m) 240) (str (subs m 0 240) "...") m))))))
+
 
 (defn- publishable-payload
   "The write guard. Produce a payload the next reader can parse, or refuse.
@@ -186,13 +292,15 @@
    a string it just built; the coercions run only when that check fails."
   [updated]
   (let [n (count updated)
-        attempts (lazy-seq
-                   (cons (redact-secrets (pr-str updated))
-                         (cons (redact-secrets (pr-str (mapv coerce-edn updated)))
-                               (list (pr-str (mapv text-only (mapv coerce-edn updated)))))))]
-    (or (first (filter #(payload-round-trips? % n) attempts))
+        attempts [(safe-pr-str (redact-leaves updated))
+                  (safe-pr-str (mapv coerce-edn updated))
+                  (safe-pr-str (mapv text-only (mapv coerce-edn updated)))]
+        faults (mapv #(round-trip-fault % n) attempts)]
+    (or (first (keep (fn [[a f]] (when (nil? f) a)) (map vector attempts faults)))
         (throw (ex-info "session payload cannot be made EDN-readable; refusing to overwrite"
-                        {:turns n})))))
+                        {:turns n
+                         :edn/errors faults
+                         :payload-samples (mapv #(subs % 0 (min 200 (count %))) attempts)})))))
 
 (defn- atomic-mutate-session!
   "Applies (f current-turns) under both a per-path JVM ReentrantLock and an
@@ -286,10 +394,15 @@
                                            (and (string? v) (> (count v) tool-result-field-cap))
                                            [k (cap-persisted-str session-id (str "session_res_" (name k)) v tool-result-field-cap)]
 
-                                           (and (coll? v) (> (count (pr-str v)) tool-result-field-cap))
+                                           ;; safe-pr-str, not pr-str: under an ambient
+                                           ;; *print-length* the printed text is an
+                                           ;; elision, so the size probe below sees a
+                                           ;; few bytes of a collection that is really
+                                           ;; megabytes and lets it through uncapped.
+                                           (and (coll? v) (> (count (safe-pr-str v)) tool-result-field-cap))
                                            [k {:truncated? true
                                                :preview (cap-persisted-str session-id (str "session_res_" (name k))
-                                                                           (pr-str v) tool-result-field-cap)}]
+                                                                           (safe-pr-str v) tool-result-field-cap)}]
 
                                            :else [k v])))
                                   r)))
@@ -432,7 +545,7 @@
     (fs/create-dirs (fs/parent path))
     (let [sb (StringBuilder.)]
       (doseq [item items]
-        (.append sb (pr-str item))
+        (.append sb (safe-pr-str item))
         (.append sb \newline))
       (spit (str path) (.toString sb) :append true))
     (try (fs/set-posix-file-permissions path "rw-------") (catch Exception _ nil))))
@@ -526,7 +639,7 @@
 (defn save-metadata! [session-id metadata]
   (let [path (metadata-file session-id)
         p (str path)]
-    (write-private-file! path (pr-str metadata))
+    (write-private-file! path (safe-pr-str metadata))
     (let [f (java.io.File. p)]
       (when (and (map? metadata) (.isFile f))
         (swap! metadata-file-cache
