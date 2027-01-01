@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.176.0 - 2027-01-02
 
 ### Fixed - Code Mode `run_workflow` scripts: fixed-offset slice crashes (bd-18bf)
 
