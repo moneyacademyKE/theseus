@@ -44,9 +44,32 @@
                 (str (-> (str ns-sym) (str/replace "." "/")
                          (str/replace "-" "_")) ".clj"))))
 
-(defn load-namespace! [ns-sym]
-  (let [path (namespace-file @pinned-root ns-sym)]
+(def private-source-files
+  "Dependency-ordered private sources in the pinned snapshot. Loading them by
+  file path resolves private requires where dynamic classpath mutation is
+  unavailable in the compiled binary."
+  ["instagram_media.clj" "instagram_subscriptions.clj" "social_video_claim.clj"
+   "social_video.clj" "telegram_social_upload.clj"])
+
+(defn load-file-in-root! [root file]
+  (let [path (str (fs/path root "src" "bb_agent" file))]
     (when-not (fs/regular-file? path)
       (throw (ex-info "Social-video module is incomplete; reinstall it before restarting."
                       {:reason :social-video-module-incomplete :path path})))
     (load-file path)))
+
+(defn load-private-namespaces! [root]
+  (doseq [file private-source-files]
+    (load-file-in-root! root file)))
+
+(defn load-namespace! [ns-sym]
+  (let [root @pinned-root]
+    (load-private-namespaces! root)
+    (let [path (namespace-file root ns-sym)]
+      (when-not (fs/regular-file? path)
+        (throw (ex-info "Social-video module is incomplete; reinstall it before restarting."
+                        {:reason :social-video-module-incomplete :path path})))
+      (load-file path))
+    ;; tiktok-watch aliases the telegram-social-video entrypoint, so it must load after it.
+    (when (= ns-sym 'bb-agent.telegram-social-video)
+      (load-file-in-root! root "tiktok_watch.clj"))))
