@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.169.0 - 2027-01-01
+
+### Added — Wave 19 In-Process Blood `--cdylib` Fleet (30-Engine Milestone, Authored by Theseus): `prefetch_tokens` (ADR 0357)
+
+- **`libblood_prefetch_tokens.dylib` in-process FFI (`blood_prefetch_tokens.clj`, `prefetch.clj`).** Authored end-to-end by Theseus (`infered-router / auto`) in `/Users/moe/blood-prefetch-tokens` (`main.blood` `560` LOC, `--release --emit cdylib`, arm64) fusing all 5 Turn-0 prompt regexes (`path-token-re`, `dir-token-re`, `qualified-sym-re`, `ns-token-re`, `marker-token-re`) into one native pass returning compact JSON with grow-and-retry and `1<<63` non-ASCII abstention falling back cleanly to `extract-prompt-tokens-clj`.
+- **Measured speedup (500 calls each):** **`13.2×` faster** on ~10.4 KB Turn-0 prompts (`0.1563 ms/call` native vs `2.0696 ms/call` Babashka regexes); short 79 B prompts run at `0.9×` (`0.0218 ms` vs `0.0198 ms`, parity). `5/5` Blood tests, `0` lint findings, `clj-kondo` `0` errors / `0` warnings, `31` tests / `235` assertions (`0` failures, `0` errors across `blood-prefetch-tokens-test`, `prefetch-blood-wiring-test`, `compound-aci-prefetch-test`, `test-support-live-test`).
+- **Rostered `blood-prefetch-tokens-test` (`unit_runner.clj`) — 30 in-process native Blood `.dylib` engines live.**
+
 ## v2.168.0 - 2027-01-01
 
 ### Added — Wave 18 In-Process Blood `--cdylib` Fleet (29 Native Engines, Authored by Theseus): `denial_classify` (ADR 0356)

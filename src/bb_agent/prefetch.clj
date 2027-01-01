@@ -10,6 +10,7 @@
             [babashka.process :as proc]
             [bb-agent.blood-file-list :as blood-file-list]
             [bb-agent.blood-file-search :as blood-file-search]
+            [bb-agent.blood-prefetch-tokens :as blood-prefetch-tokens]
             [bb-agent.config :as config]
             [bb-agent.skill :as skill]
             [bb-agent.tool.file-io :as file-io]
@@ -35,6 +36,32 @@
 
 (def ^:private marker-token-re
   #"\b((?:[A-Z]{2,8}-)?(?:TODO|FIXME|HACK|XXX))\b")
+
+(defn- extract-prompt-tokens-clj
+  "Pure Babashka reference scan: the five distinct, order-preserving token
+   families `bb-agent.prefetch` needs from a prompt, via the five regexes above."
+  [prompt]
+  (let [s (str (or prompt ""))]
+    {:paths (->> (re-seq path-token-re s)
+                 (map second)
+                 (remove #(or (str/starts-with? % "http") (str/includes? % "..")))
+                 distinct
+                 vec)
+     :dirs (->> (re-seq dir-token-re s) (map second) distinct vec)
+     :qsyms (->> (re-seq qualified-sym-re s) (map second) distinct vec)
+     :nss (->> (re-seq ns-token-re s) (map second) distinct vec)
+     :markers (->> (re-seq marker-token-re s) (map second) distinct (take 4) vec)}))
+
+(defn extract-prompt-tokens
+  "All five prompt token families in ONE pass: the native Blood cdylib when it
+   can hand back a provably identical ASCII receipt, the pure Babashka regexes
+   otherwise (absent library, runtime trap, capacity overflow, or any non-ASCII
+   byte, on which the kernel abstains rather than guess)."
+  [prompt]
+  (if (blood-prefetch-tokens/ffi-available?)
+    (let [native (blood-prefetch-tokens/extract-prompt-tokens prompt)]
+      (if (map? native) native (extract-prompt-tokens-clj prompt)))
+    (extract-prompt-tokens-clj prompt)))
 
 (def ^:private text-exts #{"clj" "cljs" "cljc" "edn" "md" "rs" "toml" "sh" "js" "ts" "json" "txt" "gleam" "blood" "erl" "hrl" "py" "go" "rb" "ex" "exs" "c" "h" "cpp" "hpp" "sql" "yaml" "yml" "zig" "nim" "java" "kt" "swift"})
 
@@ -117,11 +144,7 @@
     [(str "src/" rel) (str "test/" rel)]))
 
 (defn- extract-markers [prompt]
-  (->> (re-seq marker-token-re (str (or prompt "")))
-       (map second)
-       distinct
-       (take 4)
-       vec))
+  (:markers (extract-prompt-tokens prompt)))
 
 ;; Pure Babashka reference scan: one pass, every marker tested per file. The
 ;; native door below must agree with it file-for-file or it is not used at all.
@@ -283,13 +306,10 @@
   (when (and (string? prompt) (not (str/blank? prompt)))
     (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
                    (System/getProperty "user.dir"))
-          direct (->> (re-seq path-token-re prompt)
-                      (map second)
-                      (remove #(or (str/starts-with? % "http") (str/includes? % ".."))))
-          qsyms (->> (re-seq qualified-sym-re prompt) (map second) distinct vec)
-          from-ns (->> (re-seq ns-token-re prompt)
-                       (map second)
-                       (mapcat ns->candidate-paths))
+          tokens (extract-prompt-tokens prompt)
+          direct (:paths tokens)
+          qsyms (:qsyms tokens)
+          from-ns (mapcat ns->candidate-paths (:nss tokens))
           explicit (->> (concat direct from-ns)
                         distinct
                         (filter (fn [raw]
@@ -300,9 +320,7 @@
           marker-paths (:paths (find-marker-files base (extract-markers prompt)))
           dep-paths (when (seq explicit)
                       (transitive-local-deps base explicit 10))
-          from-dirs (->> (re-seq dir-token-re prompt)
-                         (map second)
-                         distinct
+          from-dirs (->> (:dirs tokens)
                          (mapcat (fn [d]
                                    (let [fs* (collect-dir-files base d)]
                                      (when (<= (count fs*) 16) fs*)))))
@@ -475,7 +493,7 @@
   ([prompt cwd session-id]
    (let [base (or (when (and (string? cwd) (not (str/blank? cwd))) cwd)
                   (System/getProperty "user.dir"))
-         qsyms (->> (re-seq qualified-sym-re (str (or prompt ""))) (map second) distinct vec)
+         qsyms (:qsyms (extract-prompt-tokens prompt))
          impact (resolve-graph-impact base qsyms)
          marker-res (find-marker-files base (extract-markers prompt))
          marker-note (when (and marker-res (:exhaustive? marker-res))
