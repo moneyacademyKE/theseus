@@ -178,6 +178,7 @@
             [bb-agent.repo-map-test]
             [bb-agent.aci-test]
             [bb-agent.beads-test]
+            [bb-agent.beads-claim-test]
             [bb-agent.beads-store-reader-test]
             [bb-agent.progress-guard-churn-test]
             [bb-agent.modes-test]
@@ -567,6 +568,7 @@
                      'bb-agent.repo-map-test
                      'bb-agent.aci-test
                      'bb-agent.beads-test
+                     'bb-agent.beads-claim-test
                      'bb-agent.beads-store-reader-test
                      'bb-agent.progress-guard-churn-test
                      'bb-agent.modes-test

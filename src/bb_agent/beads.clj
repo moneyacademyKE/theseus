@@ -9,6 +9,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.beads-claim :as claim]
             [bb-agent.beads-ledger :as ledger]
             [bb-agent.workspace :as workspace]
             [clojure.string :as str]))
@@ -205,32 +206,27 @@
                         (every? #(= :done (get-in bm [% :status])) (:depends-on b)))))
          sort-beads)))
 
-(def ^:private placeholder-witness-re
-  #"(?i)^(?:todo|tbd|tba|wip|placeholder|pending|fixme|n/a|none|done|ok|\.{2,}|\?+)$")
 
-(defn placeholder-witness-text?
-  "True when `s` is blank or a non-evidential placeholder token (ADR 0227)."
-  [s]
-  (let [t (str/trim (str (or s "")))]
-    (or (str/blank? t) (boolean (re-matches placeholder-witness-re t)))))
 
-(defn valid-witness?
-  "True when `witness` is a non-empty map containing at least one concrete
-   (non-blank, non-placeholder) evidence value."
-  [witness]
-  (and (map? witness)
-       (boolean (seq witness))
-       (boolean (some (fn [[_ v]]
-                        (cond
-                          (string? v) (not (placeholder-witness-text? v))
-                          (nil? v) false
-                          :else true))
-                      witness))))
+
+(def placeholder-witness-text?
+  "Kept public where callers have always found it; the predicate itself now
+   lives in bb-agent.beads-claim (bd-0b09) so this namespace stays inside its
+   LOC ceiling."
+  claim/placeholder-witness-text?)
+
+(def valid-witness?
+  "True when a witness has the pre-bd-0b09 shape: a non-empty map with at least
+   one concrete value. The typed refinement lives in bb-agent.beads-claim."
+  claim/valid-witness?)
 
 (defn close-bead!
   "Mark a bead :done with an optional structured witness map and Ralph-loop
    criteria policy (:downgrade default | :strict | :off, ADR 0117).
    Rejects explicit placeholder/blank witnesses fail-closed (ADR 0227).
+   Typed claim kinds (bd-0b09) are refused at this seam: an :inferred claim
+   alone can never close a bead, an ambiguous citation is refused, and prose
+   is grandfathered and marked :legacy-grandfathered.
    When a bead declares :acceptance-criteria without a :witness, :downgrade
    records :verification/status :uncertain ('silence is not proof') and :strict
    throws."
@@ -240,6 +236,8 @@
    (when (and (some? witness) (not (valid-witness? witness)))
      (throw (ex-info (str "Bead " id " witness rejected: supply concrete verification evidence, not a blank/placeholder token")
                      {:id id :reason :placeholder-witness :witness witness})))
+   (when (some? witness)
+     (claim/refuse-witness! id witness))
    (let [existing (get-in (load-store ws) [:beads (str id)])
          has-criteria? (boolean (seq (:acceptance-criteria existing)))
          has-witness? (valid-witness? witness)]
@@ -249,10 +247,12 @@
      (let [v-status (cond
                       has-witness? :verified
                       (and has-criteria? (not= :off criteria-policy)) :uncertain
-                      :else nil)]
+                      :else nil)
+           claim-kinds (claim/claim-kinds witness)]
        (update-bead! ws id (cond-> {:status :done :closed/at (now-iso)}
                              witness (assoc :witness witness)
-                             v-status (assoc :verification/status v-status)))))))
+                             v-status (assoc :verification/status v-status)
+                             (seq claim-kinds) (assoc :verification/claim-kinds claim-kinds)))))))
 
 (defn epic-progress [ws epic]
   (let [items (list-beads ws {:epic epic})

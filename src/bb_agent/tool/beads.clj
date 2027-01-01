@@ -64,7 +64,10 @@
 
 (defn- complete! [args]
   (let [id (arg args "id")
-        witness (when-let [w (arg args "witness")] {:note (str w)})]
+        ;; A structured witness (a map) is passed through as-is so a typed
+        ;; :observed claim can close a bead; a plain string stays prose.
+        witness (when-let [w (arg args "witness")]
+                  (if (map? w) w {:note (str w)}))]
     (cond
       (string/blank? (str id))
       (common/error-result "beads" "complete needs an id" {:executed? false})
