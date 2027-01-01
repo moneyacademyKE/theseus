@@ -484,6 +484,13 @@
                                    12)]
                          (println (rivals/format-report (rivals/rivals! {:files n}))))}
 
+   blood:oracle {:doc "Differential parity gate: run the same recorded inputs through a Clojure twin and its native Blood kernel, diff exit/stdout/stderr, exit nonzero on the first mismatch. Usage: bb blood:oracle <sig_norm|hashline|repo_symbols>"
+                :requires ([bb-agent.blood-oracle :as oracle])
+                :task (let [args (remove #{"--"} *command-line-args*)
+                            kernel (keyword (or (first args) "sig_norm"))
+                            report (oracle/oracle! kernel {})]
+                        (println (oracle/format-report report))
+                        (System/exit (if (:ok? report) 0 1)))}
    blood:bench {:doc "Cold-start latency comparison for the hybrid trio (theseus vs bloodbankai vs bloodunison). Usage: bb blood:bench [n-samples] [--include-scan] [--include-brain]"
                 :requires ([bb-agent.blood-bench :as bench])
                 :task (let [args (remove #{"--"} *command-line-args*)
