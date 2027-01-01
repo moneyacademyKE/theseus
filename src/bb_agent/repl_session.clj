@@ -56,6 +56,86 @@
             (when (<= 1 port 65535) port))
           (catch Exception _e nil))))))
 
+(declare bencode-exchange!)
+
+(def poison-error-re
+  "Signatures of a POISONED server process rather than bad code from us: the
+   server's own reader/SCI cannot resolve a JDK class, or it dies inside
+   tools/reader/impl/inspect.clj. Deliberately narrow — a bare
+   Unable to resolve symbol: is what a typo'd eval says (lowercase symbol, no
+   dots), and restarting a healthy lane on every typo is a self-inflicted
+   outage. A dot-qualified name whose final segment is capitalised is a Java
+   class any JVM has always had."
+  #"clojure/tools/reader/impl/inspect\.clj|Unable to resolve symbol: [A-Za-z0-9_.$-]*[A-Z][A-Za-z0-9_$]*")
+
+(def ^:private refused-re
+  "A refused/unreachable socket is a DEAD lane. A read timeout is NOT: nREPL
+   services one op at a time, so a long eval in flight looks identical from the
+   probe and must never be mistaken for a server that isn't there."
+  #"(?i)connection refused|connection timed out|no route to host|network is unreachable|broken pipe|connection reset")
+
+(defn poisoned-result?
+  "True when an nREPL reply carries the poisoned-server signature."
+  [res]
+  (when (map? res)
+    (boolean (and (not (:ok? res))
+                  (some #(re-find poison-error-re (str %)) [(:error res) (:stderr res)])))))
+
+(def ^:private quarantine-ttl-ms 120000)
+(def ^:private probe-ttl-ms 30000)
+(def ^:private probe-timeout-ms 1500)
+(defonce ^:private port-verdicts (atom {}))
+(defonce ^:private port-quarantine (atom {}))
+
+(defn quarantine-port!
+  "Refuse to pin `port` as a lane for the quarantine window. The poisoned server
+   is often an orphan we do not own and cannot kill, but it must never be handed
+   another repl_eval."
+  ([port] (quarantine-port! port quarantine-ttl-ms))
+  ([port ttl-ms]
+   (when port
+     (swap! port-quarantine assoc port (+ (System/currentTimeMillis) (long ttl-ms))))))
+
+(defn quarantined?
+  [port]
+  (when-let [until (get @port-quarantine port)]
+    (if (< (System/currentTimeMillis) until)
+      true
+      (do (swap! port-quarantine dissoc port) false))))
+
+(defn probe-port!
+  "Classify a .nrepl-port lane that merely EXISTS as :live, :poisoned or :dead.
+   The cheapest honest probe is one eval of (+ 1 2) on an untitled session; the
+   verdict is cached per port so the round-trip is never paid on every
+   repl_eval. An unexplained non-poison failure stays :live — restarting on a
+   verdict we cannot explain is how lanes get thrashed."
+  [port]
+  (let [now (System/currentTimeMillis)
+        cached (get @port-verdicts port)]
+    (if (and cached (< (- now (:at cached)) probe-ttl-ms))
+      (:verdict cached)
+      (let [res (bencode-exchange! port {"op" "eval" "code" "(+ 1 2)"} probe-timeout-ms)
+            verdict (cond
+                      (poisoned-result? res) :poisoned
+                      (:connect-error? res) (if (re-find refused-re (str (:error res))) :dead :live)
+                      :else :live)
+            verdict (if (= :poisoned verdict) (do (quarantine-port! port) verdict) verdict)]
+        (swap! port-verdicts assoc port {:at now :verdict verdict})
+        verdict))))
+
+(defn- lane-trusted?
+  "A number in .nrepl-port earns trust only when it answers. With auto-start?
+   false (pure diagnostics) the quarantine still applies, but no probe is paid."
+  [port auto-start?]
+  (and (integer? port)
+       (not (quarantined? port))
+       (or (not auto-start?) (= :live (probe-port! port)))))
+
+(defn reset-lane-cache!
+  "Ops/test seam: forget probe verdicts and quarantine (whole cache, or one port)."
+  ([] (reset! port-verdicts {}) (reset! port-quarantine {}))
+  ([port] (swap! port-verdicts dissoc port) (swap! port-quarantine dissoc port)))
+
 (defn- destroy-server-entry! [{:keys [proc port]}]
   (when port
     (swap! nrepl-sessions (fn [m] (into {} (remove (fn [[[p _] _]] (= p port)) m)))))
@@ -160,8 +240,11 @@
                 nil))))))))
 
 (defn ensure-port!
-  "Resolve an active nREPL port for `cwd`: explicit `:nrepl-port`, reachable
-   `.nrepl-port`, existing managed server, or auto-started managed server."
+  "Resolve an active nREPL port for `cwd`: explicit `:nrepl-port`, a
+   PROBE-VERIFIED reachable `.nrepl-port`, existing managed server, or an
+   auto-started managed server. A `.nrepl-port` that merely exists is no longer
+   pinned: a live-but-poisoned server used to capture every repl_eval in this
+   process for its whole lifetime."
   [cwd {:keys [nrepl-port auto-start?] :or {auto-start? true}}]
   (let [k (canon-dir cwd)]
     (cond
@@ -170,7 +253,7 @@
 
       :else
       (let [dot-port (discover-nrepl-port k)]
-        (if dot-port
+        (if (lane-trusted? dot-port auto-start?)
           {:port dot-port :managed? false :external? true :cwd k}
           (let [existing (get @managed-servers k)]
             (if (and existing
@@ -281,12 +364,33 @@
                    (swap! nrepl-sessions dissoc [port skey])
                    (run-once (ensure-session-id! port skey timeout-ms)))
                  res)
-          final-sid (:nrepl-sid (get @nrepl-sessions [port skey]))]
-      (if (and external? (:connect-error? res') auto-start?)
+          final-sid (:nrepl-sid (get @nrepl-sessions [port skey]))
+          poisoned (poisoned-result? res')]
+      (cond
+        ;; A poisoned server answers NOTHING for the rest of its life, so the
+        ;; retry is worth a boot. It runs with :auto-start? false, which is what
+        ;; makes a restart loop mechanically impossible rather than merely
+        ;; unlikely: this branch cannot re-open the recursive call.
+        (and poisoned auto-start?)
+        (do
+          (quarantine-port! port)
+          (stop-server! cwd)
+          (if-let [m (start-managed-server! cwd)]
+            (let [retry (eval-in-session! {:code code :ns ns :cwd cwd :session-id session-id
+                                           :timeout-ms timeout-ms :nrepl-port (:port m)
+                                           :auto-start? false})]
+              (if (:ok? retry)
+                (assoc retry :repl/healed? true :repl/poisoned-port port)
+                (assoc res' :repl/heal-failed? true)))
+            (assoc res' :repl/heal-failed? true)))
+
+        (and external? (:connect-error? res') auto-start?)
         (if-let [m (start-managed-server! cwd)]
           (eval-in-session! {:code code :ns ns :cwd cwd :session-id session-id
                              :timeout-ms timeout-ms :nrepl-port (:port m) :auto-start? false})
           res')
+
+        :else
         (-> res'
             (dissoc :new-session :statuses)
             (assoc :managed? managed?

@@ -72,6 +72,7 @@
             [bb-agent.robustness-17-test]
             [bb-agent.robustness-wave2-test]
             [bb-agent.repl-test]
+            [bb-agent.repl-session-poison-test]
             [bb-agent.repl-retest-test]
             [bb-agent.repl-trace-test]
             [bb-agent.repl-flowbook-test]
@@ -456,6 +457,7 @@
                      'bb-agent.robustness-17-test
                      'bb-agent.robustness-wave2-test
                      'bb-agent.repl-test
+                     'bb-agent.repl-session-poison-test
                      'bb-agent.repl-retest-test
                      'bb-agent.repl-trace-test
                      'bb-agent.repl-flowbook-test
