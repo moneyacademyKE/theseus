@@ -93,6 +93,20 @@
         req*)
       req*)))
 
+(def ^:private dispatch-metadata-keys
+  "Graph-runtime correlation keys: telemetry about WHERE a call went,
+   not arguments FOR the tool. The graph tests carry them so an
+   observation can be tied to a dispatch; a handler must never see
+   them, because a strict per-tool arg guard (read_file's) then
+   rejects a legitimate call as malformed."
+  [:implementation :revision :build :operation])
+
+(defn- strip-dispatch-metadata
+  [args]
+  (if (map? args)
+    (apply dissoc args dispatch-metadata-keys)
+    args))
+
 (defn execute-tool-request
   "Run one tool request. The argument heal happens HERE as well as in
    normalize-request, on purpose: this is the execution seam, so any caller that
@@ -108,7 +122,7 @@
   [request]
   (let [request (heal-tool-request request)
         {:tool/keys [name args healed-from]} request
-        args (common/heal-args (str name) args)
+        args (strip-dispatch-metadata (common/heal-args (str name) args))
         handler (get handlers name)
         res (if handler
               (try
@@ -175,7 +189,7 @@
   ([request] (handle-tool-request request {}))
   ([request cfg]
    (let [requested-policy (:approval/policy request)
-         request (-> request normalize-request heal-tool-request)
+         request (-> request normalize-request heal-tool-request (update :tool/args strip-dispatch-metadata))
          request (cond-> request
                    (and (:cwd cfg)
                         (contains? #{"shell" "git_status" "git_diff" "git_log" "telegram_send_file"
