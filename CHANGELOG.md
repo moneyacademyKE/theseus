@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - Code Mode `run_workflow` scripts: fixed-offset slice crashes (bd-18bf)
+
+- **`clip` binding in the Code Mode sandbox roster (`workflow_kit.clj`).** Every `(subs s 0 300)` over empty tool output threw `Range [0, 300) out of bounds for length 0` and lost the whole round; all 13 of that failure class in this topic came from scripts slicing empty output. `(clip s n)` / `(clip s start end)` clamp the window to the string length, nil-safe, with negative and reversed windows clamped instead of thrown.
+- **`explain-eval-error` recognises the `:eval/out-of-bounds` class (`workflow.clj`).** A rejected script now names its own remedy - use `(clip s n)`, which clamps the window to the string length instead of throwing - instead of a bare SCI range message.
+- **Verification:** `16` tests / `134` assertions / `0` failures / `0` errors across `workflow-kit-test` + `workflow-script-shape-test`; RED replay with the fix reverted: `3` failures / `11` errors; `bb lint` `0` errors / `0` warnings; `bb test-roster` never-run `0`.
+
 ## v2.174.0 - 2027-01-02
 
 ### Added — Wave 24 In-Process Blood `--cdylib` Fleet (34 Native Engines, Authored by Theseus): `preflight` (ADR 0363)
