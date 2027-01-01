@@ -2,8 +2,10 @@
   (:require [babashka.http-client :as http]
             [bb-agent.compression :as comp]
             [bb-agent.error-classifier :as ec]
+            [bb-agent.fallback :as fb]
             [bb-agent.provider :as p]
             [bb-agent.tool :as tool]
+            [bb-agent.usage :as usage]
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
@@ -114,8 +116,27 @@
       (is (< (count (:content (second out))) (count big))))))
 
 (deftest fix-17-fallback-model-cost-attribution
-  (testing "core/finish-turn passes effective serving model (:fallback/model or primary) to usage/event"
-    (let [src (slurp "src/bb_agent/core.clj")
-          idx (.indexOf src "(usage/append-event!")]
-      (is (str/includes? (subs src idx (min (count src) (+ idx 350)))
-                         "(or (:fallback/model turn) (:model cfg))")))))
+  (testing "the effective serving model is the SERVED step's model, and the usage event carries it"
+    (let [chain [{:provider :a :model "model-a"}
+                 {:provider :b :model "model-b"}]
+          served (fb/try-chain chain
+                               (fn [step]
+                                 (if (= :a (:provider step))
+                                   (throw (ex-info "primary failed" {}))
+                                   {:ok true}))
+                               [] nil)
+          ev (usage/event {:session-id "s17"
+                           :provider :b
+                           :model "model-b"
+                           :prompt "p"
+                           :final "f"
+                           :usage nil
+                           :fallback-tried (:fallback/tried served)
+                           :fallback-served (:fallback/served-by served)
+                           :fallback-model (:fallback/model served)})]
+      (is (= 1 (count (:fallback/tried served))))
+      (is (= :b (:fallback/served-by served)))
+      (is (= "model-b" (:fallback/model served))
+          "the served step's model is the effective model, not the primary's")
+      (is (= "model-b" (:fallback/model ev))
+          "the effective serving model lands on the usage event"))))

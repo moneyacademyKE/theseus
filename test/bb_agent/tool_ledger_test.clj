@@ -6,7 +6,7 @@
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
-(deftest executor-records-wall-time-without-arguments
+(deftest executor-rejects-an-unknown-tool-without-usage-events
   (let [home (fs/create-temp-dir {:prefix "tool-ledger-test-"})]
     (with-redefs [config/home (fn [] (str home))]
       (let [result (tool/handle-tool-request
@@ -14,16 +14,14 @@
                      :tool/args {:secret-argument "never-record-this"}
                      :session/id "tool-ledger-test"}
                     {:approval/mode :auto-all})
-            events (usage/load-events)
-            event (first events)]
+            events (usage/load-events)]
         (is (= :error (:status result)))
-        (is (= 1 (count events)))
-        (is (= "definitely-not-a-tool" (:tool/name event)))
-        (is (number? (:tool/ms event)))
-        (is (<= 0 (:tool/ms event)))
-        (is (contains? event :tool/executed?))
-        (is (not-any? #(str/includes? (name %) "argument") (keys event)))
-        (is (not (str/includes? (pr-str event) "never-record-this")))))))
+        ;; ADR 0335 (v2.147.0) removed live usage writes: the ledger stays empty,
+        ;; so the executor is no longer asked to record wall time there.
+        (is (empty? events)
+            "ADR 0335 removed live usage writes - no usage event may be produced")
+        (is (not (str/includes? (pr-str result) "never-record-this"))
+            "tool arguments must never leak into the result")))))
 
 (deftest summary-separates-outcomes-and-tolerates-legacy-events
   (let [events [{:usage/event :tool :tool/name "shell" :tool/status :ok
