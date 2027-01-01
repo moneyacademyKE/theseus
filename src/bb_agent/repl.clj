@@ -13,6 +13,7 @@
             [babashka.process :as p]
             [bb-agent.aci :as aci]
             [bb-agent.clj-delims :as clj-delims]
+            [bb-agent.clj-load :as clj-load]
             [bb-agent.config :as config]
             [bb-agent.parse-check :as parse-check]
             [bb-agent.repl-batch :as batch]
@@ -198,9 +199,19 @@
   (let [auto? (if (contains? opts :auto-start?) (boolean auto-start?) (some? session-id))]
     (if (str/blank? (str (or code "")))
       {:ok? false :error "repl_eval requires non-blank :code"}
-      (let [check (parse-check-clojure code)]
-        (if-not (:ok? check)
+      (let [check (parse-check-clojure code)
+            load-reason (when (:ok? check) (clj-load/reason code))]
+        (cond
+          (not (:ok? check))
           {:ok? false :error (str "Clojure syntax error: " (:error check))}
+
+          ;; A delimiter-balanced body is not a loadable body: the missing
+          ;; parameter vector that cost five rounds reads fine and then throws
+          ;; "Don't know how to create ISeq" on every later compile (bd-6473).
+          (some? load-reason)
+          {:ok? false :error (str "Clojure will not load: " load-reason)}
+
+          :else
           (let [hoisted (hoist-requires code)
                 code* (if hoisted (str hoisted "\n" code) code)
                 t-ms (min max-timeout-ms (max 500 (long (or timeout-ms default-timeout-ms))))

@@ -22,6 +22,7 @@
             [bb-agent.graph-advice :as advice]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.canonical-roots :as croots]
+            [bb-agent.clj-load :as clj-load]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
             [bb-agent.tools :as tools]
@@ -594,11 +595,16 @@
                                     'pipeline pipeline-fn}
                                    helper-bindings)})
             delim-err (wf-helpers/check-delimiters healed-script)
+            load-err (when (nil? delim-err) (clj-load/reason healed-script))
             stdout-buf (StringWriter.)
             fut (future
-                  (if delim-err
-                    {:ok false :err delim-err}
-                    (try
+                  (cond
+                    (some? delim-err) {:ok false :err delim-err}
+                    ;; Refuse before sci ever evaluates a form: a script whose
+                    ;; defn has no parameter vector cannot compile, and letting
+                    ;; the sandbox discover that wastes the whole round (bd-6473).
+                    (some? load-err) {:ok false :err (str "workflow will not load: " load-err)}
+                    :else (try
                       {:ok true :val (binding [*ns* (or (find-ns 'user) (create-ns 'user))
                                                *out* stdout-buf]
                                        (sci/eval-string* ctx healed-script))}

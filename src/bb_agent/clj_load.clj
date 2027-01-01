@@ -142,14 +142,23 @@
   [forms]
   (first (mapcat walk forms)))
 
+(defn reason
+  "The bare load-shape fault in this source, or nil. Public so every entry point
+   words its OWN refusal: the write seam says the namespace will not load, the two
+   eval seams say will not load, and none of them may call a fault a syntax error
+   when the source parses cleanly. An UNPARSEABLE source has no reason to give
+   here, because that verdict belongs to the delimiter gate."
+  [source]
+  (try
+    (load-error (pc/parse-all source))
+    (catch Throwable _
+      nil)))
+
 (defn load-check
   "Will this Clojure source actually load? {:ok? true} or {:ok? false :error str}.
    An UNPARSEABLE source is {:ok? true} here on purpose: that is the delimiter
    gate's verdict to give, and this function must not compete with it."
   [source]
-  (try
-    (if-let [e (load-error (pc/parse-all source))]
-      {:ok? false :error (str "the namespace will not load: " e)}
-      {:ok? true})
-    (catch Throwable _
-      {:ok? true})))
+  (if-let [e (reason source)]
+    {:ok? false :error (str "the namespace will not load: " e)}
+    {:ok? true}))
