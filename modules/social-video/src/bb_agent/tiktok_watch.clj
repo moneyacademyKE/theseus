@@ -49,7 +49,7 @@
             (keep (fn [entry]
                     (let [id (str (:id entry))
                           raw-url (or (:url entry) (str profile "/video/" id))
-                          parsed (intake/parse-tiktok-video-url raw-url)]
+                          parsed ((resolve 'bb-agent.telegram-social-video/parse-tiktok-video-url) raw-url)]
                       (when (and parsed (re-matches #"\d{10,25}" id))
                         {:id id :url (:url parsed) :timestamp (:timestamp entry)}))))
             (sort-by (fn [e] (or (:timestamp e) 0)) >)
