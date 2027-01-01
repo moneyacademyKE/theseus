@@ -22,6 +22,16 @@
 
 (def bit-no-persist 2)
 
+(def abstain-bit (bit-shift-left 1 63))
+
+(def overflow-bit (bit-shift-left 1 62))
+
+(def default-capacity 16384)
+
+(def max-grow-attempts 8)
+
+(def max-out-bytes 65536)
+
 (defn- non-blank [x]
   (when (and (string? x) (not (str/blank? x))) x))
 
@@ -56,7 +66,12 @@
                :trap (ffi/cfn lib "blood_last_trap_code" [] :int32)
                :mask (ffi/cfn lib "blood_taste_scope_mask"
                               [:pointer :uint64]
-                              :uint64)}]
+                              :uint64)
+               ;; lenient: libraries built before the extractor shipped still load
+               :extract (try (ffi/cfn lib "blood_taste_extract"
+                                       [:pointer :uint64 :pointer :uint64]
+                                       :uint64)
+                             (catch Throwable _ nil))}]
         (swap! lib-cache* assoc lib-path b)
         b)))
 
@@ -119,3 +134,54 @@
      (if (= ::unavailable m)
        ::unavailable
        (pos? (bit-and (long m) bit-no-persist))))))
+
+(defn- decode-json
+  "UTF-8 String of len bytes read from out-ptr."
+  [out-ptr len]
+  (when (pos? len)
+    (String. (ffi/read-array out-ptr :byte (int len)) "UTF-8")))
+
+(defn extract-native
+  "Native port of bb-agent.taste/extract-taste-signals.
+
+   Returns the JSON array of signal maps for text as a string, or
+   :bb-agent.blood-taste-scope/abstain when the native engine declines a
+   non-ASCII input, or :bb-agent.blood-taste-scope/unavailable when the library
+   or the exported symbol is unusable. Opts :lib selects the library path and
+   :capacity the initial output buffer size in bytes, default 16384; an
+   undersized buffer grows to the length the library reports and retries up to
+   max-grow-attempts times."
+  ([text]
+   (extract-native text {}))
+  ([text opts]
+   (if-let [bindings (try-bindings opts)]
+     (if-not (:extract bindings)
+       ::unavailable
+       (let [s (str (or text ""))
+             in-bytes (.getBytes s "UTF-8")
+             in-len (alength in-bytes)
+             cap0 (max 1 (long (or (:capacity opts) default-capacity)))]
+         (if (zero? in-len)
+           "[]"
+           (with-open [arena (ffi/confined-arena)]
+             (let [in-ptr (ffi/alloc arena in-len)
+                   out-ptr (ffi/alloc arena max-out-bytes)
+                   f (:extract bindings)]
+               (ffi/write-array in-ptr :byte in-bytes)
+               (loop [cap cap0 attempt 0]
+                 (let [rc (long (invoke-native! bindings #(f in-ptr in-len out-ptr cap)))]
+                   (cond
+                     (not (zero? (bit-and rc abstain-bit)))
+                     ::abstain
+
+                     (not (zero? (bit-and rc overflow-bit)))
+                     (let [need (long (bit-and rc (dec overflow-bit)))]
+                       (if (or (>= attempt max-grow-attempts)
+                               (zero? need)
+                               (> need max-out-bytes))
+                         ::unavailable
+                         (recur (min (max need (inc cap)) max-out-bytes) (inc attempt))))
+
+                     :else
+                     (or (decode-json out-ptr rc) "[]")))))))))
+     ::unavailable)))

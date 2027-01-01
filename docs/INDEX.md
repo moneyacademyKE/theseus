@@ -379,6 +379,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0356 — Wave 18 In-Process Blood `--cdylib` Fleet (29 Native Engines, Authored by Theseus): `denial_classify` (`v2.168.0`)](adr/0356-v2-168-0-blood-cdylib-wave18-denial-classify-twenty-nine-engines.md)
 - [ADR 0357 — Wave 19 In-Process Blood `--cdylib` Fleet (30-Engine Milestone, Authored by Theseus): `prefetch_tokens` (`v2.169.0`)](adr/0357-v2-169-0-blood-cdylib-wave19-prefetch-tokens-thirty-engine-milestone.md)
 - [ADR 0358 — Session EDN Round-Trip Hardening & Strict EOF Reader (Authored by Theseus, `v2.169.1`)](adr/0358-v2-169-1-session-edn-roundtrip-and-strict-eof-reader.md)
+- [ADR 0359 — Wave 20 Native Blood `blood_taste_extract` FFI Kernel (Authored by Theseus, `v2.170.0`)](adr/0359-v2-170-0-blood-taste-extract-ffi.md)
 
 
 ## Active Subsystems & Audits

@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.170.0 - 2027-01-01
+
+### Added — Wave 20 Native Blood `blood_taste_extract` FFI Kernel (Authored by Theseus, ADR 0359)
+
+- **`@export("blood_taste_extract")` added to `libblood_taste_scope.dylib` (`blood_taste_scope.clj`, `taste.clj`, `blood_taste_scope_test.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-taste-scope` (`main.blood` `1,180` LOC, `--release --emit cdylib`, `201,303` bytes arm64, `12/12` Blood tests, `0` lint findings) reusing `scope_mask` directly with zero new `.dylib` files.
+- **Native-first extraction & fast-path (`taste.clj`):** Preserved `extract-taste-signals-clj` reference, guarded `recall/strip-group-history` with literal substring checks (`group-history-wrapped?`), short-circuited `(= "[]" native) -> []` ahead of Cheshire on the 99% no-signal turn path, and fell back cleanly on `:bb-agent.blood-taste-scope/abstain` (bit 63 non-ASCII) or `:bb-agent.blood-taste-scope/unavailable` (with grow-and-retry via bit 62).
+- **Measured speedup (500 steady-state calls):** **`1.70×` faster end-to-end** on 1,120 B normal no-signal turns (`12.02 ms` vs `20.43 ms`) and **`1.64×–3.89×` raw FFI** across 860–1,120 B inputs; honest note: Cheshire JSON decoding adds a fixed floor on short (`27 B`, `0.38×`) and dense 24-clause (`1,060 B`, `0.80×` e2e vs `3.89×` raw) inputs.
+- **Verification:** `clj-kondo` `0` errors / `0` warnings; `34` tests / `512` assertions (`0` failures, `0` errors across `blood-taste-scope-test` and `taste-test`; `74/74` extraction parity cases with `0` mismatches, `:capacity 16` overflow-grow-retry, non-ASCII abstention, missing-lib fallback).
+
 ## v2.169.1 - 2027-01-01
 
 ### Fixed — Session EDN Round-Trip Hardening & Strict EOF Reader (Authored by Theseus, ADR 0358)

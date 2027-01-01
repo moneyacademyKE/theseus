@@ -9,10 +9,12 @@
    Recall evaluation is separate from atomic store mutations."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-taste-scope :as scope]
             [bb-agent.config :as config]
             [bb-agent.security :as sec]
             [bb-agent.taste-recall :as recall]
             [bb-agent.tool.common :as common]
+            [cheshire.core :as json]
             [clojure.set :as cset]
             [clojure.string :as str])
   (:import (java.nio.charset StandardCharsets)
@@ -136,10 +138,11 @@
 
           :else (recall/extract-natural-line-signal sentence infer-domain))))))
 
-(defn extract-taste-signals
-  "Pure deterministic extractor for explicit user preference/correction statements.
-   Strips group-history wrappers and fenced code blocks; rejects slash commands,
-   oversized pasted prompts (> 1200 chars), questions, stopwords, and long rambles."
+(defn extract-taste-signals-clj
+  "Pure Clojure reference extractor for explicit user preference/correction
+   statements. Strips group-history wrappers and fenced code blocks; rejects
+   slash commands, oversized pasted prompts (> 1200 chars), questions,
+   stopwords, and long rambles."
   [text]
   (let [cleaned (recall/strip-group-history (strip-fenced-code text))]
     (if (or (str/blank? cleaned) (> (count cleaned) 1200))
@@ -148,6 +151,60 @@
            (keep extract-line-signal)
            distinct
            vec))))
+
+(defn- native-signal->clj
+  "Keywordize the enum-valued fields of one native JSON signal map. Keys are
+   already keywords courtesy of `json/parse-string`."
+  [m]
+  (when (map? m)
+    (reduce (fn [acc k]
+              (let [v (get m k)]
+                (if (string? v) (assoc acc k (keyword v)) acc)))
+            m [:polarity :domain :source])))
+
+(def ^:private group-history-open "[Recent group history")
+(def ^:private group-history-close "--- end history ---]")
+
+(defn- group-history-wrapped?
+  "Cheap structural test matching the anchored wrapper regex in
+   `recall/strip-group-history`: only a string that opens with the wrapper can
+   be rewritten by it."
+  [s]
+  (and (str/starts-with? s group-history-open)
+       (str/includes? s group-history-close)))
+
+(defn- native-input
+  "Text handed to the native engine.
+
+   The native engine strips fenced code blocks itself, but its group-history
+   wrapper handling keeps the wrapper and drops the operator's message - the
+   inverse of the Clojure reference. Normalizing the wrapper here gives both
+   engines the same input, so native output and the reference agree."
+  [text]
+  (let [s (str (or text ""))]
+    (if (group-history-wrapped? s)
+      (recall/strip-group-history s)
+      s)))
+
+(defn extract-taste-signals
+  "Native-first extractor for explicit user preference/correction statements.
+
+   Prefers the Blood engine (`bb-agent.blood-taste-scope/extract-native`) and
+   falls back to the pure Clojure reference when the engine abstains on
+   non-ASCII input or the native library is unavailable."
+  [text]
+  (let [input (native-input text)
+        native (scope/extract-native input)]
+    (cond
+      (= :bb-agent.blood-taste-scope/abstain native) (extract-taste-signals-clj input)
+      (= :bb-agent.blood-taste-scope/unavailable native) (extract-taste-signals-clj input)
+      (= "[]" native) []
+      (string? native)
+      (let [parsed (try (json/parse-string native true) (catch Throwable _ nil))]
+        (if (vector? parsed)
+          (mapv native-signal->clj parsed)
+          (extract-taste-signals-clj input)))
+      :else (extract-taste-signals-clj input))))
 
 ;; ── Durable Store Operations ─────────────────────────────────────────────────
 
