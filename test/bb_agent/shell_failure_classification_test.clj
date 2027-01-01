@@ -77,3 +77,12 @@
           (is (= :error (:status edit-miss)) "mutating edit_file must NOT silently swap filenames"))
         (finally
           (fs/delete-tree tmp))))))
+
+(deftest shell-failure-message-names-the-class-and-remedy
+  (let [tmp (str (fs/create-temp-dir {:prefix "shmsg-"}))
+        r ((get proc/handlers "shell") {:cmd "definitely_not_a_real_binary_shellmsg" :cwd tmp})]
+    (fs/delete-tree tmp)
+    (is (= :error (:status r)))
+    (is (str/includes? (:error/message r) "command-not-found")
+        (str "message must name the class: " (pr-str (:error/message r))))
+    (is (str/includes? (:error/message r) "exit 127"))))

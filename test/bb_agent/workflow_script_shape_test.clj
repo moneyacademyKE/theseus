@@ -133,6 +133,18 @@
     (is (str/includes? (:error/message raised) "exit 2"))
     (is (str/includes? (:error/message raised) "boom"))))
 
+(deftest sh-argv-failure-message-names-the-class-and-remedy
+  (let [stub (fn [_ _] {:status :error :stdout "" :stderr "boom" :exit/code 127
+                         :failure/class :command-not-found
+                         :failure/hint "Command 'nope' not found (exit 127). Check the spelling."
+                         :error/message "Shell command failed"})
+        cfg {:workflow/call-tool stub}
+        raised (workflow/run-workflow! {:script "(sh-argv [\"nope\"])"} cfg)]
+    (is (= :error (:status raised)))
+    (is (str/includes? (:error/message raised) "command-not-found")
+        (str "message must name the class: " (pr-str (:error/message raised))))
+    (is (str/includes? (:error/message raised) "Check the spelling"))))
+
 (deftest char-literal-quote-does-not-fabricate-a-delimiter-error
   (testing "a valid double-quote char literal must not open a phantom string"
     (let [q (char 92)
