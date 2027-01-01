@@ -4,10 +4,11 @@
             [bb-agent.config :as config]
             [bb-agent.core :as core]
             [bb-agent.plan :as plan]
+            [bb-agent.plan-verify :as plan-verify]
             [bb-agent.provider :as provider]
             [bb-agent.telegram-delight :as delight]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is]]))
+            [clojure.test :refer [deftest is testing]]))
 
 (defn- with-tmp-home [f]
   (let [tmp (str (fs/create-temp-dir {:prefix "theseus-plan-v2-"}))]
@@ -182,3 +183,60 @@
         (is (= 3 (count @requests)))
         (is (str/includes? (or (-> @requests second last :content) "") "verify_all"))
         (is (= 1 (count (plan/list-archived-plans))))))))
+
+(deftest verify-timeout-is-overridable-and-names-its-own-limit
+  (with-tmp-home
+    (fn [tmp]
+      (let [sid "verify-timeout"
+            cfg {:session/id sid :cwd tmp :outbox-root (str (fs/path tmp "outbox"))}]
+        (plan/run-plan-tool {:action "init" :steps ["Build"]
+                             :verify_all_cmd "sleep 2"} cfg)
+        (testing "a slow verifier under a small rebound ceiling fails and names the limit"
+          (let [r (with-redefs [plan-verify/*verify-timeout-ms* 100]
+                    (plan/run-plan-tool {:action "complete" :step 1} cfg))
+                msg (or (:error/message r) "")]
+            (is (= :error (:status r)))
+            (is (false? (:executed? r)))
+            (is (str/includes? msg "timed out") msg)
+            (is (str/includes? msg "100ms")
+                (str "the timeout must name the ceiling it hit, got: " msg))
+            (is (not (str/includes? msg "(30s)")) "no hardcoded 30s literal")
+            (is (empty? (plan/list-archived-plans)) "a timed-out plan never archives")
+            (is (= :active (:status (plan/load-plan sid))))
+            (is (= [sid] (mapv :session/id (plan/resumable-plans))))))
+        (testing "the same plan archives once the ceiling is raised"
+          (let [r (with-redefs [plan-verify/*verify-timeout-ms* 30000]
+                    (plan/run-plan-tool {:action "complete" :step 1} cfg))]
+            (is (= :ok (:status r)))
+            (is (= :completed (:status (plan/load-plan sid))))
+            (is (= 1 (count (plan/list-archived-plans))))))))))
+
+(deftest plan-field-verify-timeout-ms-beats-the-dynamic-binding
+  (with-tmp-home
+    (fn [tmp]
+      (let [cfg {:cwd tmp :outbox-root (str (fs/path tmp "outbox"))}]
+        (let [loose (assoc cfg :session/id "vt-field-loose")
+              init (plan/run-plan-tool {:action "init" :steps ["Build"]
+                                        :verify_all_cmd "sleep 2"
+                                        :verify_timeout_ms 30000} loose)]
+          (is (= :ok (:status init)))
+          (is (= 30000 (get-in init [:plan :verify-timeout-ms]))
+              "the plan records the ceiling it was created with")
+          (testing "a loose plan field beats a tight dynamic binding"
+            (let [r (with-redefs [plan-verify/*verify-timeout-ms* 50]
+                      (plan/run-plan-tool {:action "complete" :step 1} loose))]
+              (is (= :ok (:status r)))
+              (is (= :completed (:status (plan/load-plan "vt-field-loose")))))))
+        (testing "a tight plan field wins over a loose dynamic binding and names that limit"
+          (let [tight (assoc cfg :session/id "vt-field-tight")
+                archived-before (count (plan/list-archived-plans))]
+            (plan/run-plan-tool {:action "init" :steps ["Build"]
+                                 :verify_all_cmd "sleep 2"
+                                 :verify_timeout_ms 50} tight)
+            (let [r (with-redefs [plan-verify/*verify-timeout-ms* 30000]
+                      (plan/run-plan-tool {:action "complete" :step 1} tight))
+                  msg (or (:error/message r) "")]
+              (is (= :error (:status r)))
+              (is (str/includes? msg "50ms")
+                  (str "the plan's own ceiling must win, got: " msg))
+              (is (= archived-before (count (plan/list-archived-plans)))))))))))

@@ -9,7 +9,7 @@
             [bb-agent.workflow :as workflow]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is]]))
+            [clojure.test :refer [deftest is testing]]))
 
 (defn- with-temp-home [f]
   (let [home (str (fs/create-temp-dir {:prefix "theseus-seams-home-"}))
@@ -52,6 +52,37 @@
         (is (= (map :path edits) (map :path healed)) "healing preserves path and order")
         (is (every? #(and (:old_text %) (:new_text %)) healed)
             "edit-many items must reach the handler healed to :old_text/:new_text")))))
+
+
+(deftest edit-many-preflight-rejects-blank-spans-naming-the-entry-index
+  (testing "a nil :old/:new pair (the string-key args lookup bug) fails the batch up front"
+    (let [edits [{:path "a.clj" :old "x" :new "y"}
+                 {:path "b.clj" :old nil :new nil}
+                 {:path "c.clj" :old "p" :new "q"}]
+          ex (try (wf-helpers/edit-many-preflight edits) nil
+                  (catch Exception e e))]
+      (is (some? ex) "a nil-span entry must not pass preflight")
+      (is (str/includes? (ex-message ex) "entry 1")
+          (str "the error names the offending index, got: " (ex-message ex)))
+      (is (= 1 (:edit-many/index (ex-data ex))))
+      (is (= "b.clj" (:edit-many/path (ex-data ex))))
+      (is (str/includes? (ex-message ex) "Nothing was written"))))
+  (testing "an entry with no :path is rejected"
+    (let [ex (try (wf-helpers/edit-many-preflight [{:old "a" :new "b"}]) nil
+                  (catch Exception e e))]
+      (is (some? ex))
+      (is (str/includes? (ex-message ex) ":path"))))
+  (testing "blank-but-present strings are as useless as nil"
+    (let [ex (try (wf-helpers/edit-many-preflight [{:path "a.clj" :old "   " :new ""}]) nil
+                  (catch Exception e e))]
+      (is (some? ex))))
+  (testing "well-formed batches pass through untouched"
+    (let [edits [{:path "a.clj" :old "x" :new "y"}
+                 {:path "b.clj" :old_text "x" :new_text "y"}
+                 {:path "c.clj" :content "whole file"}]]
+      (is (= edits (wf-helpers/edit-many-preflight edits)))))
+  (testing "a non-sequential batch is refused"
+    (is (thrown? Exception (wf-helpers/edit-many-preflight {:path "a"})))))
 
 
 
