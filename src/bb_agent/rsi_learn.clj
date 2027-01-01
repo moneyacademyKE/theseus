@@ -594,7 +594,9 @@
    this lane's own bookkeeping.
 
    `except` names the digest the current turn is about to analyze, which is not
-   yet a hole."
+   yet a hole. A digest carrying no repo blocks is not a hole either — a
+   `new: 0` fetch marks nothing seen, so nothing was lost. Measured 2027-01-01:
+   111 of the 125 sibling-less digests were empty days."
   ([dir] (unanalyzed-digests dir nil))
   ([dir except]
    (let [name-of #(str (fs/file-name (fs/path %)))]
@@ -602,6 +604,9 @@
           (remove #(str/ends-with? (str %) "-recommendations.md"))
           (remove #(and except (= (name-of %) (name-of except))))
           (remove #(fs/exists? (recommendations-for %)))
+          ;; Nothing to lose means nothing lost: the same text test
+          ;; digest-path-for uses to spot a digest worth preserving.
+          (remove #(not (day-digest-has-blocks? %)))
           (mapv str)
           sort
           vec))))

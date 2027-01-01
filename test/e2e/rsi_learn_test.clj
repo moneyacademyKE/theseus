@@ -469,6 +469,26 @@
       (let [empty-dir (str (fs/create-temp-dir {:prefix "unanalyzed-empty-"}))]
         (is (= [] (learn/unanalyzed-digests empty-dir)))))))
 
+(deftest blockless-empty-digests-are-not-unanalyzed-holes-test
+  "A quiet day is not a loss. `unanalyzed-digests` reports digests whose repos
+   went into seen.edn and nobody analyzed, so a `new: 0` digest — zero repo
+   blocks, nothing marked seen — has nothing to lose and must not be counted.
+   Measured 2027-01-01: 111 of the 125 digests fetch printed as 'earlier
+   digest(s) with no -recommendations.md sibling' were empty days."
+  (let [dir (str (fs/create-temp-dir {:prefix "unanalyzed-empty-day-"}))]
+    (spit (str dir "/quiet.md")
+          (str "# RSI learn digest\n\n"
+               "queries: [\"topic:self-learning\"] | new: 0\n\n"
+               "nothing new under the topics since the window opened.\n"))
+    (testing "a blockless `new: 0` digest with no sibling lost nothing"
+      (is (= [] (learn/unanalyzed-digests dir))))
+    (testing "a digest that did fetch a repo is still a hole without a sibling"
+      (spit (str dir "/busy.md")
+            "# RSI learn digest\n\nnew: 1\n\n## a/b\n- url: https://github.com/a/b\n")
+      (is (= ["busy.md"]
+             (mapv #(str (fs/file-name (fs/path %)))
+                   (learn/unanalyzed-digests dir)))))))
+
 (deftest fetch-reports-unanalyzed-earlier-digests-test
   (testing "fetch!'s result names the digests a previous turn left unread"
     (let [d19 (if platform/windows? "2026-10-19T00-00-00Z" "2026-10-19T00:00:00Z")
@@ -884,4 +904,3 @@
         (spit (str d2 "/x-recommendations.md") "## fresh/one\n- act: knowledge\n")
         (is (= ["fresh/one"] (:repos (first (learn/unreviewed-digests d2 ledger)))))
         (is (= [] (learn/unreviewed-digests d2 (str ledger "## fresh/one\n- url: z\n"))))))))
-
