@@ -1,10 +1,16 @@
 (ns bb-agent.tool-telemetry-attribution-test
-  "Regression tests for Bottlenecks #1b & #4 in `bb-agent.tool`:
-   - Every denied tool call records non-nil `:denial/rule` and `:denial/category`
-     in `usage.edn` (preserving explicit values when present).
+  "Regression tests for the denial-attribution and tool-telemetry contract.
+
+   - Every denied tool call carries non-nil `:denial/rule` and `:denial/category`
+     in its RESULT map (explicit values preserved verbatim).
    - `job_output` normal lifecycle statuses (`:running`, `:done`, `:killed`,
-     `:finished-no-exit-code`) record `:tool/status :ok` and `:ok true` in
-     `usage/tool-event!` without mutating the returned result map."
+     `:finished-no-exit-code`) are returned unchanged by the handler.
+
+   ADR 0335 (v2.147.0) removed live usage monitoring as a nongoal: the
+   `usage/tool-event!` and `usage/append-event!` call sites are gone, so no
+   `usage.edn` is written anymore. These tests therefore assert the RESULT
+   contract AND that NO usage events are written, replacing the retired
+   pre-v2.147.0 ledger assertions (this file predates the ADR since v2.120.0)."
   (:require [babashka.fs :as fs]
             [bb-agent.config :as config]
             [bb-agent.tool :as tool]
@@ -86,70 +92,56 @@
       (is (= ok (tool/infer-denial-attribution ok)))
       (is (= err (tool/infer-denial-attribution err))))))
 
-(deftest handle-tool-request-denials-always-log-attribution-test
+(deftest handle-tool-request-denials-carry-attribution-and-write-no-usage-events-test
   (let [home (fs/create-temp-dir {:prefix "tool-denial-attr-test-"})]
     (with-redefs [config/home (fn [] (str home))]
-      (testing "no-approver denial logs non-nil rule and category"
+      (testing "no-approver denial carries non-nil rule and category in the result"
         (let [res (tool/handle-tool-request
                    {:tool/name "shell"
-                    :tool/args {:cmd "echo hi"}
-                    :session/id "attr-s1"}
-                   {:approval/mode :ask})
-              ev (last (usage/load-events))]
+                    :tool/args {:cmd "echo hi"}}
+                   {:approval/mode :ask})]
           (is (= :denied (:status res)))
           (is (= :approval/no-approver (:denial/rule res)))
-          (is (= :approval (:denial/category res)))
-          (is (= :denied (:tool/status ev)))
-          (is (false? (:ok ev)))
-          (is (= :approval/no-approver (:denial/rule ev)))
-          (is (= :approval (:denial/category ev)))))
+          (is (= :approval (:denial/category res)))))
 
-      (testing "rejected approval logs :approval/rejected"
+      (testing "rejected approval carries :approval/rejected"
         (let [res (tool/handle-tool-request
                    {:tool/name "shell"
-                    :tool/args {:cmd "echo hi"}
-                    :session/id "attr-s2"}
+                    :tool/args {:cmd "echo hi"}}
                    {:approval/mode :ask
-                    :approval/ask (constantly :denied)})
-              ev (last (usage/load-events))]
+                    :approval/ask (constantly :denied)})]
           (is (= :denied (:status res)))
-          (is (= :approval/rejected (:denial/rule ev)))
-          (is (= :approval (:denial/category ev)))))
+          (is (= :approval/rejected (:denial/rule res)))
+          (is (= :approval (:denial/category res)))))
 
-      (testing "mode-fence denial logs :mode/fence and :mode"
+      (testing "mode-fence denial carries :mode/fence and :mode"
         (let [res (tool/handle-tool-request
                    {:tool/name "write_file"
-                    :tool/args {:path "foo.txt" :content "x"}
-                    :session/id "attr-s3"}
+                    :tool/args {:path "foo.txt" :content "x"}}
                    {:approval/mode :auto-all
-                    :mode :ask})
-              ev (last (usage/load-events))]
+                    :mode :ask})]
           (is (= :denied (:status res)))
-          (is (= :mode/fence (:denial/rule ev)))
-          (is (= :mode (:denial/category ev)))))
+          (is (= :mode/fence (:denial/rule res)))
+          (is (= :mode (:denial/category res)))))
 
-      (testing "codemode-lock denial logs :codemode/locked and :mode"
+      (testing "codemode-lock denial carries :codemode/locked and :mode"
         (let [res (tool/handle-tool-request
                    {:tool/name "shell"
-                    :tool/args {:cmd "echo hi"}
-                    :session/id "attr-s4"}
+                    :tool/args {:cmd "echo hi"}}
                    {:approval/mode :auto-all
-                    :tools/mode :codemode})
-              ev (last (usage/load-events))]
+                    :tools/mode :codemode})]
           (is (= :denied (:status res)))
-          (is (= :codemode/locked (:denial/rule ev)))
-          (is (= :mode (:denial/category ev)))))
+          (is (= :codemode/locked (:denial/rule res)))
+          (is (= :mode (:denial/category res)))))
 
-      (testing "every recorded denial event in usage ledger has non-nil rule & category"
-        (let [denials (filter #(= :denied (:tool/status %)) (usage/load-events))]
-          (is (>= (count denials) 4))
-          (is (every? #(some? (:denial/rule %)) denials))
-          (is (every? #(some? (:denial/category %)) denials)))))))
+      (testing "no usage events are written (ADR 0335 removed live usage writes)"
+        (is (empty? (usage/load-events))
+            "usage monitoring is a nongoal: no usage.edn may be produced")))))
 
-(deftest job-output-lifecycle-statuses-record-ok-telemetry-without-mutating-result-test
+(deftest job-output-lifecycle-statuses-pass-through-and-write-no-usage-events-test
   (let [home (fs/create-temp-dir {:prefix "job-output-telemetry-test-"})]
     (with-redefs [config/home (fn [] (str home))]
-      (testing "normal job_output lifecycle statuses record :tool/status :ok and :ok true"
+      (testing "normal job_output lifecycle statuses are returned unchanged"
         (doseq [st [:running :done :killed :finished-no-exit-code]]
           (with-redefs [tool/execute-tool-request
                         (fn [_req]
@@ -162,23 +154,18 @@
                        {:tool/name "job_output"
                         :tool/args {:id "sh-test-1"}
                         :session/id (str "job-ok-" (name st))}
-                       {:approval/mode :auto-all})
-                  ev (last (usage/load-events))]
+                       {:approval/mode :auto-all})]
               (is (= st (:status res))
-                  (str "returned result map must keep lifecycle status " st))
-              (is (= "job_output" (:tool/name ev)))
-              (is (= :ok (:tool/status ev))
-                  (str "telemetry status must be :ok for lifecycle status " st))
-              (is (true? (:ok ev))
-                  (str "telemetry :ok must be true for lifecycle status " st))))))
+                  (str "returned result map must keep lifecycle status " st))))))
 
-      (testing "genuine job_output errors still record :tool/status :error and :ok false"
+      (testing "genuine job_output errors are returned as :error"
         (let [res (tool/handle-tool-request
                    {:tool/name "job_output"
                     :tool/args {:id "sh-does-not-exist"}
                     :session/id "job-err-1"}
-                   {:approval/mode :auto-all})
-              ev (last (usage/load-events))]
-          (is (= :error (:status res)))
-          (is (= :error (:tool/status ev)))
-          (is (false? (:ok ev))))))))
+                   {:approval/mode :auto-all})]
+          (is (= :error (:status res)))))
+
+      (testing "no usage events are written (ADR 0335 removed live usage writes)"
+        (is (empty? (usage/load-events))
+            "usage monitoring is a nongoal: no usage.edn may be produced")))))
