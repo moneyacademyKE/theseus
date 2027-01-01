@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# bd-a1d3: the witness half of the veto seam. git hands us the message file.
+set -uo pipefail
+REPO="$(git rev-parse --show-toplevel)" || exit 1
+cd "$REPO" || exit 1
+MSG_FILE="${1:-}"
+
+if [ "${THESEUS_SKIP_COMMIT_GATE:-0}" = "1" ]; then
+  echo "commit-gate: SKIPPED by THESEUS_SKIP_COMMIT_GATE=1 -- say so in the witness" >&2
+  exit 0
+fi
+
+bb commit-gate --message-file "$MSG_FILE" || {
+  echo "commit-gate: BLOCKED. A bug-fix commit must cite a bead whose witness" >&2
+  echo "carries revert-to-red evidence (code-standards.md 15 made mechanical)." >&2
+  echo "  land the RED replay, complete the bead with a typed :observed witness," >&2
+  echo "  then commit. Bypass on purpose: THESEUS_SKIP_COMMIT_GATE=1 git commit ..." >&2
+  exit 1
+}
+exit 0

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# bd-a1d3: the deterministic pre-commit half of the veto seam.
+# Wired by `git config core.hooksPath .githooks` (idempotent: bb hooks:install).
+#
+# Why two hooks at one seam: pre-commit runs BEFORE the message exists, so it
+# can only police the tree -- which is exactly the roster gate. The witness gate
+# needs the message, so it lives in .githooks/commit-msg. One seam (core.hooksPath),
+# two deterministic gates, no judgment calls.
+set -uo pipefail
+REPO="$(git rev-parse --show-toplevel)" || exit 1
+cd "$REPO" || exit 1
+
+if [ "${THESEUS_SKIP_COMMIT_GATE:-0}" = "1" ]; then
+  echo "commit-gate: SKIPPED by THESEUS_SKIP_COMMIT_GATE=1 -- say so in the witness" >&2
+  exit 0
+fi
+
+bb commit-gate --skip-witness || {
+  echo "commit-gate: BLOCKED at the roster gate (bd-a1d3)." >&2
+  echo "  register the suite in test/bb_agent/unit_runner.clj (once, both doors)," >&2
+  echo "  or bypass on purpose: THESEUS_SKIP_COMMIT_GATE=1 git commit ..." >&2
+  exit 1
+}
+exit 0

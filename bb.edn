@@ -146,6 +146,16 @@
      test-roster {:doc "Which test namespaces does any runner actually name? Assigned-vs-executed: a suite no run-tests call names is invisible to every gate while the suite beside it is green. Report-only, never edits bb.edn. Usage: bb test-roster [repo-root]"
                    :requires ([bb-agent.test-roster :as tr])
                    :task (System/exit (tr/-main *command-line-args*))}
+     commit-gate {:doc "Pre-commit veto gates (bd-a1d3): a bug-fix commit must cite a bead whose witness carries revert-to-red evidence, and the test roster must be honestly registered. Usage: bb commit-gate [--repo ROOT] [--message MSG | --message-file PATH] [--skip-witness] [--review-file PATH]"
+                  :requires ([bb-agent.commit-gate :as cg])
+                  :task (apply cg/-main *command-line-args*)}
+     pass-veto {:doc "Print a fresh-context PASS/VETO brief carrying explicit veto_conditions (bd-a1d3). Usage: bb pass-veto <task...>"
+                :requires ([bb-agent.pass-veto :as pv])
+                :task (apply pv/-main *command-line-args*)}
+     hooks:install {:doc "Wire the repo-owned veto seam: git config core.hooksPath .githooks (bd-a1d3). Idempotent."
+                    :task (do (shell "git" "config" "core.hooksPath" ".githooks")
+                              (shell "chmod" "+x" ".githooks/pre-commit" ".githooks/commit-msg")
+                              (println "core.hooksPath =" (:out (shell {:out :string} "git" "config" "--get" "core.hooksPath"))))}
      test {:doc "Run all registered tests."
          :depends [test:e2e:all]}
    test:fast {:doc "Run lint, restart checkpoint, and operator surface unit tests in an isolated home."
