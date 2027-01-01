@@ -383,6 +383,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0360 — Wave 21 Native Blood `libblood_progress_guard.dylib` FFI Engine (31st Native Engine, Authored by Theseus, `v2.171.0`)](adr/0360-v2-171-0-blood-progress-guard-thirty-one-engines.md)
 - [ADR 0361 — Wave 22 Native Blood `libblood_archetypes.dylib` FFI Engine (32nd Native Engine, Authored by Theseus, `v2.172.0`)](adr/0361-v2-172-0-blood-archetypes-thirty-two-engines.md)
 - [ADR 0362 — Wave 23 Native Blood `libblood_policy_secrets.dylib` FFI Engine (33rd Native Engine, Authored by Theseus, `v2.173.0`)](adr/0362-v2-173-0-blood-policy-secrets-thirty-three-engines.md)
+- [ADR 0363 — Wave 24 Native Blood `libblood_preflight.dylib` FFI Engine (34th Native Engine, Authored by Theseus, `v2.174.0`)](adr/0363-v2-174-0-blood-preflight-thirty-four-engines.md)
 
 
 ## Active Subsystems & Audits

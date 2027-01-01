@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.174.0 - 2027-01-02
+
+### Added — Wave 24 In-Process Blood `--cdylib` Fleet (34 Native Engines, Authored by Theseus): `preflight` (ADR 0363)
+
+- **`libblood_preflight.dylib` in-process FFI (`blood_preflight.clj`, `preflight.clj`, `blood_preflight_test.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-preflight` (`--release --emit cdylib`, `118,373` bytes arm64, `16/16` Blood tests with redactor-immune `cat2` fixtures, `0` lint findings) exporting zero-heap `@budget(max_heap_allocs: 0)` `blood_preflight_mask` (packed-`u64` bitmask covering all 8 `:credential` + 3 `:personal-data` rules + bit-63 non-ASCII abstention).
+- **Native-first deliverable scanner (`preflight.clj`):** Preserved `scan-text-clj`; `mask == 0` skips `str/split-lines` and all 11 × N regexes completely; non-zero masks scan ONLY the bit-matched rules for exact line numbers and masked snippets (`the-rule-table-does-not-match-its-own-source` preserved).
+- **Measured speedup (200 steady-state calls on 20 KB markdown reports):** **`27.81×` faster** on clean reports (`37.68 ms` vs `1,047.72 ms`), **`6.13×` faster** with 1 `/Users/` path (`170.57 ms` vs `1,045.66 ms`), and **`6.08×` faster** with 1 credential hit (`170.97 ms` vs `1,038.97 ms`), `parity=true` on all 3.
+- **Verification & roster:** `clj-kondo` `0` errors / `0` warnings; `34` tests / `355` assertions (`0` failures, `0` errors across `blood-preflight-test` and `preflight-test`); rostered `blood-preflight-test` in `unit_runner.clj` — **34 in-process native Blood engines live**.
+
 ## v2.173.0 - 2027-01-01
 
 ### Added — Wave 23 In-Process Blood `--cdylib` Fleet (33 Native Engines, Authored by Theseus): `policy_secrets` (ADR 0362)

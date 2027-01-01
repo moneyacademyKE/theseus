@@ -34,6 +34,7 @@
    is the same shape as our 2026-10-16 `verified-empty?` fix, so no change
    was needed here."
   (:require [babashka.fs :as fs]
+            [bb-agent.blood-preflight :as blood-preflight]
             [bb-agent.preflight-outbound :as outbound]
             [clojure.string :as str]))
 
@@ -156,9 +157,13 @@
   (let [n (count s)]
     (str (subs s 0 (min 4 n)) "…" (max 0 (- n 4)) "-char, masked")))
 
-(defn- scan-text
-  "Findings for one blob of text. Pure: text in, data out."
-  [text file]
+(defn- scan-lines
+  "Line-by-line match over an explicit rule set. Text in, findings out.
+
+   Split out of `scan-text-clj` so the native path can hand it a REDUCED rule
+   set (only the rules the native engine says can fire) without duplicating
+   the finding shape. No rule literal lives here — the tables are data."
+  [text file credential personal]
   (let [lines (str/split-lines text)
         scan-rules (fn [rules kind severity]
                      (for [[li line] (map-indexed vector lines)
@@ -168,8 +173,51 @@
                            :when m]
                        {:file file :line (inc li) :rule name :kind kind
                         :severity severity :text (mask m) :masked (mask m)}))]
-    (concat (scan-rules credential-rules :credential :block)
-            (scan-rules personal-data-rules :personal-data :warn))))
+    (concat (scan-rules credential :credential :block)
+            (scan-rules personal :personal-data :warn))))
+
+(defn- scan-text-clj
+  "Pure Clojure reference scan: every rule, every line. The ground truth the
+   native path is measured against — it never consults the native library."
+  [text file]
+  (scan-lines text file credential-rules personal-data-rules))
+
+(defn- active-credential-rules
+  "Credential rules whose native bit (0..7) is set in `mask`."
+  [mask]
+  (keep-indexed (fn [i pair]
+                  (when (not (zero? (bit-and mask (bit-shift-left 1 i))))
+                    pair))
+                credential-rules))
+
+(defn- active-personal-data-rules
+  "Personal-data rules whose native bit (8..10) is set in `mask`."
+  [mask]
+  (keep-indexed (fn [i pair]
+                  (when (not (zero? (bit-and mask (bit-shift-left 1 (+ 8 i)))))
+                    pair))
+                personal-data-rules))
+
+(defn- scan-text
+  "Findings for one blob of text. Native-first: ONE native pass decides which
+   rules can possibly fire, then only those rules are matched line-by-line in
+   Clojure so findings keep their line numbers.
+
+   The native engine returns a packed bitmask (see `bb-agent.blood-preflight`).
+   A zero mask means nothing matched — return no findings without running a
+   single regex. A non-zero mask narrows the tables to the active rules only.
+   When the native engine abstains (non-ASCII input) or is unavailable
+   (missing library), fall back to `scan-text-clj` — exact regex parity is
+   never traded for speed."
+  [text file]
+  (let [mask (blood-preflight/preflight-mask-native text)]
+    (if (integer? mask)
+      (if (zero? mask)
+        ()
+        (scan-lines text file
+                    (active-credential-rules mask)
+                    (active-personal-data-rules mask)))
+      (scan-text-clj text file))))
 
 (defn scan-file
   "Findings for one path. Fails closed: a missing file throws rather than
