@@ -12,7 +12,8 @@
    word that quoted code happens to contain. Refusals are classified by their
    subject, because \"Refused:\" alone covers everything from a protected path
    to a syntax error, and only some of those are permission failures."
-  (:require [bb-agent.recovered-failure :as recovered]
+  (:require [bb-agent.blood-tool-hints :as blood-hints]
+            [bb-agent.recovered-failure :as recovered]
             [bb-agent.brain-hints :as brain-hints]
             [clojure.string :as str]))
 
@@ -62,7 +63,7 @@
 (def ^:private permission-refusal-re
   #"(?i)\b403\b|permission denied|eacces|operation not permitted|protected secret|refused:\s*(?:protected secret|ssrf guard|untrusted|tainted)|protection tier")
 
-(defn classify-tool-failure
+(defn classify-tool-failure-clj
   "Classify a tool error string into one of the deterministic failure kinds,
    or nil when generic. Reads the tool's own words; quoted source context is
    stripped first so a snippet cannot choose the kind."
@@ -106,6 +107,16 @@
       :not-found
 
       :else nil)))
+
+(defn classify-tool-failure
+  "Classify a tool error string into one of the deterministic failure kinds,
+   or nil when generic. Prefers the native Blood engine and falls back to the
+   Clojure reference when the shared library is unavailable."
+  [text]
+  (let [kind (blood-hints/classify-native text)]
+    (if (= :bb-agent.blood-tool-hints/unavailable kind)
+      (classify-tool-failure-clj text)
+      kind)))
 
 (defn next-step-hint [kind]
   (case kind

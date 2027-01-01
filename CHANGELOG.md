@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.161.0 - 2027-01-01
+
+### Added — Wave 11 In-Process Blood `--cdylib` Fleet (24 Native Engines, Authored by Theseus): `tool_hints` (ADR 0349)
+
+- **`libblood_tool_hints.dylib` in-process FFI (`blood_tool_hints.clj`, `tool_hints.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-tool-hints` (`--release --emit cdylib`, `132K`, zero-heap packed-`u64` byte scanner) replacing `tool_hints/classify-tool-failure` across all 8 deterministic failure kinds + `nil` + quoted-context stripping — **`1.775–1.857 ms` vs `5.440 ms` Clojure (`3.1×` speedup on short messages, widening on longer inputs)**, `65` parity cases + `4` long-input truncation cases, `8/8` Blood tests, `0` lint findings.
+- **Rostered `blood-tool-hints-test` (`442/442`).**
+
 ## v2.160.0 - 2027-01-01
 
 ### Added — Wave 10 In-Process Blood `--cdylib` Fleet (23 Native Engines): `what_changed`, `edit_match`, and `skill_parse` (ADR 0348)
