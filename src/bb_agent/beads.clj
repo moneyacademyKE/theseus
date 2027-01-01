@@ -197,14 +197,19 @@
      :blocked-by blockers}))
 
 (defn ready-queue
-  "All :open beads whose dependencies are all :done, sorted by priority."
-  [ws]
-  (let [bm (:beads (load-store ws))]
-    (->> (vals bm)
-         (filter (fn [b]
-                   (and (= :open (:status b))
-                        (every? #(= :done (get-in bm [% :status])) (:depends-on b)))))
-         sort-beads)))
+  "Beads ready to work: every :open bead whose dependencies are all :done,
+   plus every :in-progress bead whose lease has expired -- the same lapse
+   claim-bead! tolerates. An expired lease used to make a bead invisible to
+   every ready surface while it stayed claimable. Read-only: it reports, it
+   does not reclaim."
+  ([ws] (ready-queue ws {}))
+  ([ws {:keys [now-ms] :or {now-ms (System/currentTimeMillis)}}]
+   (let [bm (:beads (load-store ws))]
+     (->> (vals bm)
+          (filter (fn [b]
+                    (and (claim/ready-eligible? b now-ms)
+                         (every? #(= :done (get-in bm [% :status])) (:depends-on b)))))
+          sort-beads))))
 
 
 
@@ -325,11 +330,8 @@
      (mutate!
       ws
       (fn [store]
-        (let [b (get-in store [:beads (str id)])
-              active-lease? (and (:lease-until-ms b) (< now-ms (long (:lease-until-ms b))))]
-          (if (and b
-                   (or (= :open (:status b))
-                       (and (= :in-progress (:status b)) (not active-lease?))))
+        (let [b (get-in store [:beads (str id)])]
+          (if (and b (claim/claimable? b now-ms))
             (let [b* (assoc b
                             :status :in-progress
                             :claimed-by worker

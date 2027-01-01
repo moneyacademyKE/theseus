@@ -339,6 +339,35 @@
            (ledger/commit-subject store {:beads (dissoc (:beads store) "bd-a")})))
     (is (nil? (ledger/commit-subject store store)) "no change, no subject, no commit")))
 
+(deftest ready-queue-surfaces-expired-lease-work-but-not-live-leases
+  (let [ws (temp-dir)
+        now (System/currentTimeMillis)]
+    (try
+      (beads/add-bead! ws {:id "bd-open" :title "Open work"})
+      (beads/add-bead! ws {:id "bd-live" :title "Leased, lease live"})
+      (beads/add-bead! ws {:id "bd-stale" :title "Leased, lease expired"})
+      (beads/add-bead! ws {:id "bd-nolease" :title "In progress, no lease"})
+      (beads/claim-bead! ws "bd-live" "worker-a" {:ttl-ms 5000 :now-ms now})
+      (beads/claim-bead! ws "bd-stale" "worker-b" {:ttl-ms 5000 :now-ms (- now 6000)})
+      (beads/update-bead! ws "bd-nolease" {:status :in-progress :lease-until-ms nil})
+      (let [before (beads/load-store ws)]
+        (is (= ["bd-open" "bd-stale"] (mapv :id (beads/ready-queue ws)))
+            "an expired lease puts the bead back on every ready surface")
+        (is (= ["bd-open" "bd-stale"] (mapv :id (beads/ready-queue ws {:now-ms now})))
+            "and the explicit clock says the same thing")
+        (is (= before (beads/load-store ws))
+            "reading the queue writes nothing to the store")
+        (is (= :in-progress (get-in (beads/load-store ws) [:beads "bd-stale" :status]))
+            "the bead is still in progress: ready-queue reports, it does not reclaim"))
+      (is (not (some #{"bd-live"} (map :id (beads/ready-queue ws))))
+          "a live lease stays off the ready queue")
+      (is (not (some #{"bd-nolease"} (map :id (beads/ready-queue ws))))
+          "an in-progress bead with no lease is not ready")
+      (is (some #{"bd-live"} (map :id (beads/ready-queue ws {:now-ms (+ now 6000)})))
+          "once that lease expires the bead returns to the queue")
+      (finally
+        (fs/delete-tree ws)))))
+
 (deftest ledger-custody-commits-only-its-own-file
   (let [ws (git-init-ws (temp-dir))]
     (try

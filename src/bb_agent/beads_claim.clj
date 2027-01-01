@@ -209,3 +209,26 @@
         (comp (filter observed-claim?)
               (map (fn [c] {:command (:command c) :exit (:exit c) :citations (citations c)})))
         (claims witness)))
+
+(defn expired-lease?
+  "True when a bead's in-progress lease has lapsed at `now-ms`."
+  [b now-ms]
+  (and (= :in-progress (:status b))
+       (some? (:lease-until-ms b))
+       (>= (long now-ms) (long (:lease-until-ms b)))))
+
+(defn ready-eligible?
+  "True when a bead may be worked right now: :open, or :in-progress whose
+   lease expired. A lease-less :in-progress bead is claimable but NOT ready --
+   it is an anomaly, not a queue entry."
+  [b now-ms]
+  (or (= :open (:status b)) (expired-lease? b now-ms)))
+
+(defn claimable?
+  "True when claim-bead! would let a worker take `b`: :open, or :in-progress
+   whose lease is absent or lapsed."
+  [b now-ms]
+  (or (= :open (:status b))
+      (and (= :in-progress (:status b))
+           (or (nil? (:lease-until-ms b))
+               (>= (long now-ms) (long (:lease-until-ms b)))))))
