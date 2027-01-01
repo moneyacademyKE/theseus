@@ -175,6 +175,21 @@
       (is (not (str/includes? (:hint qualified) "is not a Code Mode helper in this build"))
           "a namespace-qualified symbol must not be labelled a helper rejection"))))
 
+(deftest out-of-bounds-slices-name-their-own-remedy
+  (testing "a fixed-offset substring overrun names the clamp helper instead of staying bare"
+    (let [expl (workflow/explain-eval-error
+                 "Range [0, 300) out of bounds for length 0")]
+      (is (= :eval/out-of-bounds (:error/kind expl)))
+      (is (str/includes? (:hint expl) "(clip s n)"))
+      (is (str/includes? (:hint expl) "clamps"))))
+  (testing "the class survives a different offset and length"
+    (let [expl (workflow/explain-eval-error
+                 "Range [0, 2200) out of bounds for length 52")]
+      (is (= :eval/out-of-bounds (:error/kind expl)))
+      (is (str/includes? (:hint expl) "(clip s n)"))))
+  (testing "an unrelated failure is not padded with a guess"
+    (is (nil? (workflow/explain-eval-error "boom")))))
+
 
 
 

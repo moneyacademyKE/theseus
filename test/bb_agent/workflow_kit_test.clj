@@ -102,3 +102,21 @@
           (remove-ns (symbol test-ns))
           (fs/delete-tree tmp-cwd)
           (fs/delete-tree tmp-ext))))))
+
+(deftest clip-clamps-instead-of-throwing-out-of-bounds
+  (let [[kit _] (capture-kit)
+        clip (get kit 'clip)]
+    (is (fn? clip)
+        "clip must be bound in the kit so a script never needs a raw fixed-offset subs")
+    (is (= "" (clip "" 300))
+        "the exact crash shape: empty output sliced with a fixed 300 cap")
+    (is (= "" (clip nil 300)))
+    (is (= "abc" (clip "abc" 300)))
+    (is (= "abc" (clip "abc" 0 300)))
+    (is (= "bc" (clip "abc" 1 3)))
+    (is (= "" (clip "abc" 5 9))
+        "a window that starts past the end yields an empty string, never an exception")
+    (is (= "" (clip "abc" 2 1))
+        "a reversed window yields an empty string, never an exception")
+    (is (= "ab" (clip "abc" -5 2))
+        "a negative start clamps to zero")))

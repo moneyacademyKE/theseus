@@ -119,6 +119,18 @@
                     (str "is not a Code Mode helper in this build. Do not retry the remembered name or invent a "
                          "variant: bound now: " (roster-text roster) ".")))})))
 
+(defn- explain-out-of-bounds
+  "Classify a substring window that ran past the end of its string. The raw
+   message names the range and the length but never the fix, so a script that
+   slices empty tool output burns a whole round rediscovering the same fact.
+   Returns nil when the text is not this class."
+  [txt]
+  (when (re-find #"Range \[\d+, \d+\) out of bounds for length \d+" txt)
+    {:error/kind :eval/out-of-bounds
+     :hint (str "A substring window ran past the end of the string. Use `(clip s n)` or "
+                "`(clip s start end)`, which clamps the window to the string length instead of "
+                "throwing: empty tool output has length 0, not an error.")}))
+
 (defn- explain-arity
   "Classify an arity rejection. The raw text says how many args arrived and never which
   arities are accepted, which leaves the caller guessing. Returns nil when the text is not
@@ -142,7 +154,8 @@
   ([raw-err roster]
    (when-let [txt (some-> (str raw-err) not-empty)]
      (or (explain-unbound-symbol txt roster)
-         (explain-arity txt)))))
+         (explain-arity txt)
+         (explain-out-of-bounds txt)))))
 
 (defn effective-timeout-ms
   "Compute the bounded wall-clock timeout (ms) for `run-workflow!`.

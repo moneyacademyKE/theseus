@@ -100,6 +100,34 @@
         (.interrupt th)
         (throw e)))))
 
+(defn- clip-index
+  "Coerce a clip bound to an integer, falling back to `fallback` when the value
+   is not a usable number."
+  [x fallback]
+  (cond
+    (number? x) (long x)
+    (string? x) (or (parse-long (str/trim x)) fallback)
+    :else fallback))
+
+(defn clip
+  "Clamp a substring window to the string length instead of throwing
+   `Range [start, end) out of bounds for length N`.
+
+   Every fixed-offset `(subs s 0 N)` in a workflow script is a crash waiting for
+   empty tool output: an empty result has length 0, so the slice throws and the
+   whole round is lost. `(clip s n)` and `(clip s start end)` return the clamped
+   window instead, and treat a nil/blank input as the empty string."
+  ([s n]
+   (let [t (str (or s ""))
+         len (count t)]
+     (subs t 0 (max 0 (min len (clip-index n len))))))
+  ([s start end]
+   (let [t (str (or s ""))
+         len (count t)
+         lo (max 0 (min len (clip-index start 0)))
+         hi (max lo (min len (clip-index end len)))]
+     (subs t lo hi))))
+
 (defn build-kit-bindings
   "Build extended CodeGraph/outline/test/search-and-read SCI bindings."
   [{:keys [cfg call-tool-fn parallel-fn inner-calls check-delimiters-fn]}]
@@ -164,6 +192,7 @@
                                       {:path (str p) :ok? (nil? err) :error err})))
                                 paths))]
     {'changed-files changed-files-fn
+     'clip clip
      'file-outline file-outline
      'read-range read-range-fn
      'test-file test-file-fn
