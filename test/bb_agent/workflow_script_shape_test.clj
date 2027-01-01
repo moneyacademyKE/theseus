@@ -166,4 +166,15 @@
     (is (nil? (workflow/explain-eval-error "" '[args])))
     (is (nil? (workflow/explain-eval-error nil '[args])))))
 
+(deftest namespace-qualified-symbols-are-not-helper-rejections
+  (testing "a namespace-qualified symbol is not labelled a Code Mode helper rejection"
+    (let [qualified (workflow/explain-eval-error "Unable to resolve symbol: k/instrument-path"
+                                                 '[args cwd log sh-argv])]
+      (is (= :eval/unbound-symbol (:error/kind qualified)))
+      (is (str/includes? (:hint qualified) "namespace-qualified"))
+      (is (not (str/includes? (:hint qualified) "is not a Code Mode helper in this build"))
+          "a namespace-qualified symbol must not be labelled a helper rejection"))))
+
+
+
 
