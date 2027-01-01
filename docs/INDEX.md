@@ -372,6 +372,7 @@ Only active, factually accurate documentation for the current codebase is indexe
 - [ADR 0349 — Wave 11 In-Process Blood `--cdylib` Fleet (24 Native Engines, Authored by Theseus): `tool_hints` (`v2.161.0`)](adr/0349-v2-161-0-blood-cdylib-wave11-tool-hints.md)
 - [ADR 0350 — Wave 12 In-Process Blood `--cdylib` Fleet (25-Engine Milestone, Authored by Theseus): `taste_scope` (`v2.162.0`)](adr/0350-v2-162-0-blood-cdylib-wave12-taste-scope-twenty-five-engines.md)
 - [ADR 0351 — Wave 13 In-Process Blood `--cdylib` Fleet (26 Engines, Zero New Dependencies): `sig_norm` (`v2.163.0`)](adr/0351-v2-163-0-blood-cdylib-wave13-sig-norm-twenty-six-engines.md)
+- [ADR 0352 — Wave 14 In-Process Blood `--cdylib` Fleet (27 Engines, Zero New Dependencies): `turn_guard` (`v2.164.0`)](adr/0352-v2-164-0-blood-cdylib-wave14-turn-guard-twenty-seven-engines.md)
 
 
 ## Active Subsystems & Audits

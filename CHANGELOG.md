@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added — Wave 14 In-Process Blood `--cdylib` Fleet (27 Engines, Zero New Dependencies): `turn_guard` (ADR 0352)
+
+- **`libblood_turn_guard.dylib` in-process FFI (`blood_turn_guard.clj`, `doom_loop.clj`).** Zero-heap `@budget(max_heap_allocs: 0)` packed-`u64` class code in `/Users/moe/blood-turn-guard` (`main.blood` `230` LOC, `--release --emit cdylib`, `134,874` bytes, sha256 `bb0b641f…`) replacing `doom_loop/inert-class` — the eight ordered rejection shapes (`:syntax` `:script-shape` `:sandbox` `:codemode` `:edit-shape` `:argv` `:eval` `:inert`) reproduced as one allocation-free byte scan, including the three case-SENSITIVE needles the reference probes verbatim (`:script`, `requires :path`, `sh-argv`) and group order (`delimiter` beats `unable to resolve`). Code `63` is the scanner's own deferral signal, so any non-ASCII byte falls back to the Clojure path instead of guessing about Unicode case folding. `9/9` Blood tests, `10` tests / `175` assertions over a `39`-row parity corpus, `bb lint` `0` errors / `0` warnings, full suite **`2332` tests / `16867` assertions, `0` failures, `0` errors**. The pure-Clojure body is preserved verbatim as `inert-class-clj`; `inert-class` tries native and falls back on the `:bb-agent.blood-turn-guard/unavailable` sentinel (which is itself a keyword, so the dispatch excludes it explicitly).
+- **Measured honestly: this engine is SLOWER than the Clojure it replaces — `0.26×`** (`2.15 µs/call` vs `0.57 µs/call`, 500 warm calls: `1072.8 µs` vs `283.5 µs`). The reference is eight `str/includes?` probes on a short string; the native call pays an FFI transition, an arena allocation, a byte copy and two runtime calls. It clears the fleet's sub-millisecond crossover rule in the wrong direction. Parity is exact and the fallback is intact, so nothing regresses in correctness — but this wave buys zero latency and is filed as fleet uniformity, not speedup.
+- **Rostered `blood-turn-guard-test` (`2332` tests / `16867` assertions).**
+
 ## v2.163.0 - 2027-01-01
 
 ### Added — Wave 13 In-Process Blood `--cdylib` Fleet (26 Engines, Zero New Dependencies): `sig_norm` (ADR 0351)

@@ -16,6 +16,7 @@
    of strategy advice. Halting a whole turn on the third malformed `run_workflow`
    threw away verified edits and taught the model nothing."
   (:require [bb-agent.action-receipts :as receipts]
+            [bb-agent.blood-turn-guard :as blood-turn-guard]
             [clojure.string :as str]))
 
 (def default-nudge-at 2)
@@ -79,10 +80,11 @@
        (or (false? (:executed? r))
            (and (integer? (:tool-calls r)) (zero? (long (:tool-calls r)))))))
 
-(defn- inert-class
-  "Coarse shape of an inert rejection. Keying the streak by CLASS instead of the
-   exact normalized hash lets differently-worded rejections of the same mistake
-   accumulate one streak rather than hiding in fresh signatures."
+(defn- inert-class-clj
+  "Pure-Clojure coarse shape of an inert rejection. Keying the streak by CLASS
+   instead of the exact normalized hash lets differently-worded rejections of the
+   same mistake accumulate one streak rather than hiding in fresh signatures.
+   This is the reference implementation and the native fallback."
   [r]
   (let [m (str (or (:error/message r) "") " " (or (:stderr r) ""))
         l (str/lower-case m)]
@@ -122,6 +124,22 @@
       :eval
 
       :else :inert)))
+
+(defn- inert-class
+  "Classify an inert rejection. Runs the zero-heap native Blood scanner when
+   `libblood_turn_guard` is installed and falls back to `inert-class-clj`
+   (identical verdicts) when it is not, or when the message carries a non-ASCII
+   byte: `str/lower-case` folds Unicode and the ASCII-only scanner cannot promise
+   parity there, so the scanner defers rather than guessing."
+  [r]
+  (let [m (str (or (:error/message r) "") " " (or (:stderr r) ""))
+        native (try (blood-turn-guard/inert-class-native m)
+                    (catch Throwable _ blood-turn-guard/unavailable))]
+    ;; ::unavailable is ITSELF a keyword, so the sentinel has to be excluded
+    ;; explicitly or the wired path would hand back a "class" that is not one.
+    (if (and (keyword? native) (not= native blood-turn-guard/unavailable))
+      native
+      (inert-class-clj r))))
 
 (defn- nudge-message [fkey streak]
   (str "[System: Doom-loop warning — " streak " consecutive tool calls hit the same failure signature ("

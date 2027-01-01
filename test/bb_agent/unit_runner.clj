@@ -117,6 +117,7 @@
             [bb-agent.call-memo-test]
             [bb-agent.instagram-watch-test]
             [bb-agent.blood-sig-norm-test]
+            [bb-agent.blood-turn-guard-test]
             [bb-agent.read-state-test]
             [bb-agent.read-arg-keys-test]
             [bb-agent.bash-failure-test]
@@ -520,6 +521,7 @@
                      'bb-agent.call-memo-test
                      'bb-agent.instagram-watch-test
                      'bb-agent.blood-sig-norm-test
+                     'bb-agent.blood-turn-guard-test
                      'bb-agent.read-state-test
                      'bb-agent.read-arg-keys-test
                      'bb-agent.bash-failure-test
