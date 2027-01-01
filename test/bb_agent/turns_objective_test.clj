@@ -18,3 +18,13 @@
     (is (zero? exit) (str out err))
     (is (str/includes? out "rounds/turn"))
     (is (str/includes? out "fitness"))))
+
+(deftest ruler-names-the-unclassified-buckets
+  (testing "script-shape failures are no longer hidden in :other"
+    (let [{:keys [out err]} (sh/sh "bb" "scripts/turns_objective.bb" "--selftest")]
+      (is (str/includes? out "SELFTEST OK") (str out err))))
+  (testing "the selftest asserts the new buckets exist"
+    (let [src (slurp "scripts/turns_objective.bb")]
+      (is (str/includes? src ":script-shape"))
+      (is (str/includes? src ":shell-failure")))))
+

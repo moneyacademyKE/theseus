@@ -41,6 +41,9 @@
 (def ^:private not-fully-read-re #"(?i)not been read in full|read in full|fully.?read|must read the file first")
 (def ^:private repeat-guard-re #"(?i)loop guard|identical repeat|repeating the same|no new information|already (?:run|executed|tried)")
 (def ^:private plan-step-re #"(?i)step_id|in_progress step to advance|batch_update entry")
+(def ^:private script-shape-re
+  #"(?i)class java\.lang\.(NullPointerException|ClassCastException)|cannot be cast to|requires a non-empty :script|Tool failed: \(\)|Unclosed|EOF while reading")
+(def ^:private shell-failure-re #"(?i)^Shell command failed")
 
 (defn waste-class
   "Bucket one failed round into the class a seam can actually act on."
@@ -55,6 +58,8 @@
       (re-find not-fully-read-re m) :not-fully-read
       (re-find repeat-guard-re m) :repeat-guard
       (re-find plan-step-re m) :plan-step-id
+      (re-find script-shape-re m) :script-shape
+      (re-find shell-failure-re m) :shell-failure
       (re-find edit-re m) :edit-shape
       (re-find delim-re m) :delimiter
       (and (= "run_workflow" tool) (re-find script-re m)) :script-api
@@ -147,6 +152,9 @@
    ["run_workflow" "Mismatched delimiter ')' at line 3, col 1" :delimiter]
    ["edit_file" "Refused: invalid Clojure syntax after edit: Extra closing ')' at line 98, col 52" :delimiter]
    ["run_workflow" "Unable to resolve symbol: args/e1" :script-api]
+   ["run_workflow" "class java.lang.NullPointerException" :script-shape]
+   ["run_workflow" "run_workflow requires a non-empty :script" :script-shape]
+   ["shell" "Shell command failed" :shell-failure]
    ["shell" "command not found: frobnicate" :other]])
 
 (defn- selftest-waste-buckets []
