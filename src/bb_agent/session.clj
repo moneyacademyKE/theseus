@@ -456,14 +456,35 @@
 (defn compact-session-file!
   "Idempotently archive uncompacted older turns of `session-id` beyond `keep-full`
    (default 5) via O(delta) append-only state/sessions/archive/<id>.edn.jsonl and
-   slim them in the hot session file."
+   slim them in the hot session file.
+
+   ONE locked read-modify-write (bd-4efa). Before this, append-turn! ran
+   compact-session-file! AFTER atomic-mutate-session! had released the lock, then
+   rebuilt the whole file from a snapshot taken through the unlocked,
+   mtime+size-cached load-turns and wrote it back with save-turns!, whose
+   constantly function discards whatever the re-read finds. Any turn append-turn!
+   published inside that window left the hot file and never reached the archive
+   either: gone from both, with no recovery path. That is the v187 flake, and in
+   production any cron or auto-resume append racing the poller on a session past
+   auto-slim-uncompacted-threshold turns.
+
+   Only the *-locked! helpers may run in here: with-session-lock is reentrant for
+   its JVM lock, but aio/with-file-lock takes a fresh FileChannel, so re-entering
+   it through load-turns, save-turns! or atomic-mutate-session! would block on an
+   overlapping file lock.
+
+   The archive append deliberately PRECEDES the hot rewrite. Crashing between the
+   two duplicates an archived turn, which merge-by-start collapses, instead of
+   destroying one — the failure being fixed here."
   ([session-id] (compact-session-file! session-id {}))
   ([session-id {:keys [keep-full] :or {keep-full 5}}]
-   (let [p (session-file session-id)]
-     (if-not (fs/regular-file? p)
-       {:compacted? false :before-bytes 0 :after-bytes 0}
-       (let [before (fs/size p)
-             turns (load-turns session-id)
+   (with-session-lock session-id
+     (fn []
+       (let [p (session-file session-id)]
+         (if-not (fs/regular-file? p)
+           {:compacted? false :before-bytes 0 :after-bytes 0}
+           (let [before (fs/size p)
+                 turns (read-turns-or-recover-locked! p)
              n (count turns)
              keep-n (max 1 (long keep-full))]
          (if (<= n keep-n)
@@ -475,14 +496,16 @@
              (if (empty? fresh-old)
                {:compacted? false :before-bytes before :after-bytes before :archived-turns 0}
                (let [arch-dir (fs/path (fs/parent p) "archive")
-                     arch-file (fs/path arch-dir (str (safe-session-id session-id) ".edn.jsonl"))]
+                     arch-file (fs/path arch-dir (str (safe-session-id session-id) ".edn.jsonl"))
+                     updated (into (mapv slim-old-turn old-turns) hot-turns)]
                  (append-edn-jsonl! arch-file fresh-old)
-                 (save-turns! session-id (into (mapv slim-old-turn old-turns) hot-turns))
+                 (write-private-file! p (publishable-payload updated))
+                 (swap! turns-file-cache dissoc (str p))
                  {:compacted? true
                   :session-id session-id
                   :archived-turns (count fresh-old)
                   :before-bytes before
-                  :after-bytes (fs/size p)})))))))))
+                  :after-bytes (fs/size p)})))))))))))
 
 (def ^:private metadata-file-cache
   "Bounded per-file (mtime, size) cache for session metadata EDN maps (ADR 0116).

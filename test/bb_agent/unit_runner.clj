@@ -262,6 +262,7 @@
             [bb-agent.v185-repo-map-and-security-fastpaths-test]
             [bb-agent.v186-git-log-tool-test]
             [bb-agent.v187-session-atomic-and-tail-recovery-test]
+            [bb-agent.session-compact-append-race-test]
             [bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test]
             [bb-agent.v189-redact-and-token-estimate-fastpaths-test]
             [bb-agent.v190-repo-map-file-outline-test]
@@ -643,6 +644,7 @@
                      'bb-agent.v184-ide-launchagent-and-git-guards-test
                      'bb-agent.v185-repo-map-and-security-fastpaths-test
                      'bb-agent.v186-git-log-tool-test
+                     'bb-agent.session-compact-append-race-test
                      'bb-agent.v187-session-atomic-and-tail-recovery-test
                      'bb-agent.v188-shell-pipe-interpreters-and-redirect-guards-test
                      'bb-agent.v189-redact-and-token-estimate-fastpaths-test
