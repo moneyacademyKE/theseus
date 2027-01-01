@@ -509,6 +509,45 @@
       (str/replace "/" ".")
       (str/replace "_" "-")))
 
+(defn edit-many-preflight
+  "Validate a whole `edit-many` batch BEFORE any edit fires.
+
+   Why: a botched upstream `args` lookup (string keys read from a keyword-keyed map)
+   turned 12 entries into `{:path p :old nil :new nil}` and burned a whole turn on 12
+   doomed `edit_file` calls. One malformed entry now fails the batch up front, naming
+   the index, before a single write."
+  [edits]
+  (when-not (sequential? edits)
+    (throw (ex-info "edit-many requires a sequential collection of edit maps."
+                    {:edit-many/value edits})))
+  (doseq [[idx entry] (map-indexed vector edits)]
+    (when-not (map? entry)
+      (throw (ex-info (str "edit-many entry " idx " is not a map.")
+                      {:edit-many/index idx :edit-many/entry entry})))
+    (let [blank? (fn [v] (or (nil? v) (and (string? v) (str/blank? v))))
+          p (:path entry)]
+      (when (blank? p)
+        (throw (ex-info (str "edit-many entry " idx
+                             " has no :path — every entry needs the file it edits.")
+                        {:edit-many/index idx :edit-many/keys (set (keys entry))})))
+      (let [usable? (some (fn [[a b]] (and (not (blank? (get entry a)))
+                                           (not (blank? (get entry b)))))
+                          [[:old_text :new_text] [:old :new]])
+            overwrite? (contains? entry :content)
+            multi? (seq (:edits entry))]
+        (when-not (or usable? overwrite? multi?)
+          (throw (ex-info
+                  (str "edit-many entry " idx " (" p ") has no usable span: pass "
+                       ":old/:new (or :old_text/:new_text) with non-blank values, "
+                       "or :content to overwrite. Got old=" (pr-str (:old entry))
+                       " new=" (pr-str (:new entry))
+                       " keys=" (pr-str (vec (sort (map name (keys entry)))))
+                       ". Nothing was written.")
+                  {:edit-many/index idx
+                   :edit-many/path p
+                   :edit-many/keys (set (keys entry))}))))))
+  edits)
+
 (defn build-bindings
   "Build the Turbo Code Mode + CodeGraph SCI bindings map for one workflow run."
   [{:keys [cfg call-tool-fn parallel-fn check-cancel! inner-calls]}]
@@ -570,7 +609,7 @@
                                (check-cancel!)
                                (call-tool-fn "edit_file"
                                              {:files (mapv #(if (map? %) % {}) chunk)}))
-                             (partition-all 12 edits)))
+                             (partition-all 12 (edit-many-preflight edits))))
         inspect-repo-fn (fn inspect-repo-fn
                           ([] (inspect-repo-fn (:cwd cfg)))
                           ([dir]
