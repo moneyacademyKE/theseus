@@ -8,6 +8,7 @@
    rule: accrete and relax, never break published names."
   (:require [babashka.fs :as fs]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.blood-archetypes :as blood-archetypes]
             [bb-agent.config :as config]
             [clojure.string :as str]))
 
@@ -250,12 +251,13 @@
         (str/replace #"(?m)^\[Earlier edit[^\n]*\]\s*\n?" "")
         str/trim)))
 
-(defn infer-archetype
-  "Deterministically infer an archetype from ONLY the user's current prompt
-   (never prior group history or reply quotes) with zero LLM calls.
-   Spares tiny (< 4 word) conversational messages and skips `:read-only?`
-   archetypes when the user's message has explicit action/edit intent.
-   Returns resolved archetype map (with `:id`) or nil."
+(defn infer-archetype-clj
+  "Pure Clojure reference router. Deterministically infers an archetype from
+   ONLY the user's current prompt (never prior group history or reply quotes)
+   with zero LLM calls. Spares tiny conversational messages (under three words)
+   and skips `:read-only?` archetypes when the user's message carries explicit
+   action/edit intent. Returns a resolved archetype map (with `:id`) or nil.
+   Kept as the oracle the native Blood engine is held against."
   [prompt]
   (let [clean (extract-current-user-text prompt)]
     (when (and (not (str/blank? clean))
@@ -267,6 +269,43 @@
                     (when (and spec (or (not action?) (not (:read-only? spec))))
                       spec))))
               infer-rules)))))
+
+(def ^:private native-rule-order
+  "The seven `infer-rules` in source order paired with the bitmask each owns in
+   `libblood_archetypes.dylib` (bits 0..6). Carrying the order here is what keeps
+   precedence, the `:read-only?` veto, and custom `archetypes.edn` overrides
+   identical on the native and the Clojure path."
+  [[:security-auditor blood-archetypes/bit-security]
+   [:scientific-debugger blood-archetypes/bit-debug]
+   [:spec-auditor blood-archetypes/bit-spec]
+   [:hammock-architect blood-archetypes/bit-hammock]
+   [:dependency-steward blood-archetypes/bit-dep]
+   [:dataflow-optimizer blood-archetypes/bit-dataflow]
+   [:repl-scientist blood-archetypes/bit-repl]])
+
+(defn infer-archetype
+  "Deterministically infer an archetype from ONLY the user's current prompt
+   (never prior group history or reply quotes) with zero LLM calls, resolving the
+   classifier natively in one zero-heap pass over the SAME header-stripped text
+   the reference sees (one normalizing door, never two). Spares tiny messages
+   (under three words) and skips `:read-only?` archetypes when the user's message
+   carries explicit action/edit intent. Falls back to `infer-archetype-clj`
+   whenever the native engine abstains (non-ASCII or oversized input) or is
+   unavailable (missing library, runtime trap), so the verdict is never worse than
+   the Clojure reference. Returns resolved archetype map (with `:id`) or nil."
+  [prompt]
+  (let [clean (extract-current-user-text prompt)
+        m (blood-archetypes/mask-native clean)]
+    (if (not (integer? m))
+      (infer-archetype-clj prompt)
+      (when (pos? (bit-and m blood-archetypes/bit-words))
+        (let [action? (pos? (bit-and m blood-archetypes/bit-action))]
+          (some (fn [[arch-id bit]]
+                  (when (pos? (bit-and m bit))
+                    (let [spec (resolve-archetype arch-id)]
+                      (when (and spec (or (not action?) (not (:read-only? spec))))
+                        spec))))
+                native-rule-order))))))
 
 (defn resolve-for-turn
   "Resolve the active archetype for a turn from `cfg` (`:archetype/mode`,

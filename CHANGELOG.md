@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.172.0 - 2027-01-01
+
+### Added — Wave 22 In-Process Blood `--cdylib` Fleet (32 Native Engines, Authored by Theseus): `archetypes` (ADR 0361)
+
+- **`libblood_archetypes.dylib` in-process FFI (`blood_archetypes.clj`, `archetypes.clj`, `blood_archetypes_test.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-archetypes` (`main.blood` `592` LOC, `--release --emit cdylib`, `151,510` bytes arm64, `9/9` Blood tests, `0` lint findings) exporting zero-heap `@budget(max_heap_allocs: 0)` `blood_archetypes_mask` (packed-`u64` bitmask covering all 7 intent rules, 33-branch action-intent pattern, `>= 3` word floor, and bit-63 non-ASCII / `>8192B` abstention).
+- **One normalizing door & custom-override preservation (`archetypes.clj`):** Preserved `infer-archetype-clj`, normalized Telegram group/reply headers once via `extract-current-user-text` before native dispatch (preventing non-ASCII em dashes in headers from forcing fallback), and kept `resolve-archetype` in Clojure so `<home>/archetypes.edn` custom overrides and `:read-only?` action veto behave identically.
+- **Measured speedup (500 steady-state calls):** **`1.42×` faster** on ~4 KB prose (`968.55 µs` vs `1,378.14 µs`) and **`1.17×`** on ~4 KB canary (`182.16 µs` vs `212.73 µs`); honest note: short ~45 B prompts run at `0.71×` (`13.15 µs` vs `9.38 µs`) due to the flat ~13 µs FFI floor.
+- **Verification & roster:** `clj-kondo` `0` errors / `0` warnings; `18` tests / `266` assertions (`0` failures, `0` errors across `blood-archetypes-test`, `archetypes-test`, `archetype-live-wiring-test`; `66` parity cases, `0` mismatches); rostered `blood-archetypes-test` in `unit_runner.clj` — **32 in-process native Blood `.dylib` engines live**.
+
 ## v2.171.0 - 2027-01-01
 
 ### Added — Wave 21 In-Process Blood `--cdylib` Fleet (31 Native Engines, Authored by Theseus): `progress_guard` (ADR 0360)
