@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.167.0 - 2027-01-01
+
+### Added — Wave 17 In-Process Blood `--cdylib` Fleet (28 Native Engines, Authored by Theseus): `narration_guard` (ADR 0355)
+
+- **`libblood_narration_guard.dylib` in-process FFI (`blood_narration_guard.clj`, `turn_integrity.clj`).** Authored end-to-end by Theseus (`infered-router / auto`) in `/Users/moe/blood-narration-guard` (`--release --emit cdylib`, `134,907` bytes arm64, `@budget(max_heap_allocs: 0)` zero-heap packed-`u64` bitmask) replacing the 3 regex detectors in `turn_integrity/narration-without-mutation?` (`imperative-edit-re` bit 0, `text-deliverable-re` bit 1, `fake-done-claim-re` bit 2, `1<<63` non-ASCII abstention falling back cleanly to `narration-without-mutation?-clj`).
+- **Measured speedup (500 calls each):** **`1.7×` faster** even on short prompts (`2.189 ms` vs `3.640 ms`) and **`33.6×` faster** on ~10 KB prose (`29.487 ms` vs `989.299 ms`); `91` hand-picked + `4,000` token-combinatorics parity cases (`0` disagreements), `7/7` Blood tests, `16` tests / `261` assertions (`0` failures, `0` errors), `clj-kondo` `0` errors / `0` warnings.
+- **Rostered `blood-narration-guard-test` (`unit_runner.clj`).**
+
 ## v2.166.0 - 2027-01-01
 
 ### Added — Wave 16 Native Blood `blood_sig_normalize` FFI Kernel (Authored by Theseus, ADR 0354)

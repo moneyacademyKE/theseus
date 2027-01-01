@@ -6,7 +6,8 @@
    - Silent-turn factual receipt synthesizer (truthful bulleted summary from
      executed tool receipts instead of failing a productive silent turn).
    - Two-stage interactive stall watchdog (soft pulse + hard escalation)."
-  (:require [bb-agent.recovered-failure :as recovered]
+  (:require [bb-agent.blood-narration-guard :as ng]
+            [bb-agent.recovered-failure :as recovered]
             [cheshire.core :as json]
             [clojure.string :as str]))
 
@@ -55,9 +56,8 @@
                 (not (false? (:executed? r)))))
          (:tool/results turn))))
 
-(defn narration-without-mutation?
-  "True when the prompt asked for a concrete code/file change, zero mutating
-   tools succeeded in this turn, and the assistant claimed completion in prose."
+(defn narration-without-mutation?-clj
+  "Pure Clojure reference for `narration-without-mutation?`."
   [prompt turn content]
   (let [p (str (or prompt ""))
         c (str (or content ""))]
@@ -67,6 +67,33 @@
          (boolean (re-find imperative-edit-re p))
          (not (any-mutating-tool-succeeded? turn))
          (boolean (re-find fake-done-claim-re c)))))
+
+(defn- native-narration-flag?
+  "Decide the guard from an already-computed native bitmask pair. Blank-input and
+   mutation checks stay in Clojure: only the three regexes went native."
+  [pm cm p c turn]
+  (and (not (str/blank? p))
+       (not (str/blank? c))
+       (zero? (bit-and pm ng/bit-text-deliverable))
+       (pos? (bit-and pm ng/bit-imperative-edit))
+       (not (any-mutating-tool-succeeded? turn))
+       (pos? (bit-and cm ng/bit-fake-done-claim))))
+
+(defn narration-without-mutation?
+  "True when the prompt asked for a concrete code/file change, zero mutating
+   tools succeeded in this turn, and the assistant claimed completion in prose.
+
+   Prefers the native Blood narration engine (one zero-heap pass per string);
+   falls back to the Clojure reference whenever the shared library is unusable
+   or an input holds a non-ASCII byte the native scanner abstains on."
+  [prompt turn content]
+  (let [p (str (or prompt ""))
+        c (str (or content ""))
+        pm (ng/mask p)
+        cm (ng/mask c)]
+    (if (or (= pm ::ng/unavailable) (= cm ::ng/unavailable))
+      (narration-without-mutation?-clj prompt turn content)
+      (native-narration-flag? pm cm p c turn))))
 
 (def ^:private finished-escape
   (str " If the work is genuinely done and you have already reported it, "

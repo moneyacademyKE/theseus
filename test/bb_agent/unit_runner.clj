@@ -170,6 +170,7 @@
             [bb-agent.blood-tool-hints-test]
             [bb-agent.blood-taste-scope-test]
             [bb-agent.prefetch-blood-wiring-test]
+            [bb-agent.blood-narration-guard-test]
             [bb-agent.dream-branch-test]
             [bb-agent.recovered-failure-test]
             [bb-agent.repo-map-test]
@@ -497,6 +498,7 @@
                      'bb-agent.blood-tool-hints-test
                      'bb-agent.blood-taste-scope-test
                      'bb-agent.prefetch-blood-wiring-test
+                     'bb-agent.blood-narration-guard-test
                      'bb-agent.dream-branch-test
                      'bb-agent.atomic-io-move-test
                      'bb-agent.blood-rivals-test
