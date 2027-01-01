@@ -6,6 +6,7 @@
    via `ops`)."
   (:require [bb-agent.atomic-io :as aio]
             [bb-agent.plan-progress :as progress]
+            [bb-agent.plan-verify :as plan-verify]
             [clojure.string :as str]))
 
 (def max-batch-updates 12)
@@ -43,10 +44,10 @@
 
         :else
         (let [v (when (and (string? verify-cmd) (not (str/blank? verify-cmd)))
-                  (run-verify-cmd verify-cmd cwd))]
+                  (run-verify-cmd verify-cmd cwd (:verify-timeout-ms p)))]
           (if (and v (not (:ok? v)))
             {:error (str "Verification failed (exit " (:exit v) "): "
-                         (str/trim (str (:stderr v) " " (:stdout v))))
+                         (plan-verify/failure-detail v))
              :verify v}
             (let [now (System/currentTimeMillis)
                   t-idx (long (:index target))

@@ -218,6 +218,7 @@
                    "depends_on" {:type "array" :items {:type "integer"} :description "Optional 1-based prerequisite step indices (for add_step)"}
                    "verify_cmd" {:type "string" :description "Optional shell verification command (exit 0 required to mark step done)"}
                    "verify_all_cmd" {:type "string" :description "Optional whole-plan shell verification command required before archiving (for init)"}
+                   "verify_timeout_ms" {:type "integer" :description "Optional ceiling in ms for verify_cmd / verify_all_cmd (default 600000). Raise it when the gate is the real suite: bb test:bb-agent takes ~4 min."}
                    "rollback_on_fail" {:type "boolean" :description "Auto-rollback workspace to the step's shadow checkpoint if verify_cmd fails (default false)"}
                    "reason" {:type "string" :description "Optional skip reason (for skip)"}
                    "note" {:type "string" :description "Optional completion note"}}

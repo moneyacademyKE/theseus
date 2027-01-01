@@ -11,14 +11,13 @@
    - Bounded post-restart auto-resume (`resumable-plans`, `record-resume!`, `resume-prompt`)."
   (:require [bb-agent.graph-advice :as graph-advice]
             [babashka.fs :as fs]
-            [babashka.process :as p]
             [bb-agent.atomic-io :as aio]
             [bb-agent.config :as config]
             [bb-agent.plan-batch :as plan-batch]
             [bb-agent.plan-manifest :as pm]
             [bb-agent.plan-progress :as progress]
-            [bb-agent.platform :as platform]
-            [bb-agent.session :as session]
+            [bb-agent.plan-verify :as plan-verify]
+                        [bb-agent.session :as session]
             [bb-agent.time-travel :as time-travel]
             [clojure.string :as str]))
 
@@ -114,7 +113,7 @@
 
 (defn init-plan!
   ([session-id title steps] (init-plan! session-id title steps {}))
-  ([session-id title steps {:keys [verify-all-cmd max-resumes may-touch cwd]
+  ([session-id title steps {:keys [verify-all-cmd verify-timeout-ms max-resumes may-touch cwd]
                             :or {max-resumes default-max-resumes}}]
    (let [clean-steps (->> steps (keep-indexed normalize-step)
                           (map-indexed (fn [i st] (assoc st :index (inc i)))) vec)
@@ -139,6 +138,7 @@
                          :steps clean-steps}
                   effective-verify
                   (assoc :verify-all-cmd effective-verify)
+                  verify-timeout-ms (assoc :verify-timeout-ms (max 1 (long verify-timeout-ms)))
                   (seq clean-globs) (assoc :may-touch clean-globs))]
      (aio/write-private-file! (plan-file session-id) (pr-str record))
      record)))
@@ -168,20 +168,12 @@
                      (not (progress/terminal-step? d)))))
          vec)))
 
-(defn- run-verify-cmd [cmd cwd]
-  (let [dir (if (and (string? cwd) (fs/directory? cwd)) cwd (str (config/home)))]
-    (try
-      (let [proc (p/process (platform/bash-argv cmd) {:dir dir :out :string :err :string :continue true})
-            res (deref proc 30000 ::timeout)]
-        (if (= ::timeout res)
-          (do (p/destroy-tree proc)
-              {:ok? false :exit -1 :error "verification command timed out (30s)"})
-          {:ok? (zero? (:exit res))
-           :exit (:exit res)
-           :stdout (:out res)
-           :stderr (:err res)}))
-      (catch Exception e
-        {:ok? false :exit -1 :error (or (ex-message e) (.getName (class e)))}))))
+(defn- run-verify-cmd
+  "Adapter over `plan-verify/run!` so `plan_batch` keeps its injected-ops
+   shape while the ceiling stays overridable (third arg wins, then the
+   dynamic binding, then `plan-verify/default-verify-timeout-ms`)."
+  ([cmd cwd] (run-verify-cmd cmd cwd plan-verify/*verify-timeout-ms*))
+  ([cmd cwd limit-ms] (plan-verify/run! cmd cwd limit-ms)))
 
 (defn- archive-plan-snapshot! [plan]
   (try
@@ -239,7 +231,7 @@
     (if-not (progress/all-steps-terminal? p)
       {:ok true :plan p}
       (if-let [gcmd (:verify-all-cmd p)]
-        (let [gv (run-verify-cmd gcmd cwd)]
+        (let [gv (run-verify-cmd gcmd cwd (plan-verify/timeout-ms p))]
           (if (:ok? gv)
             (let [done-p (aio/update-edn! (plan-file session-id) nil
                                           #(assoc % :status :completed
@@ -248,7 +240,7 @@
               (archive-plan-snapshot! done-p)
               {:ok true :plan done-p :verify-all gv})
             {:error (str "Whole-plan verify_all_cmd failed (exit " (:exit gv) "): "
-                         (str/trim (str (:stderr gv) " " (:stdout gv))))
+                         (plan-verify/failure-detail gv))
              :plan p
              :verify-all gv}))
         (let [done-p (aio/update-edn! (plan-file session-id) nil
@@ -276,7 +268,7 @@
         (if (seq unmet)
           {:error (str "Step " step-idx " blocked by unfinished dependency step(s): " (str/join ", " unmet))}
           (if (and (string? verify-cmd) (not (str/blank? verify-cmd)))
-            (let [v (run-verify-cmd verify-cmd cwd)]
+            (let [v (run-verify-cmd verify-cmd cwd (plan-verify/timeout-ms p))]
               (if (:ok? v)
                 (do (mark-step-done! session-id step-idx verify-cmd note)
                     (assoc (finalize-if-complete! session-id cwd) :verify v))
@@ -290,7 +282,7 @@
                                   (binding [*out* *err*] (println "[plan] auto-rollback failed:" (.getMessage e)))
                                   {:ok? false})))
                       escalate? (>= fail-count 2)]
-                  (cond-> {:error (str "Verification failed (exit " (:exit v) "): " (str/trim (str (:stderr v) " " (:stdout v))))
+                  (cond-> {:error (str "Verification failed (exit " (:exit v) "): " (plan-verify/failure-detail v))
                            :plan updated-p :verify v :fail-count fail-count :fail-history fail-history}
                     (:ok? rb) (assoc :rolled-back? true :checkpoint-id cp-id)
                     escalate? (assoc :escalate-recommended? true
@@ -405,13 +397,15 @@
 
 (defn run-plan-tool
   "Execute a `plan` tool request and return a standard tool result map."
-  [{:keys [action title steps step step_id verify_cmd verify_all_cmd note result reason rollback_on_fail depends_on updates]} cfg]
+  [{:keys [action title steps step step_id verify_cmd verify_all_cmd verify_timeout_ms
+            note result reason rollback_on_fail depends_on updates]} cfg]
   (let [sid (or (:session/id cfg) "default")
         act (str/lower-case (str/replace (str (or action "status")) "-" "_"))]
     (case act
       "init"
       (if (and (sequential? steps) (seq steps))
-        (let [p (init-plan! sid title steps {:verify-all-cmd verify_all_cmd})]
+        (let [p (init-plan! sid title steps {:verify-all-cmd verify_all_cmd
+                                              :verify-timeout-ms verify_timeout_ms})]
           (emit-plan! cfg {:status :plan/update :plan p})
           (graph-advice/advise-plan
            {:tool/name "plan" :status :ok :executed? true :plan p} (:cwd cfg) steps))
