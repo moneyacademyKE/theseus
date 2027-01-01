@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.163.0 - 2027-01-01
 
 ### Added — Wave 13 In-Process Blood `--cdylib` Fleet (26 Engines, Zero New Dependencies): `sig_norm` (ADR 0351)
 
