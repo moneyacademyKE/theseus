@@ -26,5 +26,17 @@
   (testing "the selftest asserts the new buckets exist"
     (let [src (slurp "scripts/turns_objective.bb")]
       (is (str/includes? src ":script-shape"))
-      (is (str/includes? src ":shell-failure")))))
+      (is (str/includes? src ":shell-failure"))
+      (is (str/includes? src ":subs-range"))
+      (is (str/includes? src ":arity"))
+      (is (str/includes? src ":unresolved-symbol"))
+      (is (str/includes? src ":batch-failed"))
+      (is (str/includes? src ":timeout"))
+      (is (str/includes? src ":stale-read"))
+      (is (str/includes? src ":no-op-edit"))
+      (is (str/includes? src ":plan-invalid"))
+      (is (str/includes? src ":let-shape"))
+      (is (str/includes? src ":bit-op"))
+      (is (str/includes? src ":no-impl"))
+      (is (str/includes? src ":resolve-denied")))))
 

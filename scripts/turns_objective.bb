@@ -27,7 +27,7 @@
   (str (or (:error/message res) (:denial/reason res) "")))
 
 (def ^:private lock-re #"(?i)codemode")
-(def ^:private delim-re #"(?i)unclosed|mismatched delimiter|unexpected closing|extra closing|workflow parse failed")
+(def ^:private delim-re #"(?i)unclosed|mismatched delimiter|mismatched '|unexpected closing|extra closing|workflow parse failed|invalid clojure syntax")
 (def ^:private edit-re #"(?i)requires :path|old_text|old not found|no match|must be a non-empty|anchor")
 (def ^:private script-re #"(?i)unable to resolve symbol|cannot call|no matching method|wrong number of args|sandbox denies")
 
@@ -36,14 +36,26 @@
 ;; family observed in that window; `selftest` carries a case for every one.
 (def ^:private batch-gate-re #"(?i)batch commands in ONE call|single-command shell|shell \{:commands")
 (def ^:private truncated-json-re #"(?i)malformed or truncated json|bytes arrived before the cut")
-(def ^:private repl-gate-re #"(?i)repl.?gate|substantive `?repl_eval|no successful `?repl_eval")
+(def ^:private repl-gate-re #"(?i)repl.?gate|repl-driven gate|substantive `?repl_eval|no successful `?repl_eval")
 (def ^:private alias-refusal-re #"(?i)not found in `:auto-resolve`|alias `[^`]+` not found")
 (def ^:private not-fully-read-re #"(?i)not been read in full|read in full|fully.?read|must read the file first")
 (def ^:private repeat-guard-re #"(?i)loop guard|identical repeat|repeating the same|no new information|already (?:run|executed|tried)")
 (def ^:private plan-step-re #"(?i)step_id|in_progress step to advance|batch_update entry")
 (def ^:private script-shape-re
-  #"(?i)class java\.lang\.(NullPointerException|ClassCastException)|cannot be cast to|requires a non-empty :script|Tool failed: \(\)|Unclosed|EOF while reading")
+  #"(?i)class java\.lang\.(NullPointerException|ClassCastException)|cannot be cast to|requires a non-empty :script|Tool failed: \(\)|Unclosed|EOF while reading|rejects long single-line scripts")
 (def ^:private shell-failure-re #"(?i)^Shell command failed")
+(def ^:private range-re #"(?i)Range \[\d+, \d+\) out of bounds for length \d+")
+(def ^:private arity-re #"(?i)ArityException|Wrong number of args")
+(def ^:private unresolved-re #"(?i)Unable to resolve symbol")
+(def ^:private batch-fail-re #"(?i):batch failed at index")
+(def ^:private timeout-re #"(?i)Timed out shell command|REPL eval timed out|Read timed out")
+(def ^:private stale-read-re #"(?i)modified externally since your last read_file")
+(def ^:private noop-re #"(?i)No-op edit")
+(def ^:private plan-invalid-re #"(?i)batch_update invalid|No active plan for this session")
+(def ^:private let-shape-re #"(?i)let requires an even number of forms")
+(def ^:private bitop-re #"(?i)bit operation")
+(def ^:private noimpl-re #"(?i)No implementation")
+(def ^:private resolve-denied-re #"(?i)resolve is not allowed")
 
 (defn waste-class
   "Bucket one failed round into the class a seam can actually act on."
@@ -63,6 +75,18 @@
       (re-find edit-re m) :edit-shape
       (re-find delim-re m) :delimiter
       (and (= "run_workflow" tool) (re-find script-re m)) :script-api
+      (re-find range-re m) :subs-range
+      (re-find arity-re m) :arity
+      (re-find unresolved-re m) :unresolved-symbol
+      (re-find batch-fail-re m) :batch-failed
+      (re-find timeout-re m) :timeout
+      (re-find stale-read-re m) :stale-read
+      (re-find noop-re m) :no-op-edit
+      (re-find plan-invalid-re m) :plan-invalid
+      (re-find let-shape-re m) :let-shape
+      (re-find bitop-re m) :bit-op
+      (re-find noimpl-re m) :no-impl
+      (re-find resolve-denied-re m) :resolve-denied
       :else :other)))
 
 (defn turn-rounds [t]
@@ -155,7 +179,22 @@
    ["run_workflow" "class java.lang.NullPointerException" :script-shape]
    ["run_workflow" "run_workflow requires a non-empty :script" :script-shape]
    ["shell" "Shell command failed" :shell-failure]
-   ["shell" "command not found: frobnicate" :other]])
+   ["shell" "command not found: frobnicate" :other]
+   ["run_workflow" "Range [0, 300) out of bounds for length 0" :subs-range]
+   ["repl_eval" "class clojure.lang.ArityException: Wrong number of args (3) passed to: :s" :arity]
+   ["repl_eval" "class clojure.lang.ExceptionInfo: Unable to resolve symbol: str" :unresolved-symbol]
+   ["repl_eval" "repl_eval :batch failed at index 2: Tests failed: fail=1 error=0" :batch-failed]
+   ["shell" "Timed out shell command after 30000ms" :timeout]
+   ["edit_file" "Refused: file was modified externally since your last read_file" :stale-read]
+   ["edit_file" "No-op edit: new_text is identical to existing content" :no-op-edit]
+   ["plan" "batch_update invalid :status nil (expected done, in_progress, skipped, or failed)" :plan-invalid]
+   ["run_workflow" "let requires an even number of forms in binding vector" :let-shape]
+   ["repl_eval" "class java.lang.IllegalArgumentException: bit operation" :bit-op]
+   ["repl_eval" "class java.lang.IllegalArgumentException: No implementation found" :no-impl]
+   ["run_workflow" "resolve is not allowed!" :resolve-denied]
+   ["repl_eval" "Clojure syntax error: Mismatched ')' at line 3, col 1" :delimiter]
+   ["write_file" "Refused: invalid Clojure syntax in /Users/moe/theseus/theseus/test/bb_agent/x.clj" :delimiter]
+   ["write_file" "REPL-driven gate: evaluate and verify your expression before editing" :repl-gate]])
 
 (defn- selftest-waste-buckets []
   (doseq [[tool msg want] waste-cases]
