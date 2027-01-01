@@ -664,12 +664,28 @@
 (defn reset!
   "Archive the session's turn history: the file moves aside with a
    timestamp suffix, never deleted. Clears any compaction checkpoint so the
-   next turn starts genuinely fresh."
+   next turn starts genuinely fresh.
+
+   ONE locked critical section, the same seam bd-4efa closed for
+   append-turn!/compact-session-file!. Before this, /new, /reset, the ACP delete
+   and workflow child cleanup renamed the hot file while an append or a
+   compaction held a snapshot of it, and that writer's atomic temp-write +
+   rename landed AFTER the move: the reset was silently undone, the pre-reset
+   history was back on the hot path, and the turn appended inside the window
+   sat in a file nobody considered live. Callers cannot see the difference
+   between a reset that stuck and one that was overwritten, which is what makes
+   it a destroy bug rather than a flake."
   [session-id]
-  (let [f (session-file session-id)
-        ckpt (fs/path (config/home) "state" "session-compaction"
-                      (str (safe-session-id session-id) ".edn"))]
-    (fs/delete-if-exists ckpt)
-    (when (fs/exists? f)
-      (fs/move f (fs/path (str f ".archived-" (System/currentTimeMillis))))
-      true)))
+  (with-session-lock session-id
+    (fn []
+      (let [f (session-file session-id)
+            ckpt (fs/path (config/home) "state" "session-compaction"
+                          (str (safe-session-id session-id) ".edn"))]
+        (fs/delete-if-exists ckpt)
+        (when (fs/exists? f)
+          (fs/move f (fs/path (str f ".archived-" (System/currentTimeMillis))))
+          ;; The cache is keyed by path with mtime+size; a moved-aside file has no
+          ;; entry worth keeping, and a stale one is how an old snapshot gets
+          ;; handed back as current after the path is recreated.
+          (swap! turns-file-cache dissoc (str f))
+          true)))))
