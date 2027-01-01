@@ -16,7 +16,7 @@
 
 (def default-chat-id -1006088420675)
 (def batch-size 20)
-(def default-slot-timeout-ms (* 5 60 1000))
+(def default-slot-timeout-ms (* 4 60 1000)) ; 4 min: leave 60s headroom under the 300s schedule kill
 (def default-profile-fetch-timeout-ms (* 30 1000))
 (def default-download-timeout-ms (* 60 1000))
 (def default-max-deliver-per-creator 3)
@@ -218,13 +218,16 @@
              :max-deliver-per-creator max-per-creator}
         result (reduce
                 (fn [acc handle]
-                  (process-creator acc handle ctx))
+                  (if (< (- deadline-ms (now-ms)) profile-timeout-ms)
+                    (update acc :skipped-creators conj handle)
+                    (process-creator acc handle ctx)))
                 {:seen* seen
                  :delivered []
                  :suppressed []
                  :deferred 0
                  :baselined []
                  :errors []
+                 :skipped-creators []
                  :remaining-budget max-per-tick}
                 (sort (keys creators)))]
     (when-not dry-run?
@@ -234,6 +237,7 @@
      :delivered (count (:delivered result))
      :suppressed (count (:suppressed result))
      :deferred (:deferred result)
+     :skipped-creators (count (:skipped-creators result))
      :slot-timeout-ms slot-timeout-ms
      :download-timeout-ms dl-timeout-ms
      :errors (:errors result)}))
