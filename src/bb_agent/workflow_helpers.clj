@@ -341,7 +341,9 @@
      :stdout (or (:stdout res) "")
      :stderr stderr
      :ok? ok?
-     :status (:status res)}))
+     :status (:status res)
+     :failure/class (:failure/class res)
+     :failure/hint (:failure/hint res)}))
 
 (def guards-and-traps-block
   "Shared guards-and-traps register injected into both :hybrid and :codemode
@@ -574,6 +576,11 @@
                             norm
                             (throw (ex-info
                                     (str "Shell command failed (exit " (:exit norm) "): " (:cmd norm)
+                                         (when-let [cls (some-> norm :failure/class name)]
+                                           (str " (class :" cls ")"))
+                                         (when-let [hint (when (string? (:failure/hint norm))
+                                                            (not-empty (:failure/hint norm)))]
+                                           (str ": " hint))
                                          (when (not-empty (:stderr norm))
                                            (str " | " (:stderr norm))))
                                     (assoc norm :tool/name "shell"))))))))

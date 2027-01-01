@@ -150,7 +150,11 @@
                 acc* (conj acc row)]
             (if (and fail_fast (not= :ok (:status r)))
               (common/error-result "shell"
-                                   (str "Batch shell failed at command #" (inc idx) ": " c)
+                                   (str "Batch shell failed at command #" (inc idx) ": " c
+                                        (when-let [cls (some-> r :failure/class name)]
+                                          (str " (class :" cls ")"))
+                                        (when-let [hint (not-empty (str (:failure/hint r)))]
+                                          (str ": " hint)))
                                    (cond-> (merge {:batch? true
                                                    :failed-at idx
                                                    :count (count acc*)
@@ -196,7 +200,7 @@
                 :else
                 (let [fp (extract-failure-footprint (:stdout r) (:stderr r))
                       diag (classify-shell-failure (:exit/code r) (:stdout r) (:stderr r) cmd)]
-                  (common/error-result "shell" "Shell command failed"
+                  (common/error-result "shell" (diag/failure-message (:exit/code r) diag)
                                        (cond-> body
                                          (seq fp) (assoc :failure/footprint fp)
                                          diag (assoc :failure/class (:class diag) :failure/hint (:hint diag)))))))))))))

@@ -88,3 +88,19 @@
        :hint "grep/rg exited 1 meaning 0 matches (not a command error). Broaden the pattern or append '|| true' for exploratory probes."}
 
       :else nil)))
+
+(defn failure-message
+  "The model-facing message for a failed shell command.
+
+   The bare 'Shell command failed' string named the symptom and never the
+   remedy, so every shell failure cost a probe round to rediscover what the
+   classifier already knew. Carry the class and its classified hint in the
+   message itself; the prefix stays so the failure still buckets as a shell
+   failure for the waste ruler."
+  [exit-code diag]
+  (let [cls (some-> diag :class name)
+        hint (when (string? (:hint diag)) (not-empty (str (:hint diag))))]
+    (str "Shell command failed"
+         (when (number? exit-code) (str " (exit " exit-code ")"))
+         (when cls (str ", class :" cls))
+         (when hint (str ": " hint)))))
