@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.171.0 - 2027-01-01
+
+### Added — Wave 21 In-Process Blood `--cdylib` Fleet (31 Native Engines, Authored by Theseus): `progress_guard` (ADR 0360)
+
+- **`libblood_progress_guard.dylib` in-process FFI (`blood_progress_guard.clj`, `progress_guard.clj`, `blood_progress_guard_test.clj`).** Authored end-to-end by Theseus (`infered-local / infered/auto-plus`) in `/Users/moe/blood-progress-guard` (`main.blood` `463` LOC, `--release --emit cdylib`, `168,234` bytes arm64, `11/11` Blood tests, `0` lint findings) exporting zero-heap `@budget(max_heap_allocs: 0)` `blood_pg_classify_mask` (17 refusal markers + 15 shell-verify tokens) and `blood_pg_error_sig` (exact 7-pass error normalizer + 90-byte clip, zero JSON, bit 62 grow-and-retry, bit 63 non-ASCII abstention).
+- **Measured speedup (500 steady-state calls):** **`13.46×` faster** on 1.3 KB full-scan refusal checks (`6.70 ms` vs `90.17 ms`), **`6.59×` faster** on 500 B stacktrace error signatures (`12.07 ms` vs `79.51 ms`), and **`1.84×` faster** on 1.25 KB full-scan shell-verify checks (`6.52 ms` vs `11.97 ms`); honest note: short strings (`0.52×`) and byte-0 early matches (`0.04–0.06×`) sit below the ~14 µs FFI floor.
+- **Verification & roster:** `clj-kondo` `0` errors / `0` warnings; `50` tests / `552` assertions (`0` failures, `0` errors across `blood-progress-guard-test`, `progress-guard-test`, `progress-guard-churn-test`); rostered `blood-progress-guard-test` in `unit_runner.clj` — **31 in-process native Blood `.dylib` engines live**.
+
 ## v2.170.0 - 2027-01-01
 
 ### Added — Wave 20 Native Blood `blood_taste_extract` FFI Kernel (Authored by Theseus, ADR 0359)

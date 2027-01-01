@@ -10,7 +10,8 @@
       escalate, then force graceful synthesis if it persists.
    3. Stagnant-plan watchdog: 25+ tool rounds with an active plan and no step
       completion -> nudge; 40+ -> force graceful synthesis."
-  (:require [clojure.string :as str]))
+  (:require [bb-agent.blood-progress-guard :as bpg]
+            [clojure.string :as str]))
 
 (def ^:private edit-tools
   #{"edit_file" "clj_edit" "write_file" "hashline_edit" "patch_file"})
@@ -74,12 +75,11 @@
     :pacing-nudged? false
     :rounds-total 0}))
 
-(defn error-signature
-  "Normalized fingerprint of a failed call: the tool plus the message reduced
-   to its shape. Line/column references, quoted spans, paths and long ids are
-   collapsed — the same failure reported at a moved line IS the same failure.
-   Small numbers are KEPT, so two different assertions failing stay two
-   different failures and only a genuinely repeated failure can streak."
+(defn- native-fallback? [v]
+  (or (= bpg/abstain v) (= bpg/unavailable v)))
+
+(defn error-signature-clj
+  "Pure Clojure reference for `error-signature`."
   [tool-name message]
   (let [m (-> (str message)
               (str/lower-case)
@@ -92,6 +92,56 @@
               (str/trim)
               (str/replace #"(.{90}).*" "$1"))]
     (str (or tool-name "?") "|" m)))
+
+(defn error-signature
+  "Normalized fingerprint of a failed call: the tool plus the message reduced
+   to its shape. Line/column references, quoted spans, paths and long ids are
+   collapsed — the same failure reported at a moved line IS the same failure.
+   Small numbers are KEPT, so two different assertions failing stay two
+   different failures and only a genuinely repeated failure can streak.
+   Native Blood kernel first; falls back to `error-signature-clj` on abstention
+   or an unavailable library."
+  [tool-name message]
+  (let [native (bpg/error-sig-native message)]
+    (if (native-fallback? native)
+      (error-signature-clj tool-name message)
+      (str (or tool-name "?") "|" native))))
+
+(def ^:private refusal-pattern
+  #"(?i)(denied|refus|not permitted|forbid|unsafe|gate|requir|missing|unchanged|not found|no match|invalid|unclosed|unbalanced|stale|changed since|too large)")
+
+(defn refusal-message?-clj
+  "Pure Clojure reference for `refusal-message?`."
+  [text]
+  (boolean (re-find refusal-pattern (str text))))
+
+(defn refusal-message?
+  "True when `text` carries a refusal marker (denial, delimiter gate, stale
+   read, missing file, bad call shape). Native Blood kernel first; falls back
+   to `refusal-message?-clj` on abstention or an unavailable library."
+  [text]
+  (let [native (bpg/refusal-message-native? text)]
+    (if (native-fallback? native)
+      (refusal-message?-clj text)
+      native)))
+
+(def ^:private verify-shell-pattern
+  #"(?i)\b(test|lint|certify|chaos|verify|anti-slop|check|build|doctor|blood:(?:scan|brain|graph|bench|watch))\b")
+
+(defn verify-shell-cmd?-clj
+  "Pure Clojure reference for `verify-shell-cmd?`."
+  [cmd]
+  (boolean (re-find verify-shell-pattern (str cmd))))
+
+(defn verify-shell-cmd?
+  "True when `cmd` names a verification shell command. Native Blood kernel
+   first; falls back to `verify-shell-cmd?-clj` on abstention or an unavailable
+   library."
+  [cmd]
+  (let [native (bpg/verify-shell-cmd-native? cmd)]
+    (if (native-fallback? native)
+      (verify-shell-cmd?-clj cmd)
+      native)))
 
 (defn edit-succeeded?
   "True only when a round actually moved bytes on disk.
@@ -108,8 +158,7 @@
     (= :ok (:status res)) true
     (= :denied (:status res)) false
     (contains? #{:error :partial} (:status res))
-    (not (re-find #"(?i)(denied|refus|not permitted|forbid|unsafe|gate|requir|missing|unchanged|not found|no match|invalid|unclosed|unbalanced|stale|changed since|too large)"
-                  (str (:error/message res) (:message res) (:reason res))))
+    (not (refusal-message? (str (:error/message res) (:message res) (:reason res))))
     :else false))
 
 (defn- inline-verify-passed? [res]
@@ -130,8 +179,7 @@
              (and (= "repl_eval" tname)
                   (= "test" (some-> (:action args) str str/lower-case)))
              (and (= "shell" tname)
-                  (boolean (re-find #"(?i)\b(test|lint|certify|chaos|verify|anti-slop|check|build|doctor|blood:(?:scan|brain|graph|bench|watch))\b"
-                                    (str (or (:cmd args) (:command args) "")))))))))
+                  (verify-shell-cmd? (str (or (:cmd args) (:command args) ""))))))))
 
 (defn- plan-progressed? [req res]
   (and (= :ok (:status res))
