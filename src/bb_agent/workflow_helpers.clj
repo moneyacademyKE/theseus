@@ -447,10 +447,28 @@
             (when-not (or (contains? existing d) (contains? existing (str dir)))
               (cp/add-classpath d))))))))
 
+(defn- reload-project-deps!
+  "Reload the file-backed project dependencies of `ns-sym` (and its source
+   namespace) deepest-first, so an edited dependency cannot survive in this
+   host JVM as a stale function object. Best-effort: a dep that refuses to
+   reload is skipped, never fatal."
+  [ns-sym]
+  (let [s (str ns-sym)
+        src-ns (when (str/ends-with? s "-test") (subs s 0 (- (count s) 5)))]
+    (when (and src-ns (not= src-ns s))
+      (try
+        (eval (read-string
+                ((requiring-resolve 'bb-agent.repl-selector/upstream-dep-reload-form)
+                 (symbol src-ns) (symbol s))))
+        (catch Exception _ nil))
+      (try (require (symbol src-ns) :reload) (catch Exception _ nil)))))
+
 (defn- require-test-ns!
-  "Reload `ns-sym`, falling back to `load-file` on `<cwd>/test/<ns-path>.clj`
+  "Reload `ns-sym` and the project dependencies it was compiled against,
+   falling back to `load-file` on `<cwd>/test/<ns-path>.clj`
    when `require` reports the namespace missing from classpath."
   [cwd ns-sym]
+  (reload-project-deps! ns-sym)
   (try
     (require ns-sym :reload)
     (catch Exception e

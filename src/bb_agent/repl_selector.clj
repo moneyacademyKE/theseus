@@ -163,7 +163,7 @@
                                     got)))))]
      (doseq [d order] (try (require d :reload) (catch Exception _e nil)))))
 
-(defn- upstream-dep-reload-form
+(defn upstream-dep-reload-form
   "Emitted nREPL form string: reload loaded upstream project deps, deepest-first."
   [ns-s src-ns]
   (-> (walk/postwalk-replace

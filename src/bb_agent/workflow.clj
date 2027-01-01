@@ -90,7 +90,8 @@
   (when-let [[_ sym] (or (re-find #"Unable to resolve symbol: (\S+)" txt)
                          (re-find #"Unresolved symbol: (\S+)" txt))]
     (let [known? (boolean (seq roster))
-          bound? (and known? (boolean (some #(= % (symbol sym)) roster)))]
+          qualified? (str/includes? sym "/")
+          bound? (and known? (not qualified?) (boolean (some #(= % (symbol sym)) roster)))]
       {:error/kind :eval/unbound-symbol
        :helper/symbol sym
        :helper/bound? (when known? bound?)
@@ -99,6 +100,11 @@
                     (= "Thread/sleep" sym)
                     (str "is denied in the workflow sandbox. Use (sleep-ms ms) (clamped 0..5000ms) or "
                          "(t/job-output {:job_id id}) to poll background jobs.")
+
+                    qualified?
+                    (str "is namespace-qualified, so the failure happened INSIDE a require or a helper call on "
+                         "project code, not at the script's top level. The sandbox roster lists helper NAMES "
+                         "only, so this symbol was never a Code Mode helper: check the namespace it belongs to.")
 
                     (not known?)
                     (str "could not be matched against the helper map from here; it is unresolved either way, so read "

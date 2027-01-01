@@ -87,14 +87,24 @@
       (when (and (:ok? r) (seq (:vars r)))
         (select-keys r [:vars :callers :callees :affected :coverage])))))
 
+(def ^:private min-delivery-ms
+  "A hint is only worth delivering if the caller can still receive it inside its
+   budget. Below this window the advice is dropped rather than raced, so a
+   one-millisecond budget yields the untouched result."
+  25)
+
 (defn- deliver-advice
   ([result wait-ms build] (deliver-advice result wait-ms build nil))
   ([result wait-ms build fallback-fn]
    (try
      (let [start (System/nanoTime)
-           raw-hint (deref (future (build)) (min 75 wait-ms) :timeout)
+           budget (max 0 (long wait-ms))
+           raw-hint (deref (future (build)) (min 75 budget) :timeout)
            hint (if (and (= raw-hint :timeout) fallback-fn)
-                  (or (fallback-fn) :timeout)
+                  (let [left (max 0 (- budget (quot (- (System/nanoTime) start) 1000000)))]
+                    (if (< left min-delivery-ms)
+                      :timeout
+                      (deref (future (fallback-fn)) (min 75 left) :timeout)))
                   raw-hint)
            n (count (pr-str hint))
            outcome (cond (= hint :timeout) :timeout (nil? hint) :empty
