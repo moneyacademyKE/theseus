@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - the :args map reaches a workflow script under one spelling (bd-c9f3)
+
+- **`:args` keys are canonical keywords (`workflow.clj`).** The binding was alive all along: the provider hands `:args` over as parsed JSON, so its keys arrive keyword-keyed, while the hint taught the string spelling. A script reading `(:key args)` therefore saw nil against a string-keyed map, so the documented large-payload escape hatch looked dead and every payload attempt died as a delimiter/arity/shape error. `canonical-args` converts a string key to its keyword form on the way in, so both spellings now reach the same value.
+- **The unbound-symbol hint says `(:key args)` (`workflow.clj`).** It used to recommend the string form, which does not survive the wire.
+- **The `run_workflow` tool description names the keyword spelling (`tools.clj`).** It never named the key spelling at all, which is how the mismatch shipped.
+- **Class gate (`workflow_test.clj`).** A keyword-keyed `:args` is readable as `(:k args)`, a string-keyed `:args` is canonicalised onto the same keyword key, the hint names the keyword form and never the string form, and the tool description names it too.
+
 ## v2.180.0 - 2027-01-02
 
 ### Fixed - a rejected tool call names the working form (bd-14a1)
