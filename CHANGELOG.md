@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added - `bb release` cites a bead id or opts out explicitly (bd-3faa)
+
+- **`bb release vX.Y.Z --bead <id>`** (`release.clj`). The release tool committed the bare message `release vX.Y.Z` while staging `src/bb_agent/version.clj`, so the witness gate vetoed every release commit for citing no bead id and six releases (c88f3419..8d3605e6) carried hand-edited bead ids. `--bead <id>` now validates the id against the bead ledger (the reader the commit gate already uses) and appends ` (<id>)` to both the commit message and the annotated-tag message.
+- **`bb release vX.Y.Z --non-fix`** appends the gate's own typed trailer `Commit-Gate-Opt-Out: non-fix` on its own line, for a release that genuinely ships no fix. `--bead` and `--non-fix` are mutually exclusive, and a release with neither flag is refused with a one-line usage note rather than committing a message the hook will veto. The dry-run plan prints the exact resulting commit and tag messages.
+- **Class gate (`release_test.clj`).** The new tests assert that the message `bb release` would commit passes `commit-gate/witness-gate` given a red-receipt witness, that an unknown bead id is refused, that neither flag is refused, and that the dry-run plan prints the exact message.
+
 ## v2.183.0 - 2027-01-02
 
 ### Fixed - a correct closer is no longer reported as a delimiter fault (bd-dbb1)
