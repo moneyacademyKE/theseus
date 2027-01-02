@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.178.0 - 2027-01-02
 
 ### Fixed - the ruler reads stderr, and parse failures name their location (bd-eba7, bd-8492)
 
