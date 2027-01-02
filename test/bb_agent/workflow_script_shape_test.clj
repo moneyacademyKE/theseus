@@ -244,6 +244,37 @@
       (is (str/includes? (:error/message res) "non-empty"))
       (is (str/includes? (:hint res) ":args map")))))
 
+(deftest sci-arity-rejections-name-their-own-remedy
+  (testing "SCI's own arity dialect is classified, not passed through bare"
+    (let [expl (workflow/explain-eval-error "Cannot call grep-many-fn with 3 arguments")]
+      (is (= :eval/wrong-arity (:error/kind expl)))
+      (is (= "3" (:args/passed expl)))
+      (is (= "grep-many" (:helper/symbol expl)))
+      (is (str/includes? (:hint expl) "call shape is wrong"))
+      (is (str/includes? (:hint expl) "grep-many"))))
+  (testing "the class survives a different helper and arg count"
+    (let [expl (workflow/explain-eval-error "Cannot call parallel with 8 arguments")]
+      (is (= :eval/wrong-arity (:error/kind expl)))
+      (is (= "8" (:args/passed expl)))
+      (is (= "parallel" (:helper/symbol expl)))))
+  (testing "the JVM dialect still classifies and names the helper"
+    (let [expl (workflow/explain-eval-error
+                 "Wrong number of args (3) passed to: bb-agent.workflow-helpers/grep-many-fn")]
+      (is (= :eval/wrong-arity (:error/kind expl)))
+      (is (= "grep-many" (:helper/symbol expl)))))
+  (testing "an unrelated failure is not padded with a guess"
+    (is (nil? (workflow/explain-eval-error "boom")))))
+
+(deftest helpers-tolerate-a-trailing-opts-map
+  (testing "a trailing opts map (or an over-long call) is not an arity crash"
+    (doseq [script ["(grep-many [\"x\"] \"src\" {})"
+                    "(read-many [\"bb.edn\"] {})"
+                    "(sh-many [\"true\"] cwd {})"
+                    "(parallel [1] identity {})"]]
+      (let [res (workflow/run-workflow! {:script script} {})]
+        (is (not (str/includes? (str (:error/message res)) "Cannot call"))
+            (str "expected no arity crash, got: " (pr-str (:error/message res))))))))
+
 
 
 

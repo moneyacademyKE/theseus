@@ -182,18 +182,39 @@
                 "`(clip s start end)`, which clamps the window to the string length instead of "
                 "throwing: empty tool output has length 0, not an error.")}))
 
+(defn- helper-display-name
+  "The helper name a caller would actually write, from a symbol like
+   `bb-agent.workflow-helpers/grep-many-fn` or `grep-many-fn`: drop the namespace and the
+   internal `-fn` suffix so a hint names a callable name instead of an internal."
+  [sym]
+  (let [n (name (symbol (str sym)))
+        n (if (str/ends-with? n "-fn") (subs n 0 (- (count n) 3)) n)]
+    n))
+
+(defn- arity-hint [passed nm]
+  (str " `" nm "` received " passed " args: the call shape is wrong, not the sandbox. "
+       "Accepted shapes live in bb-agent.workflow-helpers: `(grep-many [\"pat\"] dir)`, "
+       "`(read-many [\"a.clj\"])`, `(sh-many [\"cmd\"] cwd)`, "
+       "`(sh-argv [\"bb\" \"lint\"] {:cwd cwd})`, `(parallel items f opts)`. "
+       "A trailing opts map is accepted. Read the helper docstring, then resubmit once "
+       "instead of probing variants one round at a time."))
+
 (defn- explain-arity
-  "Classify an arity rejection. The raw text says how many args arrived and never which
-  arities are accepted, which leaves the caller guessing. Returns nil when the text is not
-  this class."
+  "Classify an arity rejection in either dialect SCI or the JVM uses. SCI says
+  \"Cannot call X with N arguments\" and the JVM says \"Wrong number of args (N) passed to: X\";
+  both name how many args arrived and neither names the accepted arities, which leaves the
+  caller guessing one probe round at a time. Returns nil when the text is not this class."
   [txt]
-  (when-let [[_ passed target] (re-find #"Wrong number of args \((\d+)\) passed to: (\S+)" txt)]
+  (if-let [[_ passed target] (re-find #"Wrong number of args \((\d+)\) passed to: (\S+)" txt)]
     {:error/kind :eval/wrong-arity
      :args/passed passed
-     :helper/symbol target
-     :hint (str " `" target "` received " passed " args: the call shape is wrong, not the sandbox. "
-                "Read the helper docstring in bb-agent.workflow-helpers for accepted arities, "
-                "then resubmit once instead of probing variants one round at a time.")}))
+     :helper/symbol (helper-display-name target)
+     :hint (arity-hint passed (helper-display-name target))}
+    (when-let [[_ target passed] (re-find #"Cannot call (\S+) with (\d+) arguments" txt)]
+      {:error/kind :eval/wrong-arity
+       :args/passed passed
+       :helper/symbol (helper-display-name target)
+       :hint (arity-hint passed (helper-display-name target))})))
 
 (defn- explain-script-shape
   "Classify a script that PARSED but blew up on shape rather than on a name.
@@ -690,7 +711,7 @@
                                     'agent agent-fn
                                     'make-agent make-agent-fn
                                     'trajectory trajectory-fn
-                                    'parallel parallel-fn
+                                    'parallel (fn parallel [& args] (apply parallel-fn (take 3 args)))
                                     'pipeline pipeline-fn}
                                    helper-bindings)})
             delim-err (wf-helpers/check-delimiters healed-script)

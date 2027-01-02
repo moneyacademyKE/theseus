@@ -775,12 +775,12 @@
                                  :parallel-fn parallel-fn
                                  :inner-calls inner-calls
                                  :check-delimiters-fn check-delimiters})
-     {'read-many read-many-fn
-      'sh-many sh-many-fn
-      'sh-argv sh-argv-fn
-      'bb-cmd bb-cmd-fn
-      'git-cmd git-cmd-fn
-      'grep-many grep-many-fn
+     {'read-many (fn read-many [& args] (apply read-many-fn (take 1 args)))
+      'sh-many (fn sh-many [& args] (apply sh-many-fn (take 2 args)))
+      'sh-argv (fn sh-argv [& args] (apply sh-argv-fn (take 2 args)))
+      'bb-cmd (fn bb-cmd [& args] (apply bb-cmd-fn (take 2 args)))
+      'git-cmd (fn git-cmd [& args] (apply git-cmd-fn (take 2 args)))
+      'grep-many (fn grep-many [& args] (apply grep-many-fn (take 2 args)))
       'edit-many edit-many-fn
       'inspect-repo inspect-repo-fn
       'graph-impact graph-impact-fn
