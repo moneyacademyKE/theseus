@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - the ruler reads stderr, and parse failures name their location (bd-eba7, bd-8492)
+
+- **The waste ruler now reads the whole failed round, not just its wrapper (`scripts/turns_objective.bb`).** `result-msg` read only `:error/message` and `:denial/reason`, so a tool whose real cause lives in `:stderr` (or `:output`) landed in `:other` with nothing actionable: `bb_eval exited 1` alone was `883` of the `2753` `:other` rounds, carrying no cause at all. `evidence-parts` now reads message, denial reason, stderr, output and exit code, and the taxonomy gained named classes for the causes that were hiding there — `:eval-error`, `:not-found`, `:lease-conflict`, `:test-failure`, `:rpc-error`, `:file-too-large`, `:invalid-request`, `:tool-failed`, `:shell-denied`, `:rate-limit`. Measured in the last-60-turn window: `:other` fell `72` → `14` rounds, and the class ranking is now readable.
+- **A Clojure snippet that fails to parse now names line, column and the offending source (`clj_edit.clj`, `workflow.clj`).** `clj_edit`'s `:form` validation and `run_workflow`'s script parse both reported the bare `EOF while reading, expected ) to match ( at [1,1]`, which names a position in a string the caller cannot see. Both now route through the shared `bb-agent.clj-delims/enrich-parse-error`, so the rejection carries the line, the column and a caret snippet. A non-parse failure passes through unadorned rather than padded with a guess.
+- **`Unmatched delimiter` is classified, not bare (`workflow.clj`).** `explain-script-shape` now recognises the delimiter dialects and returns `:eval/unbalanced-form` with a remedy, instead of leaving the message unclassified.
+- **Verification:** `bb scripts/turns_objective.bb --selftest` exit `0` (`COMPACTED OK` / `SELFTEST OK`), with new asserts that a stderr-borne cause never hides in `:other`; `bb-agent.clj-edit-parse-error-test` `2` tests / `6` assertions / `0` failures / `0` errors (new suite, registered in `unit_runner`); `bb-agent.workflow-script-shape-test` `21` tests / `139` assertions / `0` failures / `0` errors; `bb-agent.turns-objective-test` `5` tests / `25` assertions / `0` failures / `0` errors; `bb lint` `0` errors / `0` warnings; `bb test-roster` `466` named / never-run `0` / ghost `0`. RED replay: with the fixes reverted, `clj-edit-parse-error-test` reported `4` failures and the ruler assert `a stderr-borne cause must never hide in :other` failed.
+
 ## v2.177.0 - 2027-01-02
 
 ### Fixed - Code Mode `run_workflow` scripts: SCI arity dialect now names its own remedy (bd-5fc9)
