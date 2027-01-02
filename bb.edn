@@ -234,6 +234,14 @@
      release {:doc "Cut a release: date the Unreleased changelog, bump version, commit + tag. Usage: bb release vX.Y.Z (--bead <id> | --non-fix) [--dry-run]"
               :requires ([bb-agent.release :as release])
               :task (release/run! *command-line-args*)}
+     armed-restart {:doc "Durable armed restart: wait until the pending-turns journal no longer names the session, kick the poller once, then require a NEW boot line strictly after the pre-kick log line count. Writes a receipt under state/release-witnesses/. Usage: bb armed-restart --session <pending-id> [--tag <tag>] [--grace-sec N] [--poll-sec N] [--timeout-sec N] [--kick <cmd>] [--deliver <cmd>]"
+                  :requires ([bb-agent.armed-restart :as ar])
+                  :task (apply ar/-main *command-line-args*)}
+     test:armed-restart {:doc "Run the durable armed-restart fixture suite."
+                         :extra-paths ["test"]
+                         :requires ([bb-agent.armed-restart-test] [clojure.test :as t])
+                         :task (let [{:keys [fail error]} (t/run-tests 'bb-agent.armed-restart-test)]
+                                 (when (pos? (+ fail error)) (System/exit 1)))}
      binary {:doc "Build standalone executable from a tag (bb app archive + ad-hoc codesign). Usage: bb binary [tag] [out-dir]"
              :task (shell "bash" "script/build-binary.sh" (or (first *command-line-args*) "") (or (second *command-line-args*) ""))}
      release-assets {:doc "Build the standalone binary and attach it + its sha256 to the GitHub release. Usage: bb release-assets [tag] (default: current version)"

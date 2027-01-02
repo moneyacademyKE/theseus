@@ -151,6 +151,7 @@
             [bb-agent.loopforge-wave3-test]
             [bb-agent.acp-test]
             [bb-agent.autoresume-async-test]
+            [bb-agent.armed-restart-test]
             [bb-agent.restart-checkpoint-test]
             [bb-agent.orchestrator-test]
             [bb-agent.ops-observability-test]
@@ -585,6 +586,7 @@
                      'bb-agent.loopforge-wave3-test
                      'bb-agent.acp-test
                      'bb-agent.autoresume-async-test
+                     'bb-agent.armed-restart-test
                      'bb-agent.restart-checkpoint-test
                      'bb-agent.orchestrator-test
                      'bb-agent.ops-observability-test
