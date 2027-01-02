@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.183.0 - 2027-01-02
 
 ### Fixed - a correct closer is no longer reported as a delimiter fault (bd-dbb1)
 
