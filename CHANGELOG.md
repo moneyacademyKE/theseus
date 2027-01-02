@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - the last two Clojure-snippet parse producers point at the line (bd-9148)
+
+- **A Code Mode script that does not read now names its line, column and source (`workflow_helpers.clj`).** `parse-script-forms` reported `Workflow parse failed at line 1, col 1: EOF while reading, expected ) to match ( at [1,1]` — line 1 col 1 for every fault, because edamame puts the position on `:row`/`:col` and the code read `:line`/`:column`. Both now read `:row`/`:col` and route through `bb-agent.clj-delims/enrich-parse-error`, so the rejection carries the numbered source and a caret instead of a coordinate nobody can act on.
+- **A `repl_eval` `trace` `:code` that does not read now says so (`repl_trace.clj`).** A caller-supplied expr that failed to parse answered `requires valid Clojure expression(s)`, which is indistinguishable from passing nothing at all. `parse-error-of` now enriches the fault, names the unclosed form and shows the caret, while a genuinely blank `:code` still gets the generic refusal.
+- **Class gate (`parse_error_class_test.clj`).** Three producers accept caller-supplied Clojure text (`clj_edit`, `workflow_helpers`, `repl_trace`); the gate asserts, per producer, that the rejection names the line and shows a caret, AND that each producer namespace requires `bb-agent.clj-delims` — so a fourth producer cannot silently join the class. Revert-to-red replay against the pre-fix bytes: 3 failures; with the fix: 7 tests, 19 assertions, 0 failures.
 ## v2.178.0 - 2027-01-02
 
 ### Fixed - the ruler reads stderr, and parse failures name their location (bd-eba7, bd-8492)
