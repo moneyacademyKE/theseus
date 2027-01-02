@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.177.0 - 2027-01-02
 
 ### Fixed - Code Mode `run_workflow` scripts: SCI arity dialect now names its own remedy (bd-5fc9)
 
