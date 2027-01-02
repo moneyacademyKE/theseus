@@ -72,8 +72,13 @@
 (def ^:private not-fully-read-re #"(?i)not been read in full|read in full|fully.?read|must read the file first")
 (def ^:private repeat-guard-re #"(?i)loop guard|identical repeat|repeating the same|no new information|already (?:run|executed|tried)")
 (def ^:private plan-step-re #"(?i)step_id|in_progress step to advance|batch_update entry")
+;; bd-e2f9: a delimiter fault is a PARSE fault and belongs to `delim-re`. This bucket
+;; carries only scripts that parsed and then blew up on shape, so `Unclosed` /
+;; `EOF while reading` are NOT here: they were stealing 28 of 51 rounds in the
+;; last-300 window from :delimiter, which is the whole difference between a real
+;; ranking and a plausible one.
 (def ^:private script-shape-re
-  #"(?i)class java\.lang\.(NullPointerException|ClassCastException)|cannot be cast to|requires a non-empty :script|Tool failed: \(\)|Unclosed|EOF while reading|rejects long single-line scripts")
+  #"(?i)class java\.lang\.(NullPointerException|ClassCastException)|cannot be cast to|requires a non-empty :script|Tool failed: \(\)|rejects long single-line scripts")
 (def ^:private shell-failure-re #"(?i)^Shell command failed")
 (def ^:private range-re #"(?i)Range \[\d+, \d+\) out of bounds for length \d+")
 (def ^:private arity-re #"(?i)ArityException|Wrong number of args")
@@ -252,6 +257,10 @@
    ["run_workflow" "Unable to resolve symbol: args/e1" :script-api]
    ["run_workflow" "class java.lang.NullPointerException" :script-shape]
    ["run_workflow" "run_workflow requires a non-empty :script" :script-shape]
+   ;; bd-e2f9: delimiter faults wearing the :script-shape name, from the corpus
+   ["run_workflow" "Unclosed '(' opened at line 4, col 1 (expected ')')" :delimiter]
+   ["run_workflow" "Invalid Clojure syntax in :form: EOF while reading, expected ) to match ( at [1,1]" :delimiter]
+   ["run_workflow" "Unclosed string opened at line 11, col 19 — the closing \" is missing, so every delimiter after it is swallowed" :delimiter]
    ["shell" "Shell command failed" :shell-failure]
    ["shell" "command not found: frobnicate" :other]
    ["run_workflow" "Range [0, 300) out of bounds for length 0" :subs-range]
