@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.180.0 - 2027-01-02
+
+### Fixed - a rejected tool call names the working form (bd-14a1)
+
+- **A plan `batch_update` with a numeric-string `:step_id` now advances the step (`plan_batch.clj`).** The provider hands `:step_id` through JSON, so a step number often arrives as a string and the whole batch was refused with `batch_update entry requires integer :step_id` - a full round spent on a one-character fix. `coerce-step-id` accepts a numeric string; a genuinely non-numeric id is still refused, and that refusal now prints the working form: `{:step_id 1 :status "done"}`.
+- **An unknown bead id now names its near-misses and this repo's open ids (`tool/beads.clj`).** `no bead bd-534q` taught nothing - the caller usually mistyped one character or carried an id over from another repo. The refusal now carries `:candidates` (the closest real ids by edit distance) and `:open` (what this repo can act on right now) as data, and says the same in prose.
+- **A file-not-found error names the roots it searched (`tool/path.clj`).** The refusal listed the path and stopped; it now names the canonical repo, data and brain roots, so the next call is right the first time.
+- **Class gate (`beads_test.clj`, `plan_batch_test.clj`).** The numeric-string step advances a step, an unknown bead names near-miss candidates and the open list, and both namespaces load by `require` - the `str/lower-case` alias defect that made `bb-agent.tool.beads` unloadable is now covered by a test instead of a syntax check.
+
+### Fixed - the hill-climb ruler counts the work it actually did, and names every failure class (bd-3c5a, bd-eba7)
+
+- **A compacted turn now counts its rounds (`scripts/turns_objective.bb`, `scripts/turns_fitness.bb`).** Session compaction drops `:tool/requests` and keeps `:tool/results`, so the ruler paired results against a missing request list and scored compacted turns at zero rounds. It now sources rounds from `:tool/results` and consults `:tool/requests` only for the tool name, when it is still there. The last-60 window reads 31.80 rounds/turn instead of 16.32, and the biggest turns (132 rounds) are visible to the ranking instead of invisible to it.
+- **`:other` is now a named class, not a shrug (`scripts/turns_objective.bb`).** `result-msg` read only `:error/message` and `:denial/reason`, so every failure whose cause lives in `:stderr`, `:output` or an exit code fell into `:other` with nothing actionable - 883 bare `bb_eval exited 1` rounds alone. The classifier now falls back to stderr, output and exit code, and the bucket shrank from 72 rounds to 14.
+
 ## v2.179.0 - 2027-01-02
 
 ### Fixed - the last two Clojure-snippet parse producers point at the line (bd-9148)
