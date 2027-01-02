@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.184.0 - 2027-01-02
 
 ### Added - `bb release` cites a bead id or opts out explicitly (bd-3faa)
 
