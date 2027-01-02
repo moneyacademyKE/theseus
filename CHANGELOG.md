@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.182.0 - 2027-01-02
 
 ### Fixed - run_workflow names every delimiter imbalance in one pass (bd-de03)
 
