@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - Code Mode `run_workflow` scripts: SCI arity dialect now names its own remedy (bd-5fc9)
+
+- **`explain-eval-error` recognises SCI's arity dialect (`workflow.clj`).** SCI says `Cannot call grep-many-fn with 3 arguments`; only the JVM dialect (`Wrong number of args (N) passed to: X`) was classified, so 21 archive hits of that exact shape came back bare and cost a probe round per guess. Both dialects now classify as `:eval/wrong-arity`, and `helper-display-name` strips the namespace and the internal `-fn` suffix so a hint names `grep-many`, not `grep-many-fn`.
+- **Helpers tolerate a trailing opts map (`workflow_helpers.clj`, `workflow.clj`).** `read-many` / `sh-many` / `sh-argv` / `bb-cmd` / `git-cmd` / `grep-many` / `parallel` are bound through variadic wrappers that take the documented arity, so `(grep-many [\"pat\"] dir {})` no longer dies on arity.
+- **Verification:** `18` tests / `139` assertions / `0` failures / `0` errors in `workflow-script-shape-test` (new `sci-arity-rejections-name-their-own-remedy` + `helpers-tolerate-a-trailing-opts-map`); RED replay: SCI dialect classified as `nil` and `(parallel [1] identity {} {})` crashed with `Cannot call parallel with 4 arguments`; `bb lint` `0` errors / `0` warnings; `bb test:fast` exit `0`.
+
 ## v2.176.0 - 2027-01-02
 
 ### Fixed - Code Mode `run_workflow` scripts: fixed-offset slice crashes (bd-18bf)
