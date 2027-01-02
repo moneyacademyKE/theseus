@@ -11,6 +11,7 @@
    is active for `cwd`."
   (:require [bb-agent.ast-tx :as ast-tx]
             [bb-agent.atomic-io :as aio]
+            [bb-agent.clj-delims :as clj-delims]
             [bb-agent.knowledge :as knowledge]
             [bb-agent.path-lock :as path-lock]
             [bb-agent.repl-ops :as repl-ops]
@@ -69,7 +70,7 @@
         {:ok? true
          :forms (vec (keep #(form-summary % starts total) forms))})
       (catch Exception e
-        {:ok? false :error (or (ex-message e) (.getName (class e)))}))))
+        {:ok? false :error (:error (clj-delims/enrich-parse-error s e))}))))
 
 (defn- validate-clojure-snippet [snippet]
   (let [s (str (or snippet ""))]
@@ -84,7 +85,7 @@
             {:ok? false :error ":form contains no Clojure expressions"}))
         (catch Exception e
           {:ok? false :error (str "Invalid Clojure syntax in :form: "
-                                  (or (ex-message e) (.getName (class e))))})))))
+                                  (:error (clj-delims/enrich-parse-error s e)))})))))
 
 (defn- resolve-target-form [forms sym-name occurrence]
   (let [target (some-> sym-name str str/trim)

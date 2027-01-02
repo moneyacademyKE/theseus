@@ -279,6 +279,13 @@
 
 
 
+(deftest script-parse-failure-names-its-location-test
+  (let [e (try (throw (ex-info "EOF while reading, expected ) to match ( at [1,1]" {}))
+                   (catch Exception e e))
+        msg (bb-agent.workflow/explain-script-parse-error "(defn alpha [] " e)]
+    (assert (string? msg) "the rejection must carry text")
+    (assert (re-find #"line" msg) (str "the rejection must name a line, got: " msg))))
+
 (deftest unmatched-delimiter-names-its-remedy-test
   (let [r (bb-agent.workflow/explain-eval-error "Unmatched delimiter: )")]
     (assert (= :eval/unbalanced-form (:error/kind r))

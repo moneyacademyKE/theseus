@@ -22,6 +22,7 @@
             [bb-agent.graph-advice :as advice]
             [bb-agent.archetypes :as archetypes]
             [bb-agent.canonical-roots :as croots]
+            [bb-agent.clj-delims :as clj-delims]
             [bb-agent.clj-load :as clj-load]
             [bb-agent.security :as security]
             [bb-agent.session :as session]
@@ -215,6 +216,18 @@
        :args/passed passed
        :helper/symbol (helper-display-name target)
        :hint (arity-hint passed (helper-display-name target))})))
+
+(defn explain-script-parse-error
+  "A script that fails to PARSE fails before a single form runs, and the raw SCI
+   message names neither a line nor the offending source: the caller cannot see
+   where the imbalance is and guesses. Route the message through the shared
+   delimiter enricher so the rejection names the line, the column, and shows the
+   source. A message that is not a parse fault passes through unadorned."
+  [script t]
+  (let [msg (or (ex-message t) (str (class t)))]
+    (if (re-find #"(?i)EOF while reading|unmatched delimiter|mismatched delimiter|unclosed" msg)
+      (:error (clj-delims/enrich-parse-error script t))
+      msg)))
 
 (defn- explain-script-shape
   "Classify a script that PARSED but blew up on shape rather than on a name.
@@ -731,7 +744,7 @@
                                                *out* stdout-buf]
                                        (sci/eval-string* ctx healed-script))}
                       (catch Throwable t
-                        {:ok false :err (or (.getMessage t) (str (class t)))}))))
+                        {:ok false :err (explain-script-parse-error healed-script t)}))))
             outcome (deref fut t-ms ::timeout)]
         (when (= ::timeout outcome)
           (reset! wf-cancelled? true)
