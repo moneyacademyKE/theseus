@@ -143,6 +143,20 @@
             (is (= (cd/diagnose-delimiters-bb mutated)
                    (bcd/diagnose-delimiters mutated)))))))))
 
+(deftest ffi-names-every-fault-test
+  (live (bcd/ffi-available?)
+    (testing "the in-process FFI seam names every imbalance in one pass"
+      (let [src "(def a 1))\n(def b 2))"
+            d (cd/diagnose-delimiters src)]
+        (is (false? (:ok? d)))
+        (is (= :extra-close (:kind d)))
+        (is (= 1 (:line d)))
+        (is (= 10 (:col d)))
+        (is (= 2 (count (:faults d)))
+            (str "expected both faults, got: " (pr-str (:faults d))))
+        (is (= [[1 10] [2 10]] (mapv (juxt :line :col) (:faults d)))
+            "faults must arrive in source order")))))
+
 (deftest cli-json-faults-array-test
   (live (bcd/available?)
     (testing "two-fault input: the full --json payload parses and names both imbalances in source order"
