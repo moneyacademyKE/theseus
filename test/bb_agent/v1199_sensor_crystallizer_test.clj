@@ -189,3 +189,24 @@
         (is (= 0 (:pruned-count dry)))
         (is (= 1 (:pruned-count pruned)))
         (is (empty? (cryst/load-recipes)))))))
+
+(deftest hit-rate-verdict-uses-a-wilson-interval-not-a-bare-ratio
+  (testing "a 0/5 recipe is unmeasured, not low-efficacy — its 95% upper bound is ~43% > the 20% floor"
+    (is (= :no-measurable-effect (cryst/hit-rate-verdict {:hints-shown 5 :hints-helped 0}))))
+  (testing "0/40 is measurably below the floor (upper bound ~8.8%)"
+    (is (= :hurts (cryst/hit-rate-verdict {:hints-shown 40 :hints-helped 0}))))
+  (testing "4/5 is measurably above the floor (lower bound ~37.6%)"
+    (is (= :helps (cryst/hit-rate-verdict {:hints-shown 5 :hints-helped 4}))))
+  (testing "no shows at all says nothing"
+    (is (= :no-measurable-effect (cryst/hit-rate-verdict {:hints-shown 0 :hints-helped 0}))))
+  (testing "the report row carries the verdict and the summary stops calling it low-efficacy"
+    (with-tmp-home
+      (fn [_home]
+        (cryst/observe-outcome! {:session-id "s-w" :tool "shell" :args {:cmd "bad"} :ok? false :error "boom-w1"})
+        (cryst/observe-outcome! {:session-id "s-w" :tool "repl_eval" :args {:action "eval"} :ok? true})
+        (dotimes [_ 5]
+          (cryst/observe-outcome! {:session-id "s-w" :tool "shell" :args {:cmd "bad"} :ok? false :error "boom-w1"}))
+        (let [row (first (:low-efficacy (cryst/efficacy-report)))
+              txt (with-out-str (cryst/-main "efficacy"))]
+          (is (= :no-measurable-effect (:verdict row)))
+          (is (str/includes? txt "unmeasured")))))))

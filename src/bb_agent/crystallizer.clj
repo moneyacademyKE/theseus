@@ -132,6 +132,42 @@
 (def ^:private min-efficacy-shows 5)
 (def ^:private min-efficacy-hit-rate 0.2)
 
+(defn- wilson-bounds
+  "95% Wilson score interval for `helped` out of `shown`. Wilson rather than the
+   normal approximation because at helped = 0 the normal interval collapses to
+   zero width — exactly the small-sample corner this lane prunes at, where a
+   point estimate would read as a measurement."
+  [helped shown]
+  (let [n (double shown) z 1.96 z2 (* z z)
+        p (/ (double helped) n)
+        denom (+ 1.0 (/ z2 n))
+        center (/ (+ p (/ z2 (* 2.0 n))) denom)
+        half (/ (* z (Math/sqrt (+ (/ (* p (- 1.0 p)) n) (/ z2 (* 4.0 n n))))) denom)]
+    [(max 0.0 (- center half)) (min 1.0 (+ center half))]))
+
+(defn hit-rate-verdict
+  "Three verdicts, not two (UniMem-Labs/unimem, RSI learn 2027-01-02): :helps
+   when the interval's lower bound clears `min-rate`, :hurts when its upper bound
+   falls below it, and :no-measurable-effect otherwise.
+
+   Why this exists — a bare ratio called 0/5 a low-efficacy recipe. Measured:
+   the 95% Wilson interval for 0/5 spans [0.00, 0.43], so a 20% floor is well
+   inside it; 0/40 spans [0.00, 0.088] and genuinely excludes the floor. A ratio
+   from five samples was wearing a measurement's clothes.
+
+   Advisory only: `hint-effective?` still owns live suppression, so nothing
+   about what a session sees changes here."
+  ([recipe] (hit-rate-verdict recipe min-efficacy-hit-rate))
+  ([recipe min-rate]
+   (let [shown (long (or (:hints-shown recipe) 0))
+         helped (long (or (:hints-helped recipe) 0))]
+     (if (zero? shown)
+       :no-measurable-effect
+       (let [[lo hi] (wilson-bounds helped shown)]
+         (cond (>= lo (double min-rate)) :helps
+               (< hi (double min-rate)) :hurts
+               :else :no-measurable-effect))))))
+
 (defn hint-effective?
   "True when `recipe` is still eligible for live hint injection: either fewer
    than 5 shows observed, or empirical recovery hit-rate >= 20% (ADR 0210)."
@@ -408,10 +444,11 @@
          low (->> measured
                   (remove #(hint-effective? % min-shows min-hit-rate))
                   (sort-by :failure/key)
-                  (mapv (fn [{:keys [recovery-tool hints-shown hints-helped] fkey :failure/key}]
+                  (mapv (fn [{:keys [recovery-tool hints-shown hints-helped] fkey :failure/key :as r}]
                           {:failure/key fkey :recovery-tool recovery-tool
                            :hints-shown (long (or hints-shown 0))
-                           :hints-helped (long (or hints-helped 0))})))]
+                           :hints-helped (long (or hints-helped 0))
+                           :verdict (hit-rate-verdict r min-hit-rate)})))]
      {:total-recipes (count recipes)
       :measured-recipes (count measured)
       :hints-shown shown
@@ -444,8 +481,12 @@
         (efficacy-report)]
     (if (zero? hints-shown)
       (str "Crystallizer Efficacy: " total-recipes " recipes stored, 0 live hints shown yet.")
-      (format "Crystallizer Efficacy: %.1f%% hit-rate (%d/%d helped across %d/%d recipes; %d low-efficacy)"
-              (* 100.0 (double overall-hit-rate)) hints-helped hints-shown measured-recipes total-recipes (count low-efficacy)))))
+      (let [measured-low (count (filter #(= :hurts (:verdict %)) low-efficacy))
+            unmeasured (count (filter #(= :no-measurable-effect (:verdict %)) low-efficacy))]
+        (format (str "Crystallizer Efficacy: %.1f%% hit-rate (%d/%d helped across %d/%d recipes; "
+                     "%d suppressed: %d measurably below %.0f%% hit-rate, %d unmeasured at this sample size)")
+                (* 100.0 (double overall-hit-rate)) hints-helped hints-shown measured-recipes total-recipes
+                (count low-efficacy) measured-low (* 100.0 (double min-efficacy-hit-rate)) unmeasured)))))
 
 (defn -main [& [cmd flag]]
   (case (or cmd "status")
