@@ -9,7 +9,8 @@
    - Deep `:path` value inspection & `:def` pinning into the live REPL
    - Structural `clojure.data/diff` across any two points in time (`from-idx` <-> `to-idx`)
      or single-frame input->output (`idx` alone diffs `(first args)` vs `ret`)."
-  (:require [bb-agent.clj-load :as clj-load]
+  (:require [bb-agent.clj-delims :as clj-delims]
+            [bb-agent.clj-load :as clj-load]
             [bb-agent.repl-flowbook :as flowbook]
             [bb-agent.repl-ops :as repl-ops]
             [bb-agent.repl-session :as rs]
@@ -182,16 +183,34 @@
           (merge (dissoc r :parsed) {:action :trace :trace/op :untrace
                                      :trace/untraced (:untraced p) :trace/count (:count p)}))))))
 
+(defn- parse-error-of
+  "When `code` is present but does not read as Clojure, return the enriched
+   rejection: the line, the column and a caret snippet. Otherwise nil.
+
+   A bare \"requires valid Clojure expression(s)\" cost a whole round per guess,
+   because it named no position and no remedy."
+  [code]
+  (when (and (string? code) (not (str/blank? code)))
+    (try
+      (edamame/parse-string-all code {:all true :auto-resolve {:current 'user}
+                                      :readers (fn [_] identity)})
+      nil
+      (catch Exception e
+        {:error (str "trace run: :code does not read as Clojure - "
+                     (:error (clj-delims/enrich-parse-error code e)))
+         :parse/error true}))))
+
 (defn- op-run! [opts target code keep?]
   (cond
     (not (repl-ops/valid-sym-str? target))
     {:ok? false :action :trace :trace/op :run :error "trace run requires a valid namespace or ns/var in :target"}
 
     (or (not (string? code)) (str/blank? code)
-        (= ::bad (try (edamame/parse-string-all code {:all true :auto-resolve {:current 'user}
-                                                      :readers (fn [_] identity)})
-                      (catch Exception _e ::bad))))
-    {:ok? false :action :trace :trace/op :run :error "trace run requires valid Clojure expression(s) in :code"}
+        (parse-error-of code))
+    (let [pe (parse-error-of code)]
+      {:ok? false :action :trace :trace/op :run
+       :error (or (:error pe)
+                   "trace run requires valid Clojure expression(s) in :code")})
 
     ;; A form that PARSES but cannot LOAD is refused before load-string sees it:
     ;; otherwise the macroexpander throws the same fault on every retry. The

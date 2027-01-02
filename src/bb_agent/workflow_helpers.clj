@@ -3,6 +3,7 @@
    scripts (ADRs 0246, 0247, 0251) plus compact prompt-block generation."
   (:require [babashka.classpath :as cp]
             [babashka.fs :as fs]
+            [bb-agent.clj-delims :as clj-delims]
             [bb-agent.code-graph :as code-graph]
             [bb-agent.graph-changes :as graph-changes]
             [edamame.core :as edamame]
@@ -292,13 +293,17 @@
                                             :readers (fn [_] identity)}))}
     (catch Exception e
       (let [d (or (ex-data e) {})
-            ln (long (or (:line d) 1))
-            col (long (or (:column d) 1))
-            msg (or (:message d) (.getMessage e) (str (class e)))
-            hint (long-line-script-advice s msg)]
+            ln (long (or (:row d) (:line d) 1))
+            col (long (or (:col d) (:column d) 1))
+            msg (or (:message d) (ex-message e) (str (class e)))
+            detail (or (:error (clj-delims/enrich-parse-error (str s) e)) msg)
+            hint (or (long-line-script-advice s msg)
+                     "The script does not read as Clojure. Fix the named line and column, keep the script short and multi-line, and resubmit once.")]
         {:error {:kind :parse
-                 :message (str "Workflow parse failed at line " ln ", col " col ": " msg hint)
-                 :hint hint}}))))
+                 :message (str "Workflow parse failed at line " ln ", col " col ": " detail)
+                 :hint hint
+                 :line ln
+                 :col col}}))))
 
 (defn preflight-script
   "Reject delimiter errors, unparsable forms, and forbidden direct calls

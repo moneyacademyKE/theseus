@@ -116,6 +116,7 @@
             [bb-agent.turns-objective-test]
             [bb-agent.workflow-script-shape-test]
             [bb-agent.clj-edit-parse-error-test]
+            [bb-agent.parse-error-class-test]
             [bb-agent.call-memo-test]
             [bb-agent.instagram-watch-test]
             [bb-agent.blood-sig-norm-test]
@@ -549,6 +550,7 @@
                      'bb-agent.turns-objective-test
                      'bb-agent.workflow-script-shape-test
                      'bb-agent.clj-edit-parse-error-test
+                     'bb-agent.parse-error-class-test
                      'bb-agent.call-memo-test
                      'bb-agent.instagram-watch-test
                      'bb-agent.blood-sig-norm-test
