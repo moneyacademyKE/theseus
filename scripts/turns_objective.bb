@@ -89,9 +89,19 @@
       (re-find resolve-denied-re m) :resolve-denied
       :else :other)))
 
-(defn turn-rounds [t]
-  (mapv (fn [q r] {:tool (:tool/name q) :res r :bad? (bad? r)})
-        (or (:tool/requests t) []) (or (:tool/results t) [])))
+(defn turn-rounds
+  "Rounds for one turn. `:tool/results` is the source of truth: session compaction
+   (session/slim-old-turn) drops `:tool/requests` and keeps `:tool/results`, so a
+   turn that pairs requests with results counts ZERO rounds and reads as free
+   work. Requests are consulted only for the tool NAME, and only when present."
+  [t]
+  (let [reqs (vec (or (:tool/requests t) []))
+        res (vec (or (:tool/results t) []))]
+    (mapv (fn [i r] {:tool (or (get-in reqs [i :tool/name]) (:tool/name r))
+                      :res r
+                      :bad? (bad? r)})
+          (range (count res))
+          res)))
 
 (defn turn-outcome [t]
   (let [prov (:turn/provenance t)]
@@ -228,6 +238,14 @@
     (assert (= [0 1] ((juxt :from :to) (second reports))) "w2 bounds")
     (assert (str/includes? (report-line (first reports)) "rounds/turn"))
     (selftest-waste-buckets)
+    (let [compacted {:session/compacted? true
+                     :tool/results [{:tool/name "shell" :status :ok}
+                                    {:tool/name "shell" :status :error :error/message "boom"}]}
+          rounds (turn-rounds compacted)]
+      (assert (= 2 (count rounds)) "a compacted turn still counts its rounds")
+      (assert (= "shell" (:tool (first rounds))) "the tool name survives compaction")
+      (assert (true? (:bad? (second rounds))) "a compacted error round is still bad")
+      (println "COMPACTED OK"))
     (println "SELFTEST OK")))
 
 (defn -main [opts]

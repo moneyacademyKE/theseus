@@ -19,6 +19,16 @@
     (is (str/includes? out "rounds/turn"))
     (is (str/includes? out "fitness"))))
 
+(deftest ruler-counts-rounds-in-compacted-turns
+  (testing "a compacted turn keeps :tool/results and drops :tool/requests, yet still counts its rounds"
+    (let [{:keys [exit out err]} (sh/sh "bb" "scripts/turns_objective.bb" "--selftest")]
+      (is (zero? exit) (str out err))
+      (is (str/includes? out "COMPACTED OK") (str out err))))
+  (testing "the release-window fitness ruler counts a compacted turn's calls too"
+    (let [{:keys [exit out err]} (sh/sh "bb" "scripts/turns_fitness.bb" "--selftest")]
+      (is (zero? exit) (str out err))
+      (is (str/includes? out "COMPACTED OK") (str out err)))))
+
 (deftest ruler-names-the-unclassified-buckets
   (testing "script-shape failures are no longer hidden in :other"
     (let [{:keys [out err]} (sh/sh "bb" "scripts/turns_objective.bb" "--selftest")]

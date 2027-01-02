@@ -106,12 +106,18 @@ usage: bb turns_fitness.bb [versions-file] [windows] [as-of]
   (windows-from-lines (str/split-lines (slurp path))))
 
 (defn turn-row [t]
-  (let [names (mapv :tool/name (:tool/requests t))
+  ;; bd-3c5a: :tool/results is the round source. Session compaction
+  ;; (session/slim-old-turn) drops :tool/requests and keeps :tool/results, so
+  ;; counting calls from requests reports ZERO calls for a compacted turn and
+  ;; the window understates the work that actually happened.
+  (let [reqs (vec (or (:tool/requests t) []))
+        res (vec (or (:tool/results t) []))
+        names (if (seq reqs) (mapv :tool/name reqs) (mapv :tool/name res))
         prov (:turn/provenance t)
         rot (:rot (:context/telemetry t))
         bust (:cache/prefix-changes t)]
     {:tms (:turn/started-at-ms t)
-     :calls (count names)
+     :calls (if (seq reqs) (count reqs) (count res))
      :errs (count (filterv #(= :error (:status %)) (:tool/results t)))
      :ver (= "verified" (nm (:turn/outcome prov)))
      :fail (= "failed" (nm (:turn/outcome prov)))
@@ -212,6 +218,13 @@ usage: bb turns_fitness.bb [versions-file] [windows] [as-of]
                (count (re-seq #"%-?\d*[sdf]" header-picture)))
             "row and header format pictures stay in step (the bust column was eaten by drift)")
     (assert (= 14 (count (re-seq #"%-?\d*[sdf]" row-picture))) "every agg stat has a column")
+    (let [compacted {:tool/results [{:tool/name "run_workflow" :status :ok}
+                                    {:tool/name "run_workflow" :status :error}]}
+          row (turn-row compacted)]
+      (assert (= 2 (:calls row)) "a compacted turn still counts its calls")
+      (assert (= 2 (:wf row)) "a compacted turn still counts its workflow calls")
+      (assert (= 1 (:errs row)) "a compacted turn still counts its errors")
+      (println "COMPACTED OK"))
     (println "selftest ok")
     0))
 
