@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - run_workflow names every delimiter imbalance in one pass (bd-de03)
+
+- **The delimiter scanner collects every fault, not just the first (`clj_delims.clj`, `workflow_helpers.clj`).** `diagnose-delimiters-bb` and `check-delimiters-raw` used to stop at the first imbalance, so a script with two stray closers cost one refusal per fault - a full round installed per missing `)`. One lexical pass now records every extra-close, mismatch and unclosed opener in source order; `diagnose-delimiters-bb` returns them in `:faults` with the first still spliced at the top level so existing callers reading `:kind`/`:line`/`:col` are unaffected, and `check-delimiters` numbers up to six faults in a single message.
+- **The Blood kernel emits the `faults` array, and `render_json` brackets it (`blood-clj-delims` `main.blood`, `blood_clj_delims.clj`).** The native scanner kept only one fault and the JSON writer pushed `res.faults_json` bare, arriving as `{...},{...}` - valid-looking, not JSON, so both the FFI and CLI lanes returned `nil` and the multi-fault fix never reached production. `render_json` now wraps the array in `[` `]`, and the Clojure adapter parses `:faults`, attaching it only when more than one fault exists so single-fault payloads are byte-identical to before.
+- **Class gate (`blood_clj_delims_test.clj`).** The FFI payload test parses the whole `--json` output for a two-fault script and asserts both faults in source order, while a single-fault input carries no `faults` key. The previous `contains "faults"` assertion passed on the malformed payload - the assertion was the blind spot.
+
 ## v2.181.0 - 2027-01-02
 
 ### Fixed - the :args map reaches a workflow script under one spelling (bd-c9f3)
