@@ -36,25 +36,35 @@
 
 (defn diagnose-delimiters-bb
   "Pure Babashka O(N) lexical delimiter stack scanner over Clojure `source`.
-   Returns `{:ok? true}` or `{:ok? false :kind kw :line L :col C ...}`."
+   Returns `{:ok? true}` or `{:ok? false :kind kw :line L :col C :faults [...]}`.
+   bd-de03: every imbalance found in the pass is reported in `:faults`
+   (source order); the first fault is also spliced at the top level so
+   existing callers reading :kind/:line/:col are unaffected."
   [source]
   (let [s (str (or source ""))
-        len (count s)]
+        len (count s)
+        faults (volatile! [])]
     (loop [i 0, line 1, col 1, in-str? nil, in-comment? false, stack []]
       (if (>= i len)
-        (cond
-          in-str?
-          {:ok? false :kind :unclosed-string :line (:line in-str?) :col (:col in-str?)
-           :detail (str "Unclosed string literal opened at line " (:line in-str?) ", col " (:col in-str?))}
+        (let [tail (cond
+                     in-str?
+                     [{:ok? false :kind :unclosed-string :line (:line in-str?) :col (:col in-str?)
+                       :detail (str "Unclosed string literal opened at line " (:line in-str?) ", col " (:col in-str?))}]
 
-          (seq stack)
-          (let [top (peek stack)]
-            {:ok? false :kind :unclosed :delim (:delim top) :expected (open->close (:delim top))
-             :line (:line top) :col (:col top)
-             :detail (str "Unclosed '" (:delim top) "' opened at line " (:line top) ", col " (:col top)
-                          " (expected '" (open->close (:delim top)) "')")})
+                     (seq stack)
+                     (let [top (peek stack)]
+                       [{:ok? false :kind :unclosed :delim (:delim top) :expected (open->close (:delim top))
+                         :line (:line top) :col (:col top)
+                         :detail (str "Unclosed '" (:delim top) "' opened at line " (:line top) ", col " (:col top)
+                                      " (expected '" (open->close (:delim top)) "')")}])
 
-          :else {:ok? true})
+                     :else [])
+              all (into [] (concat @faults tail))]
+          (if (empty? all)
+            {:ok? true}
+            (if (> (count all) 1)
+              (assoc (first all) :faults all)
+              (first all))))
         (let [ch (.charAt s i)]
           (cond
             in-comment?
@@ -87,18 +97,24 @@
             (recur (inc i) line (inc col) nil false (conj stack {:delim ch :line line :col col}))
 
             (contains? close-chars ch)
+            ;; bd-de03: record the fault and keep scanning, so a script with two
+            ;; extra closers is fixed in ONE round instead of one per refusal.
             (if (empty? stack)
-              {:ok? false :kind :extra-close :delim ch :line line :col col
-               :detail (str "Extra closing '" ch "' at line " line ", col " col)}
+              (do
+                (vswap! faults conj {:ok? false :kind :extra-close :delim ch :line line :col col
+                                     :detail (str "Extra closing '" ch "' at line " line ", col " col)})
+                (recur (inc i) line (inc col) nil false stack))
               (let [top (peek stack)
                     exp (open->close (:delim top))]
                 (if (= ch exp)
                   (recur (inc i) line (inc col) nil false (pop stack))
-                  {:ok? false :kind :mismatch :delim ch :expected exp
-                   :line line :col col :opened-at top
-                   :detail (str "Mismatched '" ch "' at line " line ", col " col
-                                " (expected '" exp "' to match '" (:delim top)
-                                "' opened at line " (:line top) ", col " (:col top) ")")})))
+                  (do
+                    (vswap! faults conj {:ok? false :kind :mismatch :delim ch :expected exp
+                                         :line line :col col :opened-at top
+                                         :detail (str "Mismatched '" ch "' at line " line ", col " col
+                                                      " (expected '" exp "' to match '" (:delim top)
+                                                      "' opened at line " (:line top) ", col " (:col top) ")")})
+                    (recur (inc i) line (inc col) nil false (pop stack))))))
 
             :else (recur (inc i) line (inc col) nil false stack)))))))
 

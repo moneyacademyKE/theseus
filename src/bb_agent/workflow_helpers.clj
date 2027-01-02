@@ -145,26 +145,51 @@
   "Fast O(n) delimiter balance pre-check that skips string, character-literal
    and line-comment bodies. Returns nil when balanced, or a pinpoint error
    message with line/col naming the root cause (an unterminated string is
-   reported as the string, not as the paren it swallowed)."
+   reported as the string, not as the paren it swallowed).
+
+   bd-de03: every imbalance in the script is named in this ONE lexical pass.
+   Bailing on the first fault charged a whole round per fault — a script with
+   two stray closers cost two refusals before the caller could fix both, and
+   46 run_workflow parse rounds in the last-300 window were that class."
   [^String s]
   (when (string? s)
     (let [n (.length s)
           pairs {\( \) \[ \] \{ \}}
-          closers #{\) \] \}}]
+          closers #{\) \] \}}
+          max-faults 6
+          faults (volatile! [])
+          render (fn render-all [msgs truncated?]
+                   (when (seq msgs)
+                     (if (= 1 (count msgs))
+                       (first msgs)
+                       (str (if truncated? "at least " "")
+                            (count msgs)
+                            " delimiter faults found in one pass:\n"
+                            (str/join "\n"
+                                      (map-indexed (fn [idx m]
+                                                     (str (inc idx) ". " (str/trimr m)))
+                                                   msgs))))))]
       (loop [i 0 line 1 col 1 in-str? false esc? false in-comment? false stack [] str-open nil]
         (if (>= i n)
           ;; An unterminated string swallows every delimiter after it, so the
           ;; unclosed paren is a symptom, not the bug. Name the quote instead:
           ;; 100+ halted turns were spent chasing "Unclosed '('" at a line that
           ;; held nothing wrong (v2.129.0).
-          (if (and in-str? (some? str-open))
-            (str "Unclosed string opened at line " (:line str-open) ", col " (:col str-open)
-                 " — the closing \" is missing, so every delimiter after it went unread."
-                 (around s (:line str-open) (:col str-open)))
-            (when-let [{:keys [ch line col]} (peek stack)]
-              (str "Unclosed '" ch "' opened at line " line ", col " col
-                   " (expected '" (pairs ch) "')."
-                   (around s line col))))
+          (let [tail (cond
+                       (and in-str? (some? str-open))
+                       [(str "Unclosed string opened at line " (:line str-open) ", col " (:col str-open)
+                             " — the closing \" is missing, so every delimiter after it went unread."
+                             (around s (:line str-open) (:col str-open)))]
+
+                       (seq stack)
+                       (mapv (fn [{:keys [ch line col]}]
+                               (str "Unclosed '" ch "' opened at line " line ", col " col
+                                    " (expected '" (pairs ch) "')."
+                                    (around s line col)))
+                             stack)
+
+                       :else [])]
+            (render (into [] (concat @faults tail)) false))
           (let [ch (.charAt s i)
                 nl? (= ch \newline)
                 next-line (if nl? (inc line) line)
@@ -215,16 +240,22 @@
                      (conj stack {:ch ch :line line :col col}) str-open)
 
               (contains? closers ch)
-              (let [top (peek stack)]
-                (if (and top (= ch (pairs (:ch top))))
-                  (recur (inc i) next-line next-col false false false (pop stack) str-open)
-                  (if top
-                    (str "Mismatched delimiter '" ch "' at line " line ", col " col
-                         " — expected '" (pairs (:ch top)) "' to close '" (:ch top)
-                         "' from line " (:line top) ", col " (:col top) "."
-                         (around s line col))
-                    (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."
-                         (around s line col)))))
+              ;; bd-de03: record the fault and keep scanning. Once the stack is
+              ;; drained a further closer is an independent fault, not a re-read
+              ;; of the same one, so the pass must not stop here.
+              (let [top (peek stack)
+                    fault (if top
+                            (str "Mismatched delimiter '" ch "' at line " line ", col " col
+                                 " — expected '" (pairs (:ch top)) "' to close '" (:ch top)
+                                 "' from line " (:line top) ", col " (:col top) "."
+                                 (around s line col))
+                            (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."
+                                 (around s line col)))]
+                (vswap! faults conj fault)
+                (if (>= (count @faults) max-faults)
+                  (render @faults true)
+                  (recur (inc i) next-line next-col false false false
+                         (if top (pop stack) stack) str-open)))
 
               :else
               (recur (inc i) next-line next-col false false false stack str-open))))))))

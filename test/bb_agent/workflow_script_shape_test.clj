@@ -1,5 +1,6 @@
 (ns bb-agent.workflow-script-shape-test
-  (:require [bb-agent.workflow :as workflow]
+  (:require [bb-agent.clj-delims :as clj-delims]
+            [bb-agent.workflow :as workflow]
             [bb-agent.workflow-helpers :as wf-helpers]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -300,3 +301,22 @@
             "Unmatched delimiter: }, expected: ] to match [ at [1 6]")]
     (assert (= :eval/unbalanced-form (:error/kind r)))
     (assert (string? (:hint r)))))
+
+(deftest two-extra-closers-are-both-named-test
+  (testing "check-delimiters names every extra closer, not just the first"
+    (let [src "(def a 1))\n(def b 2))"
+          msg (wf-helpers/check-delimiters src)]
+      (is (string? msg) "unbalanced script is rejected")
+      (is (str/includes? msg "line 1, col 10")
+          (str "first extra closer must be named, got: " msg))
+      (is (str/includes? msg "line 2, col 10")
+          (str "second extra closer must be named too, got: " msg))))
+  (testing "diagnose-delimiters-bb returns all faults, first still on :kind/:line/:col"
+    (let [d (clj-delims/diagnose-delimiters-bb "(def a 1))\n(def b 2))")
+          faults (:faults d)]
+      (is (false? (:ok? d)))
+      (is (= :extra-close (:kind d)))
+      (is (= 1 (:line d)))
+      (is (= 10 (:col d)))
+      (is (= 2 (count faults)) (str "expected both faults, got: " (pr-str faults)))
+      (is (= [[1 10] [2 10]] (mapv (juxt :line :col) faults))))))

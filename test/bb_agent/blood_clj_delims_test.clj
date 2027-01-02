@@ -1,9 +1,12 @@
 (ns bb-agent.blood-clj-delims-test
   "Parity, FFI, fallback, routing, and latency tests for the native Blood
    `blood-clj-delims` Clojure delimiter scanner."
-  (:require [bb-agent.blood-clj-delims :as bcd]
+  (:require [babashka.process :as p]
+            [bb-agent.blood-clj-delims :as bcd]
             [bb-agent.clj-delims :as cd]
             [bb-agent.test-support :refer [live]]
+            [cheshire.core :as json]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (deftest resolve-bin-and-lib-precedence-test
@@ -79,6 +82,8 @@
    ["extra-close-paren" "(defn f [x]\n  (+ x 1)))"]
    ["extra-close-bracket" "  ]"]
    ["extra-close-brace" "(+ 1 2)}"]
+   ["two-extra-closes-one-line" "(def a 1)))"]
+   ["two-extra-closes-two-lines" "(def a 1)))\n(def b 2))"]
    ["mismatch-paren-bracket" "(defn f [x] (+ x 1])"]
    ["mismatch-bracket-brace" "(def v [1 2})"]
    ["mismatch-brace-paren" "(def m {:a 1))"]
@@ -137,6 +142,32 @@
           (testing label
             (is (= (cd/diagnose-delimiters-bb mutated)
                    (bcd/diagnose-delimiters mutated)))))))))
+
+(deftest cli-json-faults-array-test
+  (live (bcd/available?)
+    (testing "two-fault input: the full --json payload parses and names both imbalances in source order"
+      (let [src "(def a 1)))"
+            proc (p/process {:in src :out :string :err :string}
+                            (bcd/resolve-bin {}) "--json" "-")
+            res (deref proc 15000 ::timeout)
+            m (json/parse-string (str/trim (:out res)) true)]
+        (is (not= ::timeout res) "the CLI must answer inside the timeout")
+        (is (= 2 (count (:faults m))) "both imbalances must be named in one pass")
+        (is (= ["extra-close" "extra-close"] (mapv :kind (:faults m))))
+        (is (= [1 1] (mapv :line (:faults m))) "faults must arrive in source order")
+        (is (= [10 11] (mapv :col (:faults m))))
+        (is (= 2 (:count m)))
+        (is (= "extra-close" (:kind m)) "the first fault is still spliced at the top level")
+        (is (= 1 (:line m)))
+        (is (= 10 (:col m)))))
+    (testing "single-fault input carries no faults key"
+      (let [src "(def a 1))"
+            proc (p/process {:in src :out :string :err :string}
+                            (bcd/resolve-bin {}) "--json" "-")
+            res (deref proc 15000 ::timeout)
+            m (json/parse-string (str/trim (:out res)) true)]
+        (is (not (contains? m :faults)))
+        (is (not (contains? m :count)))))))
 
 (deftest ffi-latency-benchmark-test
   (live (bcd/ffi-available?)

@@ -100,9 +100,35 @@
   (when (and (string? s) (pos? (count s)))
     (.charAt ^String s 0)))
 
+(defn- one-fault
+  "bd-de03: map ONE entry of the kernel `faults` array into the flat diag shape
+   returned by `bb-agent.clj-delims/diagnose-delimiters-bb`."
+  [f]
+  (when (map? f)
+    (let [kind (when (string? (:kind f)) (keyword (:kind f)))
+          delim (str->char (:delim f))
+          expected (str->char (:expected f))
+          oa (:opened_at f)]
+      (when (and kind (number? (:line f)) (number? (:col f)))
+        (cond-> {:ok? false
+                 :kind kind
+                 :line (long (:line f))
+                 :col (long (:col f))
+                 :detail (str (:detail f))}
+          delim (assoc :delim delim)
+          expected (assoc :expected expected)
+          (map? oa) (assoc :opened-at {:delim (str->char (:delim oa))
+                                       :line (long (:line oa))
+                                       :col (long (:col oa))}))))))
+
 (defn- json->diag
   "Convert parsed JSON output from `blood-clj-delims` into the exact
-   Clojure map shape returned by `bb-agent.clj-delims/diagnose-delimiters`."
+   Clojure map shape returned by `bb-agent.clj-delims/diagnose-delimiters`.
+
+   bd-de03: when the kernel names more than one imbalance its `faults` array
+   becomes `:faults` (source order). The first fault is still spliced at
+   :kind/:line/:col, so every existing caller on the flat fields is unaffected
+   and a single-fault payload stays byte-identical to the pre-bd-de03 shape."
   [m]
   (when (map? m)
     (if (true? (:ok m))
@@ -114,7 +140,8 @@
             opened-at (when (map? oa)
                         {:delim (str->char (:delim oa))
                          :line (long (:line oa))
-                         :col (long (:col oa))})]
+                         :col (long (:col oa))})
+            faults (into [] (remove nil?) (map one-fault (:faults m)))]
         (when (and kind (number? (:line m)) (number? (:col m)))
           (cond-> {:ok? false
                    :kind kind
@@ -123,7 +150,8 @@
                    :detail (str (:detail m))}
             delim (assoc :delim delim)
             expected (assoc :expected expected)
-            opened-at (assoc :opened-at opened-at)))))))
+            opened-at (assoc :opened-at opened-at)
+            (> (count faults) 1) (assoc :faults faults)))))))
 
 (defn- diagnose-ffi [source opts]
   (when-let [bindings (try-bindings opts)]
