@@ -240,11 +240,13 @@
                 "in the previous form (a string where a map is expected, a map where a vector "
                 "is expected) and pass the shape the helper documents.")}
 
-    (re-find #"EOF while reading" txt)
+    (re-find #"(?i)EOF while reading|Unmatched delimiter|Mismatched delimiter|expected .* to match" txt)
     {:error/kind :eval/unbalanced-form
-     :hint (str "A form handed to a helper (for example :form) had unbalanced parentheses. "
-                "Balance the delimiters inside that one form; the outer script parsed fine, so "
-                "the imbalance is local to it.")}
+     :hint (str "Unbalanced delimiters. When the message names a location, that is where the "
+                "form opens or closes wrongly. When it names none, the imbalance is inside ONE "
+                "form (often a `:form`, or a string with an unbalanced quote): pull that form "
+                "out, balance it alone, and resubmit. A script that cannot be read costs the "
+                "whole round, so keep it short and multi-line.")}
 
     :else nil))
 

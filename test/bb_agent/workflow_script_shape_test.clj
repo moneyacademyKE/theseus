@@ -278,3 +278,18 @@
 
 
 
+
+(deftest unmatched-delimiter-names-its-remedy-test
+  (let [r (bb-agent.workflow/explain-eval-error "Unmatched delimiter: )")]
+    (assert (= :eval/unbalanced-form (:error/kind r))
+            (str "unmatched delimiter must be classified, got " (pr-str r)))
+    (assert (string? (:hint r))
+            "the rejection must carry a remedy")
+    (assert (not (str/blank? (:hint r)))
+            "the remedy must not be empty")))
+
+(deftest located-mismatch-names-its-remedy-test
+  (let [r (bb-agent.workflow/explain-eval-error
+            "Unmatched delimiter: }, expected: ] to match [ at [1 6]")]
+    (assert (= :eval/unbalanced-form (:error/kind r)))
+    (assert (string? (:hint r)))))
