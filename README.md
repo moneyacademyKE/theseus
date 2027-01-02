@@ -83,7 +83,7 @@ To use the bot in a forum group, add it to the group and send a task in a topic.
 - `bb telegram poll` runs the long-polling service (one instance at a time — `state/poller.pid` lock). `bb telegram poll-once` polls once. Replies use bounded 429 retry and HTML-to-plain fallback; authorized inbound files persist inertly under `channel_attachments/telegram/`. Every outbound message persists in the outbox before the send attempt.
 - `bb stats` prints the ops summary: usage events/tokens, outbox depth + dead letters, goal verdict counts.
 - `bb doctor` runs health checks (config, provider reachability, writability).
-- `bb release vX.Y.Z [--dry-run]` cuts a release: promotes `## Unreleased` in the changelog, bumps `version.clj`, commits and tags. Pushing stays a separate explicit act.
+- `bb release vX.Y.Z (--bead <id> | --non-fix) [--dry-run]` cuts a release: promotes `## Unreleased` in the changelog, bumps `version.clj`, commits and tags. Pushing stays a separate explicit act.
 - `bb usage report` summarizes persisted usage events.
 - `bb config doctor` validates configuration.
 - `bb ui status` prints local status.
