@@ -7,6 +7,7 @@
    uses. Bankai remains the cross-repo queue and semantic recall; a task that
    belongs to one repo belongs here."
   (:require [bb-agent.beads :as beads]
+            [bb-agent.canonical-roots :as roots]
             [bb-agent.tool.common :as common]
             [clojure.string :as string]))
 
@@ -31,6 +32,52 @@
 
 (defn- brief [b]
   (select-keys b [:id :title :status :priority :epic :owner :depends-on]))
+
+(defn- near-miss-ids
+  "Bead ids in this repo that plausibly meant `id`.
+
+   A bare \"no bead bd-14a1\" costs a round and teaches nothing: the caller
+   usually mistyped one character or carried an id over from another repo.
+   Naming the closest real ids makes the next call right the first time."
+  [ws id]
+  (let [target (string/lower-case (str id))
+        store (try (beads/load-store ws) (catch Exception _ nil))
+        ids (keys (:beads store))]
+    (->> ids
+         (map (fn [c] [c (roots/edit-distance target (string/lower-case (str c)))]))
+         (filter (fn [[_ d]] (<= d (max 1 (quot (count target) 4)))))
+         (sort-by second)
+         (take 5)
+         (mapv first))))
+
+(defn- open-ids
+  "The ids a caller could act on right now, capped so a refusal stays short."
+  [ws]
+  (let [store (try (beads/load-store ws) (catch Exception _ nil))]
+    (->> (:beads store)
+         (keep (fn [[k b]] (when (#{:open :in-progress} (:status b)) k)))
+         (sort)
+         (take 6)
+         (vec))))
+
+(defn- no-bead-error
+  "The refusal that names the way out, in prose AND as data: `:candidates` for a plausible
+   typo, `:open` for what this repo can act on. An id carried over from another repo matches
+   nothing, so the open list is what turns a rejection into one corrected call instead of a
+   whole round spent rediscovering the store."
+  [ws id]
+  (let [near (near-miss-ids ws id)
+        open (open-ids ws)]
+    (common/error-result "beads"
+                         (str "no bead " id
+                              (when (seq near)
+                                (str ". Did you mean: " (string/join " | " near)))
+                              (if (seq open)
+                                (str ". Open: " (string/join " | " open))
+                                ". This repo has no open bead; the list action shows every status."))
+                         (cond-> {:id id}
+                           (seq near) (assoc :candidates near)
+                           (seq open) (assoc :open open)))))
 
 (defn- add! [args]
   (let [title (str (arg args "title") "")]
@@ -80,7 +127,7 @@
       (if-let [b (beads/close-bead! (ws args) id witness)]
         (common/ok-result "beads" {:bead (brief b)
                                    :verification (:verification/status b)})
-        (common/error-result "beads" (str "no bead " id) {:id id})))))
+        (no-bead-error (ws args) id)))))
 
 (defn- show! [args]
   (let [id (str (arg args "id"))
@@ -88,7 +135,7 @@
     (if b
       (common/ok-result "beads" {:bead b
                                  :blocked (beads/blocked-reason (ws args) id)})
-      (common/error-result "beads" (str "no bead " id) {:id id}))))
+      (no-bead-error (ws args) id))))
 
 (defn- ready! [args]
   (let [bs (beads/ready-queue (ws args))]

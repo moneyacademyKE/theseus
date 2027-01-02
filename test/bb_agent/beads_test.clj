@@ -468,3 +468,39 @@
       (is (= "{broken" (slurp path)) "corrupt input survives untouched for a human")
       (finally
         (fs/delete-tree ws)))))
+
+(deftest a-missing-bead-id-names-the-ids-that-exist
+  ;; `no bead bd-14al` against a store holding `bd-14a1` is a typo, and the refusal
+  ;; said nothing about it: the caller had to spend a `list` round to find the real
+  ;; id. A rejection of this class now names the near miss and the open ids, so the
+  ;; next call is right on the first try.
+  (let [repo (temp-dir)
+        h beads-tool/beads-tool
+        aid (get-in (h {"action" "add" "repo" repo "title" "Anchor"}) [:bead :id])
+        near (str (subs aid 0 (dec (count aid))) "q")]
+    (is (not= aid near) "the near miss really is a different id")
+    (testing "show on a one-character typo names the bead the caller meant"
+      (let [r (h {"action" "show" "repo" repo "id" near})]
+        (is (= :error (:status r)))
+        (is (str/includes? (:error/message r) "no bead"))
+        (is (str/includes? (:error/message r) aid)
+            (str "the refusal must name the near miss, got: " (:error/message r)))))
+    (testing "complete on an unfamiliar id lists what is open"
+      (let [r (h {"action" "complete" "repo" repo "id" "bd-zzzz" "witness" "x"})]
+        (is (= :error (:status r)))
+        (is (str/includes? (:error/message r) "Open:")
+            (str "an unfamiliar id must still show what is open, got: " (:error/message r)))
+        (is (str/includes? (:error/message r) aid))))
+    (testing "the refusal names the near miss and what is open"
+      (let [r (h {"action" "show" "repo" repo "id" near})]
+        (is (str/includes? (str (:error/message r)) "Did you mean")
+            (str "a typo refusal must offer the bead it meant, got: " (:error/message r)))
+        (is (str/includes? (str (:error/message r)) "Open:")
+            (str "a refusal must list what this repo can act on, got: " (:error/message r)))))
+    (testing "both repaired namespaces load in this build"
+      (is (some? (resolve 'bb-agent.tool.beads/beads-tool))
+          "the beads tool namespace must be loadable")
+      (is (some? (resolve 'bb-agent.tool.beads/open-ids))
+          "the refusal helper must be wired, not dead code")
+      (is (some? (resolve 'bb-agent.plan-batch/advance-step!))
+          "the plan batch namespace must be loadable"))))

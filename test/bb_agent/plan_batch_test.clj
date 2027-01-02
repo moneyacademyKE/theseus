@@ -3,6 +3,7 @@
             [bb-agent.config :as config]
             [bb-agent.plan :as plan]
             [bb-agent.platform :as platform]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- with-tmp-home [f]
@@ -122,3 +123,34 @@
             (is (= :ok (:status r)))
             (is (= :failed (:status (nth (:steps (:plan r)) 2))))
             (is (= 1 (:fail-count (nth (:steps (:plan r)) 2))))))))))
+
+(deftest batch-update-coerces-a-numeric-string-step-id
+  ;; The provider hands :step_id through JSON, so a step number arrives as the string "1"
+  ;; just as readily as the integer 1. Refusing the string cost a whole round to change one
+  ;; character, which makes a number-shaped string a step number rather than a fault.
+  ;; Anything that is not a number still fails, and the failure names the form that works.
+  (with-tmp-home
+    (fn [dir]
+      (let [sid "batch-sess-str"
+            cfg {:session/id sid
+                 :cwd (str dir)
+                 :status/emit (constantly nil)}]
+        (plan/init-plan! sid "String Steps"
+                         [{:title "Step 1"} {:title "Step 2" :depends-on [1]}])
+        (testing "a numeric string advances the step instead of costing a round"
+          (let [r (plan/run-plan-tool
+                   {:action "batch_update"
+                    :updates [{:step_id "1" :status "done"}
+                              {:step_id "2" :status "in_progress"}]}
+                   cfg)]
+            (is (= :ok (:status r))
+                (str "a numeric string is a step number, got: " (:error/message r)))
+            (is (= [:done :in-progress] (mapv :status (:steps (:plan r)))))))
+        (testing "a step id that is not a number still fails, naming the working form"
+          (let [r (plan/run-plan-tool
+                   {:action "batch_update"
+                    :updates [{:step_id "first" :status "done"}]}
+                   cfg)]
+            (is (= :error (:status r)))
+            (is (str/includes? (str (:error/message r)) "integer :step_id"))
+            (is (str/includes? (str (:error/message r)) "{:step_id 1 :status"))))))))

@@ -100,25 +100,42 @@
       "failed" :failed
       nil)))
 
+(defn- coerce-step-id
+  "The 1-based step number, or nil when `raw` is not one.
+
+   The provider hands `:step_id` through JSON, so a step number arrives as the
+   string \"1\" often enough that refusing it costs a whole round for a
+   one-character fix. A numeric string IS a step number; anything else still
+   fails, and the failure names the working form."
+  [raw]
+  (cond
+    (integer? raw) raw
+    (and (string? raw) (re-matches #"[+-]?\d+" (str/trim raw)))
+    (try (Long/parseLong (str/trim raw)) (catch Exception _ nil))
+    :else nil))
+
 (defn- apply-single-batch-update [{:keys [unsatisfied-deps apply-step-done]} plan raw-u now]
   (if-not (map? raw-u)
     {:error "Each batch_update entry must be a map with :step_id and :status"}
     (let [raw-id (or (:step_id raw-u) (:step-id raw-u) (:step raw-u)
                      (get raw-u "step_id") (get raw-u "step"))
+          step-idx (coerce-step-id raw-id)
           raw-status (or (:status raw-u) (get raw-u "status"))
           status (normalize-batch-status raw-status)
           note (or (:note raw-u) (get raw-u "note"))
           reason (or (:reason raw-u) (get raw-u "reason"))]
       (cond
-        (not (integer? raw-id))
-        {:error (str "batch_update entry requires integer :step_id (got " (pr-str raw-id) ")")}
+        (nil? step-idx)
+        {:error (str "batch_update entry requires an integer :step_id (got " (pr-str raw-id) ") "
+                     "-- pass the 1-based step number as a JSON number, e.g. "
+                     "{:step_id 1 :status \"done\"}")}
 
         (nil? status)
         {:error (str "batch_update invalid :status " (pr-str raw-status)
                      " (expected done, in_progress, skipped, or failed)")}
 
         :else
-        (let [idx (long raw-id)
+        (let [idx (long step-idx)
               target (first (filter #(= idx (long (:index %))) (:steps plan)))]
           (cond
             (nil? target)

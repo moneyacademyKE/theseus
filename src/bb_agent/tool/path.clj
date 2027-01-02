@@ -221,12 +221,19 @@
    the search in the same call."
   [tool-name path]
   (let [candidates (try (roots-ctx/nearest-candidates path)
-                        (catch Exception e (recovered/report! :bb-agent.tool.path/not-found-error e)))]
+                        (catch Exception e (recovered/report! :bb-agent.tool.path/not-found-error e)))
+        roots-line (try
+                     (let [{:keys [repo-root data-home brain]} (roots-ctx/roots (System/getProperty "user.dir"))]
+                       (str " | roots: repo " repo-root
+                            " | data " data-home
+                            " | brain " brain))
+                     (catch Exception _ nil))]
     (common/error-result tool-name
-                         (if (seq candidates)
-                           (str "File not found: " path
-                                ". Did you mean: " (str/join " | " candidates))
-                           (str "File not found: " path))
+                         (str "File not found: " path
+                              (if (seq candidates)
+                                (str ". Did you mean: " (str/join " | " candidates))
+                                "")
+                              roots-line)
                          (cond-> {:path path}
                            (seq candidates) (assoc :candidates candidates)))))
 
