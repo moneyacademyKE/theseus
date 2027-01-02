@@ -23,11 +23,30 @@
 (defn- bad? [res]
   (contains? #{:error :denied} (or (:status res) (:tool/status res))))
 
+(def ^:private evidence-limit 400)
+
+(defn- clip-text [s n]
+  (let [s (str/trim (str s))]
+    (if (> (count s) n) (str (subs s 0 n) " ...") s)))
+
+(defn- evidence-parts
+  "Every scrap of evidence a failed round carries, in the order a reader wants
+   it: the tool's own message, then stderr, then output, then the exit code.
+   A generic wrapper (`Shell command failed`, `bb_eval exited 1`) names no
+   cause; the cause lives in stderr, and a ruler that reads only the message
+   files it under :other, where no seam can act on it."
+  [res]
+  (->> [(:error/message res) (:denial/reason res) (:stderr res) (:output res)
+        (when (some? (:exit/code res)) (str "exit code " (:exit/code res)))]
+       (map #(clip-text % evidence-limit))
+       (remove str/blank?)
+       (distinct)))
+
 (defn- result-msg [res]
-  (str (or (:error/message res) (:denial/reason res) "")))
+  (str/join " | " (evidence-parts res)))
 
 (def ^:private lock-re #"(?i)codemode")
-(def ^:private delim-re #"(?i)unclosed|mismatched delimiter|mismatched '|unexpected closing|extra closing|workflow parse failed|invalid clojure syntax")
+(def ^:private delim-re #"(?i)unclosed|mismatched delimiter|unmatched delimiter|expected .* to match|mismatched '|unexpected closing|extra closing|workflow parse failed|invalid clojure syntax")
 (def ^:private edit-re #"(?i)requires :path|old_text|old not found|no match|must be a non-empty|anchor")
 (def ^:private script-re #"(?i)unable to resolve symbol|cannot call|no matching method|wrong number of args|sandbox denies")
 
@@ -48,7 +67,7 @@
 (def ^:private arity-re #"(?i)ArityException|Wrong number of args")
 (def ^:private unresolved-re #"(?i)Unable to resolve symbol")
 (def ^:private batch-fail-re #"(?i):batch failed at index")
-(def ^:private timeout-re #"(?i)Timed out shell command|REPL eval timed out|Read timed out")
+(def ^:private timeout-re #"(?i)Timed out shell command|REPL eval timed out|Read timed out|request timed out")
 (def ^:private stale-read-re #"(?i)modified externally since your last read_file")
 (def ^:private noop-re #"(?i)No-op edit")
 (def ^:private plan-invalid-re #"(?i)batch_update invalid|No active plan for this session")
@@ -56,6 +75,16 @@
 (def ^:private bitop-re #"(?i)bit operation")
 (def ^:private noimpl-re #"(?i)No implementation")
 (def ^:private resolve-denied-re #"(?i)resolve is not allowed")
+(def ^:private shell-denied-re #"(?i)Denied unsafe shell command|denied by the tool constitution|Shell safety floor blocked")
+(def ^:private rate-limit-re #"(?i)HTTP 429|too many requests|rate limit")
+(def ^:private eval-error-re #"(?i)bb_eval exited \d+|----- Error")
+(def ^:private not-found-re #"(?i)File not found|file does not exist|not found in dialogs|no bead |No top-level form named")
+(def ^:private lease-re #"(?i)already claimed under a live lease|is not leased to")
+(def ^:private test-failure-re #"(?i)Tests failed: fail=|Tests failed:")
+(def ^:private tool-failed-re #"(?i)Tool failed:")
+(def ^:private rpc-error-re #"(?i)rpc error|request error")
+(def ^:private file-too-large-re #"(?i)File too large")
+(def ^:private invalid-request-re #"(?i)Invalid inspect request|Revision requires an active taste rule ID")
 
 (defn waste-class
   "Bucket one failed round into the class a seam can actually act on."
@@ -63,6 +92,8 @@
   (let [m (result-msg res)]
     (cond
       (re-find batch-gate-re m) :batch-gate
+      (re-find shell-denied-re m) :shell-denied
+      (re-find rate-limit-re m) :rate-limit
       (re-find truncated-json-re m) :truncated-json
       (re-find lock-re m) :codemode-lock
       (re-find repl-gate-re m) :repl-gate
@@ -87,6 +118,14 @@
       (re-find bitop-re m) :bit-op
       (re-find noimpl-re m) :no-impl
       (re-find resolve-denied-re m) :resolve-denied
+      (re-find eval-error-re m) :eval-error
+      (re-find lease-re m) :lease-conflict
+      (re-find test-failure-re m) :test-failure
+      (re-find rpc-error-re m) :rpc-error
+      (re-find file-too-large-re m) :file-too-large
+      (re-find invalid-request-re m) :invalid-request
+      (re-find tool-failed-re m) :tool-failed
+      (re-find not-found-re m) :not-found
       :else :other)))
 
 (defn turn-rounds
@@ -212,6 +251,23 @@
       (assert (= want got) (str "waste-class " tool " => " (pr-str got) " want " (pr-str want) " :: " msg))))
   (assert (= :alias-refusal (waste-class "write_file" {:error/message "Alias `x` not found in `:auto-resolve`"}))
           "the alias refusal must never hide in :other")
+  ;; bd-eba7: a generic wrapper (`bb_eval exited 1`, `Shell command failed`)
+  ;; names no cause; the cause lives in stderr. A ruler that reads only
+  ;; :error/message files these under :other, where no seam can act on them.
+  (assert (= :delimiter
+             (waste-class "repl_eval" {:error/message "----- Error ------"
+                                       :stderr "Message:  Unmatched delimiter: ], expected: ) to match ( at [3 14]"}))
+          "a stderr-borne cause must never hide in :other")
+  (assert (= :eval-error
+             (waste-class "bb_eval" {:error/message "bb_eval exited 1"
+                                     :stderr "----- Error ------\nType: java.lang.NumberFormatException\nMessage:  For input string: \".3\""}))
+          "a generic exit wrapper is named by its stderr")
+  (assert (= :not-found (waste-class "read_file" {:error/message "File not found: /x/y.clj"}))
+          "a missing path is a named class, not :other")
+  (assert (= :lease-conflict (waste-class "beads" {:error/message "bd-2c17 is already claimed under a live lease"}))
+          "a bead lease conflict is a named class, not :other")
+  (assert (= :test-failure (waste-class "repl_eval" {:error/message "Tests failed: fail=4 error=0"}))
+          "a failing suite is a named class, not :other")
   (assert (= :other (waste-class "shell" {:status :error :denial/reason ""}))
           "an empty message stays :other"))
 
