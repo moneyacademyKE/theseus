@@ -29,6 +29,17 @@
       (is (zero? exit) (str out err))
       (is (str/includes? out "COMPACTED OK") (str out err)))))
 
+(deftest ruler-does-not-rank-stripped-compacted-results
+  (testing "a compacted turn's stripped result is :blind (reported), not a ranked seam"
+    (let [{:keys [exit out err]} (sh/sh "bb" "scripts/turns_objective.bb" "--selftest")]
+      (is (zero? exit) (str out err))
+      (is (str/includes? out "BLIND OK")
+          "the selftest must prove a stripped compacted result never votes as :shell-failure")))
+  (testing "the selftest asserts the :blind class exists in the ruler"
+    (let [src (slurp "scripts/turns_objective.bb")]
+      (is (str/includes? src ":blind"))
+      (is (str/includes? src ":blind-rounds")))))
+
 (deftest ruler-names-the-unclassified-buckets
   (testing "script-shape failures are no longer hidden in :other"
     (let [{:keys [out err]} (sh/sh "bb" "scripts/turns_objective.bb" "--selftest")]

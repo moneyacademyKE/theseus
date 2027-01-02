@@ -45,6 +45,18 @@
 (defn- result-msg [res]
   (str/join " | " (evidence-parts res)))
 
+(defn- evidence-bearing?
+  "Does this failed result still carry evidence of its cause? A live result
+   keeps :stderr, :output and an exit code. A COMPACTED turn keeps only
+   :tool/name, :status and a 160-char :error/message (session/slim-old-turn),
+   so its failures name nothing: a wrapper string left there is not a seam,
+   it is the absence of one."
+  [res]
+  (or (seq (str (:stderr res "")))
+      (seq (str (:output res "")))
+      (some? (:exit/code res))
+      (some? (:exit res))))
+
 (def ^:private lock-re #"(?i)codemode")
 (def ^:private delim-re #"(?i)unclosed|mismatched delimiter|unmatched delimiter|expected .* to match|mismatched '|unexpected closing|extra closing|workflow parse failed|invalid clojure syntax")
 (def ^:private edit-re #"(?i)requires :path|old_text|old not found|no match|must be a non-empty|anchor")
@@ -132,13 +144,19 @@
   "Rounds for one turn. `:tool/results` is the source of truth: session compaction
    (session/slim-old-turn) drops `:tool/requests` and keeps `:tool/results`, so a
    turn that pairs requests with results counts ZERO rounds and reads as free
-   work. Requests are consulted only for the tool NAME, and only when present."
+   work. Requests are consulted only for the tool NAME, and only when present.
+
+   Each round also carries `:blind?`: true when the turn was compacted AND the
+   result kept no stderr/output/exit code. Such a round still counts as a round
+   and as a bad round, but it must never vote for a named seam (bd-2074)."
   [t]
   (let [reqs (vec (or (:tool/requests t) []))
-        res (vec (or (:tool/results t) []))]
+        res (vec (or (:tool/results t) []))
+        compacted? (boolean (:session/compacted? t))]
     (mapv (fn [i r] {:tool (or (get-in reqs [i :tool/name]) (:tool/name r))
                       :res r
-                      :bad? (bad? r)})
+                      :bad? (bad? r)
+                      :blind? (and compacted? (not (evidence-bearing? r)))})
           (range (count res))
           res)))
 
@@ -177,7 +195,14 @@
      :bad-rate (r3 (if (pos? total) (/ (double (count bad)) total) 0.0))
      :outcome-rate (r3 orate)
      :work-outcome-rate (r3 wor)
-     :waste (into (sorted-map) (frequencies (map (fn [x] (waste-class (:tool x) (:res x))) bad)))
+     ;; bd-2074: a stripped compacted result is REPORTED (:blind-rounds) and
+     ;; never ranked. The ranking is what steers which seam gets fixed next,
+     ;; so a vote cast on evidence that no longer exists must not count.
+     :waste (into (sorted-map)
+                  (frequencies (map (fn [x] (waste-class (:tool x) (:res x)))
+                                    (remove :blind? bad))))
+     :blind-rounds (count (filter :blind? bad))
+     :compacted-turns (count (filter :session/compacted? turns))
      :fitness (r3 (/ (+ wor 0.01) (+ 1.0 rpt)))}))
 
 (defn window-reports [turns window-n k]
@@ -202,10 +227,10 @@
 
 (defn report-line [{:keys [window from to score]}]
   (format (str "window %d  turns[%d..%d]  rounds/turn %.2f  max-rounds %d  "
-               "bad-rate %.3f  work-outcome %.3f  fitness %.3f  waste %s")
+               "bad-rate %.3f  work-outcome %.3f  fitness %.3f  blind-rounds %d  waste %s")
           window from to (:rounds-per-turn score) (:rounds-max score)
           (:bad-rate score) (:work-outcome-rate score) (:fitness score)
-          (pr-str (:waste score))))
+          (:blind-rounds score) (pr-str (:waste score))))
 
 (defn- turn [rounds final ok?]
   {:tool/requests (mapv (fn [_] {:tool/name "run_workflow"}) rounds)
@@ -302,6 +327,28 @@
       (assert (= "shell" (:tool (first rounds))) "the tool name survives compaction")
       (assert (true? (:bad? (second rounds))) "a compacted error round is still bad")
       (println "COMPACTED OK"))
+    ;; bd-2074: a compacted turn's results are stripped of stderr, output and
+    ;; exit code, so a bare wrapper left there names NO seam. It is reported
+    ;; (:blind-rounds) and never ranked, while a full turn carrying the same
+    ;; message PLUS stderr and an exit code still votes.
+    (let [stripped {:session/compacted? true
+                    :tool/results [{:tool/name "shell" :status :error
+                                    :error/message "Shell command failed"}]}
+          full {:tool/requests [{:tool/name "shell"}]
+                :tool/results [{:tool/name "shell" :status :error
+                                :error/message "Shell command failed"
+                                :stderr "command not found: frobnicate"
+                                :exit/code 127}]}
+          ss (score [stripped full])]
+      (assert (= 2 (:rounds ss)) "a stripped compacted turn still counts its rounds")
+      (assert (= 2 (:bad-rounds ss)) "a stripped compacted round is still bad")
+      (assert (= 1 (:blind-rounds ss)) "a stripped compacted result is reported blind")
+      (assert (= 1 (:compacted-turns ss)) "the compacted turn is counted")
+      (assert (= {} (:waste (score [stripped])))
+              "a stripped compacted result must never vote as :shell-failure")
+      (assert (= 1 (get (:waste ss) :shell-failure))
+              "only the full turn with stderr and an exit code votes as :shell-failure")
+      (println "BLIND OK"))
     (println "SELFTEST OK")))
 
 (defn -main [opts]
