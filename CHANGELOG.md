@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.179.0 - 2027-01-02
 
 ### Fixed - the last two Clojure-snippet parse producers point at the line (bd-9148)
 
