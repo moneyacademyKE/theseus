@@ -244,6 +244,13 @@
               ;; drained a further closer is an independent fault, not a re-read
               ;; of the same one, so the pass must not stop here.
               (let [top (peek stack)
+                    ;; bd-dbb1: a closer that MATCHES the opener on top of the
+                    ;; stack is correct — pop it and stay silent. Reporting it
+                    ;; named a line that was already balanced, so a caller told
+                    ;; to "fix both faults" edited working code. The mismatch
+                    ;; branch now fires only on a genuine mismatch, and the
+                    ;; unexpected-closer branch only on an empty stack.
+                    matching? (and top (= ch (pairs (:ch top))))
                     fault (if top
                             (str "Mismatched delimiter '" ch "' at line " line ", col " col
                                  " — expected '" (pairs (:ch top)) "' to close '" (:ch top)
@@ -251,7 +258,8 @@
                                  (around s line col))
                             (str "Unexpected closing delimiter '" ch "' at line " line ", col " col "."
                                  (around s line col)))]
-                (vswap! faults conj fault)
+                (when-not matching?
+                  (vswap! faults conj fault))
                 (if (>= (count @faults) max-faults)
                   (render @faults true)
                   (recur (inc i) next-line next-col false false false

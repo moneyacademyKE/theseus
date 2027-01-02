@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed - a correct closer is no longer reported as a delimiter fault (bd-dbb1)
+
+- **A closer that matches the opener on top of the stack is popped silently (`workflow_helpers.clj`).** `check-delimiters-raw` reported *every* closer while the stack was non-empty and never checked that the closer matched the opener it was closing, so a balanced `)` was named as a "Mismatched delimiter" and only then popped. `(def a))` produced two faults where there is one, `(def a))` followed by a balanced line named that balanced line, and `(def a 1))` followed by `(def b 2))` produced four faults for two real ones. A caller told to "fix both faults" edits a line that was already correct, and every such round is pure loss. The closer now pops silently when it matches; "Mismatched delimiter" fires only on a genuine mismatch and "Unexpected closing delimiter" only on an empty stack. The pure-Babashka scanner in `clj_delims.clj` and the Blood kernel already behaved this way, so this closes the gap at the one seam that did not.
+- **Class gate (`workflow_script_shape_test.clj`).** The new `correct-closers-are-not-faults-test` asserts the exact fault COUNT (1, 1, 2), that no line is named twice, that a later balanced line is never named, and that no "Mismatched delimiter" text survives. The previous two-fault test asserted only `str/includes?` on two positions, so it passed while four bogus faults were being reported - the weak-assertion class bd-de03 claimed to have killed.
+
 ## v2.182.0 - 2027-01-02
 
 ### Fixed - run_workflow names every delimiter imbalance in one pass (bd-de03)

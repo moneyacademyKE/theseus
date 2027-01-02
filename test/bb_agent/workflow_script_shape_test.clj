@@ -320,3 +320,48 @@
       (is (= 10 (:col d)))
       (is (= 2 (count faults)) (str "expected both faults, got: " (pr-str faults)))
       (is (= [[1 10] [2 10]] (mapv (juxt :line :col) faults))))))
+
+(defn- numbered-fault-entries
+  "The numbered fault entries of a check-delimiters message, in report order.
+   The 'near:' context lines are indented, so only the 'N. <fault>' lines match."
+  [msg]
+  (->> (str/split-lines (str msg))
+       (filter #(re-matches #"^\d+\. .+" %))
+       (mapv #(str/trim (str/replace % #"^\d+\. " "")))))
+
+(defn- fault-count
+  "How many delimiter faults a message reports. A single-fault message carries
+   no numbering, so it counts as 1."
+  [msg]
+  (cond
+    (nil? msg) 0
+    :else (let [entries (numbered-fault-entries msg)]
+            (if (seq entries) (count entries) 1))))
+
+(defn- fault-lines
+  "The 1-based source lines named by the fault entries, in report order."
+  [msg]
+  (mapv (fn [e] (Long/parseLong (second (re-find #"line (\d+)" e))))
+        (numbered-fault-entries msg)))
+
+(deftest correct-closers-are-not-faults-test
+  (testing "a balanced closer is not reported as a fault"
+    (let [msg (wf-helpers/check-delimiters "(def a))")]
+      (is (string? msg) "unbalanced script is rejected")
+      (is (= 1 (fault-count msg)) (str "expected exactly 1 fault, got: " msg))
+      (is (str/includes? msg "line 1, col 8")
+          (str "the extra closer must be named, got: " msg))
+      (is (not (str/includes? msg "Mismatched delimiter"))
+          (str "a correct closer must not be reported as a mismatch, got: " msg))))
+  (testing "a later balanced line is not named"
+    (let [msg (wf-helpers/check-delimiters "(def a))\n(def b 2)")]
+      (is (= 1 (fault-count msg)) (str "expected exactly 1 fault, got: " msg))
+      (is (not (str/includes? msg "line 2"))
+          (str "line 2 is balanced and must not be named, got: " msg))))
+  (testing "two extra closers still name both, and no line is named twice"
+    (let [msg (wf-helpers/check-delimiters "(def a 1))\n(def b 2))")
+          lines (fault-lines msg)]
+      (is (= 2 (fault-count msg)) (str "expected exactly 2 faults, got: " msg))
+      (is (= [1 2] lines) (str "expected lines 1 and 2 once each, got: " lines))
+      (is (not (str/includes? msg "Mismatched delimiter"))
+          (str "no bogus mismatch may be reported, got: " msg)))))
