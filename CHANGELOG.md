@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.181.0 - 2027-01-02
 
 ### Fixed - the :args map reaches a workflow script under one spelling (bd-c9f3)
 
