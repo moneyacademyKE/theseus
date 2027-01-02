@@ -245,7 +245,7 @@
      :parameters
      {:type "object"
       :properties {"script" {:type "string" :description "Clojure/Babashka workflow script body. Keep it compact (a few hundred lines): a larger payload is truncated mid-stream and rejected as malformed JSON."}
-                   "args" {:type "object" :description "Optional map exposed as `args` inside the script"}
+                   "args" {:type "object" :description "Optional map exposed as `args` inside the script. Keys are canonicalised to keywords: reach one with (:key args). A string key is converted to its keyword form on the way in."}
                    "description" {:type "string" :description "Short one-line goal for the workflow"}
                    "timeout_ms" {:type "integer" :description "Wall-clock timeout in ms (default 120000 = 2m, max 300000 = 5m; clamped to parent deadline)"}}
       :required ["script"]}}}

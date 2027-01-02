@@ -3,6 +3,7 @@
             [bb-agent.config :as config]
             [bb-agent.session :as session]
             [bb-agent.tool :as tool]
+            [bb-agent.tools :as tools]
             [bb-agent.workflow :as wf]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]])
@@ -222,3 +223,23 @@
     (let [r (wf/run-workflow! {:script "(slurp \"/etc/passwd\")"} {})]
       (is (= :error (:status r)))
       (is (str/includes? (str (:error/message r)) "t/read-file")))))
+
+(deftest args-keys-are-keywords-and-the-hint-says-so
+  (testing "a keyword-keyed :args reaches the script as (:k args)"
+    (let [res (wf/run-workflow! {:script "(str (:k args))" :args {:k "v"}} {})]
+      (is (= :ok (:status res)))
+      (is (= "v" (:result res)))))
+  (testing "a string-keyed :args is canonicalised onto the same keyword key"
+    (let [res (wf/run-workflow! {:script "(str (:k args))" :args {"k" "v"}} {})]
+      (is (= :ok (:status res)))
+      (is (= "v" (:result res)))))
+  (testing "the args hint names the keyword form and never the string form"
+    (let [r (wf/run-workflow! {:script "(args/k)"} {})]
+      (is (= :error (:status r)))
+      (is (re-find #"\(:key args\)" (str (:error/message r))))
+      (is (not (re-find #"get args" (str (:error/message r)))))))
+  (testing "the run_workflow tool description names the keyword key spelling"
+    (let [desc (get-in (first (filter #(= "run_workflow" (get-in % [:function :name]))
+                                         tools/definitions))
+                       [:function :parameters :properties "args" :description])]
+      (is (re-find #":key args" (str desc))))))

@@ -117,6 +117,22 @@
                   k))
               (keys members))))))
 
+(defn- canonical-args
+  "The :args map a script reads, with its keys canonicalised to keywords.
+
+  A caller hands :args over as parsed JSON, so a key is whatever the caller
+  wrote: a keyword off the wire, a string from a hand-built map. Two
+  spellings of one key meant a script reading (:k args) saw nil when the
+  caller passed a string key, and the hint that recommended the string form
+  pointed at the spelling that does not survive the wire. Keyword keys are
+  canonical, so a string key is converted on the way in."
+  [args]
+  (if (map? args)
+    (reduce-kv (fn [m k v]
+                 (assoc m (if (string? k) (keyword k) k) v))
+               {} args)
+    (or args {})))
+
 (defn- explain-unbound-symbol
   "Classify an unresolved-symbol rejection. Several realities print that one line and only
   some of them are fixed by rewriting the script: the name IS bound in this build yet never
@@ -142,7 +158,7 @@
 
                     (and qualified? (= 'args (sym-ns-part sym)))
                     (str "is not a namespace: `args` is the :args map you passed to the script. Reach a key as "
-                         "(get args \"key\") instead of calling it like a namespace.")
+                         "(:key args) instead of calling it like a namespace.")
 
                     (and qualified? (bound-ns-member sym))
                     (str "IS bound in this build, but under the name `"
@@ -712,7 +728,7 @@
                                't (build-tools-ns call-tool-fn cfg)}
                   :classes {:allow []}
                   :deny ['slurp 'spit 'load-file 'eval 'requiring-resolve 'resolve]
-                  :bindings (merge {'args (or args {})
+                  :bindings (merge {'args (canonical-args args)
                                     'cwd (str (or (:cwd cfg) (System/getProperty "user.dir")))
                                     'repo (str (or (:repo-root (croots/roots (:cwd cfg)))
                                                     (:cwd cfg)
